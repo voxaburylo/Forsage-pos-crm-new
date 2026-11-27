@@ -6,6 +6,7 @@ const db = vi.hoisted(() => ({
   calls: [] as Array<{ text: string; params: any[] }>,
   orders: new Map<string, { id: string; program_order_id: string | null; program_order_number: string | null }>(),
   commands: new Map<string, string>(), seq: 0, conflicts: [] as any[],
+  results: new Map<string, unknown>(),
 }))
 vi.mock('../../db/pg.js', () => {
   const query = async (text: string, params: any[] = []) => {
@@ -22,6 +23,7 @@ vi.mock('../../db/pg.js', () => {
       return { rows: [], rowCount: 1 }
     }
     if (/c.result->>'conflict' = 'true'/.test(text)) return { rows: db.conflicts }
+    if (/SELECT result FROM till_commands/.test(text)) return { rows: db.results.has(params[1]) ? [{ result: db.results.get(params[1]) }] : [] }
     if (/INSERT INTO owner_alert_log/.test(text)) return { rows: [], rowCount: 1 }
     return { rows: [], rowCount: 0 }
   }
@@ -38,7 +40,7 @@ const paid21 = {
   items: [{ product_id: 7, program_product_id: '11111111-2222-4333-8444-555555555555', title: 'Фільтр s', qty: 2, price: 250 }],
 }
 
-beforeEach(() => { db.calls = []; db.orders.clear(); db.commands.clear(); db.seq = 0; db.conflicts = []; telegram.sent = [] })
+beforeEach(() => { db.calls = []; db.orders.clear(); db.commands.clear(); db.results.clear(); db.seq = 0; db.conflicts = []; telegram.sent = [] })
 
 describe('paid site orders', () => {
   it('reads the paid fields; an unpaid order is not taken', () => {
@@ -66,6 +68,31 @@ describe('paid site orders', () => {
     row.program_order_id = '99999999-8888-4777-8666-555555555555'; row.program_order_number = '1042'
     expect(await pullPaidSiteOrders('t', 'u', { gateway })).toMatchObject({ synced: 1, queued: 0 })
     expect(calls.find(call => call.action === 'orders.mark_synced')?.params).toEqual({ id: '21', program_order_id: '99999999-8888-4777-8666-555555555555', program_order_number: '1042' })
+  })
+
+  // 27.11.2026, порядок сайту: створити замовлення → products.reserved.set (replace_all: false) → orders.mark_synced.
+  it('sends the reserve of the order items before marking it synced', async () => {
+    const calls: Array<{ action: string; params: Record<string, unknown> }> = []
+    const gateway = async (action: string, params: Record<string, unknown>) => { calls.push({ action, params }); return action === 'orders.list' ? [paid21] : null }
+    await pullPaidSiteOrders('t', 'u', { gateway })
+    const row = db.orders.get('21')!
+    row.program_order_id = '99999999-8888-4777-8666-555555555555'; row.program_order_number = '1042 s'
+    db.results.set(row.id, { order_id: row.program_order_id, reserved: [{ program_product_id: '11111111-2222-4333-8444-555555555555', qty: 3 }, { program_product_id: 'bad s', qty: 1 }] })
+    await pullPaidSiteOrders('t', 'u', { gateway })
+    const actions = calls.map(call => call.action).filter(action => action !== 'orders.list')
+    expect(actions).toEqual(['products.reserved.set', 'orders.mark_synced'])
+    expect(calls.find(call => call.action === 'products.reserved.set')?.params).toEqual({ replace_all: false, items: [{ program_product_id: '11111111-2222-4333-8444-555555555555', qty: 3 }] })
+  })
+
+  it('does not mark the order synced when the site did not take the reserve; tries again next pass', async () => {
+    const calls: string[] = []
+    const gateway = async (action: string) => { calls.push(action); if (action === 'products.reserved.set') throw new Error('site s down'); return action === 'orders.list' ? [paid21] : null }
+    await pullPaidSiteOrders('t', 'u', { gateway })
+    const row = db.orders.get('21')!
+    row.program_order_id = '99999999-8888-4777-8666-555555555555'
+    db.results.set(row.id, { reserved: [{ program_product_id: '11111111-2222-4333-8444-555555555555', qty: 2 }] })
+    expect((await pullPaidSiteOrders('t', 'u', { gateway })).synced).toBe(0)
+    expect(calls).not.toContain('orders.mark_synced')
   })
 
   it('a command that expired while the till was off is queued again', async () => {

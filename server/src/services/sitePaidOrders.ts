@@ -11,7 +11,8 @@ import { wakeTill } from './tillWake.js'
  * Що використовуємо із site-api (контракт сайту, нічого в базі сайту напряму):
  *  - `orders.list { paid: true, synced: false }` — оплачені замовлення, ще не перенесені в програму
  *    (поля замовлення `paid`, `paid_at`, `paid_amount`, `program_order_id`);
- *  - `orders.mark_synced { id, program_order_id, program_order_number }` — позначка «перенесено», щоб не створити двічі.
+ *  - `orders.mark_synced { id, program_order_id, program_order_number }` — позначка «перенесено», щоб не створити двічі;
+ *  - `products.reserved.set { replace_all: false, items }` — бронь товарів замовлення, ПЕРЕД mark_synced (порядок сайту).
  *
  * Хід (раз на хвилину, разом із забиранням звичайних замовлень сайту; працює на сервері, навіть коли програма закрита):
  *  1. Каса вже створила замовлення за командою — запамʼятати його номер (site_orders.program_order_id).
@@ -64,6 +65,10 @@ export async function pullPaidSiteOrders(tenantId: string, startedBy: string, de
     if (!saved) continue
     if (saved.program_order_id) {
       try {
+        // Порядок сайту (27.11.2026): створити замовлення → products.reserved.set (replace_all: false) → orders.mark_synced.
+        // Бронь кожного товару цього замовлення — так, як її порахувала каса одразу після створення (усі замовлення разом).
+        const reserved = await orderReserveTotals(tenantId, saved.id)
+        if (reserved.length) await gateway('products.reserved.set', { replace_all: false, items: reserved })
         await gateway('orders.mark_synced', { id: row.external_id, program_order_id: saved.program_order_id, program_order_number: saved.program_order_number ?? '' })
         synced += 1
       } catch (error) { logger.warn({ code: (error as { code?: string })?.code }, '[site-paid] mark_synced failed') }
@@ -79,6 +84,22 @@ export async function pullPaidSiteOrders(tenantId: string, startedBy: string, de
   }
   if (queued) await (deps.wake ?? wakeTill)(tenantId).catch(() => undefined)
   return { seen: list.length, queued, synced, conflicts }
+}
+
+/** Бронь товарів замовлення з відповіді каси (`result.reserved`); стара каса її не дає — тоді порожньо (бронь прийде з «я на зв'язку»). */
+export function reservedFromResult(result: unknown): Array<{ program_product_id: string; qty: number }> {
+  const list = (result as { reserved?: unknown } | null)?.reserved
+  if (!Array.isArray(list)) return []
+  return list.flatMap((item) => {
+    const id = String((item as { program_product_id?: unknown })?.program_product_id ?? '')
+    const qty = Number((item as { qty?: unknown })?.qty)
+    return /^[0-9a-f-]{36}$/i.test(id) && Number.isFinite(qty) && qty >= 0 ? [{ program_product_id: id, qty }] : []
+  }).slice(0, 1000)
+}
+
+async function orderReserveTotals(tenantId: string, operationId: string) {
+  const { rows } = await pool.query(`SELECT result FROM till_commands WHERE tenant_id = $1 AND operation_id = $2::uuid AND command = 'order.save' AND status = 'done'`, [tenantId, operationId])
+  return reservedFromResult(rows[0]?.result)
 }
 
 /** Каса створила оплачене замовлення, але товару не вистачило, — одне повідомлення власнику на замовлення. */

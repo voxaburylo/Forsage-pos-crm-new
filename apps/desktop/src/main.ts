@@ -6,6 +6,7 @@ import { resolvePortableExecutable } from './updates/installedPortable'
 import { PinRoster } from './security/pinRoster'
 import { webRpcChannelAllowed } from './lan/webRpcChannels'
 import { TillDeviceLink } from './link/tillDeviceLink'
+import { SiteReserveFeed, readReserveTotals } from './link/siteReserveFeed'
 import { serverDataDue, storeServerData } from './backup/serverDataCopy'
 import { isExpectedCommandFailure } from './diagnostics/expectedCommandFailure'
 import { RendererRecovery } from './rendererRecovery'
@@ -901,6 +902,7 @@ function getOutboxPusher(): OutboxPusher {
 }
 
 let tillDeviceLinkError = ''
+const siteReserveFeed = new SiteReserveFeed(() => localDatabase ? readReserveTotals(localDatabase) : null)
 function getTillDeviceLink(): TillDeviceLink {
   tillDeviceLink ??= new TillDeviceLink({
     fetch: (url, init) => net.fetch(url, init as RequestInit),
@@ -947,6 +949,8 @@ function getTillDeviceLink(): TillDeviceLink {
         managerClient: attempt(() => rememberedManagerClient(db, localNetwork?.lastClientSeen() ?? null)) ?? localNetwork?.lastClientSeen() ?? null,
       })
     },
+    // 27.11.2026: бронь товару — на сайт (link/siteReserveFeed).
+    siteReserves: siteReserveFeed,
     canRun: () => isMainTill() && !databaseMaintenance,
     // Без інтернету помилка повторюється щопівхвилини — у діагностику пишемо лише зміну стану.
     onError: error => {
