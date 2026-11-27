@@ -5,11 +5,20 @@ import { formatMoney } from '@/lib/utils'
 import { availableStock, stockFirst } from './orderUx'
 import { normalizeAnalogs, queueAnalogLookup } from '@/features/pos/analogLookup'
 
-export function OrderProductResults({ products, onSelect, replacing = false }: {
-  products: Product[]; onSelect: (product: Product) => void; replacing?: boolean
+/** `ordered` — порядок уже визначено (бланк: артикул першим); `activeIndex` — рядок, вибраний стрілками (Enter додає його). */
+export function OrderProductResults({ products, onSelect, replacing = false, ordered = false, activeIndex = -1 }: {
+  products: Product[]; onSelect: (product: Product) => void; replacing?: boolean; ordered?: boolean; activeIndex?: number
 }) {
+  const list = ordered ? products : stockFirst(products)
+  useEffect(() => {
+    if (activeIndex > 0) document.querySelector('[data-order-search-active="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [activeIndex])
   return <div className="mt-3 max-h-96 overflow-y-auto rounded-xl border border-gray-200 divide-y divide-gray-100">
-    {stockFirst(products).map((product) => <OrderProductResult key={product.id} product={product} onSelect={onSelect} replacing={replacing} />)}
+    {list.map((product, index) => <div key={product.id} data-order-search-active={index === activeIndex ? 'true' : undefined}
+      className={index === activeIndex ? 'bg-yellow-50 ring-2 ring-inset ring-yellow-300' : undefined}>
+      <OrderProductResult product={product} onSelect={onSelect} replacing={replacing} />
+      {index === activeIndex && <p className="px-3 pb-1 text-[11px] text-gray-500">Enter — {replacing ? 'замінити' : 'додати'} · ↓↑ — вибір</p>}
+    </div>)}
     {products.length >= 50 && <p className="p-2 text-center text-xs text-gray-500">Перші 50 результатів — уточніть запит, якщо не знайшли потрібне.</p>}
   </div>
 }
