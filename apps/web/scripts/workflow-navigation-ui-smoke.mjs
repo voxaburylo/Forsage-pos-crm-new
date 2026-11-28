@@ -113,7 +113,7 @@ try {
   const waitlist=await setup('/waitlist');assert.equal(await waitlist.getByRole('link',{name:'Target customer',exact:true}).getAttribute('href'),'/customers/customer-a');assert.equal(await waitlist.getByRole('link',{name:'Synthetic product',exact:true}).getAttribute('href'),'/products/product-a');await waitlist.close()
   const cash=await setup('/cashflow');await cash.getByRole('link',{name:'«Каса»',exact:true}).click();await route(cash,'/pos');assert.equal(await cash.evaluate(()=>fixture.writes.length),0);await cash.close()
   const needs=await setup('/needs-action');await needs.getByRole('button',{name:/Борги клієнтів/}).waitFor()
-  for(const[label,count]of[['До видачі (незабрані)',4],['Чернетки / КП',2],['Ліди',1],['Борги клієнтів',2]]){
+  for(const[label,count]of[['До видачі (незабрані)',4],['Чернетки',3],['Борги клієнтів',2]]){
     const card=needs.getByRole('button').filter({hasText:label});assert.equal(await card.locator('span.text-2xl').innerText(),String(count))
   }
   await needs.getByRole('button',{name:/Борги клієнтів/}).click();await route(needs,'/customers?has_debt=true');assert.equal(await needs.evaluate(()=>fixture.writes.length),0);await needs.close()

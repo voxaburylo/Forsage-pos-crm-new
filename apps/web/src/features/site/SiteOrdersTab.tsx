@@ -50,6 +50,8 @@ async function createInProgram(order: SiteOrder, confirmedBy: string): Promise<s
     tillOrderToCreate(checked, null, operationId, cards as never)
     const customerId = checked.customer_phone ? (await customerApi.quickCreate(checked.customer_phone, checked.customer_name ?? '')).data.id : null
     const saved = await orderApi.create(tillOrderToCreate(checked, customerId, operationId, cards as never))
+    // 27.11.2026: оплачене — оформлене замовлення, не чернетка: каса бронює товар лише в оформленому.
+    if (['lead', 'quoted'].includes(String(saved.data.status))) await orderApi.updateStatus(saved.data.id, 'new')
     await api.post(`/api/v1/site-admin/orders/${encodeURIComponent(String(order.id))}/program-order`, { order_id: saved.data.id, order_number: String(saved.data.order_number ?? '') }, undefined, { silent: true }).catch(() => undefined)
     return 'Замовлення програми № ' + saved.data.order_number
   }

@@ -120,7 +120,7 @@ describe('readiness: exact thousandths across stock documents', () => {
     const orders = new LocalOrderRepository(db)
     const order = orders.saveOrder({ manager_id: cashier, items: [0.1, 0.2].map(qty => ({
       product_id: product, name: 'Олива на розлив', qty, buy_price: 1000, sell_price: 2000, item_status: 'pending',
-    })) })
+    })), initial_status: 'new' })
     orders.updateOrderItemStatus(order.id, order.items[0].id, 'canceled')
     expect(warehouse.listReserves()).toEqual([expect.objectContaining({ product_id: product, qty: 0.2, order_id: order.id })])
     expect(() => sell(0.2)).toThrow(/Недостатньо/)

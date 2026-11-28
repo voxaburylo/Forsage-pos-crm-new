@@ -1,26 +1,26 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ACTION_ROUTES, isDraftOrder, isLeadOrder, orderActionCounts, readActionPages } from './orderQueues'
+import { ACTION_ROUTES, isDraftOrder, orderActionCounts, readActionPages } from './orderQueues'
 
 describe('shared action queues', () => {
+  // 28.11.2026: «Ліди» об'єднано з «Чернетками» — будь-яке неоформлене замовлення є чернеткою, звідки б не прийшло.
   it.each([
-    ['lead', 'walk_in', [], false, true],
-    ['lead', 'phone', [], false, true],
-    ['lead', 'mobile_draft', [], true, false],
-    ['lead', 'walk_in', [{ is_draft_note: true }], true, false],
-    ['quoted', 'walk_in', [], true, false],
-    ['ready', 'mobile_draft', [{ is_draft_note: true }], false, false],
-  ] as const)('classifies %s/%s consistently with the order list', (status, source, items, draft, lead) => {
-    const order = { status, source, items: [...items] }
-    expect(isDraftOrder(order)).toBe(draft)
-    expect(isLeadOrder(order)).toBe(lead)
+    ['lead', 'walk_in', [], true],
+    ['lead', 'phone', [], true],
+    ['lead', 'mobile_draft', [], true],
+    ['lead', 'walk_in', [{ is_draft_note: true }], true],
+    ['quoted', 'walk_in', [], true],
+    ['new', 'site', [], false],
+    ['ready', 'mobile_draft', [{ is_draft_note: true }], false],
+  ] as const)('classifies %s/%s consistently with the order list', (status, source, items, draft) => {
+    expect(isDraftOrder({ status, source, items: [...items] })).toBe(draft)
   })
   it('counts all four ready statuses, excluding work/completed/cancelled history', () => {
     expect(orderActionCounts(['ready', 'arrived', 'called', 'no_answer', 'new', 'ordered', 'completed', 'canceled']
-      .map(status => ({ status })))).toEqual({ drafts: 0, leads: 0, ready: 4 })
+      .map(status => ({ status })))).toEqual({ drafts: 0, ready: 4 })
   })
   it('links exact filtered lists, including the supported debtor filter', () => {
     expect(ACTION_ROUTES).toEqual({ ready: '/orders?tab=ready&search=', drafts: '/orders?tab=drafts&search=',
-      leads: '/orders?tab=leads&search=', debts: '/customers?has_debt=true', waitlist: '/waitlist' })
+      debts: '/customers?has_debt=true', waitlist: '/waitlist' })
   })
 })
 

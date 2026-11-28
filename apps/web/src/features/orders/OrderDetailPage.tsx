@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
 import { Phone, MessageSquare, FilePen, ChevronDown, Pencil, Copy } from 'lucide-react'
 import { orderApi, type CustomerOrder, type CustomerOrderStatus, type ItemStatus } from './orderApi'
+import { OrderDocumentButtons } from './OrderDocumentButtons'
 import { formatOrderNo, startRepeatOrder } from './orderActions'
 import { printOrderReceipt } from './OrderReceiptPrint'
 import { printPickingList } from './PickingListPrint'
@@ -350,6 +351,9 @@ export default function OrderDetailPage() {
               📦<span className="hidden sm:inline">&nbsp;Зібрати</span>
             </Button>
           )}
+
+          {/* 28.11.2026: рахунок-фактура й видаткова накладна — на виду (OrderDocumentButtons.tsx). */}
+          <OrderDocumentButtons order={order} />
 
           {/* Випадаюче меню для другорядних дій */}
           <div className="relative">

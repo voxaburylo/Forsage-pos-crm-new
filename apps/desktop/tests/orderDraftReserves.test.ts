@@ -1,0 +1,83 @@
+import { randomUUID } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { LocalDatabase } from '../src/db/localDatabase'
+import { DEFAULT_TENANT_ID } from '../src/db/localTypes'
+import { LocalOrderRepository } from '../src/repositories/orderRepository'
+import { initialOrderStatus } from '../src/repositories/orders/orderInitialStatus'
+
+// 28.11.2026 (план замовлень, пакет 6; знахідка огляду 27.11): чернетка (lead/quoted) бронювала складський товар як
+// оформлене замовлення — забута чернетка блокувала продаж. Тепер бронює лише оформлене замовлення.
+describe('drafts reserve nothing; a registered order does', () => {
+  let root = '', db: LocalDatabase, orders: LocalOrderRepository, cashierId = '', shiftId = ''
+
+  beforeEach(() => {
+    root = mkdtempSync(path.join(tmpdir(), 'forsage-draft-reserves-'))
+    db = new LocalDatabase(root); orders = new LocalOrderRepository(db)
+    cashierId = randomUUID(); shiftId = randomUUID()
+    const now = new Date().toISOString()
+    db.prepare(`INSERT INTO shifts (id, tenant_id, cashier_id, status, opening_cash, opened_at, created_at, updated_at)
+      VALUES (?, ?, ?, 'open', 0, ?, ?, ?)`).run(shiftId, DEFAULT_TENANT_ID, cashierId, now, now, now)
+  })
+  afterEach(() => {
+    db.close()
+    if (root.startsWith(tmpdir()) && path.basename(root).startsWith('forsage-draft-reserves-')) rmSync(root, { recursive: true, force: true })
+  })
+
+  function product(qty: number) {
+    const id = randomUUID(), now = new Date().toISOString()
+    db.prepare(`INSERT INTO products (id, tenant_id, sku, name, purchase_price, retail_price, qty_on_hand, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 200, 500, ?, ?, ?)`).run(id, DEFAULT_TENANT_ID, `SKU-${id.slice(0, 8)}s`, 'Фільтр масляний s', qty, now, now)
+    return id
+  }
+  const reserved = (orderId: string) => Number((db.prepare('SELECT COALESCE(SUM(qty), 0) AS qty FROM stock_reserves WHERE order_id = ? AND released_at IS NULL').get(orderId) as { qty: number }).qty)
+  const line = (productId: string, qty = 1) => ({ product_id: productId, name: 'Фільтр масляний s', qty, sell_price: 500, source_type: 'warehouse' })
+
+  it('a saved draft reserves nothing, and two drafts may wait for the same last item', () => {
+    const productId = product(1)
+    const first = orders.saveOrder({ manager_id: cashierId, items: [line(productId)] })
+    const second = orders.saveOrder({ manager_id: cashierId, items: [line(productId)] })
+    expect(first.status).toBe('lead')
+    expect(reserved(first.id)).toBe(0)
+    expect(reserved(second.id)).toBe(0)
+  })
+
+  it('«Оформити замовлення» reserves; a registered order cannot silently become a draft again', () => {
+    const productId = product(3)
+    const order = orders.saveOrder({ manager_id: cashierId, items: [line(productId, 2)] })
+    orders.updateOrderStatus(order.id, 'new')
+    expect(reserved(order.id)).toBe(2)
+    expect(() => orders.updateOrderStatus(order.id, 'quoted')).toThrow()
+    expect(reserved(order.id)).toBe(2)
+  })
+
+  it('a prepayment registers the draft and reserves its stock', () => {
+    const productId = product(2)
+    const order = orders.saveOrder({ manager_id: cashierId, items: [line(productId)] })
+    orders.addPayment(order.id, { user_id: cashierId, shift_id: shiftId, amount: 200, method: 'cash' })
+    expect(orders.getOrder(order.id).status).not.toBe('lead')
+    expect(reserved(order.id)).toBe(1)
+  })
+
+  it('a new form registered at once is created registered, with its reserve', () => {
+    const productId = product(2)
+    const order = orders.saveOrder({ manager_id: cashierId, initial_status: 'new', items: [line(productId)] })
+    expect(order.status).toBe('new')
+    expect(reserved(order.id)).toBe(1)
+  })
+
+  it('the initial status list stays closed', () => {
+    expect(initialOrderStatus({})).toBe('lead')
+    expect(initialOrderStatus({ initial_status: 'new' })).toBe('new')
+    expect(initialOrderStatus({ initial_status: 'arrived' })).toBe('arrived')
+    for (const status of ['completed', 'canceled', 'ready', 'quoted']) expect(() => initialOrderStatus({ initial_status: status })).toThrow(/Некоректний/)
+  })
+
+  it('the same registered order twice is not mistaken for a repeated notebook page', () => {
+    const productId = product(5)
+    orders.saveOrder({ manager_id: cashierId, initial_status: 'new', items: [line(productId)] })
+    expect(() => orders.saveOrder({ manager_id: cashierId, initial_status: 'new', items: [line(productId)] })).not.toThrow()
+  })
+})

@@ -39,6 +39,8 @@ export async function claimTillCommands({ bridge, deviceId }: TillLinkContext): 
         const saved = await orderApi.create(tillOrderToCreate(order, customerId, command.operation_id, cards))
         // 27.11.2026: замовлення, яке на сайті вже скасували, зберігаємо й одразу скасовуємо — грошей у ньому ще немає.
         if (order.canceled) await orderApi.cancel(saved.data.id, false, SITE_CANCEL_REASON)
+        // 27.11.2026: замовлення з телефона чи оплачене на сайті — оформлене, а не чернетка: лише тоді каса бронює товар.
+        else if (['lead', 'quoted'].includes(String(saved.data.status))) await orderApi.updateStatus(saved.data.id, 'new')
         // 27.11.2026: оплачене на сайті, а товару не вистачає — замовлення є (і бронь), а власник отримає повідомлення.
         const { stockShortages } = await import('@/features/tillCommands/tillOrderModel')
         const shortages = order.paid && !order.canceled ? stockShortages(order, cards) : []

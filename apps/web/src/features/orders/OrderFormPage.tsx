@@ -35,6 +35,7 @@ import { readOrderFormDraft, writeOrderFormDraft, removeOrderFormDraft } from '.
 import { beginOrderSaveAttempt, checkOrderSaveAttempt, clearOrderSaveAttempt, readOrderSaveAttempt } from './orderSaveAttempt'
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { saveOrderForm } from './orderFormSave'
+import { OrderFormActions } from './OrderFormActions'
 import { OrderLanNotice } from './OrderLanNotice'
 import { useAuthStore } from '@/stores/authStore'
 import { orderVehicleFromDraft } from './orderVehicleDraft'
@@ -573,7 +574,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     const timer = window.setTimeout(() => {
       if (backupFinished.current) return
       const ok = writeOrderFormDraft(backupKey, snapshotRef.current)
-      setBackupState(ok ? 'Введені дані збережено на цьому пристрої' : 'Не вдалося зберегти форму на пристрої. Збережіть замовлення перед виходом.')
+      // 28.11.2026 (пакет 6): копія на пристрої — тихий запобіжник від падіння; на екрані лише коли вона не вдалась.
+      setBackupState(ok ? '' : 'Не вдалося зберегти форму на пристрої. Збережіть замовлення перед виходом.')
     }, 300)
     return () => window.clearTimeout(timer)
   }, [backupKey, formReady, snapshotJson])
@@ -2081,30 +2083,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
             </div>
 
-            {/* Документи — другорядні дії; основна дія — збереження. */}
-            <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm space-y-3 lg:sticky lg:bottom-4 z-10">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <details className="relative">
-                  <summary className="cursor-pointer rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium">Документи</summary>
-                  <div className="absolute bottom-full left-0 mb-2 min-w-56 rounded-xl border border-gray-200 bg-white p-2 shadow-lg flex flex-col gap-1">
-                    <Button variant="secondary" disabled={!hasValidItems} onClick={() => printDoc('form')}>Бланк замовлення</Button>
-                    <Button variant="secondary" disabled={!hasValidItems} onClick={() => printDoc('invoice')}>Рахунок-фактура</Button>
-                    <Button variant="secondary" disabled={!hasValidItems} onClick={() => printDoc('delivery')}>Видаткова накладна</Button>
-                    <Button variant="secondary" disabled={!hasValidItems} onClick={copyMessengerText}>Копіювати для клієнта</Button>
-                  </div>
-                </details>
-                <div className="flex gap-2 flex-wrap">
-                  {!isDesktop && <Button variant="secondary" onClick={() => setStep(3)}>До деталей</Button>}
-                  <Button variant={id && !['lead', 'quoted'].includes(loadedStatus) ? 'primary' : 'secondary'} disabled={!hasValidItems || saving} onClick={() => handleSave('save')}>
-                    {saving ? 'Збереження…' : id ? 'Зберегти зміни' : 'Зберегти чернетку'}
-                  </Button>
-                  {(!id || ['lead', 'quoted'].includes(loadedStatus)) && <Button disabled={!hasValidItems || saving} onClick={() => handleSave('order')}>
-                    Оформити замовлення
-                  </Button>}
-                </div>
-              </div>
-              <p className="text-xs text-gray-500">Збереження оновлює резерв складських позицій. Замовлення постачальнику менеджер робить окремо.</p>
-            </div>
+            {/* Документи й збереження — OrderFormActions.tsx (рахунок-фактура й видаткова накладна на виду). */}
+            <OrderFormActions hasValidItems={hasValidItems} saving={saving} isDesktop={isDesktop}
+              editing={Boolean(id)} draft={!id || ['lead', 'quoted'].includes(loadedStatus)}
+              onPrint={printDoc} onCopyForClient={() => { void copyMessengerText() }} onDetails={() => setStep(3)} onSave={action => { void handleSave(action) }} />
 
           </div>
         )}

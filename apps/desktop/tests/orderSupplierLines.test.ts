@@ -17,8 +17,8 @@ describe('supplier order lines on the till', () => {
     db.prepare('INSERT INTO customers(id,tenant_id,full_name,phone,created_at,updated_at) VALUES(?,?,?,?,?,?)').run('c-1', DEFAULT_TENANT_ID, 'Іван', '0501112233', now, now)
   })
   afterEach(() => { db.close(); rmSync(root, { recursive: true, force: true }) })
-  const order = (items: Array<Record<string, unknown>>) => orders.saveOrder({
-    customer_id: 'c-1', comment: 'тест',
+  const order = (items: Array<Record<string, unknown>>, initial_status: string | null = 'new') => orders.saveOrder({
+    customer_id: 'c-1', comment: 'тест', initial_status,
     items: items.map(item => ({ qty: 1, sell_price: 10000, source_type: 'supplier', item_status: 'pending', ...item })),
   })
 
@@ -41,5 +41,14 @@ describe('supplier order lines on the till', () => {
     expect(orders.listSupplierOrderLines()).toEqual([])
     expect(() => orders.bulkOrdered(['missing'])).toThrow(/не знайдені/)
     expect(() => orders.bulkOrdered([])).toThrow()
+  })
+
+  // 28.11.2026 (план замовлень, пакет 6): чернетку замовляти в постачальника рано — клієнт ще не оформив.
+  it('a draft is not listed until it is registered', () => {
+    const draft = order([{ name: 'Свічки s', supplier_id: 's-1' }], null)
+    expect(draft.status).toBe('lead')
+    expect(orders.listSupplierOrderLines()).toEqual([])
+    orders.updateOrderStatus(draft.id, 'new')
+    expect(orders.listSupplierOrderLines().map(row => row.name)).toEqual(['Свічки s'])
   })
 })

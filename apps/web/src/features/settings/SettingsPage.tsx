@@ -32,7 +32,8 @@ import { OwnerBotConnect } from './OwnerBotConnect'
 import { LanUpdateStatus } from './LanUpdateStatus'
 
 import { loadReceiptPrinterSettings, saveReceiptPrinterSettings } from '@/features/pos/receiptPrinterSettings'
-import { loadSellerRequisites, saveSellerRequisites, type SellerRequisites } from '@/features/orders/orderDocuments'
+import { loadSellerRequisites, type SellerRequisites } from '@/features/orders/orderDocuments'
+import { refreshSellerRequisites, saveSharedSellerRequisites } from '@/features/orders/sellerRequisitesShared'
 
 // ─── Emoji picker (compact) ─────────────────────────────────────
 const EMOJI_OPTIONS = ['📦','🛍','⚙️','🍕','☕','🔧','💡','🎁','🧴','🔑','🚗','🏷️','📱','💧','🧲','🪫']
@@ -66,19 +67,32 @@ export default function SettingsPage() {
   }, [])
 
   // Реквізити продавця для документів (рахунок-фактура / видаткова накладна).
-  // Зберігаються локально на цьому пристрої.
+  // 28.11.2026: на касі — у базі головного ПК (бачать усі ПК), у вебі — на цьому пристрої (sellerRequisitesShared.ts).
   const [seller, setSeller] = useState<SellerRequisites>(() => loadSellerRequisites())
   const [sellerSnapshot, setSellerSnapshot] = useState(() => JSON.stringify(seller))
   const [sellerSaving, setSellerSaving] = useState(false)
   function setSellerField<K extends keyof SellerRequisites>(key: K, value: string) {
     setSeller((prev) => ({ ...prev, [key]: value }))
   }
-  function handleSaveSeller() {
+  useEffect(() => {
+    let alive = true
+    const initial = JSON.stringify(loadSellerRequisites())
+    void refreshSellerRequisites().then(shared => {
+      if (!alive) return
+      // Не перетираємо те, що людина вже почала вводити.
+      setSeller(current => JSON.stringify(current) === initial ? shared : current)
+      setSellerSnapshot(previous => previous === initial ? JSON.stringify(shared) : previous)
+    })
+    return () => { alive = false }
+  }, [])
+  async function handleSaveSeller() {
     setSellerSaving(true)
     try {
-      saveSellerRequisites(seller)
+      const { shared } = await saveSharedSellerRequisites(seller)
       setSellerSnapshot(JSON.stringify(seller))
-      toast.success('Реквізити продавця збережено')
+      toast.success(shared ? 'Реквізити продавця збережено для всіх ПК каси' : 'Реквізити продавця збережено на цьому пристрої')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не вдалося зберегти реквізити')
     } finally {
       setSellerSaving(false)
     }
@@ -989,7 +1003,7 @@ export default function SettingsPage() {
             <h3 className="text-sm font-semibold text-gray-800">Реквізити продавця</h3>
           </div>
           <p className="text-xs text-gray-400 -mt-2">
-            Використовуються в рахунку-фактурі та видатковій накладній. Зберігаються локально на цьому пристрої окремо від налаштувань магазину — кнопкою «Зберегти реквізити» нижче.
+            Використовуються в рахунку-фактурі та видатковій накладній. У програмі каси зберігаються в базі головного ПК — їх бачать усі ПК каси (у вебі — лише на цьому пристрої). Кнопка «Зберегти реквізити» нижче.
           </p>
           <Input label="Назва (ФОП / ТОВ)" value={seller.name}
             onChange={(e) => setSellerField('name', e.target.value)}
