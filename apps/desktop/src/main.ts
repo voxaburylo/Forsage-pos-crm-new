@@ -91,7 +91,9 @@ import { OutboxPusher } from './link/outboxPush'
 import { LanOrderQueue } from './lan/orderQueue'
 import { buildLanDiagnosis, readFirewallState, requestFirewallRule } from './lan/diagnostics'
 import { assertLanIdentityConnection, canPairEmptyClient, cacheLanIdentity, hasLanIdentity, loginLanClient } from './lan/clientIdentity'
-import { createPortableReleaseSource, downloadPortableUpdate, launchPortableUpdateAfterQuit, readPortableUpdateOutcome, settleInterruptedPortableUpdate, type StagedUpdate } from './updates/portableUpdate'
+import { createPortableReleaseSource, readPortableUpdateOutcome } from './updates/portableUpdate'
+import { ManagerUpdateClient } from './updates/managerUpdateClient'
+import { portableNewerThanFolder } from './updates/managerAppFolder'
 import { LanOrderClient } from './lan/orderClient'
 import { isSpoolerGuardError, postflightPrinter, preflightPrinter } from './print/spoolerGuard'
 import { disposePrintWarmShell, prewarmPrintShell } from './print/printWarmShell'
@@ -130,9 +132,19 @@ if (process.platform === 'win32') app.disableHardwareAcceleration()
  */
 const backgroundMode = isBackgroundLaunch(process.argv)
 const ownerDataRoot = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Forsage') : app.getPath('userData')
-let startDecision: ReturnType<typeof decideStart> = { action: 'start' }
-try { mkdirSync(ownerDataRoot, { recursive: true }); startDecision = decideStart(ownerDataRoot, backgroundMode) }
-catch { /* без файла власника — звичайний запуск, як до 22.11.2026 */ }
+// 28.11.2026: ПК менеджера запущено з постійної теки, а файл програми тим часом оновили (мережа чи флешка) — один раз
+// відкриваємо оновлений portable-EXE і виходимо: він оновить теку, наступні запуски знову швидкі (managerAppFolder.ts).
+let portableRedirect: string | null = null
+try {
+  if (app.isPackaged && !backgroundMode && process.env.LOCALAPPDATA)
+    portableRedirect = portableNewerThanFolder({ execPath: process.execPath, localAppData: process.env.LOCALAPPDATA, env: process.env })
+  if (portableRedirect) spawn(portableRedirect, [], { detached: true, stdio: 'ignore' }).on('error', () => undefined).unref()
+} catch { portableRedirect = null }
+let startDecision: ReturnType<typeof decideStart> = portableRedirect ? { action: 'exit', reason: 'opened-updated-portable' } : { action: 'start' }
+if (!portableRedirect) {
+  try { mkdirSync(ownerDataRoot, { recursive: true }); startDecision = decideStart(ownerDataRoot, backgroundMode) }
+  catch { /* без файла власника — звичайний запуск, як до 22.11.2026 */ }
+}
 const gotSingleInstanceLock = startDecision.action === 'start' && app.requestSingleInstanceLock()
 if (!gotSingleInstanceLock) app.quit()
 else { try { writeOwner(ownerDataRoot, backgroundMode ? 'background' : 'window') } catch { /* не заважає запуску */ } }
@@ -220,23 +232,16 @@ let lanOrderQueue: LanOrderQueue | null = null
 let lanOrderClient: LanOrderClient | null = null
 let lanOrderTimer: ReturnType<typeof setInterval> | null = null
 let lanPairInProgress = false
-let lanUpdateTimer: ReturnType<typeof setInterval> | null = null
-let lanUpdateFlight: Promise<void> | null = null
-let lanUpdateAbort: AbortController | null = null
-let stagedLanUpdate: StagedUpdate | null = null
-/**
- * 25.11.2026 (власник: «на втором ПК программа не обновляется — подумай почему»): причина була лише в чорній скриньці
- * ПК менеджера. Тепер стан оновлення видно на екрані («Налаштування» → «ПК і копії»): коли перевіряв, що завантажив,
- * чому не завантажив, чому не встановив і чим закінчилась остання установка.
- */
-const lanUpdateStatus: { checkedAt: string | null; error: string | null; installError: string | null } = { checkedAt: null, error: null, installError: null }
-function lanUpdateReport() {
-  let outcome: unknown = null
-  try { outcome = process.env.LOCALAPPDATA ? readPortableUpdateOutcome(process.env.LOCALAPPDATA) : null }
-  catch (error) { outcome = { state: 'unknown', message: error instanceof Error ? error.message : String(error) } }
-  return { ...lanUpdateStatus, staged: stagedLanUpdate?.releaseId ?? null, outcome,
-    portable: Boolean(process.env.PORTABLE_EXECUTABLE_FILE), executable: process.env.PORTABLE_EXECUTABLE_FILE ?? null }
-}
+/** Оновлення ПК менеджера з головного ПК, «Оновити зараз» і швидкий запуск — див. updates/managerUpdateClient.ts. */
+const managerUpdates = new ManagerUpdateClient({
+  packaged: app.isPackaged, releaseId: desktopBuildInfo?.releaseId, env: process.env, execPath: process.execPath,
+  isClient: () => localNetwork?.getStatus().mode === 'client',
+  busy: () => databaseMaintenance,
+  session: () => { try { return requireDesktopSession() } catch { return null } },
+  network: () => localNetwork,
+  record: (event, details) => blackBox?.record(event, details),
+})
+const lanUpdateReport = () => managerUpdates.report()
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 300)
 type DesktopIpcListener = (event: IpcMainInvokeEvent, ...args: any[]) => unknown
 const desktopCommandHandlers = new Map<string, DesktopIpcListener>()
@@ -320,42 +325,7 @@ function completeDesktopLogin(user: { id: string; tenant_id: string; role: strin
   void checkLanUpdate()
 }
 
-/** Background binary transfer only. Normal quit owns installation; no remote file paths or DB copying. */
-function checkLanUpdate(): Promise<void> {
-  if (lanUpdateFlight) return lanUpdateFlight
-  if (databaseMaintenance || !app.isPackaged || !process.env.PORTABLE_EXECUTABLE_FILE
-    || !process.env.LOCALAPPDATA || !desktopBuildInfo?.releaseId || localNetwork?.getStatus().mode !== 'client') return Promise.resolve()
-  let session: LanSession
-  try { session = requireDesktopSession() } catch { return Promise.resolve() }
-  const network = localNetwork
-  lanUpdateAbort = new AbortController()
-  const signal = lanUpdateAbort.signal
-  const localAppData = process.env.LOCALAPPDATA
-  // 25.11.2026: перервана установка (вимкнули ПК) більше не блокує оновлення назавжди — див. settleInterruptedPortableUpdate.
-  lanUpdateFlight = settleInterruptedPortableUpdate(localAppData)
-    .then(state => { if (state) blackBox?.record('lan-update-settled', { state }) })
-    .catch(error => { blackBox?.record('lan-update-settle-failed', { error }) })
-    .then(() => downloadPortableUpdate({
-    localAppData,
-    currentReleaseId: desktopBuildInfo.releaseId,
-    signal,
-    transport: {
-      describe: () => network.requestUpdateMetadata(session, signal),
-      chunk: input => network.requestUpdateChunk(input, session, signal),
-    },
-  })).then(result => {
-    lanUpdateStatus.checkedAt = new Date().toISOString(); lanUpdateStatus.error = null
-    if (result.state === 'ready') {
-      stagedLanUpdate = result.update
-      blackBox?.record('lan-update-ready', { release: result.update.releaseId })
-    }
-  }).catch(error => {
-    // Offline is expected. No repeated global banner, no attempt to use the cloud.
-    lanUpdateStatus.checkedAt = new Date().toISOString(); lanUpdateStatus.error = errorText(error)
-    blackBox?.record('lan-update-deferred', { error })
-  }).finally(() => { lanUpdateFlight = null; lanUpdateAbort = null })
-  return lanUpdateFlight
-}
+function checkLanUpdate(): Promise<void> { return managerUpdates.check() }
 
 function diagnosticValue(value: unknown, depth = 0): string {
   if (value instanceof Error) {
@@ -1579,16 +1549,23 @@ app.whenReady().then(async () => {
       .finally(() => activeDesktopCommands.delete(work))
   }, 15_000)
   lanOrderTimer.unref()
-  lanUpdateTimer = setInterval(() => { void checkLanUpdate() }, 5 * 60_000)
-  lanUpdateTimer.unref()
+  managerUpdates.start()
+  // 28.11.2026: швидкий запуск ПК менеджера — через 20 с після старту (копія ~250 МБ у фоні, не заважає роботі).
+  setTimeout(() => { void managerUpdates.syncFolder() }, 20_000).unref()
+  // 28.11.2026: «Оновити зараз» — звичайне закриття (з усіма перевірками), помічник ставить версію й відкриває програму знову.
+  handleDesktopIpc('desktop:lan:update-now', () => {
+    managerUpdates.requestRelaunch()
+    setImmediate(() => app.quit())
+    return { closing: true }
+  })
 
   // 21.11.2026: ПК менеджера бачить, що нову версію з головного ПК уже завантажено (встановиться при закритті).
   handleDesktopIpc('desktop:get-runtime-info', () => ({ ...requireLocalDatabase().info(), build: desktopBuildInfo,
-    stagedUpdateReleaseId: stagedLanUpdate?.releaseId ?? null,
+    stagedUpdateReleaseId: managerUpdates.stagedReleaseId(),
     lanUpdate: localNetwork?.getStatus().mode === 'client' ? lanUpdateReport() : null }))
 
   // 23.11.2026: номер збірки видно й на екрані входу (власник звіряє версії двох ПК, не входячи). Лише збірка й режим ПК.
-  handleDesktopIpc('desktop:get-runtime-info-build', () => ({ build: desktopBuildInfo, stagedUpdateReleaseId: stagedLanUpdate?.releaseId ?? null,
+  handleDesktopIpc('desktop:get-runtime-info-build', () => ({ build: desktopBuildInfo, stagedUpdateReleaseId: managerUpdates.stagedReleaseId(),
     lan: { mode: localNetwork?.getStatus().mode ?? 'standalone' },
     // 25.11.2026: стан автооновлення ПК менеджера — без шляху до файлу (екран входу бачать усі).
     lanUpdate: localNetwork?.getStatus().mode === 'client' ? { ...lanUpdateReport(), executable: null } : null }))
@@ -2788,9 +2765,7 @@ app.on('before-quit', (event) => {
   disposePrintWarmShell()
   if (lanOrderTimer) clearInterval(lanOrderTimer)
   lanOrderTimer = null
-  if (lanUpdateTimer) clearInterval(lanUpdateTimer)
-  lanUpdateTimer = null
-  lanUpdateAbort?.abort()
+  managerUpdates.stop()
   stopBackupScheduler?.()
   stopBackupScheduler = null
   void (async () => {
@@ -2798,7 +2773,7 @@ app.on('before-quit', (event) => {
       await localNetwork?.stop()
       // Не закриваємо SQLite під оплатою/фіскальною відповіддю, що ще триває.
       await Promise.allSettled([...activeDesktopCommands])
-      await lanUpdateFlight
+      await managerUpdates.settle()
       await lanOrderQueue?.settle()
       cashalot?.stopWorker()
       tillDeviceLink?.stop(); outboxPusher?.stop()
@@ -2807,13 +2782,9 @@ app.on('before-quit', (event) => {
       await localDatabase?.waitForBackup().catch((error) => writeDesktopDiagnostic('backup-on-quit-failed', error))
       await localDatabase?.waitForBackgroundWrite().catch((error) => writeDesktopDiagnostic('copy-on-quit-failed', error))
       localDatabase?.close()
-      if (stagedLanUpdate && localNetwork?.getStatus().mode === 'client'
-        && process.env.LOCALAPPDATA && process.env.PORTABLE_EXECUTABLE_FILE) {
-        try {
-          await launchPortableUpdateAfterQuit({ packaged: app.isPackaged, portableExecutable: process.env.PORTABLE_EXECUTABLE_FILE,
-            localAppData: process.env.LOCALAPPDATA, update: stagedLanUpdate, parentPid: process.pid, quitConfirmed: true })
-        } catch (error) { lanUpdateStatus.installError = errorText(error); writeDesktopDiagnostic('lan-update-install-deferred', error) }
-      }
+      const installed = await managerUpdates.installOnQuit(process.pid)
+      // «Оновити зараз», а помічник не запустився: відкриваємо програму знову самі (магазин не лишається без неї).
+      if (installed.reopen) app.relaunch({ execPath: installed.reopen, args: [] })
     } catch (error) { writeDesktopDiagnostic('database-close-failed', error) }
     finally {
       // Базу відпущено. Закрилось вікно головного ПК — знову запускаємо фон (якщо власник його налаштував),

@@ -107,6 +107,9 @@ export interface LanUpdateReport {
   checkedAt: string | null; error: string | null; installError: string | null; staged: string | null
   outcome: { state?: string; releaseId?: string; message?: string; finishedAt?: string } | null
   portable: boolean; executable: string | null
+  /** 28.11.2026: швидкий запуск — копія програми в постійній теці (стан останньої спроби) і чи запущено саме з неї. */
+  folder?: { state: 'pending' | 'current' | 'installed' | 'failed'; error?: string; shortcuts?: number } | null
+  fastStart?: boolean
 }
 
 export interface NegativeStockRow {
@@ -580,6 +583,8 @@ export interface ForsageDesktopBridge {
     /** 27.11.2026: телефони через Wi-Fi — код і адреса для QR-коду (лише головний ПК, власник/адміністратор). */
     phoneAccess?: () => Promise<DesktopPhoneAccess>
     setPhoneAccess?: (action: 'enable' | 'rotate' | 'disable') => Promise<DesktopPhoneAccess>
+    /** 28.11.2026: ПК менеджера — закрити, поставити завантажену версію й відкрити знову. У старій програмі немає. */
+    updateNow?: () => Promise<{ closing: boolean }>
   }
   problems?: {
     list: (options?: { includeResolved?: boolean; limit?: number }) => Promise<DesktopProblem[]>
