@@ -39,6 +39,13 @@ async function main() {
   const appSource = path.join(root, 'fixture'), runtime = path.join(root, 'runtime')
   fs.mkdirSync(appSource)
   fs.writeFileSync(path.join(appSource, 'package.json'), JSON.stringify({ name: 'forsage-portable-probe', version: pkg.version, main: 'main.cjs' }))
+  // 29.11.2026: справжня конфігурація portable має заставку (portable.splashImage, пакет 129) — шлях відносно проєкту,
+  // тож кладемо ту саму картинку в пробний проєкт; без неї makensis зупиняється («no files found»).
+  const splash = pkg.build.portable && pkg.build.portable.splashImage
+  if (splash) {
+    fs.mkdirSync(path.dirname(path.join(appSource, splash)), { recursive: true })
+    fs.copyFileSync(path.join(project, splash), path.join(appSource, splash))
+  }
   fs.writeFileSync(path.join(appSource, 'main.cjs'), `
 const {app,BrowserWindow}=require('electron'),fs=require('node:fs'),path=require('node:path');
 const root=${JSON.stringify(root)},dist=${JSON.stringify(path.join(project, 'dist'))};
