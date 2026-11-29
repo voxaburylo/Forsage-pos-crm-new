@@ -67,7 +67,10 @@ export function Layout({ children, title, actions, onBack, contentClassName = ''
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <header className="app-header shrink-0 bg-white border-b border-gray-100 pb-3 flex items-center gap-2" data-app-header>
+        {/* 29.11.2026 (власник: «кнопки мають бути на своїх місцях»): на телефоні кнопки шапки не вміщались в один рядок
+            із назвою — назва стискалась до нуля, а крайні кнопки (часто головна, «+ Товар») обрізались за краєм екрана.
+            Тепер назва тримає щонайменше 8rem, а кнопки, що не вмістились, переносяться під неї рядками, усі видимі. */}
+        <header className="app-header shrink-0 bg-white border-b border-gray-100 pb-3 flex flex-wrap items-center gap-x-2 gap-y-2" data-app-header>
           {/* Hamburger — mobile only */}
           <button
             className="md:hidden shrink-0 p-1.5 -ml-1 rounded-lg text-gray-500 hover:bg-gray-100 active:bg-gray-200 transition-colors"
@@ -77,11 +80,11 @@ export function Layout({ children, title, actions, onBack, contentClassName = ''
             <Menu size={22} />
           </button>
 
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div className="flex items-center gap-1 md:gap-2 min-w-[8rem] flex-1" data-app-title>
             {onBack && (
               <button
                 onClick={onBack}
-                className="text-gray-400 hover:text-gray-600 transition-colors shrink-0 text-xl leading-none"
+                className="-ml-2 inline-flex h-10 w-10 md:h-8 md:w-8 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors shrink-0 text-xl leading-none"
                 aria-label="Повернутися назад"
                 title="Повернутися назад"
               >
@@ -89,13 +92,13 @@ export function Layout({ children, title, actions, onBack, contentClassName = ''
               </button>
             )}
             {title && (
-              <h1 className="font-bold text-gray-900 text-base md:text-lg truncate">{title}</h1>
+              <h1 className="font-bold text-gray-900 text-base md:text-lg truncate" title={title}>{title}</h1>
             )}
           </div>
 
           <DataFreshness />
           {actions && (
-            <div className="flex items-center gap-1.5 shrink-0 overflow-visible relative">{actions}</div>
+            <div className="flex flex-wrap items-center justify-end gap-1.5 max-w-full ml-auto overflow-visible relative" data-app-actions>{actions}</div>
           )}
         </header>
 
