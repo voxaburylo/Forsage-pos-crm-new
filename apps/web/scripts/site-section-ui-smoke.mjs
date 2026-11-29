@@ -112,7 +112,12 @@ try {
       // 26.11.2026, слово власника: «чотири колонки на всю ширину — некрасиво, багато порожнього місця»: розділи — за шириною слів.
       const bar = await page.locator('[data-site-sections]').boundingBox()
       if (size.width >= 1024) assert.ok(bar && bar.width < 520, `${label}: розділи розтягнуті на ${Math.round(bar?.width ?? 0)}px`)
-      assert.ok(bar && bar.height < 48, `${label}: розділи у кілька рядків (${Math.round(bar?.height ?? 0)}px)`)
+      // 29.11.2026 (аудит, знімки з телефона): на вузькому екрані розділи переносяться в другий рядок — краще, ніж
+      // ховатись за краєм; на ПК — один рядок. Усі розділи завжди видно повністю.
+      if (size.width >= 1024) assert.ok(bar && bar.height < 48, `${label}: розділи у кілька рядків (${Math.round(bar?.height ?? 0)}px)`)
+      else assert.ok(bar && bar.height < 100, `${label}: розділи займають ${Math.round(bar?.height ?? 0)}px`)
+      const view = page.viewportSize()?.width ?? 0
+      assert.ok(await page.locator('[data-site-section], [data-site-tab]').evaluateAll((nodes, width) => nodes.every(node => node.getBoundingClientRect().right <= width + 1), view), `${label}: розділ чи вкладка за краєм екрана`)
 
       // «Товари → категорії → товари в категорії; або “усі товари” — усе підряд».
       await page.locator('[data-site-section="goods"]').click()
