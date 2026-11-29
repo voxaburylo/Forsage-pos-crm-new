@@ -36,6 +36,7 @@ import { LoadingCards } from './OrderLoadingCards'
 import { orderItemPreview, readOrderList } from './orderConvenience'
 import { OrderReadError } from './OrderReadError'
 import { readOrderHistoryPage } from './orderHistoryPage'
+import { customerName } from './customerLabel'
 
 // ───────────────────────── Constants ─────────────────────────
 
@@ -911,7 +912,7 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
                   </div>
                 </div>
                 <div>
-                  <p className="font-semibold text-gray-900 text-sm">{o.customer?.full_name ?? '—'}</p>
+                  <p className="font-semibold text-gray-900 text-sm">{o.customer ? customerName(o.customer) : '—'}</p>
                   {o.customer?.phone && (
                     <button
                       type="button"
@@ -1044,7 +1045,7 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
                       {/* Клієнт */}
                       <td className="px-5 py-4">
                         <div className="font-bold text-gray-900">
-                          {o.customer?.full_name ?? '—'}
+                          {o.customer ? customerName(o.customer) : '—'}
                         </div>
                         {o.customer?.phone && (
                           <button

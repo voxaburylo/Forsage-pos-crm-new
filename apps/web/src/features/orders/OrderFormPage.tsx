@@ -22,6 +22,7 @@ import { Button, Input, Card } from '@/components/ui'
 import { buildMessengerText, printInvoice, printDeliveryNote, loadSellerRequisites, hasSellerRequisites, loadOrderThumbnails, printOrderForm } from './orderDocuments'
 import { toast } from '@/components/ui/Toast'
 import { OrderProductResults } from './OrderProductResults'
+import { OrderLinePriceWarning } from './OrderLinePriceWarning'
 import { OrderPartSuggestions, type OrderPartSuggestion } from './OrderPartSuggestions'
 import { SupplierOfferSuggestions, expectedDate, type SupplierOfferPick } from './SupplierOfferSuggestions'
 import { SupplierCrossHints } from './SupplierCrossHints'
@@ -1919,6 +1920,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                             <span className="text-xs text-gray-500 lg:sr-only">Сума: </span>
                             <span className="font-semibold">{formatMoney(Math.round(orderNumber(row.sell_price) * 100) * (orderNumber(row.qty) || 0))}</span>
                           </p>
+                          <OrderLinePriceWarning name={row.name} itemType={row.item_type} buy={row.buy_price} sell={row.sell_price} />
                           {backorder && <>
                             <div className="lg:order-[10] lg:col-start-2 lg:col-span-3">
                               <span className="mb-1 block text-xs text-gray-600">Постачальник</span>

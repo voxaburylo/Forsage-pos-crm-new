@@ -43,6 +43,19 @@ describe('local dashboard summary', () => {
     }
   })
 
+  // 29.11.2026 (план замовлень, п. 18): «Закінчуються: 10 447 тов.» рахувало всі нулі каталогу. Тепер — лише ходовий
+  // товар: продавався за 90 днів і лишилось ≤ 1 шт (або не більше мінімального залишку).
+  it('«running out» counts only goods sold in 90 days that are down to one piece or the minimum', () => {
+    const make = (sku: string, qty: number, reorder = 0) => catalog.upsertProduct({ id: randomUUID(), sku, name: 'Item ' + sku, qty_on_hand: qty, reorder_point: reorder, purchase_price: 50, retail_price: 60 })
+    const sold = (product: { id: string }) => pos.checkout({ cashier_id: cashierId, shift_id: shiftId, items: [{ product_id: product.id, qty: 1, unit_price: 60 }], payments: [{ method: 'cash', amount: 60 }] })
+    make('NEVER-SOLD', 0)
+    sold(make('PLENTY', 6))
+    sold(make('LAST-ONE', 2))
+    sold(make('AT-MIN', 4, 3))
+    const day = { date_from: new Date(Date.now() - 60_000).toISOString(), date_to: new Date(Date.now() + 60_000).toISOString() }
+    expect(pos.dashboardSummary(day).low_stock).toBe(2)
+  })
+
   it('aggregates the full local data set without decorating every sale or order', () => {
     const product = catalog.upsertProduct({
       id: randomUUID(),

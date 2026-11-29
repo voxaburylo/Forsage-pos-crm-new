@@ -9,6 +9,7 @@ import { isDraftOrder } from './orderQueues'
 import { orderEditPath } from './orderUx'
 import { LoadingCards } from './OrderLoadingCards'
 import { draftAge, draftConvertPath, draftSourceLabel } from './draftAge'
+import { customerName } from './customerLabel'
 
 /**
  * Чернетки замовлень (винесено з OrdersPage.tsx 28.11.2026, пакет 6 плану замовлень).
@@ -110,7 +111,7 @@ export function DraftsGrid({ orders, loading, onLoad, offset, onPrevPage, onNext
 
                     <div>
                       <h4 className="font-bold text-gray-900 leading-tight">
-                        {d.customer?.full_name ?? 'Без клієнта'}
+                        {d.customer ? customerName(d.customer) : 'Без клієнта'}
                       </h4>
                       {d.customer?.phone && (
                         <p className="text-xs text-gray-400 mt-0.5">{d.customer.phone}</p>
