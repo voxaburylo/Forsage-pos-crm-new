@@ -56,7 +56,8 @@ const modules = {
 }
 const server = await createServer({
   cacheDir:createSmokeCache(),configFile:false,root:path.join(root,'apps/web'),logLevel:'error',
-  optimizeDeps:{entries:[]},esbuild:{jsx:'automatic'},
+  // 29.11.2026: залежності — наперед, інакше на CI сторінка перезавантажується посеред першої перевірки (таймаут).
+  optimizeDeps:{entries:[],include:['react','react-dom','react-dom/client','react-router-dom','zustand','lucide-react']},esbuild:{jsx:'automatic'},
   resolve:{alias:{'@':path.join(root,'apps/web/src')}},
   server:{host:'127.0.0.1',port:0},plugins:[{
     name:'sidebar-logout-fixture',enforce:'pre',
