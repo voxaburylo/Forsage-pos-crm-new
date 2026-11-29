@@ -47,10 +47,12 @@ const modules = {
       if(fixture.authMode==='defer')await new Promise((resolve,reject)=>{fixture.resolveAuth=resolve;fixture.rejectAuth=reject});
       fixture.revocations++;fixture.events.push('revoke');useAuthStore.getState().setSession(null);
     }`,
-  '@/lib/api': `export const api={get(){fixture.apiCalls++;throw Error('Unexpected application API access')}};`,
+  // 29.11.2026: меню саме читає лічильники (збірка, сайт, права; у вебі — через головний ПК, тут «недоступний») — читання
+  // дозволене й порожнє; запис — заборонений.
+  '@/lib/api': `const no=()=>{fixture.apiCalls++;throw Error('Unexpected application API write')};export const api={get:async()=>({data:[]}),post:async(url)=>String(url).includes('/site-admin/gateway')?{data:{count:0}}:String(url).includes('/till-rpc')?Promise.reject(Error('Головний ПК недоступний')):no(),put:no,patch:no,delete:no};export const isWebReadOnlyRequest=()=>false;`,
   '@/lib/desktopBridge': `export const isDesktopRuntime=()=>fixture.mode==='hash';export const desktopBridge=()=>null;`,
   '@/features/inventory/pickingApi': `export const PICKING_STATUSES=[];`,
-  '@/components/ui/Toast': `export const toast={error:message=>{fixture.toasts.push(message)}};`,
+  '@/components/ui/Toast': `export const toast={error:message=>{fixture.toasts.push(message)},success(){},warning(){},info(){}};export function ToastContainer(){return null}`,
 }
 const server = await createServer({
   cacheDir:createSmokeCache(),configFile:false,root:path.join(root,'apps/web'),logLevel:'error',

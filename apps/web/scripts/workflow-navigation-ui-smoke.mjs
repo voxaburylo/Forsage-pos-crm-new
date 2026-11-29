@@ -104,10 +104,10 @@ try {
   assert.equal(await orders.getByPlaceholder('Пошук: № замовлення, клієнт, телефон, авто…').inputValue(),'')
   assert.equal(await orders.evaluate(()=>fixture.writes.length),0);await orders.close()
 
-  const sales=await setup('/sales');await sales.getByPlaceholder("Пошук за чеком, телефоном або ім'ям клієнта...").fill('S-77')
-  await waitRead(sales,'sales','search','S-77');await sales.getByRole('button',{name:'→',exact:true}).click();await waitRead(sales,'sales','page',2)
+  const sales=await setup('/sales');await sales.getByPlaceholder('Чек, клієнт, VIN або товар…').fill('S-77')
+  await waitRead(sales,'sales','search','S-77');await sales.getByRole('button',{name:'Наступна сторінка',exact:true}).click();await waitRead(sales,'sales','page',2)
   await sales.getByRole('button',{name:'#S-77',exact:true}).click();await sales.getByRole('button',{name:'Оформити повернення',exact:true}).click();await route(sales,'/returns?sale=S-77');await back(sales)
-  await sales.getByRole('button',{name:'#S-77',exact:true}).waitFor();assert.equal(await sales.getByPlaceholder("Пошук за чеком, телефоном або ім'ям клієнта...").inputValue(),'S-77')
+  await sales.getByRole('button',{name:'#S-77',exact:true}).waitFor();assert.equal(await sales.getByPlaceholder('Чек, клієнт, VIN або товар…').inputValue(),'S-77')
   assert.equal(await sales.evaluate(()=>fixture.reads.filter(r=>r.kind==='sales').at(-1).page),2);await sales.close()
 
   const waitlist=await setup('/waitlist');assert.equal(await waitlist.getByRole('link',{name:'Target customer',exact:true}).getAttribute('href'),'/customers/customer-a');assert.equal(await waitlist.getByRole('link',{name:'Synthetic product',exact:true}).getAttribute('href'),'/products/product-a');await waitlist.close()
