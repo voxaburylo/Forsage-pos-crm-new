@@ -22,7 +22,9 @@ describe('desktop authorization boundary', () => {
       'desktop:link:status', 'desktop:link:wake',
       // 23.11.2026: номер збірки на екрані входу — лише збірка й режим ПК (buildInfoChannel.test.ts).
       'desktop:get-runtime-info-build',
-      'desktop:lan:first-run-status', 'desktop:lan:discover', 'desktop:lan:pair'])
+      'desktop:lan:first-run-status', 'desktop:lan:discover', 'desktop:lan:pair',
+      // 28.11.2026: «Оновити зараз» на ПК менеджера — лише звичайне закриття й уже перевірена (SHA-256) версія з головного ПК.
+      'desktop:lan:update-now'])
     for (const channel of ['desktop:lan:get-status', 'desktop:lan:update', 'desktop:lan:test', 'desktop:staff:list-users', 'desktop:backup:restore', 'desktop:link:register']) {
       expect(PUBLIC_DESKTOP_CHANNELS.has(channel)).toBe(false)
       expect(isDesktopChannelAllowed(channel, 'manager')).toBe(false)

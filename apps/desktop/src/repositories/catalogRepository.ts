@@ -7,6 +7,7 @@ import { catalogStockFilterClause, type CatalogStockFilter } from './catalogStoc
 import { DEFAULT_TENANT_ID, type LocalProduct, type LocalProductUpsert } from '../db/localTypes'
 import { readProductCatalogSnapshot } from './productCatalogSnapshot'
 import { codeSearchClauses } from './catalogCodeSearch'
+import { catalogSearchRank } from './catalogSearchRank'
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -1132,12 +1133,9 @@ export class LocalCatalogRepository {
     // Наявність визначаємо ДО LIMIT/OFFSET, за тим самим доступним
     // залишком, який показуємо касиру. Інакше кожна сторінка має власну
     // групу «нема», після якої знову з'являються наявні товари.
-    const orderParts: string[] = [`CASE WHEN (${availableQty}) > 0 OR p.is_service = 1 THEN 0 ELSE 1 END`]
-    const dataParams = [...params]
-    if (raw) {
-      orderParts.push('CASE WHEN p.sku IN (?, ?) OR p.barcode IN (?, ?) THEN 0 ELSE 1 END')
-      dataParams.push(raw, compact, raw, compact)
-    }
+    const rank = catalogSearchRank(raw, compact, availableQty)
+    const orderParts: string[] = [...rank.parts]
+    const dataParams = [...params, ...rank.params]
     if (sortField) {
       orderParts.push(`${sortColumns[sortField]} ${sortDir}`)
     } else {
@@ -1184,7 +1182,7 @@ export class LocalCatalogRepository {
       LEFT JOIN brands br ON br.id = p.brand_id AND br.tenant_id = p.tenant_id AND br.deleted_at IS NULL
       LEFT JOIN categories c ON c.id = p.category_id AND c.tenant_id = p.tenant_id AND c.deleted_at IS NULL
       ORDER BY ${orderParts.join(', ')}
-    `).all(tenantId, ...dataParams, limit, offset, ...(raw ? [raw, compact, raw, compact] : [])) as unknown as LocalProduct[]
+    `).all(tenantId, ...dataParams, limit, offset, ...rank.params) as unknown as LocalProduct[]
 
     const total = data.length < limit && (data.length > 0 || offset === 0) ? offset + data.length : Number(countTotal()?.total ?? data.length)
     return { data, total }

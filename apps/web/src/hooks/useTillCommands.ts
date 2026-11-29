@@ -3,6 +3,7 @@ import { SITE_CANCEL_REASON } from '@/features/tillCommands/tillSiteCancel'
 import { deliverTillAnswer, type TillLinkContext } from './useTillRpc'
 import { planTillProductUpdate, type TillProductUpdate } from '@/features/tillCommands/tillCommandModel'
 import type { TillOrderCard } from '@/features/tillCommands/tillOrderModel'
+import { siteReservedTotals } from '@/features/tillCommands/siteReservedTotals'
 
 interface ClaimedCommand { id: string; operation_id: string; command: string; payload: unknown; requested_by?: string }
 
@@ -38,15 +39,22 @@ export async function claimTillCommands({ bridge, deviceId }: TillLinkContext): 
         const saved = await orderApi.create(tillOrderToCreate(order, customerId, command.operation_id, cards))
         // 27.11.2026: замовлення, яке на сайті вже скасували, зберігаємо й одразу скасовуємо — грошей у ньому ще немає.
         if (order.canceled) await orderApi.cancel(saved.data.id, false, SITE_CANCEL_REASON)
-        // 27.11.2026: оплачене на сайті, а товару не вистачає — замовлення є (і бронь), а власник отримає повідомлення.
+        // 29.11.2026: замовлення з телефона чи оплачене на сайті створюється одразу оформленим (tillOrderToCreate ставить
+        // initial_status 'new') — одним записом разом із бронню; окремого кроку «оформити» більше немає.
+        // 27.11.2026: оплачене на сайті, а товару не вистачає — замовлення є (позиції з нестачею — «під замовлення»,
+        // решта заброньована), а власник отримає повідомлення.
         const { stockShortages } = await import('@/features/tillCommands/tillOrderModel')
         const shortages = order.paid && !order.canceled ? stockShortages(order, cards) : []
         if (shortages.length) {
           const { toast } = await import('@/components/ui/Toast')
           toast.warning(`Оплачене замовлення із сайту № ${saved.data.order_number}: товару не вистачає — ${shortages.join('; ')}`)
         }
+        // 27.11.2026: бронь товарів цього замовлення (разом з іншими замовленнями) — сервер передасть її на сайт перед
+        // позначкою «перенесено» (порядок сайту: замовлення → products.reserved.set → orders.mark_synced).
+        const reserved = order.source === 'site' ? await siteReservedTotals(order.items.map(item => item.product_id), id => bridge!.catalog.findById!(id)) : []
         return { status: 'done', result: { order_id: saved.data.id, order_number: saved.data.order_number, total_amount: saved.data.total_amount, ...(order.canceled ? { canceled: true } : {}),
-          ...(shortages.length ? { conflict: true, conflict_note: shortages.join('; ').slice(0, 500) } : {}) } }
+          ...(shortages.length ? { conflict: true, conflict_note: shortages.join('; ').slice(0, 500) } : {}),
+          ...(reserved.length ? { reserved } : {}) } }
       }
       // 27.11.2026: покупець скасував замовлення на сайті вже після того, як каса його створила.
       if (command.command === 'order.site_cancel') {

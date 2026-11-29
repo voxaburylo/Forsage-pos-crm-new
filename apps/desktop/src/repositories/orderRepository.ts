@@ -3,7 +3,9 @@ import { assertOrderItemAmounts, assertOrderTotal } from './orderValidation'
 import type { LocalDatabase } from '../db/localDatabase'
 import { DEFAULT_TENANT_ID } from '../db/localTypes'
 import { LocalPosRepository } from './posRepository'
-import { LocalWarehouseRepository } from './warehouseRepository'
+import { syncOrderReserves } from './orders/orderReserves'
+import { listSupplierOrderLines, type SupplierOrderLine } from './orders/supplierOrderLines'
+import { hasInitialStatus, initialOrderStatus, isNotebookInitialStatus, REGISTERED_INITIAL_STATUS } from './orders/orderInitialStatus'
 import { LocalStaffRepository } from './staffRepository'
 import { addStockQuantity, stockQuantity, subtractStockQuantity } from './stockQuantity'
 import { reserveHolders, reservedStockProblem } from './pos/reservedStock'
@@ -52,12 +54,6 @@ const itemPhotoKey = (tenantId: string, itemId: string) => `order-item-photo:${t
 const ITEM_PHOTO_PATTERN = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/
 const ITEM_PHOTO_MAX_CHARS = 80_000
 const photoSkuKey = (value: unknown) => String(value ?? '').normalize('NFKC').toUpperCase().replace(/[^\p{L}\p{N}]/gu, '')
-const NOTEBOOK_INITIAL_STATUSES = new Set(['ordered', 'arrived', 'called', 'archived'])
-function initialOrderStatus(input: any): string {
-  if (input?.initial_status === undefined || input.initial_status === null) return 'lead'
-  if (!NOTEBOOK_INITIAL_STATUSES.has(String(input.initial_status))) throw new Error('Некоректний початковий стан замовлення')
-  return String(input.initial_status)
-}
 
 function canChangeOrderStatus(from: string, to: string): boolean {
   return from === to || (ORDER_STATUS_TRANSITIONS[from] ?? []).includes(to)
@@ -66,11 +62,7 @@ function canChangeOrderStatus(from: string, to: string): boolean {
 export interface OrderPartSuggestion { name: string; sku: string; buy_price: number; sell_price: number; supplier_id: string | null; supplier_name: string | null; last_used_at: string; photo?: string | null }
 export interface InvoiceArrivalOrder { order_id: string; order_number: number; customer_name: string | null; customer_phone: string | null; items: Array<{ name: string; qty: number }>; complete: boolean }
 export interface InvoiceArrivalShortage { order_number: number; name: string; needed: number; available: number }
-/** 23.11.2026 (план C3): позиція замовлення, яку ще треба замовити в постачальника. */
-export interface SupplierOrderLine {
-  item_id: string; order_id: string; order_number: number; name: string; sku: string | null; qty: number
-  supplier_id: string | null; supplier_name: string | null; customer_name: string | null; customer_phone: string | null; created_at: string
-}
+export type { SupplierOrderLine } from './orders/supplierOrderLines'
 type LocalOrderItemState = { item_status: string; sell_price: number; qty: number; core_deposit_amount: number }
 
 
@@ -200,6 +192,8 @@ export class LocalOrderRepository {
         customer_id: body.customer_id, vehicle_info: body.vehicle_info,
         comment: body.comment, source: body.source, items: body.items,
         expected_updated_at: envelope.expected_updated_at,
+        // 28.11.2026: «Оформити замовлення» без зв'язку — створюємо оформленим (з бронню); лише нове й лише 'new'.
+        ...(!envelope.order_id && body.initial_status === REGISTERED_INITIAL_STATUS ? { initial_status: REGISTERED_INITIAL_STATUS } : {}),
       }, envelope.order_id || undefined)
       this.db.prepare('INSERT INTO app_meta(key,value_json,updated_at) VALUES(?,?,?)')
         .run(key, JSON.stringify({ fingerprint, result }), nowIso())
@@ -291,7 +285,7 @@ export class LocalOrderRepository {
     }, 0)
     assertOrderTotal(totalAmount)
     // Та сама сторінка блокнота, сфотографована вдруге: той самий клієнт і ті самі позиції → дубль не створюємо.
-    if (!existing && input.initial_status !== undefined && input.initial_status !== null) {
+    if (!existing && isNotebookInitialStatus(input)) {
       const signature = (rows: any[]) => rows.filter(row => row.item_status !== 'canceled')
         .map(row => [String(row.name ?? '').trim().toLowerCase(), num(row.qty), Math.round(num(row.sell_price))].join('|')).sort().join('\n')
       const wanted = signature(items)
@@ -304,7 +298,7 @@ export class LocalOrderRepository {
       }
     }
     const orderNumber = existing?.order_number ?? this.nextOrderNumber(tenantId, timestamp)
-    if (existing && input.initial_status !== undefined && input.initial_status !== null) throw new Error('Початковий стан задається лише при створенні замовлення')
+    if (existing && hasInitialStatus(input)) throw new Error('Початковий стан задається лише при створенні замовлення')
     const status = existing?.status ?? initialOrderStatus(input)
     // Payment totals are a ledger projection and may only be changed by POS operations.
     const totalPaid = existing?.total_paid ?? 0
@@ -401,7 +395,9 @@ export class LocalOrderRepository {
         }
       }
 
-      if (!existing && status !== 'lead') {
+      // 29.11.2026 (самоперевірка): мітка «з блокнота» — лише для станів блокнота. Оформлене одразу замовлення ('new',
+      // 28.11.2026) нею не позначається: інакше його можна було б видаляти за правилами перенесених сторінок блокнота.
+      if (!existing && isNotebookInitialStatus(input)) {
         this.db.prepare('INSERT OR IGNORE INTO app_meta(key, value_json, updated_at) VALUES (?, ?, ?)')
           .run(notebookOrderKey(tenantId, id), JSON.stringify({ initial_status: status }), timestamp)
       }
@@ -422,26 +418,8 @@ export class LocalOrderRepository {
   }
 
   private syncOrderReserves(orderId: string, tenantId: string): void {
-    const order = this.getOrder(orderId, tenantId)
-    if (!order || TERMINAL_STATUSES.has(order.status)) return
-    const desired = new Map<string, number>()
-    for (const item of order.items) {
-      if (!item.product_id || item.item_status === 'canceled' || item.item_type === 'service') continue
-      if (item.source_type !== 'warehouse' && item.item_status !== 'arrived') continue
-      const product = this.db.prepare('SELECT is_service FROM products WHERE id = ? AND tenant_id = ?').get(item.product_id, tenantId) as { is_service: number } | undefined
-      if (product?.is_service === 1) continue
-      desired.set(item.product_id, addStockQuantity(desired.get(item.product_id) ?? 0, item.qty))
-    }
-    const old = this.db.prepare(`SELECT id, product_id, qty, expires_at FROM stock_reserves
-      WHERE tenant_id = ? AND order_id = ? AND released_at IS NULL AND deleted_at IS NULL`)
-      .all(tenantId, orderId) as Array<{ id: string; product_id: string; qty: number; expires_at: string | null }>
-    if (old.length === desired.size && old.every(row => !row.expires_at && desired.get(row.product_id) === row.qty)) return
-    const warehouse = new LocalWarehouseRepository(this.db)
-    for (const row of old) warehouse.releaseReserve(row.id, tenantId)
-    for (const [productId, qty] of desired) {
-      warehouse.createReserve({ tenant_id: tenantId, order_id: orderId, product_id: productId,
-        qty, customer_id: order.customer_id, user_id: order.manager_id })
-    }
+    // Розрахунок броні — окремий модуль (чернетка не бронює; рішення власника 27.11.2026).
+    syncOrderReserves(this.db, this.getOrder(orderId, tenantId), tenantId)
   }
 
   deleteOrder(orderId: string, tenantId = DEFAULT_TENANT_ID): { success: true } {
@@ -548,6 +526,8 @@ export class LocalOrderRepository {
       UPDATE customer_orders SET status = ?, dirty_at = ?, updated_at = ?
       WHERE id = ? AND tenant_id = ?
     `).run(status, timestamp, timestamp, orderId, tenantId)
+    // Чернетка → оформлене: тепер бронюємо; і навпаки.
+    this.syncOrderReserves(orderId, tenantId)
     this.addOutbox(tenantId, 'customer_order', orderId, 'order.status_updated', { id: orderId, status }, timestamp)
     return this.getOrder(orderId, tenantId)
   }
@@ -766,24 +746,9 @@ export class LocalOrderRepository {
     `).all(tenantId, supplierId) as any[]
   }
 
-  /**
-   * 23.11.2026 (план C3, етап 10): «Замовити в постачальника» — позиції відкритих замовлень, які ще не замовлено
-   * (не зі складу, не послуга, стан «чекає»). Порядок — черга замовлень; групує екран за постачальником.
-   */
+  /** «Замовити в постачальника» (план C3) — orders/supplierOrderLines.ts; чернетки туди не потрапляють (28.11.2026). */
   listSupplierOrderLines(tenantId = DEFAULT_TENANT_ID): SupplierOrderLine[] {
-    return this.db.prepare(`
-      SELECT i.id AS item_id, i.order_id, o.order_number, i.name, i.sku, i.qty, i.supplier_id, s.name AS supplier_name,
-             c.full_name AS customer_name, c.phone AS customer_phone, i.created_at
-      FROM customer_order_items i
-      JOIN customer_orders o ON o.id = i.order_id AND o.tenant_id = i.tenant_id
-      LEFT JOIN suppliers s ON s.id = i.supplier_id
-      LEFT JOIN customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id
-      WHERE i.tenant_id = ? AND i.deleted_at IS NULL AND o.deleted_at IS NULL
-        AND i.item_status = 'pending' AND i.source_type <> 'warehouse' AND i.item_type <> 'service'
-        AND o.status NOT IN ('completed', 'canceled', 'archived')
-      ORDER BY o.created_at ASC, i.created_at ASC
-      LIMIT 500
-    `).all(tenantId).map((row: any) => ({ ...row, qty: num(row.qty) })) as SupplierOrderLine[]
+    return listSupplierOrderLines(this.db, tenantId)
   }
 
   /** 23.11.2026 (план C3): відмітити позиції «замовлено в постачальника» одним рухом — усе або нічого. */
@@ -1175,6 +1140,8 @@ export class LocalOrderRepository {
         SET total_paid = ?, status = ?, dirty_at = ?, updated_at = ?
         WHERE id = ? AND tenant_id = ?
       `).run(nextPaid, nextStatus, timestamp, timestamp, orderId, tenantId)
+      // Передоплата оформлює чернетку — з цієї миті товар заброньовано.
+      if (nextStatus !== order.status) this.syncOrderReserves(orderId, tenantId)
 
       if (input.method === 'cash' && shiftId) {
         this.db.prepare(`

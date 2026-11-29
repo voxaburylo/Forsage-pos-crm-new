@@ -40,6 +40,8 @@ describe('manager order-only offline workspace', () => {
   })
   const payload = (product?: string) => ({ operation_id: randomUUID(), comment: 'Офлайн клієнт: +380501234567',
     items: [{ name: 'Тестова деталь', qty: 2, sell_price: 15000, buy_price: 10000, product_id: product, source_type: product ? 'warehouse' : 'supplier' }] })
+  // 28.11.2026: чернетка не бронює; «Оформити замовлення» нового бланка надсилає initial_status 'new' (orderFormSave.ts).
+  const registered = (product?: string) => ({ ...payload(product), initial_status: 'new' })
   const count = (db: LocalDatabase, table: string) => Number((db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as any).n)
 
   it('does not report an uncached scoped history as empty while the hub is offline', async () => {
@@ -67,7 +69,7 @@ describe('manager order-only offline workspace', () => {
 
   it('persists offline orders without touching either stock, money, reservations or cloud queue', async () => {
     const beforeOutbox = count(client, 'sync_outbox')
-    const saved = await queue.save('hub-A', session, payload(productId))
+    const saved = await queue.save('hub-A', session, registered(productId))
     expect(saved.lan_sync.state).toBe('pending')
     expect(saved.id).toMatch(/^lan-/)
     for (const table of ['customer_orders', 'customer_order_items', 'stock_reserves', 'inventory_movements', 'sales', 'order_payments']) expect(count(client, table)).toBe(0)
@@ -101,7 +103,7 @@ describe('manager order-only offline workspace', () => {
   })
   it('replays a lost acknowledgment after restart, without a second order or reservation', async () => {
     connected = true; loseReply = true
-    const body = payload(productId), saved = await queue.save('hub-A', session, body)
+    const body = registered(productId), saved = await queue.save('hub-A', session, body)
     expect(saved.lan_sync.state).toBe('pending')
     expect(count(hub, 'customer_orders')).toBe(1)
     client.close(); client = new LocalDatabase(roots[0]); queue = new LanOrderQueue(client, send)
@@ -110,6 +112,17 @@ describe('manager order-only offline workspace', () => {
     expect(sent).toBe(2)
     expect(count(hub, 'customer_orders')).toBe(1)
     expect(count(hub, 'stock_reserves')).toBe(1)
+  })
+  it('a draft saved offline reaches the hub as a draft and reserves nothing until registered', async () => {
+    const saved = await queue.save('hub-A', session, payload(productId))
+    expect(saved.status).toBe('lead')
+    connected = true; await queue.flush('hub-A', session)
+    expect(count(hub, 'customer_orders')).toBe(1)
+    expect(count(hub, 'stock_reserves')).toBe(0)
+    expect((hub.prepare('SELECT status FROM customer_orders').get() as any).status).toBe('lead')
+  })
+  it('a registered order waiting offline shows as registered', async () => {
+    expect((await queue.save('hub-A', session, registered(productId))).status).toBe('new')
   })
   it('includes the returnable core deposit in the offline total and keeps the same total after delivery', async () => {
     const body = payload()
@@ -156,7 +169,7 @@ describe('manager order-only offline workspace', () => {
     expect(orders.getOrder(cached.id).comment).toBe('Правки касира')
   })
   it('retains changes when the hub cannot reserve the requested quantity', async () => {
-    const body = payload(productId); body.items[0].qty = 20
+    const body = registered(productId); body.items[0].qty = 20
     const saved = await queue.save('hub-A', session, body)
     connected = true; await queue.flush('hub-A', session)
     expect((await queue.get('hub-A', session, saved.id)).lan_sync.state).toBe('blocked')

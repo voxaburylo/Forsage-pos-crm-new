@@ -5,7 +5,7 @@ import { useListViewState, useViewNavigation } from '@/hooks/useViewNavigation'
 import {
   Plus, Phone, MessageSquare, FilePen, ClipboardList,
   AlertCircle, Search, Send, User, Car, ExternalLink,
-  Trash2, X, Check, Pencil, Copy, ArrowRight, Clock, Camera, Loader2,
+  Trash2, X, Check, Copy, Clock, Camera, Loader2,
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/authStore'
@@ -30,7 +30,9 @@ import type { CustomerVehicle } from '@/types/customer'
 import { BoundedCache } from '@/lib/boundedCache'
 import { createReadPoller } from '@/lib/readPoller'
 import { isDesktopAccessLocked } from '@/lib/desktopAccessState'
-import { isDraftOrder as isDraft, isLeadOrder as isLead } from './orderQueues'
+import { isDraftOrder as isDraft } from './orderQueues'
+import { DraftsGrid } from './DraftsGrid'
+import { LoadingCards } from './OrderLoadingCards'
 import { orderItemPreview, readOrderList } from './orderConvenience'
 import { OrderReadError } from './OrderReadError'
 import { readOrderHistoryPage } from './orderHistoryPage'
@@ -63,7 +65,7 @@ function getErrorMessage(error: unknown, fallback: string) {
 type BadgeColor = 'green' | 'orange' | 'red' | 'blue' | 'gray' | 'yellow'
 
 const STATUS_CONFIG: Record<string, { label: string; color: BadgeColor; hint?: string }> = {
-  lead:       { label: 'Лід',         color: 'blue',   hint: 'Запит із чату чи дзвінка — ще не оформлене замовлення' },
+  lead:       { label: 'Чернетка',    color: 'blue',   hint: 'Ще не оформлене замовлення — товар не бронюється' },
   quoted:     { label: 'Чернетка',    color: 'gray',   hint: 'Неоформлене замовлення' },
   new:        { label: 'Нове',         color: 'gray',   hint: 'Нове замовлення, ще не опрацьоване менеджером' },
   in_progress:{ label: 'В роботі',     color: 'yellow', hint: 'Замовлення в роботі' },
@@ -170,7 +172,7 @@ interface CustomerSearchResult {
 
 type Vehicle = CustomerVehicle
 
-type Tab = 'all' | 'leads' | 'drafts' | 'bots' | 'active' | 'ready' | 'completed' | 'canceled'
+type Tab = 'all' | 'drafts' | 'bots' | 'active' | 'ready' | 'completed' | 'canceled'
 
 type Selection = { kind: 'chat'; id: string } | { kind: 'order'; id: string } | null
 
@@ -190,7 +192,6 @@ function chatLabel(chat: Chat): string {
 // що очікує відповідь клієнта, а НЕ чернетка.
 function statusFilterForTab(tab: Tab): string | undefined {
   if (tab === 'all') return 'lead,quoted,new,in_progress,ordered,arrived,called,no_answer,ready'
-  if (tab === 'leads') return 'lead'
   if (tab === 'drafts') return 'lead,quoted'
   if (tab === 'active') return WORK_ORDER_STATUSES.join(',')
   if (tab === 'ready') return READY_ORDER_STATUSES.join(',')
@@ -200,14 +201,6 @@ function statusFilterForTab(tab: Tab): string | undefined {
 }
 
 
-function draftCountLabel(count: number) {
-  const mod10 = count % 10
-  const mod100 = count % 100
-  if (mod10 === 1 && mod100 !== 11) return 'чернетка'
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'чернетки'
-  return 'чернеток'
-}
-
 function uniqueNamed<T extends { name: string }>(list: T[]): T[] {
   const seen = new Set<string>()
   return list.filter((item) => {
@@ -216,24 +209,6 @@ function uniqueNamed<T extends { name: string }>(list: T[]): T[] {
     seen.add(key)
     return true
   })
-}
-
-function LoadingCards({ count = 3 }: { count?: number }) {
-  return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" aria-label="Завантаження">
-      {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="bg-white rounded-2xl border border-gray-100 p-5 space-y-4 animate-pulse">
-          <div className="flex justify-between">
-            <div className="h-4 w-20 rounded bg-gray-100" />
-            <div className="h-4 w-16 rounded bg-gray-100" />
-          </div>
-          <div className="h-5 w-2/3 rounded bg-gray-100" />
-          <div className="h-4 w-full rounded bg-gray-100" />
-          <div className="h-9 w-full rounded-lg bg-gray-100" />
-        </div>
-      ))}
-    </div>
-  )
 }
 
 // ───────────────────────── Left list rows ─────────────────────────
@@ -838,202 +813,6 @@ function QuickOrderModal({ customer, vehicles, chatId, onClose, onCreated }: {
 // ───────────────────────── Main: OrdersPage ─────────────────────────
 
 
-// ─── DraftsGrid Component ───
-interface DraftsGridProps {
-  orders: CustomerOrder[]
-  loading: boolean
-  onLoad: () => void
-  onEdit: (id: string) => void
-  offset: number
-  onPrevPage: () => void
-  onNextPage: () => void
-  onPage: (page: number) => void
-  hasMore: boolean
-}
-
-function DraftsGrid({ orders, loading, onLoad, onEdit, offset, onPrevPage, onNextPage, onPage, hasMore }: DraftsGridProps) {
-  const { open } = useViewNavigation('/orders?tab=drafts')
-  const drafts = orders.filter(isDraft)
-
-  async function handleConvertToOrder(orderId: string) {
-    open(`/orders/new?draftId=${orderId}`)
-  }
-
-  async function handleDelete(orderId: string, clientName: string) {
-    if (!confirm(`Видалити чернетку для "${clientName}"?`)) return
-    try {
-      await orderApi.delete(orderId, { silent: true, timeoutMs: ORDERS_WRITE_TIMEOUT_MS })
-      toast.success('Чернетку видалено')
-      onLoad()
-    } catch (error) {
-      toast.error(getErrorMessage(error, 'Помилка видалення'))
-    }
-  }
-
-  return (
-    <div className="flex-1 p-4 md:p-6 overflow-y-auto bg-gray-50/50">
-      <div className="max-w-7xl mx-auto space-y-6">
-        <div className="flex justify-between items-center">
-          <h2 className="text-lg md:text-xl font-bold text-gray-900">Робочі чернетки</h2>
-          <Button size="sm" icon={<Plus size={14} />} onClick={() => open('/quotes/new')}>
-            Створити чернетку
-          </Button>
-        </div>
-
-        {loading && drafts.length === 0 ? (
-          <LoadingCards />
-        ) : drafts.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-gray-100 p-12 text-center">
-            <p className="text-gray-500 text-sm font-medium">Активних чернеток немає</p>
-            <p className="text-gray-400 text-xs mt-1">Телефон, VIN і список побажань клієнта — без цін та артикулів</p>
-            <Button size="sm" icon={<Plus size={14} />} className="mt-4" onClick={() => open('/quotes/new')}>
-              Створити чернетку
-            </Button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {drafts.map((d) => {
-              const isUrgent = d.comment?.toLowerCase().includes('терміново')
-              return (
-                <div key={d.id} className="bg-white rounded-2xl border border-gray-100 shadow-sm flex flex-col hover:shadow-md transition-shadow">
-                  <div className="p-5 flex-1 space-y-4">
-                    {/* Header */}
-                    <div className="flex justify-between items-start">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider ${
-                        isUrgent ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-600'
-                      }`}>
-                        {isUrgent ? 'Терміново' : 'Чернетка'}
-                      </span>
-                      <span className="text-xs text-gray-400 font-mono">
-                        {formatDate(d.created_at)}
-                      </span>
-                    </div>
-
-                    {/* Client info */}
-                    <div>
-                      <h4 className="font-bold text-gray-900 leading-tight">
-                        {d.customer?.full_name ?? 'Без клієнта'}
-                      </h4>
-                      {d.customer?.phone && (
-                        <p className="text-xs text-gray-400 mt-0.5">{d.customer.phone}</p>
-                      )}
-                    </div>
-
-                    {/* Vehicle */}
-                    {d.vehicle_info && (
-                      <div className="bg-gray-50 border border-gray-100 rounded-xl px-3 py-2 flex items-center justify-between text-xs text-gray-600">
-                        <div className="flex items-center gap-2">
-                          <Car size={14} className="text-gray-400" />
-                          <span>{d.vehicle_info.make} {d.vehicle_info.model} {d.vehicle_info.year ? `(${d.vehicle_info.year})` : ''}</span>
-                        </div>
-                        {d.vehicle_info.vin && (
-                          <button
-                            onClick={() => {
-                              navigator.clipboard.writeText(d.vehicle_info?.vin ?? '')
-                              toast.success('VIN скопійовано')
-                            }}
-                            className="text-gray-400 hover:text-gray-600 transition-colors p-1 cursor-pointer"
-                            title="Скопіювати VIN"
-                          >
-                            <Copy size={12} />
-                          </button>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Items list */}
-                    {d.items && d.items.length > 0 && (
-                      <div className="space-y-1.5">
-                        <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Деталі</p>
-                        <ul className="text-xs text-gray-600 space-y-1">
-                          {d.items.slice(0, 3).map((item) => (
-                            <li key={item.id} className="flex justify-between gap-2">
-                              <span className="truncate">{item.name}</span>
-                              <span className="text-gray-400 shrink-0">x{item.qty}</span>
-                            </li>
-                          ))}
-                          {d.items.length > 3 && (
-                            <li className="text-[10px] text-gray-400 italic">ще {d.items.length - 3} позицій...</li>
-                          )}
-                        </ul>
-                      </div>
-                    )}
-
-                    <div className="flex items-center justify-between border-t border-gray-100 pt-3 text-xs">
-                      <span className="text-gray-400">
-                        {d.items?.length ?? 0} {(d.items?.length ?? 0) === 1 ? 'позиція' : 'позицій'}
-                      </span>
-                      <span className="font-bold text-gray-900">{formatMoney(d.total_amount)}</span>
-                    </div>
-                  </div>
-
-                  {/* Actions */}
-                  <div className="border-t border-gray-100 px-5 py-3.5 bg-gray-50/30 rounded-b-2xl flex items-center justify-between gap-2">
-                    <div className="flex gap-1">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => onEdit(d.id)}
-                        icon={<Pencil size={12} />}
-                        title="Редагувати"
-                      />
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        className="text-red-600 hover:text-red-700"
-                        onClick={() => handleDelete(d.id, d.customer?.full_name ?? 'Без клієнта')}
-                        icon={<Trash2 size={12} />}
-                        title="Видалити"
-                      />
-                    </div>
-                    <Button
-                      size="sm"
-                      onClick={() => handleConvertToOrder(d.id)}
-                      icon={<ArrowRight size={12} />}
-                      className="!bg-green-500 hover:!bg-green-600 text-white font-semibold text-xs py-1.5 px-3"
-                    >
-                      Оформити замовлення
-                    </Button>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        )}
-
-        {/* Пагінація чернеток */}
-        {(offset > 0 || hasMore) && (
-        <div className="flex items-center justify-between px-5 py-4 bg-white border border-gray-100 rounded-2xl shadow-sm">
-          <span className="text-xs text-gray-500">
-            Показано {drafts.length} {draftCountLabel(drafts.length)}
-          </span>
-          <PageNumberInput page={offset / 50 + 1} disabled={loading} onPage={onPage} />
-          <div className="flex gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={offset === 0}
-              onClick={onPrevPage}
-            >
-              Попередня сторінка
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={!hasMore}
-              onClick={onNextPage}
-            >
-              Наступна сторінка
-            </Button>
-          </div>
-        </div>
-        )}
-
-      </div>
-    </div>
-  )
-}
-
 // ─── OrdersTable Component ───
 interface OrdersTableProps {
   orders: CustomerOrder[]
@@ -1058,7 +837,6 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
 
   const statusFilters: Array<{ id: Tab; label: string; accent?: boolean }> = [
     { id: 'all',       label: 'Усі активні' },
-    { id: 'leads',     label: 'Ліди' },
     { id: 'drafts',    label: 'Чернетки' },
     { id: 'active',    label: 'В роботі' },
     { id: 'ready',     label: 'До видачі', accent: true },
@@ -1450,10 +1228,12 @@ export default function OrdersPage() {
 
   useEffect(() => {
     if (chatMode) return   // у режимі чатів вкладка завжди «чати»
-    const urlTab = searchParams.get('tab') as Tab
+    // 28.11.2026: «Ліди» об'єднано з «Чернетками» — старі посилання ?tab=leads ведуть у чернетки.
+    const rawTab = searchParams.get('tab')
+    const urlTab = (rawTab === 'leads' ? 'drafts' : rawTab) as Tab
     const urlSearch = searchParams.get('search')
     // «bots» свідомо НЕ дозволений у блоці /orders — чати живуть лише на /chats (меню «Чат-боти»)
-    if (urlTab && ['all', 'leads', 'drafts', 'active', 'ready', 'completed', 'canceled'].includes(urlTab)) {
+    if (urlTab && ['all', 'drafts', 'active', 'ready', 'completed', 'canceled'].includes(urlTab)) {
       setView(previous => previous.tab === urlTab && (urlSearch === null || previous.search === urlSearch) ? previous
         : { ...previous, tab: urlTab, search: urlSearch ?? previous.search, offset: 0 })
     } else if (urlSearch !== null) {
@@ -1695,15 +1475,14 @@ export default function OrdersPage() {
   const chatsShown = chatMode
 
   const filteredOrders = useMemo(() => {
-    // У режимі «Чат-боти» показуємо ЛІДИ (запити з чатів) поряд із самими чатами
-    if (chatMode) return orders.filter(isLead)
+    // У режимі «Чат-боти» показуємо неоформлені запити (чернетки) поряд із самими чатами
+    if (chatMode) return orders.filter(isDraft)
     return orders.filter((o) => {
       if (tab === 'bots')      return false
       // «Список замовлень» → «Усі активні»: усі відкриті замовлення, включно з
       // відкритими лідами (щоб збережені «Зберегти»-замовлення не губились —
       // окремої вкладки «Ліди» більше немає). Ховаємо лише рукописні чернетки.
       if (tab === 'all')       return !isTerminalOrderStatus(o.status)
-      if (tab === 'leads')     return isLead(o)
       if (tab === 'drafts')    return isDraft(o)
       if (tab === 'active')    return isWorkOrderStatus(o.status)
       if (tab === 'ready')     return isReadyOrderStatus(o.status)
@@ -1746,7 +1525,6 @@ export default function OrdersPage() {
   const selectedOrder = selection?.kind === 'order' ? orders.find((o) => o.id === selection.id) ?? null : null
   // ── статистика ──
   const stats = useMemo(() => ({
-    leads:     orders.filter(isLead).length,
     drafts:    orders.filter(isDraft).length,
     active:    orders.filter((o) => isWorkOrderStatus(o.status)).length,
     ready:     orders.filter((o) => isReadyOrderStatus(o.status)).length,
@@ -1759,7 +1537,6 @@ export default function OrdersPage() {
       ]
     : [
         { id: 'all',       label: 'Усі',       count: filteredOrders.length },
-        { id: 'leads',     label: 'Ліди',      count: stats.leads },
         { id: 'drafts',    label: 'Чернетки',  count: stats.drafts },
         { id: 'active',    label: 'В роботі',  count: stats.active },
         { id: 'ready',     label: 'До видачі', count: stats.ready, accent: true },
@@ -1966,9 +1743,6 @@ export default function OrdersPage() {
               <Button size="sm" icon={<Plus size={14} />} onClick={() => viewNavigation.open('/orders/new')} title="Нове замовлення">
                 <span className="hidden sm:inline">Нове замовлення</span><span className="sm:hidden">Нове</span>
               </Button>
-              <Button variant="secondary" size="sm" icon={<FilePen size={14} />} onClick={() => viewNavigation.open('/quotes/new')} title="Чернетка">
-                <span className="hidden sm:inline">Чернетка</span><span className="sm:hidden">Черн.</span>
-              </Button>
             </div>
           </div>
           )}
@@ -2166,11 +1940,11 @@ export default function OrdersPage() {
           )}
             </>
           ) : tab === 'drafts' ? (
-            <DraftsGrid 
-              orders={orders} 
+            <DraftsGrid
+              orders={orders}
               loading={loadingOrders}
-              onLoad={loadOrders} 
-              onEdit={(id) => viewNavigation.open('/quotes/' + id)}
+              onLoad={loadOrders}
+              writeTimeoutMs={ORDERS_WRITE_TIMEOUT_MS}
               offset={offset}
               onPrevPage={() => setOffset(Math.max(0, offset - 50))}
               onNextPage={() => setOffset(offset + 50)}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, EyeOff, ImagePlus, Lock, Pin, Plus, Search } from 'lucide-react'
 import { Button, Modal } from '@/components/ui'
+import { AskTextModal } from '@/components/ui/AskTextModal'
 import { toast } from '@/components/ui/Toast'
 import { errorText, SITE_URL, siteCall, useSiteData } from './siteGateway'
 import { forumStatsLine, forumTextProblem, FORUM_LIMITS, uploadForumPhotos, sectionName, waitingTopics, when, type ForumPost, type ForumSection, type ForumTopic, type ForumTopicRow } from './siteForum'
@@ -56,7 +57,9 @@ export function SiteForumTab() {
         {shown.map(topic => (
           <li key={String(topic.id)}>
             <button type="button" onClick={() => setOpenId(topic.id)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-left hover:bg-gray-50">
-              <span className="min-w-0 flex-1 text-sm font-medium text-gray-900">{topic.title}</span>
+              {/* 29.11.2026 (аудит, знімок з телефона): назва теми стискалась у вузьку колонку на сім коротких рядків, бо
+                  довгий рядок «розділ · автор · відповіді» стояв поруч. На телефоні назва займає весь рядок. */}
+              <span className="min-w-0 flex-1 basis-full text-sm font-medium text-gray-900 sm:basis-0">{topic.title}</span>
               <TopicBadges topic={topic} />
               <span className="text-xs text-gray-500">{[sectionName(list, topic.section), topic.author_name, `${topic.replies_count ?? 0} відп.`, `${topic.views ?? 0} перегл.`, when(topic.last_reply_at)].filter(Boolean).join(' · ')}</span>
             </button>
@@ -198,6 +201,8 @@ function SectionsModal({ sections, onClose }: { sections: ForumSection[]; onClos
   const [rows, setRows] = useState(sections)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState('')
+  // 29.11.2026 (аудит): нову назву питає вікно програми — window.prompt у програмі на касі не працює.
+  const [renaming, setRenaming] = useState<ForumSection | null>(null)
   const reload = async () => { try { setRows(await siteCall<ForumSection[]>('forum.sections.list')) } catch { /* лишаємо як було */ } }
   async function act(key: string, run: () => Promise<unknown>, done: string) {
     setBusy(key)
@@ -210,7 +215,7 @@ function SectionsModal({ sections, onClose }: { sections: ForumSection[]; onClos
           {rows.map(row => (
             <li key={String(row.id)} className="flex items-center gap-2 px-3 py-2 text-sm">
               <span className="min-w-0 flex-1">{row.parent_id ? '— ' : ''}{row.name}</span>
-              <button type="button" className="text-xs text-blue-700 underline" onClick={() => { const next = window.prompt('Нова назва розділу', row.name)?.trim(); if (next && next !== row.name) void act('r' + row.id, () => siteCall('forum.sections.upsert', { id: row.id, name: next }), 'Розділ перейменовано') }}>перейменувати</button>
+              <button type="button" className="text-xs text-blue-700 underline" onClick={() => setRenaming(row)} data-site-forum-rename>перейменувати</button>
               <button type="button" className="text-xs text-gray-500 underline" disabled={busy === 'd' + row.id} onClick={() => { if (window.confirm(`Видалити розділ «${row.name}»? Сайт дозволяє видалити лише порожній розділ.`)) void act('d' + row.id, () => siteCall('forum.sections.delete', { id: row.id }), 'Розділ видалено') }}>видалити</button>
             </li>
           ))}
@@ -221,6 +226,9 @@ function SectionsModal({ sections, onClose }: { sections: ForumSection[]; onClos
           <Button type="submit" size="sm" loading={busy === 'new'} disabled={name.trim().length < 3}>Додати</Button>
         </form>
       </div>
+      {renaming && <AskTextModal title="Перейменувати розділ форуму" label="Нова назва розділу" initial={renaming.name} maxLength={80} confirmLabel="Перейменувати"
+        onClose={() => setRenaming(null)}
+        onSubmit={next => { const row = renaming; setRenaming(null); if (next !== row.name) void act('r' + row.id, () => siteCall('forum.sections.upsert', { id: row.id, name: next }), 'Розділ перейменовано') }} />}
     </Modal>
   )
 }

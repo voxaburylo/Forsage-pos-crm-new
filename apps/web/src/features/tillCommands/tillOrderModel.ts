@@ -132,23 +132,40 @@ export function sitePaidNote(paid: TillOrderPaid): string {
   return `${SITE_PAID_MARK} (${how}): ${hryvnias(paid.amount)}${when}. Гроші не в касі — при видачі не брати оплату вдруге.`
 }
 
-/** Чого не вистачає на складі для цього замовлення (за вільним залишком каси). Порожньо — усе є. */
-export function stockShortages(payload: TillOrderPayload, cards: ReadonlyMap<string, TillOrderCard | null>): string[] {
+/** Товари, яких не вистачає на складі для цього замовлення (за вільним залишком каси): картка → пояснення. */
+function shortProducts(payload: TillOrderPayload, cards: ReadonlyMap<string, TillOrderCard | null>): Map<string, string> {
   const wanted = new Map<string, number>()
   for (const item of payload.items) if (item.product_id) wanted.set(item.product_id, Math.round(((wanted.get(item.product_id) ?? 0) + item.qty) * 1000) / 1000)
-  const out: string[] = []
+  const out = new Map<string, string>()
   for (const [productId, qty] of wanted) {
     const card = cards.get(productId)
     if (!card) continue
     const free = Number(card.qty_available ?? card.qty_on_hand ?? 0)
-    if (qty > free) out.push(`«${card.name}» (вільно ${Math.max(free, 0)}, треба ${qty})`)
+    if (qty > free) out.set(productId, `«${card.name}» (вільно ${Math.max(free, 0)}, треба ${qty})`)
   }
   return out
 }
 
-/** Бланк із вебу → звичайне створення замовлення на касі. Статус і гроші каса ставить сама (нове, без оплат). */
+/** Чого не вистачає на складі для цього замовлення (за вільним залишком каси). Порожньо — усе є. */
+export function stockShortages(payload: TillOrderPayload, cards: ReadonlyMap<string, TillOrderCard | null>): string[] {
+  return [...shortProducts(payload, cards).values()]
+}
+
+/**
+ * Бланк із вебу → звичайне створення замовлення на касі. Гроші каса ставить сама (без оплат).
+ * 29.11.2026 (аудит):
+ *  - замовлення створюється одразу ОФОРМЛЕНИМ (initial_status 'new') — одним записом разом із бронню. Після того як
+ *    чернетка перестала бронювати (28.11), було «створити чернеткою, потім оформити»: коли броні не вистачало, у базі
+ *    лишалась чернетка, а телефон бачив відмову й міг надіслати замовлення вдруге. Скасоване на сайті — як і раніше,
+ *    чернеткою (його одразу скасовують, бронювати нема чого);
+ *  - ОПЛАЧЕНЕ замовлення сайту з нестачею товару: позиції, яких не вистачає, ідуть «під замовлення» (без броні, їх
+ *    видно в «Замовити в постачальника»), решта бронюється. Раніше каса відмовляла на броні («Недостатньо доступного
+ *    товару для резерву»), команда лишалась невиконаною, і оплачене замовлення тихо не потрапляло в програму —
+ *    хоча задумано «замовлення є, позначка КОНФЛІКТ, власнику повідомлення» (sitePaidOrders.ts на сервері).
+ */
 export function tillOrderToCreate(payload: TillOrderPayload, customerId: string | null, operationId: string, cards: ReadonlyMap<string, TillOrderCard | null> = new Map()): CreateOrderPayload {
   const order = checkTillOrder(payload)
+  const short = order.paid ? shortProducts(order, cards) : new Map<string, string>()
   const items = order.items.map((item, index) => {
     if (!item.product_id) return { name: item.name, sku: item.sku ?? null, qty: item.qty, sell_price: item.sell_price,
       buy_price: item.buy_price ?? 0, source_type: 'supplier' as const }
@@ -160,10 +177,10 @@ export function tillOrderToCreate(payload: TillOrderPayload, customerId: string 
     const sell = item.sell_price > 0 ? item.sell_price : Number(card.retail_price)
     if (sell < Number(card.purchase_price)) throw new Error(`${place}: ціна продажу «${card.name}» нижча за закупівельну. Не збережено.`)
     return { name: card.name, sku: card.sku || null, product_id: card.id, qty: item.qty, sell_price: sell,
-      buy_price: Number(card.purchase_price), source_type: 'warehouse' as const }
+      buy_price: Number(card.purchase_price), source_type: short.has(card.id) ? 'supplier' as const : 'warehouse' as const }
   })
   // 27.11.2026: оплачене онлайн — помітно першим рядком; товару не вистачає — ще вище (вирішити: повернути чи привезти).
-  const shortages = order.paid ? stockShortages(order, cards) : []
+  const shortages = [...short.values()]
   const notes = [
     shortages.length ? `${STOCK_CONFLICT_MARK}: ${shortages.join('; ')}. Гроші вже сплачено — вирішіть: повернути чи привезти.` : '',
     order.paid ? sitePaidNote(order.paid) : '',
@@ -173,6 +190,7 @@ export function tillOrderToCreate(payload: TillOrderPayload, customerId: string 
   ].filter(Boolean)
   return {
     operation_id: operationId,
+    ...(order.canceled ? {} : { initial_status: 'new' as const }),
     source: order.source === 'site' ? 'site' : 'walk_in',
     customer_id: customerId,
     vehicle_info: { make: order.car_make ?? '', model: order.car_model ?? '', year: order.car_year ?? undefined, vin: order.vin ?? '' },

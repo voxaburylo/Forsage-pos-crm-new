@@ -51,6 +51,7 @@
     },
     "portable": {
       "unpackDirName": true,
+      "splashImage": "build/splash.bmp",
       "artifactName": "Forsage-${version}-portable.${ext}"
     }
   }

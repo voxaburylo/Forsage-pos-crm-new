@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FilePen, Phone, PackageCheck, Wallet, Clock, ChevronRight } from 'lucide-react'
+import { FilePen, PackageCheck, Wallet, Clock, ChevronRight } from 'lucide-react'
 import { api } from '@/lib/api'
 import { customerApi } from '@/features/customers/customerApi'
 import { orderApi } from '@/features/orders/orderApi'
@@ -60,8 +60,7 @@ export default function NeedsActionPage() {
       const next: ActionCard[] = [
         { key: 'ready', label: 'До видачі (незабрані)', hint: 'Товар готовий — подзвонити та видати', count: counts.ready, icon: <PackageCheck size={20} />, color: 'green', to: ACTION_ROUTES.ready },
         { key: 'debts', label: 'Борги клієнтів', hint: 'Нагадати про оплату', count: debtors.length, extra: debtSum > 0 ? formatMoney(debtSum) : undefined, icon: <Wallet size={20} />, color: 'red', to: ACTION_ROUTES.debts },
-        { key: 'drafts', label: 'Чернетки / КП', hint: 'Дотиснути до замовлення', count: counts.drafts, icon: <FilePen size={20} />, color: 'purple', to: ACTION_ROUTES.drafts },
-        { key: 'leads', label: 'Ліди', hint: 'Звʼязатися з клієнтом', count: counts.leads, icon: <Phone size={20} />, color: 'blue', to: ACTION_ROUTES.leads },
+        { key: 'drafts', label: 'Чернетки', hint: 'Звʼязатися з клієнтом і оформити замовлення', count: counts.drafts, icon: <FilePen size={20} />, color: 'purple', to: ACTION_ROUTES.drafts },
         { key: 'waitlist', label: 'Лист очікування', hint: 'Чекають надходження товару', count: waiting.length, icon: <Clock size={20} />, color: 'orange', to: ACTION_ROUTES.waitlist },
       ]
       setCards(next)

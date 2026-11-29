@@ -82,7 +82,7 @@ describe('order queue over real LAN HTTP transport', () => {
     const queue = new LanOrderQueue(clientDb, (channel, args, actor) => client.invoke(channel, args, actor))
     const gateway = new LanOrderClient(client, queue)
     await hub.stop()
-    const draft: any = await gateway.invoke('desktop:orders:save', [{ operation_id: randomUUID(),
+    const draft: any = await gateway.invoke('desktop:orders:save', [{ operation_id: randomUUID(), initial_status: 'new',
       items: [{ name: 'Мережевий тест', product_id: productId, source_type: 'warehouse', qty: 2, buy_price: 5000, sell_price: 10000 }] }], session)
     expect(draft.lan_sync.state).toBe('pending')
     for (const channel of ['desktop:inventory:create-session', 'desktop:supply:save-invoice', 'desktop:pos:checkout']) {

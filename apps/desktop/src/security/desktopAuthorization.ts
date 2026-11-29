@@ -45,6 +45,8 @@ export const PUBLIC_DESKTOP_CHANNELS = new Set([
   'desktop:lan:first-run-status',
   'desktop:lan:discover',
   'desktop:lan:pair',
+  // 28.11.2026: «Оновити зараз» на ПК менеджера — лише звичайне закриття й уже перевірена версія з головного ПК.
+  'desktop:lan:update-now',
 ])
 
 const EXACT_RULES = new Map<string, readonly DesktopRole[]>([

@@ -1,5 +1,6 @@
 import { decodeRpcValue, encodeRpcValue } from './rpcCodec'
 import { statusReportDue } from './statusReport'
+import type { SiteReservePush } from './siteReserveFeed'
 
 /**
  * Зв'язок головного ПК із сервером власним ключем (22.11.2026, «головний ПК — тимчасовий сервер магазину»).
@@ -33,6 +34,8 @@ export interface TillDeviceLinkDeps {
   outboxSummary?: () => { waiting: number; oldest_at: string | null; error: string | null } | null
   /** 23.11.2026 (план T2): відомості про цей комп'ютер для екрана «Стан системи» — раз на кілька хвилин. */
   statusReport?: () => unknown | null
+  /** 27.11.2026: бронь товару для сайту (siteReserveFeed) — іде з «я на зв'язку», сервер передає на сайт. */
+  siteReserves?: { next(): SiteReservePush | null; accepted(push: SiteReservePush): void }
   writeKey(key: { token: string; tenant_id: string } | null): void
   /** Виконати запит вебу в базі каси з правами його працівника. Відмова — виняток із зрозумілим текстом. */
   execute(userId: string, channel: string, args: unknown[]): Promise<unknown>
@@ -55,7 +58,7 @@ export interface TillDeviceLinkStatus {
   last_ok_at: string | null
 }
 interface ClaimedRequest { id: string; user_id: string; channel: string; args: unknown }
-interface Beat { rpc?: unknown; commands?: unknown; web_active?: unknown }
+interface Beat { rpc?: unknown; commands?: unknown; web_active?: unknown; site_reserves?: unknown }
 
 export class TillDeviceLink {
   private stopped = true
@@ -182,9 +185,16 @@ export class TillDeviceLink {
       if (this.deps.statusReport && statusReportDue(this.statusSentAt, this.now())) {
         try { status = this.deps.statusReport() ?? null } catch { status = null }
       }
-      const beat = (await this.post('/beat', { ...(outbox ? { outbox } : {}), ...(status ? { status } : {}) }, 10_000)) as Beat | null
+      let siteReserves: SiteReservePush | null = null
+      try { siteReserves = this.deps.siteReserves?.next() ?? null } catch { siteReserves = null }
+      const beat = (await this.post('/beat', { ...(outbox ? { outbox } : {}), ...(status ? { status } : {}),
+        // З броню сервер ще й звертається до сайту (до 15 с) — чекаємо довше.
+        ...(siteReserves ? { site_reserves: siteReserves } : {}) }, siteReserves ? 30_000 : 10_000)) as Beat | null
       // Наступного разу — за кілька хвилин; не дійшло — повторимо з наступним «я на зв'язку».
       if (status && beat) this.statusSentAt = this.now()
+      // Бронь запам'ятовуємо як надіслану лише тоді, коли сервер підтвердив, що сайт її прийняв.
+      // «skipped» — звʼязок із сайтом не налаштовано: не шлемо те саме щопівхвилини, повний список піде за 5 хв.
+      if (siteReserves && (beat?.site_reserves === 'ok' || beat?.site_reserves === 'skipped')) this.deps.siteReserves?.accepted(siteReserves)
       this.commandsPending = Boolean(beat?.commands)
       if (woken || beat?.web_active) this.fastUntil = this.now() + DEVICE_LINK_FAST_HOLD_MS
       if (woken || beat?.rpc) {

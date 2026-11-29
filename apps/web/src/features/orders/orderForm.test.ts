@@ -97,8 +97,14 @@ describe('the form on screen', () => {
 
   it('total and paid under the lines; the printed form is in the documents', () => {
     expect(form).toContain('data-order-items-total')
-    expect(form).toContain("onClick={() => printDoc('form')}>Бланк замовлення</Button>")
+    // 28.11.2026: панель документів — OrderFormActions.tsx; рахунок-фактура й видаткова накладна на виду, бланк — у «Ще».
+    const actions = read('./OrderFormActions.tsx')
+    expect(form).toContain('onPrint={printDoc}')
+    expect(actions).toContain("onClick={() => onPrint('form')}>Бланк замовлення</Button>")
+    expect(actions).toContain("onClick={() => onPrint('invoice')}")
+    expect(actions).toContain("onClick={() => onPrint('delivery')}")
     expect(read('./OrderDetailPage.tsx')).toContain('🖨 Бланк замовлення')
+    expect(read('./OrderDetailPage.tsx')).toContain('<OrderDocumentButtons order={order} />')
   })
 })
 

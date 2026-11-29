@@ -11,7 +11,8 @@ import { wakeTill } from './tillWake.js'
  * Що використовуємо із site-api (контракт сайту, нічого в базі сайту напряму):
  *  - `orders.list { paid: true, synced: false }` — оплачені замовлення, ще не перенесені в програму
  *    (поля замовлення `paid`, `paid_at`, `paid_amount`, `program_order_id`);
- *  - `orders.mark_synced { id, program_order_id, program_order_number }` — позначка «перенесено», щоб не створити двічі.
+ *  - `orders.mark_synced { id, program_order_id, program_order_number }` — позначка «перенесено», щоб не створити двічі;
+ *  - `products.reserved.set { replace_all: false, items }` — бронь товарів замовлення, ПЕРЕД mark_synced (порядок сайту).
  *
  * Хід (раз на хвилину, разом із забиранням звичайних замовлень сайту; працює на сервері, навіть коли програма закрита):
  *  1. Каса вже створила замовлення за командою — запамʼятати його номер (site_orders.program_order_id).
@@ -40,7 +41,7 @@ export function paidTillOrderPayload(raw: unknown) {
 
 const listOf = (answer: unknown): unknown[] => Array.isArray(answer) ? answer : Array.isArray((answer as { orders?: unknown })?.orders) ? (answer as { orders: unknown[] }).orders : []
 
-export async function pullPaidSiteOrders(tenantId: string, startedBy: string, deps: PullDeps = {}): Promise<{ seen: number; queued: number; synced: number; conflicts: number }> {
+export async function pullPaidSiteOrders(tenantId: string, startedBy: string, deps: PullDeps = {}): Promise<{ seen: number; queued: number; synced: number; conflicts: number; failures: number }> {
   const gateway = deps.gateway ?? (async (action: string, params: Record<string, unknown>) => (await import('./siteGatewayService.js')).callSiteGateway(action, params))
   // 1. Відповіді каси → номер замовлення програми в site_orders (і чи був конфлікт).
   await pool.query(
@@ -49,6 +50,7 @@ export async function pullPaidSiteOrders(tenantId: string, startedBy: string, de
       WHERE o.tenant_id = $1 AND o.program_order_id IS NULL AND c.tenant_id = o.tenant_id AND c.operation_id = o.id AND c.command = 'order.save' AND c.status = 'done'
         AND c.result->>'order_id' ~* '^[0-9a-f-]{36}$'`, [tenantId])
   const conflicts = await alertConflicts(tenantId)
+  const failures = await alertFailures(tenantId)
 
   const list = listOf(await gateway('orders.list', { paid: true, synced: false, limit: 50, offset: 0 }))
   let queued = 0, synced = 0
@@ -64,6 +66,10 @@ export async function pullPaidSiteOrders(tenantId: string, startedBy: string, de
     if (!saved) continue
     if (saved.program_order_id) {
       try {
+        // Порядок сайту (27.11.2026): створити замовлення → products.reserved.set (replace_all: false) → orders.mark_synced.
+        // Бронь кожного товару цього замовлення — так, як її порахувала каса одразу після створення (усі замовлення разом).
+        const reserved = await orderReserveTotals(tenantId, saved.id)
+        if (reserved.length) await gateway('products.reserved.set', { replace_all: false, items: reserved })
         await gateway('orders.mark_synced', { id: row.external_id, program_order_id: saved.program_order_id, program_order_number: saved.program_order_number ?? '' })
         synced += 1
       } catch (error) { logger.warn({ code: (error as { code?: string })?.code }, '[site-paid] mark_synced failed') }
@@ -78,7 +84,48 @@ export async function pullPaidSiteOrders(tenantId: string, startedBy: string, de
     if (rowCount) queued += 1
   }
   if (queued) await (deps.wake ?? wakeTill)(tenantId).catch(() => undefined)
-  return { seen: list.length, queued, synced, conflicts }
+  return { seen: list.length, queued, synced, conflicts, failures }
+}
+
+/**
+ * 29.11.2026 (аудит): каса НЕ змогла створити оплачене замовлення сайту (ціна на сайті нижча за закупку, картку товару
+ * видалено тощо). Команда лишається «не виконано» назавжди, і досі про це ніхто не дізнавався: гроші сплачено, а
+ * замовлення в програмі немає. Тепер — одне повідомлення власнику на замовлення, з причиною, яку назвала каса.
+ * Стосується й оплати, яку підтвердив менеджер кнопкою «Оплачено» з вебу (у бланку команди є «paid»).
+ */
+async function alertFailures(tenantId: string): Promise<number> {
+  const { rows } = await pool.query(
+    `SELECT o.external_id, c.error AS note, s.owner_telegram_chat_id AS chat
+       FROM site_orders o JOIN till_commands c ON c.tenant_id = o.tenant_id AND c.operation_id = o.id AND c.command = 'order.save' AND c.status = 'failed'
+       LEFT JOIN shop_settings s ON s.tenant_id = o.tenant_id
+      WHERE o.tenant_id = $1 AND o.program_order_id IS NULL AND jsonb_exists(c.payload, 'paid') AND c.finished_at > now() - interval '2 days'
+      LIMIT 20`, [tenantId])
+  let sent = 0
+  for (const row of rows as Array<{ external_id: string; note: string | null; chat: string | null }>) {
+    const key = 'site_paid_failed:' + row.external_id
+    const { rowCount } = await pool.query('INSERT INTO owner_alert_log (tenant_id, alert_key) VALUES ($1, $2) ON CONFLICT DO NOTHING', [tenantId, key])
+    if (!rowCount || !row.chat) continue
+    const text = `⚠️ Оплачене замовлення із сайту № ${row.external_id} НЕ створилось у програмі.\nПричина від каси: ${String(row.note ?? 'не вказана').slice(0, 300)}\nГроші вже сплачено — створіть замовлення вручну або поверніть гроші покупцю.`
+    if (await sendOwnerTelegram(Number(row.chat), text)) sent += 1
+    else await pool.query('DELETE FROM owner_alert_log WHERE tenant_id = $1 AND alert_key = $2', [tenantId, key])
+  }
+  return sent
+}
+
+/** Бронь товарів замовлення з відповіді каси (`result.reserved`); стара каса її не дає — тоді порожньо (бронь прийде з «я на зв'язку»). */
+export function reservedFromResult(result: unknown): Array<{ program_product_id: string; qty: number }> {
+  const list = (result as { reserved?: unknown } | null)?.reserved
+  if (!Array.isArray(list)) return []
+  return list.flatMap((item) => {
+    const id = String((item as { program_product_id?: unknown })?.program_product_id ?? '')
+    const qty = Number((item as { qty?: unknown })?.qty)
+    return /^[0-9a-f-]{36}$/i.test(id) && Number.isFinite(qty) && qty >= 0 ? [{ program_product_id: id, qty }] : []
+  }).slice(0, 1000)
+}
+
+async function orderReserveTotals(tenantId: string, operationId: string) {
+  const { rows } = await pool.query(`SELECT result FROM till_commands WHERE tenant_id = $1 AND operation_id = $2::uuid AND command = 'order.save' AND status = 'done'`, [tenantId, operationId])
+  return reservedFromResult(rows[0]?.result)
 }
 
 /** Каса створила оплачене замовлення, але товару не вистачило, — одне повідомлення власнику на замовлення. */

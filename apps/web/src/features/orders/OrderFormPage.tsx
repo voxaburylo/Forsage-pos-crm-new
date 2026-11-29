@@ -27,12 +27,15 @@ import { SupplierOfferSuggestions, expectedDate, type SupplierOfferPick } from '
 import { SupplierCrossHints } from './SupplierCrossHints'
 import { useStaffRights } from '@/lib/staffRights'
 import { readOrderItemPhotos } from './orderItemPhotos'
-import { availableStock, orderNumber, stockFirst, validateOrderRows, replaceOrderProduct } from './orderUx'
+import { availableStock, orderNumber, validateOrderRows, replaceOrderProduct } from './orderUx'
+import { ORDER_SEARCH_PAGE, ORDER_SEARCH_MAX, useOrderProductSearch } from './useOrderProductSearch'
+import { useKeyboardPick } from '@/hooks/useKeyboardPick'
 import { isEditableTarget, isRecognizableText, placeRecognizedRow, readClipboard, skuKey, textToImages } from './orderClipboard'
 import { readOrderFormDraft, writeOrderFormDraft, removeOrderFormDraft } from './orderFormDraft'
 import { beginOrderSaveAttempt, checkOrderSaveAttempt, clearOrderSaveAttempt, readOrderSaveAttempt } from './orderSaveAttempt'
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { saveOrderForm } from './orderFormSave'
+import { OrderFormActions } from './OrderFormActions'
 import { OrderLanNotice } from './OrderLanNotice'
 import { useAuthStore } from '@/stores/authStore'
 import { orderVehicleFromDraft } from './orderVehicleDraft'
@@ -59,9 +62,6 @@ function getRecentItems(key: string): string[] {
 
 import { formatMoney } from '@/lib/utils'
 import type { Customer, CustomerVehicle } from '@/types/customer'
-
-/** Пошук товару в замовленні: порція результатів і стеля. */
-const ORDER_SEARCH_PAGE = 50, ORDER_SEARCH_MAX = 300
 
 // ─── Helpers ───
 const VIN_WMI: Record<string, string> = {
@@ -574,7 +574,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     const timer = window.setTimeout(() => {
       if (backupFinished.current) return
       const ok = writeOrderFormDraft(backupKey, snapshotRef.current)
-      setBackupState(ok ? 'Введені дані збережено на цьому пристрої' : 'Не вдалося зберегти форму на пристрої. Збережіть замовлення перед виходом.')
+      // 28.11.2026 (пакет 6): копія на пристрої — тихий запобіжник від падіння; на екрані лише коли вона не вдалась.
+      setBackupState(ok ? '' : 'Не вдалося зберегти форму на пристрої. Збережіть замовлення перед виходом.')
     }, 300)
     return () => window.clearTimeout(timer)
   }, [backupKey, formReady, snapshotJson])
@@ -669,9 +670,16 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     setCustomerVehiclesError('')
     setCustomerVehiclesLoading(false)
     setStep(3)
+    focusProductSearch()
+  }
+
+  /** 27.11.2026, огляд: після вибору клієнта курсор не ставав у пошук товару. На телефоні не чіпаємо — там кроки. */
+  function focusProductSearch() {
+    if (isDesktop) window.requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }))
   }
 
   function handleCustomerSelect(c: Customer) {
+    focusProductSearch()
     invalidateVehicleRead()
     const request = ++customerVehicleRequest.current
     if (customerId && customerId !== c.id) {
@@ -863,12 +871,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   }
 
   // Єдине поле пошуку товару в замовленні: шукаємо ЛИШЕ у власній базі.
-  const [search, setSearch] = useState('')
-  const [searchResults, setSearchResults] = useState<Product[]>([])
-  const [searchLimit, setSearchLimit] = useState(ORDER_SEARCH_PAGE)
-  useEffect(() => { setSearchLimit(ORDER_SEARCH_PAGE) }, [search])
-  const [searchLoading, setSearchLoading] = useState(false)
-  const [searchError, setSearchError] = useState('')
+  const { search, setSearch, searchResults, setSearchResults, searchLimit, setSearchLimit, searchLoading, searchError, settledQuery } = useOrderProductSearch()
   const [replaceIndex, setReplaceIndex] = useState<number | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
 
@@ -879,28 +882,6 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     searchInputRef.current?.focus()
     searchInputRef.current?.select()
   }
-
-  useEffect(() => {
-    const q = search.trim()
-    if (q.length < 2) { setSearchResults([]); setSearchLoading(false); setSearchError(''); return }
-    setSearchLoading(true)
-    setSearchError('')
-    let cancelled = false
-    const t = window.setTimeout(async () => {
-      try {
-        const r = await productApi.search(q, searchLimit)
-        if (!cancelled) setSearchResults(stockFirst(r.data ?? []))
-      } catch {
-        if (!cancelled) {
-          setSearchResults([])
-          setSearchError('Не вдалося виконати пошук. Перевірте з’єднання та повторіть.')
-        }
-      } finally {
-        if (!cancelled) setSearchLoading(false)
-      }
-    }, 180)
-    return () => { cancelled = true; window.clearTimeout(t) }
-  }, [search, searchLimit])
 
   // Товар не знайдено в базі → одразу додаємо inline-рядок «під замовлення»
   // з підставленою назвою. Без окремого модального вікна — заповнюємо прямо тут.
@@ -939,7 +920,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     setSearchResults([])
     toast.success(replaceIndex !== null ? 'Товар замінено. Кількість і ціна продажу збережені.' : `Додано: ${p.name}`)
     setReplaceIndex(null)
+    // 27.11.2026, огляд: після «Додати» курсор зникав — для наступної позиції знову клікали в пошук.
+    searchInputRef.current?.focus()
   }
+  const keyboardPick = useKeyboardPick({ query: search, settledQuery, loading: searchLoading, items: searchResults, onPick: addProductAsItem })
 
   // 23.11.2026 (план B1b): «У замовлення» з аналогів у «Товарах» відкриває нове замовлення з ?product=<товар>.
   // Товар додається звичним шляхом форми — один раз, коли форма готова.
@@ -1784,6 +1768,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   ref={searchInputRef}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={(e) => { keyboardPick.onKeyDown(e) }}
                   placeholder="Артикул, OEM, назва або штрихкод..."
                   autoFocus
                   className="w-full bg-white border border-gray-200 rounded-lg pl-9 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300"
@@ -1799,7 +1784,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
               {/* Знайдені товари та їх аналоги */}
               {!searchLoading && searchResults.length > 0 && (<>
-                <OrderProductResults products={searchResults} onSelect={addProductAsItem} replacing={replaceIndex !== null} />
+                <OrderProductResults products={searchResults} onSelect={addProductAsItem} replacing={replaceIndex !== null} ordered activeIndex={keyboardPick.active} />
                 {/* 27.11.2026: пошук віддавав рівно 50 товарів і мовчав, що їх більше. */}
                 {searchResults.length >= searchLimit && searchLimit < ORDER_SEARCH_MAX && (
                   <button type="button" data-order-search-more disabled={searchLoading} onClick={() => setSearchLimit(limit => Math.min(limit + ORDER_SEARCH_PAGE, ORDER_SEARCH_MAX))}
@@ -2098,30 +2083,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
             </div>
 
-            {/* Документи — другорядні дії; основна дія — збереження. */}
-            <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm space-y-3 lg:sticky lg:bottom-4 z-10">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <details className="relative">
-                  <summary className="cursor-pointer rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium">Документи</summary>
-                  <div className="absolute bottom-full left-0 mb-2 min-w-56 rounded-xl border border-gray-200 bg-white p-2 shadow-lg flex flex-col gap-1">
-                    <Button variant="secondary" disabled={!hasValidItems} onClick={() => printDoc('form')}>Бланк замовлення</Button>
-                    <Button variant="secondary" disabled={!hasValidItems} onClick={() => printDoc('invoice')}>Рахунок-фактура</Button>
-                    <Button variant="secondary" disabled={!hasValidItems} onClick={() => printDoc('delivery')}>Видаткова накладна</Button>
-                    <Button variant="secondary" disabled={!hasValidItems} onClick={copyMessengerText}>Копіювати для клієнта</Button>
-                  </div>
-                </details>
-                <div className="flex gap-2 flex-wrap">
-                  {!isDesktop && <Button variant="secondary" onClick={() => setStep(3)}>До деталей</Button>}
-                  <Button variant={id && !['lead', 'quoted'].includes(loadedStatus) ? 'primary' : 'secondary'} disabled={!hasValidItems || saving} onClick={() => handleSave('save')}>
-                    {saving ? 'Збереження…' : id ? 'Зберегти зміни' : 'Зберегти чернетку'}
-                  </Button>
-                  {(!id || ['lead', 'quoted'].includes(loadedStatus)) && <Button disabled={!hasValidItems || saving} onClick={() => handleSave('order')}>
-                    Оформити замовлення
-                  </Button>}
-                </div>
-              </div>
-              <p className="text-xs text-gray-500">Збереження оновлює резерв складських позицій. Замовлення постачальнику менеджер робить окремо.</p>
-            </div>
+            {/* Документи й збереження — OrderFormActions.tsx (рахунок-фактура й видаткова накладна на виду). */}
+            <OrderFormActions hasValidItems={hasValidItems} saving={saving} isDesktop={isDesktop}
+              editing={Boolean(id)} draft={!id || ['lead', 'quoted'].includes(loadedStatus)}
+              onPrint={printDoc} onCopyForClient={() => { void copyMessengerText() }} onDetails={() => setStep(3)} onSave={action => { void handleSave(action) }} />
 
           </div>
         )}

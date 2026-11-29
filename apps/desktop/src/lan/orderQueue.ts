@@ -125,7 +125,8 @@ export class LanOrderQueue {
       draft.jobs.push({ operationId: randomUUID(), payload, attempted: false,
         expectedVersion: draft.baseVersion, followsPrevious: draft.jobs.length > 0 })
       draft.view = { ...(base || {}), ...payload, id: draft.id, manager_id: session.id,
-        order_number: base?.order_number ?? null, status: base?.status ?? 'lead',
+        // 28.11.2026: «Оформити замовлення» без зв'язку — у списку одразу оформлене (головний ПК створить його з бронню).
+        order_number: base?.order_number ?? null, status: base?.status ?? (payload.initial_status === 'new' ? 'new' : 'lead'),
         created_at: base?.created_at ?? timestamp, updated_at: timestamp,
         customer: base?.customer ?? null, prepayment: base?.prepayment ?? 0,
         total_paid: base?.total_paid ?? 0, discount_amount: base?.discount_amount ?? 0,

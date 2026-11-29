@@ -58,7 +58,12 @@ describe('order from the web through the till', () => {
     expect(body.comment).toBe('Оформлено у вебі: Олена\nТерміново')
     expect(body.items).toEqual([{ name: 'Колодки передні', sku: 'GDB1330', qty: 2, sell_price: 125000, buy_price: 90000, source_type: 'supplier' }])
     expect(body).not.toHaveProperty('prepayment')
-    expect(body).not.toHaveProperty('initial_status')
+    // 29.11.2026: стан ставить сама каса — «оформлене» (одним записом разом із бронню), а не веб: що б не прийшло
+    // у бланку з вебу (status, initial_status), воно сюди не потрапляє.
+    expect(body.initial_status).toBe('new')
+    expect(tillOrderToCreate({ ...base, status: 'completed', initial_status: 'archived' } as never, null, 'op-1234567890abcdef').initial_status).toBe('new')
+    // Скасоване на сайті зберігається чернеткою (його одразу скасовують) — без броні.
+    expect(tillOrderToCreate({ ...base, source: 'site', canceled: true } as never, null, 'op-1234567890abcdef')).not.toHaveProperty('initial_status')
     // Без телефону картку клієнта не створюємо — імʼя лишається в коментарі.
     expect(tillOrderToCreate({ customer_name: 'Петро', items: [item] }, null, 'op-1234567890abcdef').comment).toBe('Оформлено у вебі\nКлієнт: Петро')
   })

@@ -11,6 +11,7 @@ import type { CreateSaleInput, CalculatePriceInput, SaleListQuery } from '../val
 import { getTerminalAdapter, getFiscalAdapter, TerminalAdapter } from './integrations/adapterFactory.js'
 import { calculateSaleAmounts, saleRequestHash } from './salePayment.js'
 import { computeCommissionMap, type CommissionItem, type ProductsMap } from './commissionCalculator.js'
+import { literalContainsFilter } from '../lib/postgrestLiteralSearch.js'
 
 const TABLE = 'sales'
 
@@ -116,7 +117,8 @@ export async function listSales(query: SaleListQuery, tenantId: string) {
       .from('customers')
       .select('id')
       .eq('tenant_id', tenantId)
-      .or(`phone.ilike.%${search}%,full_name.ilike.%${search}%`)
+      // 29.11.2026 (аудит): «Іванов, Петро» чи «(050)» ламали фільтр — текст пошуку екрануємо.
+      .or(literalContainsFilter(['phone', 'full_name'], search))
 
     const customerIds: string[] = (cust || []).map((c: any) => c.id)
 
@@ -141,7 +143,7 @@ export async function listSales(query: SaleListQuery, tenantId: string) {
 
     // 3. Фільтруємо продажі за номером чека або за знайденими клієнтами
     if (uniqueIds.length > 0) {
-      q = q.or(`sale_number.ilike.%${search}%,customer_id.in.(${uniqueIds.join(',')})`)
+      q = q.or(`${literalContainsFilter(['sale_number'], search)},customer_id.in.(${uniqueIds.join(',')})`)
     } else {
       q = q.ilike('sale_number', `%${search}%`)
     }

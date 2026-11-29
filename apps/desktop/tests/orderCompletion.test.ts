@@ -151,7 +151,11 @@ describe('LocalOrderRepository.completeOrder', () => {
 
   it('reserves stock, updates reservation on edit, and rejects a second order taking it', () => {
     const { order, productId } = duplicateOrder(2)
-    expect(() => repository.saveOrder({ items: [{ product_id: productId, name: 'Part', qty: 1, sell_price: 500 }] })).toThrow(/резерв/)
+    // 28.11.2026: чернетка не бронює — зберігається; оформити її, коли товар уже заброньовано іншим, не можна.
+    const second = repository.saveOrder({ items: [{ product_id: productId, name: 'Part', qty: 1, sell_price: 500 }] })
+    expect(() => repository.updateOrderStatus(second.id, 'new')).toThrow(/резерв|Недостатньо/)
+    expect(repository.getOrder(second.id).status).toBe('lead')
+    expect(() => repository.saveOrder({ initial_status: 'new', items: [{ product_id: productId, name: 'Part', qty: 1, sell_price: 500 }] })).toThrow(/резерв|Недостатньо/)
     const current = repository.getOrder(order.id)
     const updated = repository.saveOrder({ expected_updated_at: current.updated_at, items: [order.items[0]] }, order.id)
     expect(db.prepare('SELECT SUM(qty) qty FROM stock_reserves WHERE order_id = ? AND released_at IS NULL').get(order.id)).toEqual({ qty: 1 })

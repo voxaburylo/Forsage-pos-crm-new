@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Barcode, EyeOff, Eye, ExternalLink, ImageOff, Pencil, Percent, Search, Trash2 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Modal } from '@/components/ui'
+import { AskTextModal } from '@/components/ui/AskTextModal'
 import { toast } from '@/components/ui/Toast'
 import { api } from '@/lib/api'
 import { formatMoney } from '@/lib/utils'
@@ -116,11 +117,13 @@ export function SiteAllProductsTab() {
     setPicked(new Map())
     return done(result)
   })
-  const offersPrice = () => {
-    const text = window.prompt('На скільки відсотків змінити ціну на сайті? Напр. 10 або -5. Нижче закупки програма не опустить.', '5')
-    if (text === null) return
+  // 29.11.2026 (аудит): відсоток питає вікно програми (AskTextModal), а не window.prompt — у програмі на касі
+  // системного вікна введення немає, і кнопка «Ціна ±%» там мовчки нічого не робила.
+  const [askPercent, setAskPercent] = useState(false)
+  const offersPrice = (text: string) => {
     const pct = Number(text.replace(',', '.'))
     if (!Number.isFinite(pct) || pct === 0 || pct < -90 || pct > 500) { toast.error('Вкажіть відсоток від -90 до 500'); return }
+    setAskPercent(false)
     offersBulk({ price_pct: pct }, result => `Ціну змінено: ${result.changed}` + (result.below_purchase ? `; ${result.below_purchase} не змінено — було б нижче закупки` : ''))
   }
 
@@ -169,7 +172,7 @@ export function SiteAllProductsTab() {
           </>}
           {offers.length > 0 && <>
             <span className="text-gray-500">постачальників {offers.length}:</span>
-            <Button size="sm" variant="secondary" icon={<Percent size={14} />} loading={busy === 'offers'} onClick={offersPrice}>Ціна ±%</Button>
+            <Button size="sm" variant="secondary" icon={<Percent size={14} />} loading={busy === 'offers'} onClick={() => setAskPercent(true)} data-site-offers-percent>Ціна ±%</Button>
             <Button size="sm" variant="secondary" loading={busy === 'offers'} onClick={() => offersBulk({ reset_price: true }, result => `Ціна за сіткою націнок повернута: ${result.changed}`)}>Ціна за сіткою</Button>
             <Button size="sm" variant="secondary" icon={<EyeOff size={14} />} loading={busy === 'offers'} onClick={() => offersBulk({ hidden: true }, result => `Прибрано з сайту й підказок: ${result.changed}`)}>Прибрати</Button>
             <Button size="sm" variant="ghost" icon={<Eye size={14} />} loading={busy === 'offers'} onClick={() => offersBulk({ hidden: false }, result => `Повернуто: ${result.changed}`)}>Повернути</Button>
@@ -185,13 +188,14 @@ export function SiteAllProductsTab() {
           <p className="text-xs text-gray-500">Знайдено {data.total.toLocaleString('uk-UA')}: наших {data.ours_total.toLocaleString('uk-UA')}, постачальників {(data.total - data.ours_total).toLocaleString('uk-UA')}. Натисніть рядок — відкриється картка.</p>
           <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
             <div className="flex items-center gap-2 border-b border-gray-100 bg-gray-50 px-2 py-1.5 text-xs text-gray-500">
-              <input type="checkbox" aria-label="Вибрати всі на сторінці" checked={allPicked} onChange={event => { for (const row of pageRows) toggle(row, event.target.checked) }} />
+              {/* 29.11.2026 (аудит, знімки з телефона): галочка була 13×13 px — пальцем не влучити. Тепер область натискання ~38 px. */}
+              <label className="-m-1.5 flex shrink-0 cursor-pointer items-center p-2.5"><input type="checkbox" className="h-[18px] w-[18px]" aria-label="Вибрати всі на сторінці" checked={allPicked} onChange={event => { for (const row of pageRows) toggle(row, event.target.checked) }} /></label>
               <span className="flex-1">Товар</span><span className="hidden w-28 sm:block">Штрихкод</span><span className="w-[4.6rem] text-right sm:w-24">Ціна</span><span className="w-8 text-right sm:w-12">К-сть</span><span className="hidden w-6 sm:block" />
             </div>
             <ul className="divide-y divide-gray-100">
               {pageRows.map(row => (
                 <li key={row.kind + row.id} className={`flex items-center gap-2 px-2 py-1.5 text-sm ${row.hidden ? 'opacity-50' : ''}`} data-catalog-row={row.kind}>
-                  <input type="checkbox" aria-label={'Вибрати ' + row.name} checked={picked.has(row.id)} onChange={event => toggle(row, event.target.checked)} />
+                  <label className="-m-1.5 flex shrink-0 cursor-pointer items-center p-2.5"><input type="checkbox" className="h-[18px] w-[18px]" aria-label={'Вибрати ' + row.name} checked={picked.has(row.id)} onChange={event => toggle(row, event.target.checked)} /></label>
                   {row.photo ? <img src={row.photo} alt="" loading="lazy" className="h-9 w-9 shrink-0 rounded object-cover" />
                     : <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-gray-100 text-gray-300"><ImageOff size={14} aria-hidden="true" /></span>}
                   <button type="button" className="min-w-0 flex-1 text-left" onClick={() => row.kind === 'ours' ? setOwn(row) : setOffer(row.id)}>
@@ -221,6 +225,8 @@ export function SiteAllProductsTab() {
           )}
         </>
       )}
+      {askPercent && <AskTextModal title={`Ціна на сайті для ${offers.length} товарів постачальників`} label="На скільки відсотків змінити ціну" initial="5" inputMode="decimal" maxLength={8}
+        hint="Наприклад 10 або -5. Нижче закупки програма не опустить." confirmLabel="Змінити ціну" onSubmit={offersPrice} onClose={() => setAskPercent(false)} />}
       {bulkPrices && <BulkEditModal open productIds={ours.map(row => row.id)} onClose={() => setBulkPrices(false)} onUpdated={() => { setBulkPrices(false); setPicked(new Map()); void load() }} />}
       {own && <OwnProductModal row={own} onClose={() => setOwn(null)} onOpenCard={() => navigate('/products/' + own.id)} />}
       {offer && <OfferCardModal offerKey={offer} onClose={() => setOffer(null)} onSaved={() => void load()} />}

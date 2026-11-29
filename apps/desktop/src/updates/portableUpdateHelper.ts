@@ -2,8 +2,19 @@
  * The job is local JSON passed in an environment variable; every output path is derived again here.
  * File.Replace is the sole operation that mutates the installed EXE, with an atomic recovery copy.
  * C# Restore preserves a genuine CLR null; Windows PowerShell converts $null string arguments to empty strings.
+ *
+ * The script travels base64 (UTF-16) on the command line and must stay under 30 000 characters (Windows limit,
+ * checked in launchPortableUpdateAfterQuit and the test). So the explanations live here, not inside the script:
+ * - LocalPath: .NET Framework expands valid 8.3 names (e.g. RUNNER~1) in GetFullPath; only that filesystem
+ *   spelling change is permitted, never lexical traversal or Win32 trimming.
+ * - The exclusive $probe open: Windows refuses replacement of an in-use executable; this also catches non-executable locks.
+ * - The final catch keeps the lock and recovery files: an unconfirmed result must never be retried automatically.
+ * - 28.11.2026, «Оновити зараз»: when the job asks for relaunch, the program is opened again through Explorer
+ *   (the user's own environment) whatever the outcome, so the shop is never left without the program.
+ * Indentation is for reading only and is stripped (compact): 29 952 characters before 28.11.2026 left no room.
  */
-export const PORTABLE_UPDATE_POWERSHELL = String.raw`
+const compact = (script: string) => script.split('\n').map(line => line.trimStart()).filter(Boolean).join('\n') + '\n'
+export const PORTABLE_UPDATE_POWERSHELL = compact(String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Set-StrictMode -Version Latest
@@ -40,8 +51,6 @@ public static class ForsageUpdateFile {
 '@
 function LocalPath([string]$p) {
   if ($p -notmatch '^[A-Za-z]:\\' -or $p.Substring(2).Contains(':') -or $p.Length -gt 240) { throw 'Invalid local update path' }
-  # .NET Framework expands valid 8.3 names (e.g. RUNNER~1) in GetFullPath.
-  # Permit only that filesystem spelling change, never lexical traversal or Win32 trimming.
   if ($p.Length -gt 3) {
     foreach ($part in $p.Substring(3).Split('\')) {
       if (-not $part -or $part -eq '.' -or $part -eq '..' -or $part -match '[. ]$|[/:<>"|?*\x00-\x1f]') { throw 'Noncanonical update path' }
@@ -108,7 +117,7 @@ function ShopClosed {
   })
   return $open.Count -eq 0
 }
-$job = $null; $lockIdentity = $null; $targetLockIdentity = $null; $pendingIdentity = $null; $backupIdentity = $null
+$job = $null; $target = $null; $lockIdentity = $null; $targetLockIdentity = $null; $pendingIdentity = $null; $backupIdentity = $null
 $replaced = $false; $swapAttempted = $false; $keepRecovery = $false; $result = $null
 try {
   $job = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:FORSAGE_UPDATE_JOB)) | ConvertFrom-Json
@@ -145,7 +154,6 @@ try {
   $null = ExeSafe $pending $job.sha256 $job.size
   $null = ExeSafe $target $job.previousHash 0
   if (-not (ShopClosed)) { throw 'Program reopened; update was not installed' }
-  # Windows refuses replacement of an in-use executable. This check also catches non-executable locks.
   $probe = [IO.File]::Open($target, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None); $probe.Dispose()
   DirectorySafe ([IO.Path]::GetDirectoryName($target))
   if ((FileSafe $target) -ne $targetIdentity -or (FileSafe $lockPath) -ne $lockIdentity -or (FileSafe $targetLock) -ne $targetLockIdentity) { throw 'Update ownership changed' }
@@ -185,8 +193,12 @@ try {
       $resultStream = [IO.File]::Open($outcome, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
       try { $resultStream.Write($bytes,0,$bytes.Length); $resultStream.Flush($true) } finally { $resultStream.Dispose() }
       if (-not $keepRecovery) { RemoveOwned $targetLock $targetLockIdentity; RemoveOwned $lockPath $lockIdentity }
-    } catch { # Keep the lock and recovery files. An unconfirmed result must never be retried automatically.
-    }
+    } catch { }
   }
+  try {
+    if ($job -and $job.PSObject.Properties['relaunch'] -and $job.relaunch -eq $true -and $target -and [IO.File]::Exists($target)) {
+      Start-Process (Join-Path $env:SystemRoot 'explorer.exe') ('"' + $target + '"')
+    }
+  } catch { }
 }
-`
+`)

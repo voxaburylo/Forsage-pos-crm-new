@@ -18,6 +18,8 @@ export const SITE_ACTIONS: Readonly<Record<string, boolean>> = {
   'orders.list': false, 'orders.update': true, 'orders.unseen_count': false,
   // 27.11.2026: оплачене замовлення перенесено в програму (sitePaidOrders.ts) — щоб сайт не віддав його вдруге.
   'orders.mark_synced': true,
+  // 27.11.2026: бронь товару (siteReserves.ts) — сайт сам віднімає її від залишку.
+  'products.reserved.set': true,
   'customers.list': false,
   'reviews.list': false, 'reviews.moderate': true, 'reviews.delete': true,
   'products.site_fields.get': false, 'products.site_fields.set': true,

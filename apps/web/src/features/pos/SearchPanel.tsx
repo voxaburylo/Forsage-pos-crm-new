@@ -21,6 +21,7 @@ import { productIdFromParam } from '@/features/products/analogModel'
 import { FREE_CARD_EVENT } from '@/features/customers/cardBatchModel'
 import { useSearchParams } from 'react-router-dom'
 import { AnalogProducts } from './AnalogProducts'
+import { useKeyboardPick } from '@/hooks/useKeyboardPick'
 function saveRecentItem(key: string, value: string) {
   if (!value) return
   try {
@@ -101,6 +102,8 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
   useEffect(() => { setShownLimit(SEARCH_PAGE) }, [query])
   const [supplierResults, setSupplierResults] = useState<any[]>([])
   const [loading, setLoading]   = useState(false)
+  // Запит, для якого показано поточні результати (Enter не має додати рядок від попереднього запиту).
+  const [settledQuery, setSettledQuery] = useState('')
   const [importingId, setImportingId] = useState<string | null>(null)
 
 
@@ -175,6 +178,7 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
     clearTimeout(timer.current)
     const epoch = ++searchEpoch.current
 
+    const searchedFor = query
     timer.current = setTimeout(async () => {
       setLoading(true)
       try {
@@ -240,13 +244,24 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
         setResults(offlineResults as Product[])
         setSupplierResults([])
       } finally {
-        if (epoch === searchEpoch.current) setLoading(false)
+        if (epoch === searchEpoch.current) { setLoading(false); setSettledQuery(searchedFor) }
       }
     }, 200)
     return () => clearTimeout(timer.current)
   }, [query, effectiveOnline, scopeKey, offlineStockVersion, shownLimit])
 
+  const keyboardPick = useKeyboardPick({
+    query, settledQuery, loading, items: results,
+    onPick: (p) => { addToReceipt(p); setQuery(''); setResults([]); setSupplierResults([]) },
+  })
+
+  // Вибраний стрілками рядок — у полі зору (лише коли рядок змінили стрілками).
+  useEffect(() => {
+    if (keyboardPick.active > 0) document.querySelector('[data-search-active="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [keyboardPick.active])
+
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (keyboardPick.onKeyDown(e)) return
     if (e.key === 'Escape') {
       setQuery('')
       setResults([])
@@ -409,6 +424,12 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
         playSuccessBeep()
         window.dispatchEvent(new CustomEvent(FREE_CARD_EVENT, { detail: { code: normalizedCode } }))
         reportScannerStage('added', normalizedCode, 'вільна картка клієнта')
+      } else if (!/^\d+$/.test(normalizedCode)) {
+        // 27.11.2026, огляд: швидко набраний артикул («W712/52» + Enter) каса брала за скан: «W» лишалось у полі,
+        // «712/52» йшло як штрихкод → «штрих-код не знайдено», а наступний Enter додавав товар за самим «W».
+        // Штрихкоди магазину — лише цифри; не знайдений код зі знаками повертаємо в поле пошуку цілим.
+        setQuery((current) => current + normalizedCode)
+        reportScannerStage('failed', normalizedCode)
       } else {
         playErrorTone()
         toast.error(desktopRuntime
@@ -648,10 +669,11 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
                   <div
                     role="button"
                     tabIndex={0}
+                    data-search-active={idx === keyboardPick.active ? 'true' : undefined}
                     onClick={() => { addToReceipt(p); setQuery(''); setResults([]); setSupplierResults([]) }}
                     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); addToReceipt(p); setQuery(''); setResults([]); setSupplierResults([]) } }}
                     className={`block w-full text-left p-4 rounded-xl border-2 transition-all cursor-pointer active:scale-[0.98] active:bg-gray-700/50 ${
-                      idx === 0
+                      idx === keyboardPick.active
                         ? 'bg-[#2C2C2C] border-yellow-400/50 hover:border-yellow-400'
                         : 'bg-[#242424] border-gray-700 hover:border-gray-500'
                     }`}
@@ -707,10 +729,10 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
                         )}
                       </div>
                     </div>
-                    {idx === 0 && (
+                    {idx === keyboardPick.active && (
                       <div className="flex items-center gap-1 mt-2 text-yellow-400/60 text-xs">
                         <Plus size={12} />
-                        <span>Enter щоб додати</span>
+                        <span>Enter щоб додати · ↓↑ вибір</span>
                       </div>
                     )}
                   </div>

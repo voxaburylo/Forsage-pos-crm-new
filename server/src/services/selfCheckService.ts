@@ -122,13 +122,17 @@ export function selfCheckAlertText(failures: SelfCheckResult['failures']): strin
  */
 export async function runSelfCheckIfDue(app: unknown, now: Date = new Date()): Promise<{ ran: boolean; results?: Array<{ tenant_id: string } & SelfCheckResult> }> {
   const commit = deployedCommit()
-  const { rows } = await pool.query('SELECT checked_at, commit FROM server_self_check WHERE id = 1')
+  // 29.11.2026 (аудит): бронь проходу порівнювала час із бази (з мікросекундами) з тим самим часом, який драйвер
+  // віддав як дату JavaScript (до мілісекунд) — вони ніколи не збігались, і після першого проходу 23.11.2026
+  // самоперевірка більше не запускалась жодного разу (у базі: 06:30:01.816411 проти 06:30:01.816).
+  // Тепер бронь порівнює точний текст часу, який повернула сама база.
+  const { rows } = await pool.query('SELECT checked_at, checked_at::text AS stamp, commit FROM server_self_check WHERE id = 1')
   if (!selfCheckDue(rows[0], now, commit)) return { ran: false }
   const claimed = await pool.query(
     `INSERT INTO server_self_check (id, checked_at, commit, result) VALUES (1, now(), $1, NULL)
      ON CONFLICT (id) DO UPDATE SET checked_at = now(), commit = EXCLUDED.commit
-       WHERE server_self_check.checked_at IS NOT DISTINCT FROM $2`,
-    [commit, rows[0]?.checked_at ?? null],
+       WHERE server_self_check.checked_at::text IS NOT DISTINCT FROM $2`,
+    [commit, rows[0]?.stamp ?? null],
   )
   if (!claimed.rowCount) return { ran: false }
   const { rows: shops } = await pool.query('SELECT tenant_id, owner_telegram_chat_id FROM shop_settings ORDER BY tenant_id LIMIT 3')

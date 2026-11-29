@@ -41,6 +41,8 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       /** 27.11.2026: код і адреса для телефонів через Wi-Fi (QR-код у налаштуваннях головного ПК). */
       phoneAccess: () => ipcRenderer.invoke('desktop:lan:phone-access'),
       setPhoneAccess: (action: 'enable' | 'rotate' | 'disable') => ipcRenderer.invoke('desktop:lan:phone-access-set', action),
+      /** 28.11.2026: ПК менеджера — закрити програму, поставити завантажену нову версію й відкрити програму знову. */
+      updateNow: () => ipcRenderer.invoke('desktop:lan:update-now'),
     },
     /** 27.11.2026: телефон (через сервер, від імені того, хто увійшов) отримує адресу, код і сеанс для роботи через Wi-Fi. */
     phone: {

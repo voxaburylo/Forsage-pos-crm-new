@@ -28,6 +28,33 @@ describe('saving and registering an order', () => {
     await saveOrderForm(writer, { items: [] }, { activate: true, onPersisted: persisted })
     expect(writer.updateStatus).toHaveBeenCalledWith('order-1', 'new')
   })
+  // 28.11.2026: чернетка не бронює — «Оформити» нового бланка просить оформлене замовлення одразу (і через чергу ПК менеджера).
+  it('a new form registered at once asks for a registered order; a draft and an edit do not', async () => {
+    const { writer, persisted } = setup()
+    await saveOrderForm(writer, { items: [] }, { activate: true, onPersisted: persisted })
+    expect(writer.create).toHaveBeenLastCalledWith({ items: [], initial_status: 'new' })
+    await saveOrderForm(writer, { items: [] }, { activate: false, onPersisted: persisted })
+    expect(writer.create).toHaveBeenLastCalledWith({ items: [] })
+    await saveOrderForm(writer, { items: [] }, { id: 'order-1', version: 'v1', activate: true, onPersisted: persisted })
+    expect(writer.update).toHaveBeenLastCalledWith('order-1', { items: [], expected_updated_at: 'v1' })
+  })
+  // 29.11.2026: веб оновлюється раніше за касу — стара каса не знає стану 'new'; тоді оформлюємо по-старому, двома кроками.
+  it('an older till that refuses the new initial status still gets the order: created as before, then registered', async () => {
+    const { writer, persisted } = setup()
+    writer.create.mockRejectedValueOnce(new Error('Некоректний початковий стан замовлення'))
+    const result = await saveOrderForm(writer, { items: [], comment: 'клієнт s' }, { activate: true, onPersisted: persisted })
+    expect(writer.create).toHaveBeenCalledTimes(2)
+    expect(writer.create).toHaveBeenLastCalledWith({ items: [], comment: 'клієнт s' })
+    expect(writer.updateStatus).toHaveBeenCalledWith('order-1', 'new')
+    expect(result.activationError).toBeNull()
+  })
+  it('any other refusal is shown as it is, without a second attempt', async () => {
+    const { writer, persisted } = setup()
+    writer.create.mockRejectedValueOnce(new Error('Недостатньо товару'))
+    await expect(saveOrderForm(writer, { items: [] }, { activate: true, onPersisted: persisted })).rejects.toThrow(/Недостатньо/)
+    expect(writer.create).toHaveBeenCalledOnce()
+    expect(persisted).not.toHaveBeenCalled()
+  })
   it('returns the saved order plus activation error, never retries CREATE', async () => {
     const { writer, order, persisted } = setup()
     const error = new Error('reserve conflict')

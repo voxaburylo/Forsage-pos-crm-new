@@ -19,6 +19,14 @@ export function siteOrderLinkProblem(link: SiteOrderLink): string {
   return ''
 }
 
+/** «у програмі № 214» / «передано на касу» — з коментаря менеджера, який програма сама дописує після «Оплачено». */
+export function programOrderMark(comment: string | null | undefined): string {
+  const text = String(comment ?? '')
+  const number = /замовлення програми №\s*([0-9A-Za-zА-Яа-яІіЇїЄє-]{1,20})/i.exec(text)?.[1]
+  if (number) return 'у програмі № ' + number
+  return /передано на касу/i.test(text) ? 'передано на касу' : ''
+}
+
 const TONE: Record<SiteOrderStatus, string> = {
   new: 'bg-red-100 text-red-800', confirmed: 'bg-amber-100 text-amber-900', shipped: 'bg-blue-100 text-blue-800',
   completed: 'bg-emerald-100 text-emerald-800', canceled: 'bg-gray-100 text-gray-600',
@@ -41,7 +49,7 @@ async function createInProgram(order: SiteOrder, confirmedBy: string): Promise<s
   const operationId = link.id
   const bridge = desktopBridge()
   if (isDesktopRuntime() && bridge?.catalog?.findById) {
-    const [{ checkTillOrder, tillOrderToCreate }, { customerApi }, { orderApi }] = await Promise.all([
+    const [{ checkTillOrder, tillOrderToCreate, stockShortages }, { customerApi }, { orderApi }] = await Promise.all([
       import('@/features/tillCommands/tillOrderModel'), import('@/features/customers/customerApi'), import('@/features/orders/orderApi')])
     const checked = checkTillOrder(payload)
     const cards = new Map<string, Awaited<ReturnType<NonNullable<typeof bridge.catalog.findById>>>>()
@@ -49,9 +57,12 @@ async function createInProgram(order: SiteOrder, confirmedBy: string): Promise<s
     // Спершу всі перевірки (картки, ціна не нижче закупки) — і лише потім клієнт і замовлення.
     tillOrderToCreate(checked, null, operationId, cards as never)
     const customerId = checked.customer_phone ? (await customerApi.quickCreate(checked.customer_phone, checked.customer_name ?? '')).data.id : null
+    // 29.11.2026: створюється одразу оформленим (з бронню) — tillOrderToCreate. Товару не вистачає — позиція «під
+    // замовлення» й позначка «КОНФЛІКТ» у примітці; менеджеру кажемо про це одразу.
     const saved = await orderApi.create(tillOrderToCreate(checked, customerId, operationId, cards as never))
+    const shortages = stockShortages(checked, cards as never)
     await api.post(`/api/v1/site-admin/orders/${encodeURIComponent(String(order.id))}/program-order`, { order_id: saved.data.id, order_number: String(saved.data.order_number ?? '') }, undefined, { silent: true }).catch(() => undefined)
-    return 'Замовлення програми № ' + saved.data.order_number
+    return 'Замовлення програми № ' + saved.data.order_number + (shortages.length ? '. УВАГА, товару не вистачає: ' + shortages.join('; ').slice(0, 300) : '')
   }
   await api.post('/api/v1/till-commands', { operation_id: operationId, command: 'order.save', payload }, undefined, { silent: true, timeoutMs: 15_000 })
   return 'Передано на касу (зʼявиться в «Замовленнях», коли каса на звʼязку)'
@@ -165,6 +176,9 @@ export function SiteOrdersTab() {
             <button type="button" onClick={() => setOpen(order)} className="flex w-full flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-1 py-3 text-left text-sm hover:bg-gray-50">
               <span className="min-w-0">
                 <span className={`mr-2 rounded px-1.5 py-0.5 text-xs font-medium ${TONE[order.status] ?? TONE.canceled}`}>{ORDER_STATUS_TEXT[order.status] ?? order.status}</span>
+                {/* 29.11.2026 (аудит): оплачене онлайн і вже перенесене в програму видно в списку, а не лише в картці. */}
+                {order.paid === true && <span className="mr-2 rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-medium text-emerald-800" data-site-order-paid>оплачено</span>}
+                {programOrderMark(order.manager_comment) && <span className="mr-2 rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-700" data-site-order-in-program>{programOrderMark(order.manager_comment)}</span>}
                 <span className="font-medium text-gray-900">{order.customer_name || 'Без імені'}</span>
                 <span className="text-gray-500"> · {order.customer_phone || '—'} · {new Date(order.created_at).toLocaleString('uk-UA')}</span>
                 {order.tracking_number && <span className="text-gray-500"> · ТТН {order.tracking_number}</span>}

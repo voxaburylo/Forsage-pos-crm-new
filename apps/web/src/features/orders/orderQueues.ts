@@ -6,24 +6,24 @@ export interface QueueOrder {
   items?: Array<{ is_draft_note?: boolean }>
 }
 
-// Shared with the order list: a walk-in lead is an open order, not a handwritten draft.
+/**
+ * 28.11.2026 (план замовлень, пакет 6; власник: «роби як рекомендуєш»): «Ліди» і «Чернетки» — одна черга.
+ * Чернетка = будь-яке ще не оформлене замовлення (lead чи quoted): товар не бронює, доки менеджер не натисне
+ * «Оформити замовлення». Раніше lead із форми вважався «лідом» і бронював склад, як оформлене замовлення.
+ */
+export const DRAFT_ORDER_STATUSES = ['lead', 'quoted'] as const
 export function isDraftOrder(order: QueueOrder): boolean {
-  return order.status === 'quoted' || (order.status === 'lead'
-    && (order.source === 'mobile_draft' || Boolean(order.items?.some(item => item.is_draft_note))))
-}
-export function isLeadOrder(order: QueueOrder): boolean {
-  return order.status === 'lead' && !isDraftOrder(order)
+  return (DRAFT_ORDER_STATUSES as readonly string[]).includes(order.status)
 }
 export function orderActionCounts(orders: QueueOrder[]) {
   return {
     drafts: orders.filter(isDraftOrder).length,
-    leads: orders.filter(isLeadOrder).length,
     ready: orders.filter(order => isReadyOrderStatus(order.status)).length,
   }
 }
 
 export const ACTION_ROUTES = {
-  ready: '/orders?tab=ready&search=', drafts: '/orders?tab=drafts&search=', leads: '/orders?tab=leads&search=',
+  ready: '/orders?tab=ready&search=', drafts: '/orders?tab=drafts&search=',
   debts: '/customers?has_debt=true', waitlist: '/waitlist',
 } as const
 

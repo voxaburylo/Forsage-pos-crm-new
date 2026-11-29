@@ -82,6 +82,25 @@ node apps/desktop/scripts/install-release.cjs <SHA256>
 %LOCALAPPDATA%/Forsage/old-builds/Forsage-before-update.exe.
 Нові папки або дублікати ярликів на робочому столі не потрібні.
 
+### Встановлення при перезапуску (з 28.11.2026, рішення власника)
+
+Головну касу більше не треба закривати для встановлення. Після збірки й перевірок:
+
+```powershell
+node apps/desktop/scripts/stage-main-till.cjs <SHA256> C:/Users/neo/Desktop/crm-forsage/apps/desktop/release/Forsage-0.1.0-portable.exe
+```
+
+Скрипт робить ті самі репетиції на копії бази, що й install-main-till.cjs, і лише ГОТУЄ версію в
+%LOCALAPPDATA%/Forsage/updates/main-till (перевірені файли + manifest.json із SHA-256). Каса ставить її сама при
+наступному запуску (вікно «Оновлення програми…» з полосою; фон — без вікна): звіряє кожен файл, після виходу
+помічник міняє теку app (стара — old-builds/app-before-update), програма відкривається знову, а нова версія ставить
+portable-EXE з копією-відкатом old-builds/Forsage-before-update.exe. Не вдалося — каса лишається на старій версії,
+причина в журналі проблем і updates/main-till/result.json; повторно сама не пробує.
+install-main-till.cjs лишається для аварійного встановлення при закритій касі.
+
+ПК менеджера: кнопка «Оновити зараз» (або закриття програми) — оновлення з головного ПК по мережі; portable-EXE
+показує заставку build/splash.bmp, поки розпаковується.
+
 Ідентичність випуску перевіряти за build-info: releaseId, contentHash,
 sourceCommit, sourceDirty та SHA256 EXE. Номер schema_migrations показує
 версію схеми, але не підтверджує свіжість програми: багато виправлень

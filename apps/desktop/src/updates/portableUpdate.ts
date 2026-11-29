@@ -202,6 +202,8 @@ export interface PortableUpdateOutcome {
 interface UpdateJob {
   protocol: 1; jobId: string; root: string; destination: string; parentPid: number;
   releaseId: string; sha256: string; size: number; previousHash: string; deadline: string;
+  /** 28.11.2026: «Оновити зараз» — помічник після установки сам відкриває програму знову. */
+  relaunch: boolean;
 }
 function readSmallJson(file: string): Record<string, unknown> {
   const stat = assertPlainFile(file)
@@ -235,7 +237,7 @@ export function readPortableUpdateOutcome(localAppData: string): PortableUpdateO
  */
 export async function launchPortableUpdateAfterQuit(input: {
   packaged: boolean; portableExecutable?: string; localAppData: string; update: StagedUpdate;
-  parentPid?: number; quitConfirmed: true;
+  parentPid?: number; quitConfirmed: true; relaunch?: boolean;
 }): Promise<{ jobId: string; resultFile: string }> {
   if (process.platform !== 'win32' || !input.packaged || !input.portableExecutable || input.quitConfirmed !== true) throw Error('Portable update installation is unavailable before normal quit')
   const offered = metadata(input.update), directory = updateRoot(input.localAppData)
@@ -255,7 +257,7 @@ export async function launchPortableUpdateAfterQuit(input: {
   if (previous?.state === 'waiting' || previous?.state === 'unknown') throw Error('Previous update outcome requires inspection')
   const job: UpdateJob = { protocol: 1, jobId: randomUUID(), root: directory, destination, parentPid,
     releaseId: offered.releaseId, sha256: offered.sha256, size: offered.size, previousHash,
-    deadline: new Date(Date.now() + 5 * 60_000).toISOString() }
+    deadline: new Date(Date.now() + 5 * 60_000).toISOString(), relaunch: input.relaunch === true }
   const command = Buffer.from(PORTABLE_UPDATE_POWERSHELL, 'utf16le').toString('base64')
   if (command.length > 30_000) throw Error('Update helper command exceeds Windows limit')
   const systemRoot = process.env.SystemRoot

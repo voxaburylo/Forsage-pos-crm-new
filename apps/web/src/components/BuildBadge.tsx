@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { buildLabel, type BuildLabel } from './buildLabel'
 import type { LanUpdateReport } from '@/lib/desktopBridge'
-import { lanUpdateLines } from '@/features/settings/LanUpdateStatus'
+import { lanUpdateLines, UpdateNowButton } from '@/features/settings/LanUpdateStatus'
 
 /** Номер збірки під назвою програми — у меню й на сторінці входу (див. buildLabel). */
 export function BuildBadge({ className = '' }: { className?: string }) {
@@ -33,7 +33,9 @@ export function BuildBadge({ className = '' }: { className?: string }) {
   return (
     <div className={`text-[11px] leading-tight text-gray-400 ${className}`} title={label.title} data-build-label>
       {label.text}
-      {label.updateWaiting && <span className="ml-1 text-amber-600">· оновлення встановиться при закритті</span>}
+      {label.updateWaiting && <span className="ml-1 text-amber-600">· нова версія готова</span>}
+      {/* 28.11.2026: одна кнопка замість флешки — закрити, оновити, відкрити знову. */}
+      {label.updateWaiting && <UpdateNowButton className="ml-1 mt-0.5" />}
       {/* 25.11.2026: ПК менеджера не оновлюється — причина прямо під номером збірки (для фото власнику). */}
       {problem && <span className="mt-0.5 block text-red-500" data-lan-update-problem>{problem}</span>}
     </div>
