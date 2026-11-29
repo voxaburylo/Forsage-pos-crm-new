@@ -136,7 +136,9 @@ describe('site section is readable and the menu is not cluttered', () => {
   it('the section uses the page width, tabs wrap on a PC; internal consumption left the menu for the inventory tabs', () => {
     const page = read('./SitePage.tsx')
     expect(page).toContain('className="w-full space-y-3" data-site-body')
-    expect(page).toContain('max-lg:overflow-x-auto lg:flex-wrap')
+    // 29.11.2026 (аудит, телефон): вкладки переносяться в другий рядок і на телефоні — нічого не ховається за краєм.
+    expect(page).toContain('className="flex flex-wrap gap-1" data-site-subtabs')
+    expect(page).not.toContain('max-lg:overflow-x-auto')
     expect(page).not.toContain('max-w-4xl')
     expect(read('../../components/Sidebar.tsx')).not.toMatch(/to: '\/internal'/)
     expect(read('../../components/SubNavTabs.tsx')).toMatch(/to: '\/internal', label: 'Для потреб магазину'/)

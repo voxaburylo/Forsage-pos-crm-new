@@ -161,8 +161,9 @@ export function SiteAllProductsTab() {
         </div>
       </div>
 
+      {/* 29.11.2026 (аудит, телефон): панель іде за списком — прилипає до верху, коли гортаєш 50 товарів униз. */}
       {picked.size > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-yellow-200 bg-yellow-50 px-3 py-2 text-sm" data-site-bulk>
+        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border border-yellow-200 bg-yellow-50 px-3 py-2 text-sm shadow-md" data-site-bulk>
           <span className="font-medium">Вибрано: {picked.size}</span>
           {ours.length > 0 && <>
             <span className="text-gray-500">наші {ours.length}:</span>

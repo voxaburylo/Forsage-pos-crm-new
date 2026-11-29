@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Check, EyeOff, RefreshCw, Save, Trash2 } from 'luci
 import { Button, Card, Input } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { errorText, siteCall, useSiteData } from './siteGateway'
+import { SitePager } from './SitePager'
 
 function Problem({ text }: { text: string }) {
   return text ? <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{text}</p> : null
@@ -12,11 +13,15 @@ function Problem({ text }: { text: string }) {
 
 interface SiteCustomer { id: string; email?: string | null; full_name?: string | null; phone?: string | null; created_at: string; orders_count?: number }
 
+const CUSTOMERS_PAGE = 100
+
 export function SiteCustomersTab() {
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
+  const [page, setPage] = useState(0)
   useEffect(() => { const timer = window.setTimeout(() => setQuery(search.trim()), 400); return () => window.clearTimeout(timer) }, [search])
-  const { data, error, loading, reload } = useSiteData<SiteCustomer[]>('customers.list', { ...(query ? { search: query } : {}), limit: 100, offset: 0 })
+  useEffect(() => { setPage(0) }, [query])
+  const { data, error, loading, reload } = useSiteData<SiteCustomer[]>('customers.list', { ...(query ? { search: query } : {}), limit: CUSTOMERS_PAGE, offset: page * CUSTOMERS_PAGE })
   const rows = Array.isArray(data) ? data : []
   return (
     <Card>
@@ -35,6 +40,7 @@ export function SiteCustomersTab() {
           </li>
         ))}
       </ul>
+      <SitePager page={page} size={CUSTOMERS_PAGE} shown={rows.length} onPage={setPage} />
       <p className="mt-3 text-xs text-gray-500">Це клієнти, що зареєструвались на сайті. З клієнтами програми вони не зливаються.</p>
     </Card>
   )
