@@ -160,7 +160,7 @@ describe('wiring of the sign-in', () => {
     expect(handler).toContain("remote: () => network.loginRemote('', password)")
     expect(handler).toContain('cacheLanIdentity(requireLocalDatabase(), profile, profile.phone, password, network.getStatus().accessKey)')
     expect(handler).toContain('local: localLogin')
-    expect(main).toContain('if (!phone) return requireLocalStaff().loginWithPasswordOnly(password)')
+    expect(main).toContain('if (!phone) return requireLocalStaff().loginWithPasswordOnly(password, undefined, source)')
   })
 
   it('the sign-in screens ask nobody to choose a person or type a phone number in the program', () => {

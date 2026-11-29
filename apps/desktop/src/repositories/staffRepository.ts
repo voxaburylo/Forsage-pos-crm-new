@@ -11,6 +11,9 @@ import { commissionBasisKey, parseCommissionBasis, returnedCommission, type Comm
 
 /** Хто може входити на головному ПК лише паролем (рішення власника 18.11.2026: і власник, і адміністратор теж). */
 export const PASSWORD_ONLY_ROLES = ['owner', 'admin', 'cashier', 'manager'] as const
+/** Звідки прийшов вхід лише паролем: екран цієї каси, ПК менеджера по мережі чи телефон по Wi-Fi (29.11.2026). */
+export const PASSWORD_ONLY_SOURCES = ['screen', 'lan', 'phone'] as const
+export type PasswordOnlySource = typeof PASSWORD_ONLY_SOURCES[number]
 
 type SalaryType = 'salary' | 'bonus' | 'advance' | 'penalty'
 type SalaryMethod = 'cash' | 'card' | 'transfer'
@@ -447,8 +450,10 @@ export class LocalStaffRepository {
    * (власник, адміністратор, касир, менеджер). Вхід з номером телефону теж лишається.
    * Якщо той самий пароль мають двоє працівників, вхід не вгадує — просить номер телефону.
    */
-  loginWithPasswordOnly(password: string, tenantId = DEFAULT_TENANT_ID): any {
-    const attemptKey = `${tenantId}:password-only`
+  loginWithPasswordOnly(password: string, tenantId = DEFAULT_TENANT_ID, source: PasswordOnlySource = 'screen'): any {
+    // 29.11.2026 (аудит п. 7): лічильник невдалих спроб був один на всіх — 10 помилок із телефона чи ПК менеджера по
+    // Wi-Fi блокували вхід паролем і на екрані самої каси на 15 хв. Тепер кожне джерело рахує свої спроби окремо.
+    const attemptKey = `${tenantId}:password-only:${PASSWORD_ONLY_SOURCES.includes(source) ? source : 'screen'}`
     const attempt = this.passwordAttempts.get(attemptKey)
     if (attempt && attempt.blockedUntil > Date.now()) throw new Error('Забагато спроб входу. Спробуйте через 15 хвилин')
     if (typeof password !== 'string' || !password || password.length > 1024) throw new Error('Введіть пароль')
