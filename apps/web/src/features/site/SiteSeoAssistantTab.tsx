@@ -8,6 +8,9 @@ import { errorText, siteCall, SITE_URL } from './siteGateway'
 import { SITE_SETTING_FIELDS } from './SiteSimpleTabs'
 import { SiteCategorySortPanel } from './SiteCategorySortPanel'
 import { SiteTextJobPanel } from './SiteTextJobPanel'
+import { newRequestId, readPending, waitStoredReply, writePending } from './siteSeoReply'
+
+type SeoReply = { reply: string; actions: SeoAction[] }
 import { applyArticle, applyForumPost, applyProductTexts, applySectionSeo, applySiteSeo, SEO_QUICK, seoHistory, type SeoAction, type SeoEntry } from './siteSeo'
 
 /**
@@ -30,6 +33,7 @@ export function SiteSeoAssistantTab() {
   const [sending, setSending] = useState(false)
   const [applying, setApplying] = useState('')
   const [progress, setProgress] = useState('')
+  const [recovering, setRecovering] = useState('')
   const bottom = useRef<HTMLDivElement>(null)
   useEffect(() => { try { localStorage.setItem(STORE, JSON.stringify({ entries: entries.slice(-40), outcome })) } catch { /* без памʼяті */ } }, [entries, outcome])
   useEffect(() => { bottom.current?.scrollIntoView?.({ block: 'end' }) }, [entries, sending])
@@ -40,13 +44,36 @@ export function SiteSeoAssistantTab() {
     const history = seoHistory(entries, outcome)
     setEntries(current => [...current, { role: 'user', text: message }])
     setText(''); setSending(true)
+    const rid = newRequestId()
+    writePending({ rid, at: Date.now() })
     try {
-      const answer = await api.post<{ data: { reply: string; actions: SeoAction[] } }>('/api/v1/site-admin/seo-chat', { message, history }, undefined, { silent: true, timeoutMs: 13 * 60_000 })
+      const answer = await api.post<{ data: SeoReply }>('/api/v1/site-admin/seo-chat', { message, history, request_id: rid }, undefined, { silent: true, timeoutMs: 13 * 60_000 })
+      writePending(null)
       setEntries(current => [...current, { role: 'model', text: answer.data.reply, actions: answer.data.actions }])
     } catch (reason) {
-      setEntries(current => [...current, { role: 'model', text: errorText(reason, 'Зараз не вийшло відповісти. Спробуйте ще раз за хвилину.') }])
+      // Звʼязок обірвався (згорнули телефон, пропала мережа) — відповідь могла дійти до сервера: забираємо її звідти.
+      setRecovering('Звʼязок обірвався — забираю відповідь із сервера…')
+      const stored = await waitStoredReply<SeoReply>(rid, { untilMs: 3 * 60_000 })
+      writePending(null); setRecovering('')
+      setEntries(current => [...current, stored?.data ? { role: 'model', text: stored.data.reply, actions: stored.data.actions }
+        : { role: 'model', text: stored?.error?.message ?? errorText(reason, 'Зараз не вийшло відповісти. Спробуйте ще раз за хвилину.') }])
     } finally { setSending(false) }
   }
+
+  // Вкладку відкрили знову, а відповідь на попереднє питання ще не забрана — забираємо (до 15 хв від питання).
+  useEffect(() => {
+    const pending = readPending()
+    if (!pending) return
+    let alive = true
+    setSending(true); setRecovering('Забираю відповідь на попереднє питання…')
+    void waitStoredReply<SeoReply>(pending.rid, { untilMs: Math.max(0, 15 * 60_000 - (Date.now() - pending.at)) }).then(stored => {
+      if (!alive) return
+      writePending(null); setSending(false); setRecovering('')
+      if (stored?.data) setEntries(current => [...current, { role: 'model', text: stored.data!.reply, actions: stored.data!.actions }])
+      else if (stored?.error) setEntries(current => [...current, { role: 'model', text: stored.error!.message }])
+    })
+    return () => { alive = false }
+  }, [])
 
   async function confirm(action: SeoAction) {
     if (applying) return
@@ -102,7 +129,7 @@ export function SiteSeoAssistantTab() {
             ))}
           </div>
         ))}
-        {sending && <p role="status" className="text-sm text-gray-500">Помічник читає сайт і пише… це може тривати хвилину-дві.</p>}
+        {sending && <p role="status" className="text-sm text-gray-500" data-site-seo-waiting>{recovering || 'Помічник читає сайт і пише… це може тривати хвилину-дві. Телефон можна згорнути — відповідь не загубиться.'}</p>}
         <div ref={bottom} />
       </div>
       <form className="flex items-end gap-2 rounded-xl border border-gray-200 bg-white p-2" data-site-seo-form onSubmit={event => { event.preventDefault(); void send(text) }}>

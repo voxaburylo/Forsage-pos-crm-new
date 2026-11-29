@@ -90,7 +90,21 @@ siteAdminRouter.post('/seo-chat', requireSiteSection, async (req, res, next) => 
     const { runSeoChat, seoChatSchema } = await import('../services/siteSeoAssistant.js')
     const parsed = seoChatSchema.safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Невірні дані', 422, parsed.error.flatten())
-    res.json({ data: await runSeoChat(req.user!, parsed.data) })
+    // 29.11.2026 (аудит): згорнули телефон — зʼєднання рветься, а відповідь (уже оплачена) лишається тут на добу;
+    // екран забирає її з /api/v1/ai/chat-result/:id, як звичайний помічник.
+    const requestId = parsed.data.request_id
+    const { saveAiReply } = await import('../services/aiReplyStore.js')
+    try {
+      const out = await runSeoChat(req.user!, parsed.data)
+      if (requestId) await saveAiReply(req.user!.tenant_id, req.user!.id, requestId, { data: out }).catch(() => false)
+      res.json({ data: out })
+    } catch (failure) {
+      if (requestId) {
+        const known = failure instanceof AppError
+        await saveAiReply(req.user!.tenant_id, req.user!.id, requestId, { error: { code: known ? failure.code : 'INTERNAL_ERROR', message: known ? failure.message : 'Зараз не вийшло відповісти', status: known ? failure.status : 500 } }).catch(() => false)
+      }
+      throw failure
+    }
   } catch (err) { next(err) }
 })
 // 26.11.2026: масова робота над текстами товарів для сайту — 10 зразків, одне «годиться», далі сервер сам (siteTextJobService).

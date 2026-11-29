@@ -15,6 +15,8 @@ import { checkProductTexts, checkSectionSeo, forumPostProblem, pageDigest, siteP
 export const seoChatSchema = z.object({
   message: z.string().trim().min(1).max(8000),
   history: z.array(z.object({ role: z.enum(['user', 'model']), text: z.string().max(30_000) })).max(30).optional(),
+  // 29.11.2026 (аудит, «Сайт», п. 6): номер запиту — відповідь зберігається, щоб телефон забрав її після згортання.
+  request_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).optional(),
 })
 
 export type SeoAction =
