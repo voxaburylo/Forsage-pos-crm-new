@@ -884,20 +884,21 @@ export default function POSPage() {
           <>
             <div className={`flex-1 border-r border-gray-800 min-h-0 min-w-0 ${mobileTab === 'cart' ? 'hidden md:flex md:flex-col' : 'flex flex-col'}`}>
               <SearchPanel ref={searchRef} />
+              {/* 29.11.2026: на телефоні всі три кнопки вміщаються (третя обрізалась за краєм) — коротший підпис і менші відступи. */}
               <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-gray-800 bg-[#111] px-2 py-2">
                 <button onClick={() => setQuickCharge('tire_service')}
-                  className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-emerald-700/50 bg-emerald-900/30 px-4 text-sm font-bold text-emerald-300 hover:bg-emerald-900/50"
+                  className="flex h-10 shrink-0 items-center gap-1.5 md:gap-2 rounded-xl border border-emerald-700/50 bg-emerald-900/30 px-3 md:px-4 text-xs md:text-sm font-bold text-emerald-300 hover:bg-emerald-900/50"
                   title="Прийняти оплату за шиномонтаж і зарахувати роботу працівнику">
                   <Wrench size={16} /> Шиномонтаж
                 </button>
                 <button onClick={() => setQuickCharge('free_sale')}
-                  className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-orange-700/50 bg-orange-900/30 px-4 text-sm font-bold text-orange-300 hover:bg-orange-900/50"
+                  className="flex h-10 shrink-0 items-center gap-1.5 md:gap-2 rounded-xl border border-orange-700/50 bg-orange-900/30 px-3 md:px-4 text-xs md:text-sm font-bold text-orange-300 hover:bg-orange-900/50"
                   title="Продаж за довільною сумою без товару в каталозі">
                   <CircleDollarSign size={16} /> Вільна сума
                 </button>
-                <button onClick={() => setQuickOpen(true)}
-                  className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-gray-700 bg-gray-800 px-4 text-sm font-semibold text-gray-300 hover:bg-gray-700">
-                  <LayoutGrid size={16} /> Товари швидкого доступу
+                <button onClick={() => setQuickOpen(true)} title="Товари швидкого доступу"
+                  className="flex h-10 shrink-0 items-center gap-1.5 md:gap-2 rounded-xl border border-gray-700 bg-gray-800 px-3 md:px-4 text-xs md:text-sm font-semibold text-gray-300 hover:bg-gray-700">
+                  <LayoutGrid size={16} /> <span className="md:hidden">Швидкі товари</span><span className="hidden md:inline">Товари швидкого доступу</span>
                 </button>
               </div>
               <div className="hidden md:block">

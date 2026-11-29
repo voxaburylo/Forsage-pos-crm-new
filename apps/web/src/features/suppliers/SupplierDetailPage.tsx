@@ -1,7 +1,7 @@
 ﻿import { useState, useEffect } from 'react'
 import { useParams } from 'react-router-dom'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
-import { Edit3, FileText, Plus } from 'lucide-react'
+import { Edit3, Plus } from 'lucide-react'
 import { supplierApi } from './supplierApi'
 import type { Supplier, SupplyInvoice, PaginatedInvoices } from '@/types/supplier'
 import { Layout } from '@/components/Layout'
@@ -64,14 +64,10 @@ export default function SupplierDetailPage() {
       title={supplier.name}
       onBack={back}
       actions={
-        <div className="flex gap-2">
-          <Button variant="outline" icon={<FileText size={16} />} onClick={() => open(`/suppliers/invoices/new?supplier_id=${supplier.id}`)}>
-            Накладна
-          </Button>
-          <Button icon={<Edit3 size={16} />} onClick={() => open(`/suppliers/${supplier.id}/edit`)}>
-            Редагувати
-          </Button>
-        </div>
+        // 29.11.2026 (огляд кнопок): «Накладна» в шапці дублювала «+ Нова накладна» над списком накладних — лишилась одна, біля списку.
+        <Button icon={<Edit3 size={16} />} onClick={() => open(`/suppliers/${supplier.id}/edit`)}>
+          Редагувати
+        </Button>
       }
     >
       {/* Інформація */}
@@ -102,8 +98,8 @@ export default function SupplierDetailPage() {
       {/* Приходні накладні */}
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-sm font-semibold text-gray-800">Приходні накладні</h3>
-        <Button size="sm" icon={<Plus size={14} />} onClick={() => open(`/suppliers/invoices/new?supplier_id=${supplier.id}`)}>
-          Додати
+        <Button size="sm" icon={<Plus size={14} />} onClick={() => open(`/suppliers/invoices/new?supplier_id=${supplier.id}`)} data-supplier-new-invoice>
+          Нова накладна
         </Button>
       </div>
       <Card padding="none">
