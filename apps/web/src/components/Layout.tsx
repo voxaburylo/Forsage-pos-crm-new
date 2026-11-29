@@ -21,6 +21,12 @@ import {
   SETTINGS_TABS
 } from './SubNavTabs'
 
+/**
+ * Сторінки з власним пунктом бокового меню, що лежать під адресою іншого розділу. «Збірка замовлень» (/inventory/picking)
+ * показувала вкладки складу («Ревізія залишків», «Списання»…), де жодна не була вибрана — незрозуміло, де ти (огляд 29.11.2026).
+ */
+const OWN_MENU_PAGES = new Set(['/inventory/picking'])
+
 interface Props {
   children: React.ReactNode
   title?: string
@@ -50,9 +56,10 @@ export function Layout({ children, title, actions, onBack, contentClassName = ''
   ]
 
   // The most specific section owns its nested cards (invoices are not suppliers).
-  const activeGroup = allGroups.flatMap(group => group.map(tab => ({ group, path: tab.to.split('?')[0] })))
-    .filter(({ path }) => location.pathname === path || location.pathname.startsWith(path + '/'))
-    .sort((a, b) => b.path.length - a.path.length)[0]?.group
+  const activeGroup = OWN_MENU_PAGES.has(location.pathname) ? undefined
+    : allGroups.flatMap(group => group.map(tab => ({ group, path: tab.to.split('?')[0] })))
+      .filter(({ path }) => location.pathname === path || location.pathname.startsWith(path + '/'))
+      .sort((a, b) => b.path.length - a.path.length)[0]?.group
 
   return (
     <div className="app-shell flex overflow-hidden bg-gray-100">
