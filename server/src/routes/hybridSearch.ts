@@ -6,6 +6,7 @@ import { normalizeArticle } from '../validators/productValidator.js'
 import { AppError } from '../middleware/errorHandler.js'
 import { importSupplierCatalogProduct } from '../services/supplierCatalogProductService.js'
 import { normalizeExactBarcode } from '../lib/productIdentity.js'
+import { literalContainsFilter } from '../lib/postgrestLiteralSearch.js'
 
 const router = Router()
 router.use(requireAuth)
@@ -53,7 +54,8 @@ router.get('/vehicles', async (req, res, next) => {
       .select('id, vin, brand, model, year, customer:customers(id, full_name, phone)')
       .eq('tenant_id', tenantId)
       .is('deleted_at', null)
-      .or(`vin.ilike.%${q}%,brand.ilike.%${q}%,model.ilike.%${q}%`)
+      // 29.11.2026 (аудит): кома чи дужка в запиті («Golf (2010)») ламала фільтр помилкою бази — текст екрануємо.
+      .or(literalContainsFilter(['vin', 'brand', 'model'], q))
       .limit(limit)
     if (error) throw new AppError('DB_ERROR', error.message, 500)
     res.json({ data: data || [] })

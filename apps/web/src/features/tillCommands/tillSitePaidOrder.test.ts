@@ -20,19 +20,27 @@ describe('a paid site order on the till', () => {
     expect(sitePaidNote({ amount: 115500, paid_at: null }).replace(/\s/g, ' ')).toBe(`${SITE_PAID_MARK} (онлайн): 1 155,00 грн. Гроші не в касі — при видачі не брати оплату вдруге.`)
   })
 
-  it('creates the order even without enough free stock, with a conflict line on top; the item stays from the warehouse (reserved)', () => {
+  // 29.11.2026 (аудит): позиція з нестачею йшла «зі складу» — каса відмовляла на броні, і оплачене замовлення не
+  // створювалось зовсім. Тепер вона «під замовлення» (без броні, видно в «Замовити в постачальника»).
+  it('creates the order even without enough free stock, with a conflict line on top; the short item goes «to order» so the till can save it', () => {
     expect(stockShortages(checkTillOrder(blank), cards)).toEqual(['«Фільтр s» (вільно 1, треба 2)'])
     const created = tillOrderToCreate(blank, null, '00000000-0000-4000-8000-000000000001', cards)
     const lines = String(created.comment).split('\n')
     expect(lines[0]).toBe(`${STOCK_CONFLICT_MARK}: «Фільтр s» (вільно 1, треба 2). Гроші вже сплачено — вирішіть: повернути чи привезти.`)
     expect(lines[1].startsWith(SITE_PAID_MARK)).toBe(true)
     expect(created.source).toBe('site')
-    expect(created.items[0]).toMatchObject({ product_id: card.id, qty: 2, source_type: 'warehouse' })
+    expect(created.items[0]).toMatchObject({ product_id: card.id, qty: 2, source_type: 'supplier' })
+    expect(created.initial_status).toBe('new')
     expect(sitePaidState(created.comment)).toEqual({ paid: true, conflict: lines[0] })
+    // Неоплачене замовлення з телефона з нестачею лишається «зі складу»: каса відмовить цілком, нічого не створивши.
+    const unpaid = tillOrderToCreate({ ...blank, paid: undefined }, null, '00000000-0000-4000-8000-000000000003', cards)
+    expect(unpaid.items[0]).toMatchObject({ source_type: 'warehouse' })
+    expect(String(unpaid.comment)).not.toContain(STOCK_CONFLICT_MARK)
   })
 
   it('no conflict when the free stock is enough', () => {
     const created = tillOrderToCreate({ ...blank, items: [{ ...blank.items[0], qty: 1 }] }, null, '00000000-0000-4000-8000-000000000002', cards)
+    expect(created.items[0]).toMatchObject({ source_type: 'warehouse' })
     expect(String(created.comment)).not.toContain(STOCK_CONFLICT_MARK)
     expect(sitePaidState(created.comment)).toEqual({ paid: true, conflict: null })
   })

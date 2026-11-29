@@ -121,4 +121,16 @@ describe('manager update client', () => {
     expect((await manager.syncFolder())?.state).toBe('installed')
     expect(existsSync(path.join(f.appDir, 'Forsage.exe'))).toBe(true)
   })
+
+  // 29.11.2026: теку міг тримати щойно клацнутий ярлик — копію пробуємо ще, а не чекаємо наступного запуску Forsage.exe.
+  it('retries the folder copy after a failure and stops after a success', async () => {
+    const f = fixture()
+    const client = new ManagerUpdateClient(deps({ LOCALAPPDATA: f.localAppData, PORTABLE_EXECUTABLE_FILE: f.portable }, path.join(f.extracted, 'Forsage.exe')))
+    const outcomes: Array<'failed' | 'installed'> = ['failed', 'installed', 'failed']
+    let calls = 0
+    client.syncFolder = async () => ({ state: outcomes[calls++] ?? 'failed' })
+    client.scheduleFolderSync([1, 1, 1])
+    await new Promise(resolve => setTimeout(resolve, 120))
+    expect(calls).toBe(2)
+  })
 })

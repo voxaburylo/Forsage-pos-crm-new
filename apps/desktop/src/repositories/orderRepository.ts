@@ -395,7 +395,9 @@ export class LocalOrderRepository {
         }
       }
 
-      if (!existing && status !== 'lead') {
+      // 29.11.2026 (самоперевірка): мітка «з блокнота» — лише для станів блокнота. Оформлене одразу замовлення ('new',
+      // 28.11.2026) нею не позначається: інакше його можна було б видаляти за правилами перенесених сторінок блокнота.
+      if (!existing && isNotebookInitialStatus(input)) {
         this.db.prepare('INSERT OR IGNORE INTO app_meta(key, value_json, updated_at) VALUES (?, ?, ?)')
           .run(notebookOrderKey(tenantId, id), JSON.stringify({ initial_status: status }), timestamp)
       }

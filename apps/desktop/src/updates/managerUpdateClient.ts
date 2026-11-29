@@ -123,6 +123,21 @@ export class ManagerUpdateClient {
   }
 
   /**
+   * 29.11.2026 (самоперевірка): копію для швидкого запуску пробуємо кілька разів — через 20 с після старту, далі через
+   * 3 і 15 хв. Перша спроба може не вдатися, якщо теку саме тримає щойно клацнутий ярлик чи антивірус; раніше
+   * наступна спроба була аж при наступному запуску Forsage.exe, і ярлик увесь цей час відкривав повільний шлях.
+   */
+  scheduleFolderSync(delays: readonly number[] = [20_000, 180_000, 900_000]) {
+    const attempt = (index: number) => {
+      const timer = setTimeout(() => {
+        void this.syncFolder().then(result => { if (result?.state === 'failed' && index + 1 < delays.length) attempt(index + 1) })
+      }, delays[index])
+      timer.unref()
+    }
+    if (delays.length) attempt(0)
+  }
+
+  /**
    * Швидкий запуск. Лише коли запущено portable-EXE на ПК менеджера: копіюємо розпаковану програму в постійну теку
    * й переводимо ярлик. На головному ПК (не «клієнт») нічого не робить — там теку ставить install-main-till.cjs.
    */

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const db = vi.hoisted(() => ({
   calls: [] as Array<{ text: string; params: any[] }>,
   orders: new Map<string, { id: string; program_order_id: string | null; program_order_number: string | null }>(),
-  commands: new Map<string, string>(), seq: 0, conflicts: [] as any[],
+  commands: new Map<string, string>(), seq: 0, conflicts: [] as any[], failures: [] as any[],
   results: new Map<string, unknown>(),
 }))
 vi.mock('../../db/pg.js', () => {
@@ -23,6 +23,7 @@ vi.mock('../../db/pg.js', () => {
       return { rows: [], rowCount: 1 }
     }
     if (/c.result->>'conflict' = 'true'/.test(text)) return { rows: db.conflicts }
+    if (/c.status = 'failed'/.test(text)) return { rows: db.failures }
     if (/SELECT result FROM till_commands/.test(text)) return { rows: db.results.has(params[1]) ? [{ result: db.results.get(params[1]) }] : [] }
     if (/INSERT INTO owner_alert_log/.test(text)) return { rows: [], rowCount: 1 }
     return { rows: [], rowCount: 0 }
@@ -40,7 +41,7 @@ const paid21 = {
   items: [{ product_id: 7, program_product_id: '11111111-2222-4333-8444-555555555555', title: 'Фільтр s', qty: 2, price: 250 }],
 }
 
-beforeEach(() => { db.calls = []; db.orders.clear(); db.commands.clear(); db.results.clear(); db.seq = 0; db.conflicts = []; telegram.sent = [] })
+beforeEach(() => { db.calls = []; db.orders.clear(); db.commands.clear(); db.results.clear(); db.seq = 0; db.conflicts = []; db.failures = []; telegram.sent = [] })
 
 describe('paid site orders', () => {
   it('reads the paid fields; an unpaid order is not taken', () => {
@@ -108,5 +109,18 @@ describe('paid site orders', () => {
     expect(result.conflicts).toBe(1)
     expect(telegram.sent[0].text).toContain('№ 21')
     expect(telegram.sent[0].text).toContain('вільно 1, треба 2')
+  })
+
+  // 29.11.2026 (аудит): каса відмовила (ціна нижча за закупку, картку видалено…) — команда «не виконано» назавжди;
+  // раніше про оплачене, але не створене замовлення ніхто не дізнавався.
+  it('tells the owner when the till could not create a paid order at all, with the till reason', async () => {
+    db.failures = [{ external_id: '34', note: 'Позиція 1: ціна продажу «Фільтр s» нижча за закупівельну. Не збережено.', chat: '555' }]
+    const result = await pullPaidSiteOrders('t', 'u', { gateway: async () => [] })
+    expect(result.failures).toBe(1)
+    expect(telegram.sent[0].text).toContain('№ 34')
+    expect(telegram.sent[0].text).toContain('НЕ створилось')
+    expect(telegram.sent[0].text).toContain('нижча за закупівельну')
+    const logged = db.calls.find(call => /INSERT INTO owner_alert_log/.test(call.text))
+    expect(logged?.params).toEqual(['t', 'site_paid_failed:34'])
   })
 })

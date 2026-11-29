@@ -80,4 +80,24 @@ describe('drafts reserve nothing; a registered order does', () => {
     orders.saveOrder({ manager_id: cashierId, initial_status: 'new', items: [line(productId)] })
     expect(() => orders.saveOrder({ manager_id: cashierId, initial_status: 'new', items: [line(productId)] })).not.toThrow()
   })
+
+  // 29.11.2026: оформлене одразу замовлення — не «сторінка блокнота»; мітку має лише перенесене з блокнота.
+  it('an order registered at once is not marked as a notebook transfer; a notebook status is', () => {
+    const productId = product(5)
+    const registered = orders.saveOrder({ manager_id: cashierId, initial_status: 'new', items: [line(productId)] })
+    expect(orders.getOrder(registered.id).from_notebook).toBe(false)
+    const notebook = orders.saveOrder({ manager_id: cashierId, initial_status: 'ordered', comment: 'з блокнота s', items: [{ name: 'Свічка s', qty: 1, sell_price: 300, source_type: 'supplier' }] })
+    expect(orders.getOrder(notebook.id).from_notebook).toBe(true)
+  })
+
+  // 29.11.2026: оплачене замовлення сайту з нестачею — позиція «під замовлення» не бронюється, решта бронюється.
+  it('a registered order reserves its warehouse lines and leaves «to order» lines unreserved', () => {
+    const inStock = product(3), missing = product(0)
+    const order = orders.saveOrder({ manager_id: cashierId, initial_status: 'new', source: 'site', items: [
+      line(inStock, 2), { ...line(missing, 4), source_type: 'supplier' },
+    ] })
+    expect(order.status).toBe('new')
+    expect(reserved(order.id)).toBe(2)
+    expect(orders.listSupplierOrderLines().map(row => row.qty)).toEqual([4])
+  })
 })

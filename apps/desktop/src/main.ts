@@ -1320,7 +1320,7 @@ app.whenReady().then(async () => {
   // до бази й мережі, з вікном «Оновлення програми…» (updates/mainTillStartup.ts).
   if (gotSingleInstanceLock && await applyStagedMainTillAtStartup({ packaged: app.isPackaged, background: backgroundMode,
     execPath: process.execPath, env: process.env, currentReleaseId: desktopBuildInfo?.releaseId, pid: process.pid,
-    record: (event, details) => blackBox?.record(event, details) })) {
+    record: (event, details) => blackBox?.record(event, details) }) === 'exit') {
     try { releaseOwner(ownerDataRoot) } catch { /* помічник дочекається виходу процесу */ }
     await blackBox?.close()
     app.exit(0)
@@ -1387,18 +1387,6 @@ app.whenReady().then(async () => {
   const opened = openLocalDatabaseOrExplain(dataRoot)
   if (!opened) return
   localDatabase = opened.database
-  // 28.11.2026: перший запуск після оновлення при старті — ставимо portable-EXE цієї збірки (з нього оновлюється ПК менеджера).
-  if (process.env.LOCALAPPDATA) {
-    const localAppData = process.env.LOCALAPPDATA
-    setTimeout(() => {
-      const failure = mainTillFailure(localAppData, desktopBuildInfo?.releaseId)
-      if (failure) recordDesktopProblem({ source: 'app', code: 'update.main_till_failed', title: 'Нову версію каси не встановлено', detail: failure })
-      void finishMainTillUpdate({ localAppData, currentReleaseId: desktopBuildInfo?.releaseId })
-        .then(done => { if (done) blackBox?.record('main-till-update-finished', { release: desktopBuildInfo?.releaseId }) })
-        .catch(error => recordDesktopProblem({ source: 'app', code: 'update.portable_failed', title: 'Нову версію каси встановлено, але файл для ПК менеджера не замінено',
-          detail: (error instanceof Error ? error.message : String(error)) + '. Каса працює; ПК менеджера оновиться після наступного встановлення.' }))
-    }, 15_000).unref()
-  }
   blackBox?.record('database-opened', { schemaVersion: localDatabase.info().schemaVersion, integrityChecked: localDatabase.integrityChecked })
   // 25.11.2026 (власник: «холодний пуск довгий»): відмітки кроків запуску — щоб у журналі було видно, що саме гальмує.
   const startupPhase = (phase: string) => blackBox?.record('startup-phase', { phase, ms: Math.round(performance.now()) })
@@ -1520,6 +1508,19 @@ app.whenReady().then(async () => {
   }, 3 * 60_000)
   startupPhase('services')
   cashalot = new CashalotService(dataRoot)
+  // 28–29.11.2026: перший запуск після оновлення при старті — спершу ставимо portable-EXE цієї збірки (з нього
+  // оновлюється ПК менеджера), і лише тоді вмикаємо роздачу оновлень: вона запам'ятовує файл таким, яким застала.
+  if (process.env.LOCALAPPDATA) {
+    try {
+      const failure = mainTillFailure(process.env.LOCALAPPDATA, desktopBuildInfo?.releaseId)
+      if (failure) recordDesktopProblem({ source: 'app', code: 'update.main_till_failed', title: 'Нову версію каси не встановлено', detail: failure })
+      if (await finishMainTillUpdate({ localAppData: process.env.LOCALAPPDATA, currentReleaseId: desktopBuildInfo?.releaseId }))
+        blackBox?.record('main-till-update-finished', { release: desktopBuildInfo?.releaseId })
+    } catch (error) {
+      recordDesktopProblem({ source: 'app', code: 'update.portable_failed', title: 'Нову версію каси встановлено, але файл для ПК менеджера не замінено',
+        detail: (error instanceof Error ? error.message : String(error)) + '. Каса працює; ПК менеджера оновиться після наступного встановлення.' })
+    }
+  }
   let releaseSource: ReturnType<typeof createPortableReleaseSource> = null
   try {
     releaseSource = createPortableReleaseSource({ packaged: app.isPackaged,
@@ -1574,8 +1575,9 @@ app.whenReady().then(async () => {
   }, 15_000)
   lanOrderTimer.unref()
   managerUpdates.start()
-  // 28.11.2026: швидкий запуск ПК менеджера — через 20 с після старту (копія ~250 МБ у фоні, не заважає роботі).
-  setTimeout(() => { void managerUpdates.syncFolder() }, 20_000).unref()
+  // 28.11.2026: швидкий запуск ПК менеджера — через 20 с після старту (копія ~250 МБ у фоні, не заважає роботі);
+  // не вдалося — ще дві спроби (через 3 і 15 хв).
+  managerUpdates.scheduleFolderSync()
   // 28.11.2026: «Оновити зараз» — звичайне закриття (з усіма перевірками), помічник ставить версію й відкриває програму знову.
   handleDesktopIpc('desktop:lan:update-now', () => {
     managerUpdates.requestRelaunch()

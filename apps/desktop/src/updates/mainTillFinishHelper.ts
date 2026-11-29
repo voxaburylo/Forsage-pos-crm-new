@@ -5,12 +5,20 @@
  * стара тека → old-builds\app-before-update (відкат), app.pending → app. Не вдалося — повертає стару теку.
  * Підсумок — у result.json. Програму відкриває знову: вікно — через Explorer (середовище користувача),
  * фон — завданням Windows \Forsage\TillBackground. Жодних примусових зупинок процесів, бази не торкається.
+ * 29.11.2026: теки міняє лише власник замка apply.lock (той самий jobId) — чужий чи відсутній замок означає, що
+ * установку веде інший помічник або її скасовано: тоді цей скрипт нічого не чіпає й нічого не запускає.
+ * Наприкінці сам прибирає замок. Якщо вікно каси просило відкритись після установки (open-window.request) —
+ * відкриває вікно, навіть коли установку починав фон.
  * Пояснення тут, а не в скрипті: скрипт іде в командний рядок (межа Windows — 30 000 символів).
  */
 export const MAIN_TILL_FINISH_POWERSHELL = String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $job = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:FORSAGE_MAIN_TILL_JOB)) | ConvertFrom-Json
+function OwnLock {
+  try { return ((Get-Content -LiteralPath $job.lock -Raw -Encoding UTF8 | ConvertFrom-Json).jobId -eq $job.jobId) } catch { return $false }
+}
+if (-not (OwnLock)) { exit 0 }
 $state = 'installed'; $message = ''
 function Busy {
   $prefix = $job.appDir.TrimEnd('\') + '\'
@@ -22,6 +30,7 @@ try {
     if ([DateTimeOffset]::UtcNow -ge $deadline) { throw 'Програма ще працює - оновлення не встановлено' }
     Start-Sleep -Milliseconds 400
   }
+  if (-not (OwnLock)) { exit 0 }
   if (-not (Test-Path -LiteralPath $job.pending -PathType Container)) { throw 'Немає підготовленої теки' }
   if (-not (Test-Path -LiteralPath (Join-Path $job.pending 'Forsage.exe'))) { throw 'Підготовлена тека неповна' }
   $parent = Split-Path -Parent $job.previous
@@ -35,9 +44,14 @@ try {
   $json = @{ protocol = 1; releaseId = $job.releaseId; state = $state; message = $message; finishedAt = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json -Compress
   [IO.File]::WriteAllText($job.result, $json, (New-Object Text.UTF8Encoding($false)))
 } catch { }
+$relaunch = $job.relaunch
+try {
+  if (Test-Path -LiteralPath $job.openWindow) { Remove-Item -LiteralPath $job.openWindow -Force; if ($relaunch -ne 'none') { $relaunch = 'window' } }
+} catch { }
+try { if (OwnLock) { Remove-Item -LiteralPath $job.lock -Force } } catch { }
 try {
   $exe = Join-Path $job.appDir 'Forsage.exe'
-  if ($job.relaunch -eq 'background') { & (Join-Path $env:SystemRoot 'System32\schtasks.exe') /Run /TN '\Forsage\TillBackground' | Out-Null }
-  elseif ($job.relaunch -eq 'window' -and (Test-Path -LiteralPath $exe)) { Start-Process (Join-Path $env:SystemRoot 'explorer.exe') ('"' + $exe + '"') }
+  if ($relaunch -eq 'background') { & (Join-Path $env:SystemRoot 'System32\schtasks.exe') /Run /TN '\Forsage\TillBackground' | Out-Null }
+  elseif ($relaunch -eq 'window' -and (Test-Path -LiteralPath $exe)) { Start-Process (Join-Path $env:SystemRoot 'explorer.exe') ('"' + $exe + '"') }
 } catch { }
 `

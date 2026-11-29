@@ -107,6 +107,17 @@ describe('the server checks its own read pages', () => {
     expect(query.mock.calls[1][0]).toContain('IS NOT DISTINCT FROM')
   })
 
+  // 29.11.2026 (аудит): час у базі має мікросекунди, дата JavaScript — лише мілісекунди. Бронь порівнювала їх між
+  // собою й ніколи не збігалась: самоперевірка не запускалась із 23.11.2026. Бронь має брати точний текст часу з бази.
+  it('claims the pass by the exact stored time text, not by a JavaScript date that lost the microseconds', async () => {
+    const stored = new Date('2026-11-23T06:30:01.816Z')
+    query.mockResolvedValueOnce({ rows: [{ checked_at: stored, stamp: '2026-11-23 06:30:01.816411+00', commit: 'old' }] }).mockResolvedValueOnce({ rowCount: 0 })
+    await runSelfCheckIfDue(sampleApp().app, new Date('2026-11-29T07:30:00Z'))
+    expect(query.mock.calls[0][0]).toContain('checked_at::text AS stamp')
+    expect(query.mock.calls[1][0]).toContain('server_self_check.checked_at::text IS NOT DISTINCT FROM $2')
+    expect(query.mock.calls[1][1][1]).toBe('2026-11-23 06:30:01.816411+00')
+  })
+
   it('tells the owner once about failing pages and keeps the result for reading', async () => {
     process.env.TELEGRAM_BOT_TOKEN = 'test-token'
     const sent: string[] = []

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { createReadStream, existsSync, readFileSync } from 'node:fs'
 import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
@@ -42,6 +42,8 @@ export function mainTillPaths(localAppData: string) {
   return {
     root, stage, manifest: path.join(stage, 'manifest.json'), stagedApp: path.join(stage, 'app'),
     stagedPortable: path.join(stage, 'Forsage-portable.exe'), result: path.join(stage, 'result.json'),
+    // 29.11.2026: замок однієї установки й прохання «після установки відкрий вікно» (див. activeMainTillLock).
+    lock: path.join(stage, 'apply.lock'), openWindow: path.join(stage, 'open-window.request'),
     appDir: path.join(root, 'app'), pending: path.join(root, 'app.pending'),
     previousDir: path.join(root, 'old-builds', 'app-before-update'),
     rollbackPortable: path.join(root, 'old-builds', 'Forsage-before-update.exe'),
@@ -143,12 +145,59 @@ export async function writeMainTillResult(localAppData: string, result: Omit<Mai
   await writeFile(p.result, JSON.stringify({ protocol: 1, ...result, finishedAt: new Date().toISOString() }))
 }
 
+/**
+ * 29.11.2026 (самоперевірка): одна установка за раз. Без замка другий запуск програми під час установки (нетерплячий
+ * подвійний клік, або вікно й фон одночасно після ввімкнення ПК) починав другу установку: два помічники міняли теки
+ * навперебій — аж до стану «теки програми немає». Тепер:
+ *  - установку починає лише той, хто створив замок (apply.lock, виключне створення);
+ *  - хто бачить чужий живий замок — нічого не ставить і одразу виходить (щоб не тримати теку app), а вікно лишає
+ *    прохання «після установки відкрий вікно»;
+ *  - помічник міняє теки, лише якщо замок — його (jobId), і сам прибирає замок;
+ *  - замок без живого власника (ПК вимкнули посеред установки) чи старший 10 хв — нічий, його можна забрати.
+ */
+export interface MainTillLock { protocol: 1; jobId: string; releaseId: string; pid: number; finisherPid?: number; startedAt: string }
+const LOCK_MAX_MS = 10 * 60_000
+
+function pidAlive(pid: number | undefined): boolean {
+  if (!Number.isSafeInteger(pid) || Number(pid) < 1) return false
+  try { process.kill(Number(pid), 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM' }
+}
+
+/** Чужа установка, що ще триває; null — нікого немає (або замок покинутий). */
+export function activeMainTillLock(localAppData: string, alive: (pid: number | undefined) => boolean = pidAlive, now = Date.now()): MainTillLock | null {
+  const lock = readJson<MainTillLock>(mainTillPaths(localAppData).lock)
+  if (!lock || lock.protocol !== 1 || typeof lock.jobId !== 'string') return null
+  const started = Date.parse(String(lock.startedAt))
+  if (!Number.isFinite(started) || now - started > LOCK_MAX_MS || now < started - 60_000) return null
+  return alive(lock.pid) || alive(lock.finisherPid) ? lock : null
+}
+
+/** Забрати замок (покинутий прибираємо). Кидає помилку, якщо його саме зараз узяв інший процес. */
+export async function takeMainTillLock(localAppData: string, releaseId: string, pid: number): Promise<MainTillLock> {
+  const p = mainTillPaths(localAppData)
+  if (activeMainTillLock(localAppData)) throw Error('Оновлення вже встановлюється')
+  await rm(p.lock, { force: true })
+  const lock: MainTillLock = { protocol: 1, jobId: randomUUID(), releaseId, pid, startedAt: new Date().toISOString() }
+  await writeFile(p.lock, JSON.stringify(lock), { flag: 'wx' })
+  return lock
+}
+
+export async function releaseMainTillLock(localAppData: string, jobId: string): Promise<void> {
+  const p = mainTillPaths(localAppData)
+  if (readJson<MainTillLock>(p.lock)?.jobId === jobId) await rm(p.lock, { force: true })
+}
+
+/** Вікно, яке застало чужу установку: після неї програму треба відкрити вікном (а не лише фоном). */
+export async function requestWindowAfterUpdate(localAppData: string): Promise<void> {
+  await writeFile(mainTillPaths(localAppData).openWindow, new Date().toISOString())
+}
+
 /** Крок 3: помічник міняє теки після виходу цього процесу й відкриває програму знову. */
-export async function launchMainTillFinisher(input: { localAppData: string; releaseId: string; parentPid: number; background: boolean; systemRoot: string | undefined }) {
+export async function launchMainTillFinisher(input: { localAppData: string; lock: MainTillLock; parentPid: number; background: boolean; systemRoot: string | undefined }) {
   if (process.platform !== 'win32' || !input.systemRoot) throw Error('Встановлення доступне лише у Windows')
   const p = mainTillPaths(input.localAppData)
-  const job = { protocol: 1, pid: input.parentPid, appDir: p.appDir, pending: p.pending, previous: p.previousDir,
-    result: p.result, releaseId: input.releaseId, relaunch: input.background ? 'background' : 'window',
+  const job = { protocol: 1, jobId: input.lock.jobId, pid: input.parentPid, appDir: p.appDir, pending: p.pending, previous: p.previousDir,
+    result: p.result, lock: p.lock, openWindow: p.openWindow, releaseId: input.lock.releaseId, relaunch: input.background ? 'background' : 'window',
     deadline: new Date(Date.now() + 3 * 60_000).toISOString() }
   const command = Buffer.from(MAIN_TILL_FINISH_POWERSHELL, 'utf16le').toString('base64')
   if (command.length > 30_000) throw Error('Команда помічника задовга для Windows')
@@ -159,6 +208,9 @@ export async function launchMainTillFinisher(input: { localAppData: string; rele
   })
   await new Promise<void>((resolve, reject) => { child.once('error', reject); child.once('spawn', resolve) })
   child.unref()
+  // Власник замка тепер — помічник: поки він живий, ніхто інший установку не почне. Не записалось — не біда:
+  // помічник міняє теки лише зі своїм замком, а новий запуск забере покинутий замок і почне установку сам.
+  if (child.pid) { try { await writeFile(p.lock, JSON.stringify({ ...input.lock, finisherPid: child.pid })) } catch { /* див. вище */ } }
 }
 
 /**
@@ -169,7 +221,8 @@ export async function finishMainTillUpdate(input: { localAppData: string; curren
   const p = mainTillPaths(input.localAppData)
   const result = readJson<MainTillResult>(p.result)
   const manifest = validManifest(readJson(p.manifest))
-  if (!result || !manifest || result.state !== 'installed' || result.portable || result.releaseId !== input.currentReleaseId || manifest.releaseId !== result.releaseId) return null
+  // Невдалу заміну portable-EXE пробуємо знову при кожному запуску (файл міг бути тимчасово зайнятий) — це безпечно.
+  if (!result || !manifest || result.state !== 'installed' || result.portable === 'installed' || result.releaseId !== input.currentReleaseId || manifest.releaseId !== result.releaseId) return null
   const destination = manifest.portableDestination
   try {
     if (await fileHash(p.stagedPortable) !== manifest.portableSha256) throw Error('Підготовлений portable-EXE пошкоджено')

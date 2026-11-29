@@ -4,7 +4,8 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $out = Join-Path (Split-Path -Parent $PSScriptRoot) 'build\splash.bmp'
-$bitmap = New-Object System.Drawing.Bitmap 480, 200
+# 24 біти без прозорості: саме такий BMP гарантовано показує заставка NSIS (BgImage).
+$bitmap = New-Object System.Drawing.Bitmap 480, 200, ([System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
 $g = [System.Drawing.Graphics]::FromImage($bitmap)
 try {
   $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
