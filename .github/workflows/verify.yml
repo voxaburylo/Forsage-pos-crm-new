@@ -127,6 +127,7 @@ jobs:
       - run: node apps/web/scripts/warehouse-action-ui-smoke.mjs
       - run: node apps/web/scripts/order-form-recovery-ui-smoke.mjs
       - run: node apps/web/scripts/orders-photo-ui-smoke.mjs
+      - run: node apps/web/scripts/supplier-orders-ui-smoke.mjs
       - run: node apps/web/scripts/ai-image-preparation-smoke.mjs
       - run: node apps/web/scripts/access-race-ui-smoke.mjs
       - run: node apps/web/scripts/customer-staff-action-ui-smoke.mjs

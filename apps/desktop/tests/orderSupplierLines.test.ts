@@ -43,6 +43,25 @@ describe('supplier order lines on the till', () => {
     expect(() => orders.bulkOrdered([])).toThrow()
   })
 
+  // 29.11.2026 (пакет 7, «сортувати по постачальниках»): постачальника в позиції не вказано — показуємо, від кого товар
+  // приходив востаннє (лише проведена накладна); вказаний у позиції постачальник важливіший.
+  it('a line without a supplier carries the supplier of the last posted delivery of that product', () => {
+    const now = new Date().toISOString(), old = '2026-01-01T00:00:00.000Z'
+    db.prepare('INSERT INTO suppliers(id,tenant_id,name,created_at,updated_at) VALUES(?,?,?,?,?)').run('s-2', DEFAULT_TENANT_ID, 'Vitol', now, now)
+    db.prepare('INSERT INTO products(id,tenant_id,name,sku,unit,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('p-1', DEFAULT_TENANT_ID, 'Фільтр', 'W712', 'шт', now, now)
+    const invoice = (id: string, supplier: string, status: string, at: string) => {
+      db.prepare('INSERT INTO supply_invoices(id,tenant_id,supplier_id,status,posted_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run(id, DEFAULT_TENANT_ID, supplier, status, at, at, at)
+      db.prepare('INSERT INTO supply_invoice_items(id,tenant_id,invoice_id,product_id,qty,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run(id + '-i', DEFAULT_TENANT_ID, id, 'p-1', 1, at, at)
+    }
+    invoice('inv-old', 's-1', 'posted', old)
+    invoice('inv-new', 's-2', 'posted', now)
+    invoice('inv-draft', 's-1', 'draft', '2099-01-01T00:00:00.000Z')
+    order([{ name: 'Фільтр', sku: 'W712', product_id: 'p-1' }, { name: 'Фільтр зі своїм', product_id: 'p-1', supplier_id: 's-1' }])
+    const [free, own] = orders.listSupplierOrderLines()
+    expect(free).toMatchObject({ product_id: 'p-1', supplier_id: null, last_supplier_id: 's-2', last_supplier_name: 'Vitol' })
+    expect(own).toMatchObject({ supplier_id: 's-1', last_supplier_id: null })
+  })
+
   // 28.11.2026 (план замовлень, пакет 6): чернетку замовляти в постачальника рано — клієнт ще не оформив.
   it('a draft is not listed until it is registered', () => {
     const draft = order([{ name: 'Свічки s', supplier_id: 's-1' }], null)

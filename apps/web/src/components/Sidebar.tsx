@@ -88,7 +88,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: '/orders',              icon: <ClipboardList size={18} />,   label: 'Замовлення',           roles: ['owner','admin','manager'], right: 'orders' },
       { to: '/inventory/picking',   icon: <ClipboardList size={18} />,   label: 'Збірка замовлень',     roles: ['owner','admin','manager','storekeeper'] },
       // 23.11.2026 (план C3): позиції замовлень, які ще не замовлено, — за постачальниками.
-      { to: '/supplier-order',      icon: <Truck size={18} />,           label: 'Замовити в постачальника', roles: ['owner','admin','manager'], right: 'orders' },
+      { to: '/supplier-order',      icon: <Truck size={18} />,           label: 'Замовити постачальникам', roles: ['owner','admin','manager'], right: 'orders' },
       // 28.11.2026 (план замовлень, пакет 6): «Очікування товару» прибрано з меню — активних записів 0, а «чекаємо товар»
       // ведеться позиціями замовлення. Сторінка лишилась (/waitlist, картка «Лист очікування» на «Потребує уваги»).
     ],
