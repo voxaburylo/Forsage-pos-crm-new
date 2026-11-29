@@ -169,9 +169,11 @@ export async function createJob(tenantId: string, userId: string, input: z.infer
     if (!rows[0]) throw new AppError('NOT_FOUND', 'Постачальника не знайдено', 404)
     source = String(rows[0].name)
   }
-  const running = await pool.query("SELECT 1 FROM ai_jobs WHERE tenant_id = $1 AND status IN ('ready', 'running', 'paused') AND target = $2 AND COALESCE(connection_id::text, '') = COALESCE($3, '') LIMIT 1",
+  // 29.11.2026, власник (скрин: «висять дві задачі, хоча по факту одна»): задача на перегляді (review) теж незавершена —
+  // друга така сама створювалась поруч, і «Застосувати» в старій переписало б уже виправлені назви її старими варіантами.
+  const running = await pool.query("SELECT 1 FROM ai_jobs WHERE tenant_id = $1 AND status IN ('ready', 'running', 'paused', 'review') AND target = $2 AND COALESCE(connection_id::text, '') = COALESCE($3, '') LIMIT 1",
     [tenantId, input.target, input.connection_id ?? null])
-  if (running.rows.length) throw new AppError('CONFLICT', 'Для цих товарів уже є незавершена задача. Завершіть або скасуйте її.', 409)
+  if (running.rows.length) throw new AppError('CONFLICT', 'Для цих товарів уже є незавершена задача (у «Фонових задачах» над чатом). Застосуйте її результат або скасуйте її — тоді можна запустити нову.', 409)
   let category = ''
   if (input.category_id) {
     const { rows } = await pool.query('SELECT name FROM categories WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL', [tenantId, input.category_id])

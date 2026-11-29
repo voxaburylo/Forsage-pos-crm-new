@@ -35,6 +35,14 @@ export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   ready: 'готова до запуску', running: 'працює', paused: 'на паузі', review: 'готово — перегляньте', done: 'завершено', cancelled: 'скасовано',
 }
 
+const sameName = (a: unknown, b: unknown) => String(a ?? '').replace(/\s+/g, ' ').trim() === String(b ?? '').replace(/\s+/g, ' ').trim()
+
+/** Картки, чия назва зараз — не та, від якої задача пропонувала зміну, і не вже запропонована. */
+export function staleNameKeys(items: readonly AiJobItem[], fingerprints: ReadonlyArray<{ product_id: string; fingerprint: string | null; name?: string }>): Set<string> {
+  const current = new Map(fingerprints.filter(row => row.fingerprint && typeof row.name === 'string').map(row => [row.product_id, row.name]))
+  return new Set(items.filter(item => current.has(item.item_key) && !sameName(current.get(item.item_key), item.old_name) && !sameName(current.get(item.item_key), item.new_name)).map(item => item.item_key))
+}
+
 const toUuid = (hex: string) => `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
 
 /**
@@ -46,8 +54,12 @@ export async function applyProductChunk(job: Pick<AiJob, 'id' | 'task'>, items: 
     ? { product_id: item.item_key, notes: item.new_fields?.notes, specs: item.new_fields?.specs }
     : { product_id: item.item_key, new_name: item.new_name ?? undefined, new_sku: item.new_sku ?? undefined, cleanup: job.task !== 'translate' })
   const fingerprints = await bridge.agentFingerprints(items.map(item => item.item_key))
-  const known = new Set(fingerprints.filter(row => row.fingerprint).map(row => row.product_id))
-  const failed: Array<{ key: string; error: string }> = items.filter(item => !known.has(item.item_key)).map(item => ({ key: item.item_key, error: 'Товар не знайдено в базі каси (видалено?)' }))
+  const found = new Set(fingerprints.filter(row => row.fingerprint).map(row => row.product_id))
+  const failed: Array<{ key: string; error: string }> = items.filter(item => !found.has(item.item_key)).map(item => ({ key: item.item_key, error: 'Товар не знайдено в базі каси (видалено?)' }))
+  // 29.11.2026: стара задача не переписує назву, яку вже змінили після її пропозиції (інша задача, людина в картці).
+  const stale = job.task === 'describe' ? new Set<string>() : staleNameKeys(items, fingerprints)
+  for (const key of stale) failed.push({ key, error: 'Назву картки вже змінено після цієї пропозиції — пропущено, щоб не переписати новішу.' })
+  const known = new Set([...found].filter(id => !stale.has(id)))
   const plan = planChatCatalogUpdates(updates.filter(update => known.has(update.product_id)), fingerprints, [])
   const planned = new Set(plan.items.map(item => item.product_id))
   // Назва вже така сама — вважаємо застосованим.

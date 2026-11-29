@@ -24,9 +24,35 @@ describe('applying a background job to our goods goes through the main PC', () =
   })
 
   it('translation is never sent as «cleanup» (the till keeps every digit)', async () => {
-    const bridge = { agentFingerprints: vi.fn(async () => [{ product_id: 'p1', fingerprint: 'fp', name: 'Масло' }]), agentApply: vi.fn(async () => ({ updated: 1 })) }
+    const bridge = { agentFingerprints: vi.fn(async () => [{ product_id: 'p1', fingerprint: 'fp', name: 'old p1' }]), agentApply: vi.fn(async () => ({ updated: 1 })) }
     await applyProductChunk({ id: 'job-2', task: 'translate' }, [item('p1', 'Олива')], bridge)
     expect((bridge.agentApply.mock.calls[0] as unknown as [{ items: Array<{ cleanup?: true }> }])[0].items[0].cleanup).toBeUndefined()
+  })
+})
+
+// 29.11.2026, власник (скрин): «висять дві задачі, хоча по факту одна» і «я тільки схвалив 81 — воно знову пише».
+describe('two jobs over the same goods and approving suspicious names', () => {
+  it('an old job never overwrites a name that changed after its proposal; an already applied name counts as done', async () => {
+    const bridge = {
+      agentFingerprints: vi.fn(async () => [
+        { product_id: 'p1', fingerprint: 'fp1', name: 'Фільтр MANN W712/75' },          // назву вже змінила новіша задача
+        { product_id: 'p2', fingerprint: 'fp2', name: 'Нова 2' },                        // уже стоїть запропонована
+        { product_id: 'p3', fingerprint: 'fp3', name: 'old p3' },                        // як була — пишемо
+      ]),
+      agentApply: vi.fn(async () => ({ updated: 1 })),
+    }
+    const out = await applyProductChunk({ id: 'old-job', task: 'cleanup' }, [item('p1', 'Фільтр масляний W712/75 MANN'), item('p2', 'Нова 2'), item('p3', 'Нова 3')], bridge)
+    const sent = (bridge.agentApply.mock.calls[0] as unknown as [{ items: Array<{ product_id: string }> }])[0].items
+    expect(sent.map(row => row.product_id)).toEqual(['p3'])
+    expect(out.applied.sort()).toEqual(['p2', 'p3'])
+    expect(out.failed).toEqual([{ key: 'p1', error: 'Назву картки вже змінено після цієї пропозиції — пропущено, щоб не переписати новішу.' }])
+  })
+
+  it('wiring: «Погодити й застосувати» writes the approved names; the server refuses a second job while one waits for review', () => {
+    const panel = readFileSync(new URL('./AiJobsPanel.tsx', import.meta.url), 'utf8')
+    expect(panel).toContain('onClick={() => void approveAndApply()}>Погодити й застосувати')
+    const service = readFileSync(new URL('../../../../../server/src/services/aiJobService.ts', import.meta.url), 'utf8')
+    expect(service).toContain("status IN ('ready', 'running', 'paused', 'review')")
   })
 })
 

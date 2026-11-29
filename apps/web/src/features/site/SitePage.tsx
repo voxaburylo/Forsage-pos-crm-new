@@ -28,7 +28,7 @@ export const SITE_SECTIONS: ReadonlyArray<{ id: SectionId; label: string; tabs: 
   // 26.11.2026, слово власника: «товари → категорії → товари в категорії, як на великих сайтах». Категорії — ліворуч у
   // «Товарах»; окрема вкладка «Категорії сайту» (розділи меню сайту) переїхала у «Вітрину» як «Меню каталогу».
   { id: 'goods', label: 'Товари', tabs: [
-    { id: 'all', label: 'Товари за категоріями' }, { id: 'photos', label: 'Фото' }, { id: 'promos', label: 'Акції' },
+    { id: 'all', label: 'Каталог' }, { id: 'photos', label: 'Фото' }, { id: 'promos', label: 'Акції' },
   ] },
   { id: 'sales', label: 'Замовлення', tabs: [
     { id: 'orders', label: 'Замовлення' }, { id: 'customers', label: 'Покупці' }, { id: 'reviews', label: 'Відгуки' },
@@ -38,7 +38,7 @@ export const SITE_SECTIONS: ReadonlyArray<{ id: SectionId; label: string; tabs: 
   ] },
   // 26.11.2026, слово власника: той самий ШІ-помічник, але тут він відповідає за SEO, описи товарів і форум.
   // 27.11.2026: форум сайту — теми, відповіді від магазину, розділи («Доповнення 5» контракту сайту).
-  { id: 'promo', label: 'Просування', tabs: [{ id: 'seo', label: 'ШІ-помічник' }, { id: 'forum', label: 'Форум' }] },
+  { id: 'promo', label: 'Просування', tabs: [{ id: 'seo', label: 'Тексти й SEO' }, { id: 'forum', label: 'Форум' }] },
   { id: 'setup', label: 'Налаштування', tabs: [
     // 27.11.2026, слово власника: усі ключі, які він вставляє сам (постачальники з API, Serper для фото), — тут.
     { id: 'settings', label: 'Налаштування сайту' }, { id: 'keys', label: 'Ключі API', ownerOnly: true }, { id: 'catalog', label: 'Каталог для сайту', ownerOnly: true }, { id: 'access', label: 'Доступ', ownerOnly: true },
@@ -123,7 +123,8 @@ export default function SitePage() {
       <Button size="sm" variant="secondary" icon={<ExternalLink size={14} />} onClick={() => window.open(SITE_URL, '_blank', 'noopener,noreferrer')} data-site-open>Відкрити сайт</Button></>}>
       <div className="w-full space-y-3" data-site-body>
         <p role="status" data-site-link={link.state} className={`rounded-lg border px-3 py-1.5 text-xs ${link.state === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : link.state === 'checking' ? 'border-gray-200 bg-white text-gray-600' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>{link.text}</p>
-        {/* 26.11.2026, слово власника: «чотири колонки на всю ширину — некрасиво, багато порожнього місця». Розділи — компактний
+        {/* 29.11.2026, власник (скрин): «одна виділена жовта вкладка, друга прозора» — розділ тепер насичено жовтий, вкладка розділу — світло-жовта з рамкою.
+            26.11.2026, слово власника: «чотири колонки на всю ширину — некрасиво, багато порожнього місця». Розділи — компактний
             перемикач за шириною слів, вкладки розділу — поруч в одному рядку. 29.11.2026 (аудит, знімки з телефона): на вузькому екрані вкладки
             переносяться в другий рядок, а не ховаються за краєм — гортання рядка ніхто не помічав. */}
         <div className="flex flex-col gap-2 border-b border-gray-200 pb-2 lg:flex-row lg:items-center lg:gap-4">
@@ -132,7 +133,7 @@ export default function SitePage() {
               <button key={item.id} type="button" role="tab" aria-selected={section === item.id} data-site-section={item.id}
                 ref={section === item.id ? node => node?.scrollIntoView?.({ inline: 'center', block: 'nearest' }) : undefined}
                 onClick={() => { if (section !== item.id) setTab(item.tabs.find(allowed)!.id) }}
-                className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm max-sm:px-2.5 ${section === item.id ? 'bg-white font-semibold text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>
+                className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm max-sm:px-2.5 ${section === item.id ? 'bg-yellow-400 font-semibold text-gray-900 shadow-sm' : 'text-gray-600 hover:bg-white hover:text-gray-900'}`}>
                 {item.label}{badge(item.id === 'sales')}
               </button>
             ))}
@@ -140,7 +141,7 @@ export default function SitePage() {
           <div role="tablist" aria-label="Вкладки розділу" className="flex flex-wrap gap-1" data-site-subtabs>
             {sectionTabs.map(item => (
               <button key={item.id} type="button" role="tab" aria-selected={current === item.id} data-site-tab={item.id} onClick={() => setTab(item.id)}
-                className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm ${current === item.id ? 'bg-yellow-100 font-semibold text-gray-900' : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'}`}>
+                className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm ${current === item.id ? 'bg-yellow-100 font-semibold text-gray-900 ring-1 ring-yellow-300' : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'}`}>
                 {item.label}{badge(item.id === 'orders')}
               </button>
             ))}

@@ -167,6 +167,29 @@ function JobReview({ job, onClose }: { job: AiJob; onClose: () => void }) {
     try { await aiJobsApi.setItems(job.id, to, [...picked]); await load() } catch (reason) { toast.error(message(reason, 'Не вдалося')) } finally { setBusy('') }
   }
 
+  /** Підозрілі, які людина переглянула й погодила, — одразу в картки (лише вибрані, не всі «Готові»). */
+  async function approveAndApply() {
+    if (!picked.size || !data) return
+    const chosen = data.items.filter(item => picked.has(item.item_key))
+    setBusy('approve')
+    try {
+      await aiJobsApi.setItems(job.id, 'approve', chosen.map(item => item.item_key))
+      if (job.target === 'supplier_offers') {
+        // Сервер записує товари постачальника лише всі «Готові» разом — тут лише погоджуємо, щоб не записати зайвого.
+        toast.success(`Погоджено: ${chosen.length}. Вони у «Готових» — запишіть кнопкою «Застосувати всі готові».`)
+      } else {
+        const bridge = desktopBridge()?.catalog as unknown as ChatCatalogBridge | undefined
+        if (!bridge?.agentFingerprints || !bridge.agentApply) throw new Error('Погоджено, але записати назви наших товарів можна лише через головний ПК — вони в «Готових».')
+        const result = await applyProductChunk(job, chosen, bridge)
+        await aiJobsApi.markApplied(job.id, result.applied, result.failed)
+        requestDesktopSync()
+        if (result.failed.length) toast.warning(`Записано ${result.applied.length}, не вдалося ${result.failed.length} — причини у вкладці «Не вдалося».`)
+        else toast.success(`Погоджено й записано: ${result.applied.length}. Перед записом каса зробила резервну копію.`)
+      }
+      await load()
+    } catch (reason) { toast.error(message(reason, 'Не вдалося')); await load() } finally { setBusy('') }
+  }
+
   async function applyAll() {
     setBusy('apply')
     try {
@@ -216,7 +239,9 @@ function JobReview({ job, onClose }: { job: AiJob; onClose: () => void }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {state === 'proposed' && <Button size="sm" loading={busy === 'apply'} disabled={!counts.proposed} onClick={() => void applyAll()}>Застосувати всі готові ({(counts.proposed ?? 0).toLocaleString('uk-UA')})</Button>}
-          {state === 'suspicious' && <Button size="sm" variant="secondary" loading={busy === 'approve'} disabled={!picked.size} onClick={() => void setItems('approve')}>Погодити вибрані ({picked.size})</Button>}
+          {/* 29.11.2026, власник (скрин): «я тільки схвалив 81 — воно знову пише»: «Погодити» лише переносило в «Готові».
+              Тепер погоджене одразу записується в картки (для наших товарів — через головний ПК). */}
+          {state === 'suspicious' && <Button size="sm" loading={busy === 'approve'} disabled={!picked.size} onClick={() => void approveAndApply()}>Погодити й застосувати ({picked.size})</Button>}
           {['proposed', 'suspicious'].includes(state) && <Button size="sm" variant="ghost" loading={busy === 'reject'} disabled={!picked.size} onClick={() => void setItems('reject')}>Відхилити вибрані ({picked.size})</Button>}
           {state === 'rejected' && <Button size="sm" variant="secondary" loading={busy === 'approve'} disabled={!picked.size} onClick={() => void setItems('approve')}>Повернути в готові ({picked.size})</Button>}
           {progress && <span role="status" className="text-sm text-gray-600">{progress}</span>}
