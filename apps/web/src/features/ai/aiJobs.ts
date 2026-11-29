@@ -9,18 +9,20 @@ import { applyAgentItems, NAME_SAVED_NOTE, planChatCatalogUpdates, type ChatCata
  */
 export type JobStatus = 'ready' | 'running' | 'paused' | 'review' | 'done' | 'cancelled'
 export interface AiJob {
-  id: string; target: 'products' | 'supplier_offers'; task: 'cleanup' | 'translate' | 'cleanup_translate'; filter: string; connection_id: string | null
+  id: string; target: 'products' | 'supplier_offers'; task: 'cleanup' | 'translate' | 'cleanup_translate' | 'describe'; filter: string; connection_id: string | null
   title: string; status: JobStatus; total: number; processed: number; changed: number; suspicious: number; applied: number; cost_usd: number
   last_error: string | null; created_at: string; updated_at: string; estimate: { cost_usd: number; minutes: number }; progress: LoadProgress
 }
 export type JobItemState = 'proposed' | 'suspicious' | 'unchanged' | 'applied' | 'rejected' | 'failed' | 'pending'
-export interface AiJobItem { item_key: string; seq: number; old_name: string; sku: string | null; new_name: string | null; new_sku: string | null; state: JobItemState; note: string | null }
+/** 29.11.2026: «опис і характеристики» — пропозиція в new_fields (опис у «Примітки», характеристики за ключами шаблону категорії). */
+export type DescribeFields = { notes?: string; specs?: Record<string, string> }
+export interface AiJobItem { item_key: string; seq: number; old_name: string; sku: string | null; new_name: string | null; new_sku: string | null; new_fields?: DescribeFields | null; state: JobItemState; note: string | null }
 
 const BASE = '/api/v1/ai/jobs'
 const quiet = { silent: true, timeoutMs: 30_000 }
 export const aiJobsApi = {
   list: () => api.get<{ data: AiJob[] }>(BASE, quiet),
-  create: (body: { target: AiJob['target']; task: AiJob['task']; filter: string; connection_id?: string }) => api.post<{ data: AiJob }>(BASE, body, undefined, { silent: true, timeoutMs: 120_000 }),
+  create: (body: { target: AiJob['target']; task: AiJob['task']; filter: string; connection_id?: string; category_id?: string }) => api.post<{ data: AiJob }>(BASE, body, undefined, { silent: true, timeoutMs: 120_000 }),
   action: (id: string, action: 'start' | 'pause' | 'cancel') => api.post<{ data: AiJob }>(`${BASE}/${id}/${action}`, {}, undefined, quiet),
   items: (id: string, state: JobItemState, page: number, perPage = 100) =>
     api.get<{ data: { items: AiJobItem[]; counts: Partial<Record<JobItemState, number>> } }>(`${BASE}/${id}/items?state=${state}&page=${page}&per_page=${perPage}`, quiet),
@@ -40,7 +42,9 @@ const toUuid = (hex: string) => `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.sl
  * (відбиток картки, резервна копія, переклад не змінює цифр). Повертає, що записано і що ПК відхилив (з причиною).
  */
 export async function applyProductChunk(job: Pick<AiJob, 'id' | 'task'>, items: readonly AiJobItem[], bridge: ChatCatalogBridge): Promise<{ applied: string[]; failed: Array<{ key: string; error: string }> }> {
-  const updates: ChatCatalogUpdate[] = items.map(item => ({ product_id: item.item_key, new_name: item.new_name ?? undefined, new_sku: item.new_sku ?? undefined, cleanup: job.task !== 'translate' }))
+  const updates: ChatCatalogUpdate[] = items.map(item => job.task === 'describe'
+    ? { product_id: item.item_key, notes: item.new_fields?.notes, specs: item.new_fields?.specs }
+    : { product_id: item.item_key, new_name: item.new_name ?? undefined, new_sku: item.new_sku ?? undefined, cleanup: job.task !== 'translate' })
   const fingerprints = await bridge.agentFingerprints(items.map(item => item.item_key))
   const known = new Set(fingerprints.filter(row => row.fingerprint).map(row => row.product_id))
   const failed: Array<{ key: string; error: string }> = items.filter(item => !known.has(item.item_key)).map(item => ({ key: item.item_key, error: 'Товар не знайдено в базі каси (видалено?)' }))

@@ -5,10 +5,11 @@
  * переклад не змінює цифр, а «наведення порядку» (cleanup) може прибрати зайве, але не вигадати нового,
  * резервна копія перед записом. Картки, які змінити не можна, пропускаються з причиною.
  */
-export interface ChatCatalogUpdate { product_id: string; new_name?: string; category_name?: string; new_sku?: string; cleanup?: boolean }
+// 29.11.2026: notes і specs — фонова задача «опис і характеристики» (опис лише в порожнє поле, характеристики лише в порожні поля; стежить каса).
+export interface ChatCatalogUpdate { product_id: string; new_name?: string; category_name?: string; new_sku?: string; cleanup?: boolean; notes?: string; specs?: Record<string, string> }
 export interface ChatCatalogSkip { item: string; error: string }
 type Fingerprint = { product_id: string; fingerprint: string | null; name?: string; sku?: string; category_id?: string | null }
-type AgentItem = { product_id: string; fingerprint: string; changes: { name?: string; category_id?: string; sku?: string }; cleanup?: true }
+type AgentItem = { product_id: string; fingerprint: string; changes: { name?: string; category_id?: string; sku?: string; notes?: string; specs?: Record<string, string> }; cleanup?: true }
 
 export interface ChatCatalogBridge {
   agentFingerprints: (ids: string[]) => Promise<Fingerprint[]>
@@ -67,6 +68,8 @@ export function planChatCatalogUpdates(
     // Артикул із назви — у поле артикулу; чи можна (лише замість порожнього/службового, без дубля), вирішує каса.
     const sku = typeof update.new_sku === 'string' ? update.new_sku.trim() : ''
     if (sku && sku !== current.sku) changes.sku = sku
+    if (typeof update.notes === 'string' && update.notes.trim()) changes.notes = update.notes.trim()
+    if (update.specs && typeof update.specs === 'object' && Object.keys(update.specs).length) changes.specs = { ...update.specs }
     if (typeof update.category_name === 'string' && update.category_name.trim()) {
       const categoryId = categoryIds.get(normalize(update.category_name))
       if (!categoryId) {

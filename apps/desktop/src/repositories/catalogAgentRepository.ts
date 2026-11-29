@@ -3,6 +3,7 @@ import type { LocalDatabase } from '../db/localDatabase'
 import { DEFAULT_TENANT_ID } from '../db/localTypes'
 import { LocalCatalogRepository } from './catalogRepository'
 import { idempotentMutation } from './idempotentMutation'
+import { agentDescribeEdit } from './catalogAgentDescribe'
 
 export type AgentChange = { product_id: string; fingerprint: string; changes?: Record<string, unknown>; primary_id?: string; primary_fingerprint?: string; cleanup?: boolean }
 export const normalizeAgentCode = (s: unknown) => String(s ?? '').toUpperCase().replace(/[^A-ZА-ЯІЇЄҐ0-9]/g, '')
@@ -241,7 +242,7 @@ export class CatalogAgentRepository {
 
   /** Перевірка правки картки агентом: лише назва/артикул/категорія/ціна за сіткою, без зміни цифр і бренду. Повертає specs. */
   private validateEdit(before: any, changes: Record<string, unknown>, cleanup = false): Record<string, unknown> {
-          if (!Object.keys(changes).length || Object.keys(changes).some(k => !['name', 'sku', 'category_id', 'retail_price'].includes(k))) throw new Error('Агенту заборонено змінювати залишки, закупку, штрихкоди та інші поля')
+          if (!Object.keys(changes).length || Object.keys(changes).some(k => !['name', 'sku', 'category_id', 'retail_price', 'notes', 'specs'].includes(k))) throw new Error('Агенту заборонено змінювати залишки, закупку, штрихкоди та інші поля')
           if (changes.name !== undefined && before.brand_id) {
             const brand = this.db.prepare('SELECT name FROM brands WHERE id=? AND tenant_id=?').get(before.brand_id, DEFAULT_TENANT_ID) as any
             if (brand?.name && before.name.toLowerCase().includes(brand.name.toLowerCase()) && !String(changes.name).toLowerCase().includes(brand.name.toLowerCase())) throw new Error('Переклад не повинен змінювати бренд')
@@ -264,7 +265,7 @@ export class CatalogAgentRepository {
           }
           if (changes.category_id !== undefined && !this.db.prepare('SELECT 1 FROM categories WHERE id=? AND tenant_id=? AND deleted_at IS NULL').get(String(changes.category_id), DEFAULT_TENANT_ID)) throw new Error('Категорію не знайдено')
           if (changes.retail_price !== undefined && (typeof changes.retail_price !== 'number' || !Number.isSafeInteger(changes.retail_price) || changes.retail_price <= 0 || changes.retail_price !== gridAgentPrice(before.purchase_price, this.settings()))) throw new Error('Ціна має відповідати поточній таблиці націнки')
-          let specs = {}; try { specs = JSON.parse(before.specs_json || '{}') } catch { throw new Error('Специфікація товару пошкоджена. Спочатку перевірте картку.') }
-          return specs
+          let specs: Record<string, unknown> = {}; try { specs = JSON.parse(before.specs_json || '{}') ?? {} } catch { throw new Error('Специфікація товару пошкоджена. Спочатку перевірте картку.') }
+          return agentDescribeEdit(before, changes, specs)
   }
 }

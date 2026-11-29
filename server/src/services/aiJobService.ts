@@ -4,6 +4,7 @@ import { AppError } from '../middleware/errorHandler.js'
 import { logger } from '../lib/logger.js'
 import { AiExecutionBudget } from './aiExecutionBudget.js'
 import { ClaudeClient, CLAUDE_PRICES, isClaudeModel, type ClaudeUsage } from './aiClaude.js'
+import { DESCRIBE_CHUNK, describeLine, describeSystemPrompt, judgeDescribe, loadDescribeFacts, parseDescribeReply, specTemplateFor } from './aiDescribeJob.js'
 
 /**
  * 26.11.2026, слово власника: «помічник бере по 200 товарів за раз і робить це дуже довго; товарів у мене дуже багато,
@@ -28,14 +29,21 @@ export const JOB_STALE_CLAIM_MS = 10 * 60_000
 export const JOB_MAX_ITEMS = 1_000_000
 
 export type JobTarget = 'products' | 'supplier_offers'
-export type JobTask = 'cleanup' | 'translate' | 'cleanup_translate'
-export type JobFilter = 'messy_names' | 'russian_names' | 'all'
+export type JobTask = 'cleanup' | 'translate' | 'cleanup_translate' | 'describe'
+export type JobFilter = 'messy_names' | 'russian_names' | 'all' | 'in_stock'
 
+/** 29.11.2026: «опис і характеристики» — лише для наших товарів і лише з відбором «усі» чи «у наявності». */
 export const createJobSchema = z.object({
   target: z.enum(['products', 'supplier_offers']),
-  task: z.enum(['cleanup', 'translate', 'cleanup_translate']),
-  filter: z.enum(['messy_names', 'russian_names', 'all']).default('messy_names'),
+  task: z.enum(['cleanup', 'translate', 'cleanup_translate', 'describe']),
+  filter: z.enum(['messy_names', 'russian_names', 'all', 'in_stock']).default('messy_names'),
   connection_id: z.string().uuid().optional(),
+  category_id: z.string().uuid().optional(),
+}).superRefine((value, ctx) => {
+  if (value.task === 'describe') {
+    if (value.target !== 'products') ctx.addIssue({ code: 'custom', path: ['target'], message: 'Опис і характеристики — лише для наших товарів' })
+    if (!['all', 'in_stock'].includes(value.filter)) ctx.addIssue({ code: 'custom', path: ['filter'], message: 'Оберіть «усі» або «у наявності»' })
+  } else if (value.filter === 'in_stock') ctx.addIssue({ code: 'custom', path: ['filter'], message: 'Відбір «у наявності» — лише для опису й характеристик' })
 })
 
 /** Ті самі ознаки, що й у list_products_page чату: брудна назва та російська мова. */
@@ -43,9 +51,9 @@ export const MESSY_NAME_RE = '.{90}|знайдено за|[|>]|[[:space:]]{2}|[0
 export const RUSSIAN_NAME_RE = '[ёыэъ]|(ый|ое|ая|ние|ской|ского)\\y'
 
 const TASK_TITLE: Record<JobTask, string> = {
-  cleanup: 'Порядок у назвах', translate: 'Переклад назв українською', cleanup_translate: 'Порядок у назвах і переклад',
+  cleanup: 'Порядок у назвах', translate: 'Переклад назв українською', cleanup_translate: 'Порядок у назвах і переклад', describe: 'Опис і характеристики',
 }
-const FILTER_TITLE: Record<JobFilter, string> = { messy_names: 'лише «брудні» назви', russian_names: 'лише російські назви', all: 'усі назви' }
+const FILTER_TITLE: Record<JobFilter, string> = { messy_names: 'лише «брудні» назви', russian_names: 'лише російські назви', all: 'усі', in_stock: 'у наявності' }
 
 /** Правила назви — ті самі, що в чаті помічника (НАВЕДЕННЯ ПОРЯДКУ В НАЗВАХ). */
 export const NAME_RULES = [
@@ -128,10 +136,13 @@ export function usageCostUsd(usage: ClaudeUsage): number {
  * Оцінка до запуску: ~40 вхідних і ~35 вихідних токенів на товар (правила кешуються), 4 пачки по 80 щохвилини.
  * Це орієнтир; фактичні витрати й швидкість видно в задачі під час роботи.
  */
-export function estimateJob(total: number): { cost_usd: number; minutes: number } {
-  const cost = total * (40 * CLAUDE_PRICES.input + 35 * 10) / 1_000_000
-  return { cost_usd: Number(cost.toFixed(2)), minutes: Math.max(1, Math.ceil(total / (JOB_CHUNK * JOB_PARALLEL))) }
+export function estimateJob(total: number, task: JobTask = 'cleanup'): { cost_usd: number; minutes: number } {
+  // Опис і характеристики: ~150 вхідних і ~220 вихідних токенів на товар, пачки по DESCRIBE_CHUNK.
+  const [input, output, chunk] = task === 'describe' ? [150, 220, DESCRIBE_CHUNK] : [40, 35, JOB_CHUNK]
+  const cost = total * (input * CLAUDE_PRICES.input + output * 10) / 1_000_000
+  return { cost_usd: Number(cost.toFixed(2)), minutes: Math.max(1, Math.ceil(total / (chunk * JOB_PARALLEL))) }
 }
+const chunkSize = (task: JobTask) => task === 'describe' ? DESCRIBE_CHUNK : JOB_CHUNK
 
 type JobRow = { id: string; tenant_id: string; created_by: string | null; target: JobTarget; task: JobTask; filter: JobFilter; connection_id: string | null; title: string; status: string
   total: number; processed: number; changed: number; suspicious: number; applied: number; cost_usd: string | number; started_at: string | null; last_error: string | null; created_at: string; updated_at: string }
@@ -144,7 +155,7 @@ function publicJob(row: JobRow) {
     id: row.id, target: row.target, task: row.task, filter: row.filter, connection_id: row.connection_id, title: row.title, status: row.status,
     total, processed, changed: Number(row.changed) || 0, suspicious: Number(row.suspicious) || 0, applied: Number(row.applied) || 0,
     cost_usd: Number(row.cost_usd) || 0, last_error: row.last_error, created_at: row.created_at, updated_at: row.updated_at,
-    estimate: estimateJob(Math.max(0, total - processed)),
+    estimate: estimateJob(Math.max(0, total - processed), row.task),
     progress: { fraction: total ? Math.min(1, processed / total) : null, eta_ms: eta, loading: row.status === 'running', next_at: null },
   }
 }
@@ -161,13 +172,30 @@ export async function createJob(tenantId: string, userId: string, input: z.infer
   const running = await pool.query("SELECT 1 FROM ai_jobs WHERE tenant_id = $1 AND status IN ('ready', 'running', 'paused') AND target = $2 AND COALESCE(connection_id::text, '') = COALESCE($3, '') LIMIT 1",
     [tenantId, input.target, input.connection_id ?? null])
   if (running.rows.length) throw new AppError('CONFLICT', 'Для цих товарів уже є незавершена задача. Завершіть або скасуйте її.', 409)
-  const title = `${TASK_TITLE[input.task]}: ${input.target === 'products' ? 'наші товари' : 'товари ' + source} (${FILTER_TITLE[input.filter]})`
+  let category = ''
+  if (input.category_id) {
+    const { rows } = await pool.query('SELECT name FROM categories WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL', [tenantId, input.category_id])
+    if (!rows[0]) throw new AppError('NOT_FOUND', 'Категорію не знайдено', 404)
+    category = String(rows[0].name)
+  }
+  const title = `${TASK_TITLE[input.task]}: ${input.target === 'products' ? 'наші товари' : 'товари ' + source}${category ? ' «' + category + '»' : ''} (${FILTER_TITLE[input.filter]})`.slice(0, 200)
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
     const job = (await client.query(
-      'INSERT INTO ai_jobs (tenant_id, created_by, target, task, filter, connection_id, title) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
-      [tenantId, userId, input.target, input.task, input.filter, input.connection_id ?? null, title])).rows[0]
+      'INSERT INTO ai_jobs (tenant_id, created_by, target, task, filter, connection_id, title, category_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
+      [tenantId, userId, input.target, input.task, input.filter, input.connection_id ?? null, title, input.category_id ?? null])).rows[0]
+    if (input.task === 'describe') {
+      // Послуги (шиномонтаж) не описуємо; картка з описом і всіма полями однаково стане «без змін» — модель її не побачить.
+      const inserted = await client.query(`INSERT INTO ai_job_items (job_id, item_key, seq, old_name, sku)
+          SELECT $1, p.id::text, row_number() OVER (ORDER BY p.name, p.id), p.name, p.sku FROM products p
+           WHERE p.tenant_id = $2 AND p.deleted_at IS NULL AND NOT COALESCE(p.is_service, false)
+             ${input.filter === 'in_stock' ? 'AND p.qty_on_hand > 0' : ''} ${input.category_id ? 'AND p.category_id = $3' : ''} LIMIT ${JOB_MAX_ITEMS}`,
+        [job.id, tenantId, ...(input.category_id ? [input.category_id] : [])])
+      await client.query('UPDATE ai_jobs SET total = $2 WHERE id = $1', [job.id, inserted.rowCount ?? 0])
+      await client.query('COMMIT')
+      return getJob(tenantId, job.id)
+    }
     const where = input.filter === 'messy_names' ? ' AND {name} ~* $3' : input.filter === 'russian_names' ? ' AND {name} ~* $3' : ''
     const pattern = input.filter === 'messy_names' ? MESSY_NAME_RE : input.filter === 'russian_names' ? RUSSIAN_NAME_RE : null
     const params: unknown[] = [job.id, tenantId, ...(pattern ? [pattern] : [])]
@@ -219,7 +247,7 @@ export async function listJobItems(tenantId: string, id: string, state: string, 
   const safeState = (ITEM_STATES as readonly string[]).includes(state) ? state : 'proposed'
   const size = Math.min(Math.max(perPage, 1), 500)
   const { rows } = await pool.query(
-    'SELECT item_key, seq, old_name, sku, new_name, new_sku, state, note FROM ai_job_items WHERE job_id = $1 AND state = $2 ORDER BY seq LIMIT $3 OFFSET $4',
+    'SELECT item_key, seq, old_name, sku, new_name, new_sku, new_fields, state, note FROM ai_job_items WHERE job_id = $1 AND state = $2 ORDER BY seq LIMIT $3 OFFSET $4',
     [id, safeState, size, (Math.max(page, 1) - 1) * size])
   const counts = await pool.query('SELECT state, count(*)::int AS n FROM ai_job_items WHERE job_id = $1 GROUP BY state', [id])
   return { items: rows, counts: Object.fromEntries(counts.rows.map((row: { state: string; n: number }) => [row.state, row.n])) }
@@ -279,22 +307,23 @@ async function refreshCounters(jobId: string): Promise<void> {
 
 type Claimed = { item_key: string; seq: number; old_name: string; sku: string | null }
 
-async function claimChunk(jobId: string): Promise<Claimed[]> {
+async function claimChunk(jobId: string, size = JOB_CHUNK): Promise<Claimed[]> {
   const { rows } = await pool.query(
     `UPDATE ai_job_items SET state = 'working', claimed_at = now()
       WHERE (job_id, item_key) IN (
         SELECT job_id, item_key FROM ai_job_items
          WHERE job_id = $1 AND (state = 'pending' OR (state = 'working' AND claimed_at < now() - make_interval(secs => $3)))
          ORDER BY seq LIMIT $2 FOR UPDATE SKIP LOCKED)
-      RETURNING item_key, seq, old_name, sku`, [jobId, JOB_CHUNK, JOB_STALE_CLAIM_MS / 1000])
+      RETURNING item_key, seq, old_name, sku`, [jobId, size, JOB_STALE_CLAIM_MS / 1000])
   return rows.sort((a: Claimed, b: Claimed) => a.seq - b.seq)
 }
 
 export type JobModel = { complete: (budget: AiExecutionBudget, input: { system: string; text: string; maxTokens?: number; effort?: 'low' | 'medium' | 'high' }) => Promise<ClaudeUsage & { text: string; truncated: boolean }> }
 
 /** Одна пачка: запит до моделі, перевірка кожної назви, запис результату. Помилка моделі повертає пачку в чергу. */
-export async function processChunk(job: Pick<JobRow, 'id' | 'task'>, items: Claimed[], model: JobModel, budget: AiExecutionBudget): Promise<{ cost: number; usage: ClaudeUsage }> {
-  const text = items.map(item => `№${item.seq}\t${item.sku?.trim() || '-'}\t${item.old_name.replace(/\s+/g, ' ').trim()}`).join('\n')
+export async function processChunk(job: Pick<JobRow, 'id' | 'task'> & { tenant_id?: string }, items: Claimed[], model: JobModel, budget: AiExecutionBudget): Promise<{ cost: number; usage: ClaudeUsage }> {
+  if (job.task === 'describe') return processDescribeChunk({ id: job.id, tenant_id: String(job.tenant_id ?? '') }, items, model, budget)
+  const text =items.map(item => `№${item.seq}\t${item.sku?.trim() || '-'}\t${item.old_name.replace(/\s+/g, ' ').trim()}`).join('\n')
   try {
     const answer = await model.complete(budget, { system: jobSystemPrompt(job.task), text, maxTokens: 16000, effort: 'low' })
     if (answer.truncated) throw new AppError('AI_RESPONSE_TOO_LARGE', 'Відповідь обрізано', 422)
@@ -308,6 +337,43 @@ export async function processChunk(job: Pick<JobRow, 'id' | 'task'>, items: Clai
     return { cost: usageCostUsd(answer), usage: answer }
   } catch (error) {
     // Пачка повертається в чергу; збій однієї пачки не зупиняє задачу.
+    await pool.query("UPDATE ai_job_items SET state = 'pending', claimed_at = NULL WHERE job_id = $1 AND item_key = ANY($2) AND state = 'working'", [job.id, items.map(item => item.item_key)])
+    throw error
+  }
+}
+
+/**
+ * 29.11.2026: пачка «опис і характеристики». Картки, де опис уже є й усі поля шаблону заповнені, моделі не надсилаються.
+ * Відповідь перевіряє програма (judgeDescribe); у базі задачі — лише пропозиція (new_fields), у картку — після «Застосувати».
+ */
+async function processDescribeChunk(job: { id: string; tenant_id: string }, items: Claimed[], model: JobModel, budget: AiExecutionBudget): Promise<{ cost: number; usage: ClaudeUsage }> {
+  const finish = (item: Claimed, state: string, fields: unknown, note: string | null) => pool.query(
+    'UPDATE ai_job_items SET state = $3, new_fields = $4::jsonb, note = $5, claimed_at = NULL, updated_at = now() WHERE job_id = $1 AND item_key = $2',
+    [job.id, item.item_key, state, fields == null ? null : JSON.stringify(fields), note])
+  const none: ClaudeUsage = { promptTokens: 0, completionTokens: 0 }
+  try {
+    const facts = await loadDescribeFacts(job.tenant_id, items.map(item => item.item_key))
+    const ask: Claimed[] = []
+    for (const item of items) {
+      const product = facts.get(item.item_key)
+      if (!product) { await finish(item, 'unchanged', null, 'Товар видалено'); continue }
+      const template = specTemplateFor(product.category)
+      const needsNotes = !product.notes || !product.notes.trim()
+      const needsSpecs = (template?.fields ?? []).some(field => !product.specsObject[field.key])
+      if (needsNotes || needsSpecs) ask.push(item); else await finish(item, 'unchanged', null, null)
+    }
+    if (!ask.length) return { cost: 0, usage: none }
+    const text = ask.map(item => { const product = facts.get(item.item_key)!; return describeLine(item.seq, product, specTemplateFor(product.category)) }).join('\n')
+    const answer = await model.complete(budget, { system: describeSystemPrompt(), text, maxTokens: 16000, effort: 'low' })
+    if (answer.truncated) throw new AppError('AI_RESPONSE_TOO_LARGE', 'Відповідь обрізано', 422)
+    const replies = parseDescribeReply(answer.text, new Set(ask.map(item => item.seq)))
+    for (const item of ask) {
+      const product = facts.get(item.item_key)!
+      const verdict = judgeDescribe(product, specTemplateFor(product.category), replies.get(item.seq))
+      await finish(item, verdict.state, verdict.fields, verdict.note)
+    }
+    return { cost: usageCostUsd(answer), usage: answer }
+  } catch (error) {
     await pool.query("UPDATE ai_job_items SET state = 'pending', claimed_at = NULL WHERE job_id = $1 AND item_key = ANY($2) AND state = 'working'", [job.id, items.map(item => item.item_key)])
     throw error
   }
@@ -337,7 +403,7 @@ export async function runAiJobsStep(deps: { model?: (apiKey: string, model: stri
     while (now() < deadline - 20_000) {
       const batch: Claimed[][] = []
       for (let i = 0; i < JOB_PARALLEL; i++) {
-        const items = await claimChunk(job.id)
+        const items = await claimChunk(job.id, chunkSize(job.task))
         if (!items.length) break
         batch.push(items)
       }

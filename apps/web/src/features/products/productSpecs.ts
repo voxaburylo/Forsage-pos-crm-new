@@ -212,6 +212,9 @@ const TEMPLATES: Array<{ match: string[]; template: SpecTemplate }> = [
   },
 ]
 
+/** 29.11.2026: сервер (фонова задача «опис і характеристики») тримає копію — server/src/services/aiSpecTemplates.ts; сторож у тестах сервера. */
+export const SPEC_TEMPLATES: ReadonlyArray<{ match: readonly string[]; template: SpecTemplate }> = TEMPLATES
+
 /** Повертає шаблон характеристик для назви категорії, або null */
 export function getSpecTemplate(categoryName: string): SpecTemplate | null {
   if (!categoryName) return null
