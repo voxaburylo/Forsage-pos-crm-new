@@ -898,7 +898,7 @@ export default function POSPage() {
                 </button>
                 <button onClick={() => setQuickOpen(true)} title="Товари швидкого доступу"
                   className="flex h-10 shrink-0 items-center gap-1.5 md:gap-2 rounded-xl border border-gray-700 bg-gray-800 px-3 md:px-4 text-xs md:text-sm font-semibold text-gray-300 hover:bg-gray-700">
-                  <LayoutGrid size={16} /> <span className="md:hidden">Швидкі товари</span><span className="hidden md:inline">Товари швидкого доступу</span>
+                  <LayoutGrid size={16} /> <span className="md:hidden">Швидкі</span><span className="hidden md:inline">Товари швидкого доступу</span>
                 </button>
               </div>
               <div className="hidden md:block">
