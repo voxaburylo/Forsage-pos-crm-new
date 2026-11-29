@@ -4,6 +4,7 @@ import { useViewNavigation } from '@/hooks/useViewNavigation'
 import { Phone, MessageSquare, FilePen, ChevronDown, Pencil, Copy } from 'lucide-react'
 import { orderApi, type CustomerOrder, type CustomerOrderStatus, type ItemStatus } from './orderApi'
 import { OrderDocumentButtons } from './OrderDocumentButtons'
+import { OrderItemActions, useSupplierNames } from './OrderItemActions'
 import { formatOrderNo, startRepeatOrder } from './orderActions'
 import { printOrderReceipt } from './OrderReceiptPrint'
 import { printPickingList } from './PickingListPrint'
@@ -138,6 +139,7 @@ export default function OrderDetailPage() {
 
   const [itemLabelModal, setItemLabelModal] = useState(false)
   const [selectedOrderItem, setSelectedOrderItem] = useState<any | null>(null)
+  const supplierNames = useSupplierNames()
   const [itemLabelCopies, setItemLabelCopies] = useState(1)
   const [printingLabel, setPrintingLabel] = useState(false)
 
@@ -669,6 +671,8 @@ export default function OrderDetailPage() {
                       </div>
                       <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                         <Badge color={ITEM_STATUS_COLOR[item.item_status]}>{itemStatusLabel(item, order.lan_sync)}</Badge>
+                        {/* 29.11.2026 (пакет 4): постачальник рядка видно одразу. */}
+                        {item.supplier_id && supplierNames.get(item.supplier_id) && <span className="text-xs text-gray-500" data-order-item-supplier>🚚 {supplierNames.get(item.supplier_id)}</span>}
                         {item.expected_date && (
                           <span className={`text-xs ${new Date(item.expected_date) < new Date() ? 'text-red-500 font-medium' : 'text-gray-400'}`}>
                             ⏳ Очікується: {formatDate(item.expected_date)}
@@ -678,19 +682,8 @@ export default function OrderDetailPage() {
                     </div>
                     <div className="flex items-center justify-between md:justify-end gap-3 shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-gray-200/60">
                       <span className="text-gray-950 text-sm font-semibold">{item.qty} × {formatMoney(item.sell_price)}</span>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <button onClick={() => { setSelectedOrderItem(item); setItemLabelCopies(Math.ceil(item.qty)); setItemLabelModal(true); }}
-                          className="text-xs px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 hover:bg-gray-50 active:bg-gray-100 transition-colors flex items-center gap-1 text-gray-700 font-medium shadow-sm"
-                          title="Друк етикетки замовлення">
-                          🏷️ <span className="md:hidden lg:inline">Етикетка</span>
-                        </button>
-                        {actions?.map((action) => (
-                          <button key={action.status} onClick={() => handleItemStatus(item.id, action.status)}
-                            className="text-xs px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 hover:bg-gray-50 active:bg-gray-100 transition-colors font-medium shadow-sm">
-                            {action.icon} {action.label}
-                          </button>
-                        ))}
-                      </div>
+                      <OrderItemActions actions={actions ?? []} onAction={status => void handleItemStatus(item.id, status as ItemStatus)}
+                        onLabel={() => { setSelectedOrderItem(item); setItemLabelCopies(Math.ceil(item.qty)); setItemLabelModal(true) }} />
                     </div>
                   </div>
                 )

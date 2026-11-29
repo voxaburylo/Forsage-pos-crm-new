@@ -91,13 +91,18 @@ describe('background name job: one batch', () => {
     const service = readFileSync(new URL('../aiJobService.ts', import.meta.url), 'utf8')
     expect(service).toContain('UPDATE supplier_offers o SET custom_name = left(p.new_name, 400)')
     expect(service).not.toMatch(/UPDATE products/)
+    // 29.11.2026: інструмент винесено з aiService.ts в aiBulkJobTool.ts (правило «ділити великі файли»).
     const chat = readFileSync(new URL('../aiService.ts', import.meta.url), 'utf8')
-    expect(chat).toContain("name: 'prepare_bulk_job'")
-    expect(chat).toContain("if (!['owner', 'admin'].includes(String(params.role ?? ''))) return")
+    const tool = readFileSync(new URL('../aiBulkJobTool.ts', import.meta.url), 'utf8')
+    expect(chat).toContain('PREPARE_BULK_JOB_TOOL,')
+    expect(chat).toContain('${PREPARE_BULK_JOB_RULE}')
+    expect(chat).toContain('prepareBulkJob({ tenantId, userId, role: params.role, budget }, args)')
+    expect(tool).toContain("name: 'prepare_bulk_job'")
+    expect(tool).toContain("if (!['owner', 'admin'].includes(String(ctx.role ?? ''))) return")
     // 26.11.2026 (власник: «дав завдання — 5 хв 0%»): задачу, яку власник попросив у чаті, чат запускає сам;
     // застосувати назви до карток — і далі лише кнопкою власника (чат цього не робить).
-    expect(chat).toContain("changeJobStatus(tenantId, job.id, 'start')")
-    expect(chat).not.toMatch(/applyOfferItems|markProductItems/)
+    expect(tool).toContain("changeJobStatus(ctx.tenantId, job.id, 'start')")
+    expect(chat + tool).not.toMatch(/applyOfferItems|markProductItems/)
   })
 })
 

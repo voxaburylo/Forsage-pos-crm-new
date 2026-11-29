@@ -805,7 +805,9 @@ export interface ForsageDesktopBridge {
     bulkArrival?: (itemIds: string[], tenantId?: string) => Promise<{ updated: number }>
     /** 23.11.2026 (план C3): позиції відкритих замовлень, які ще треба замовити в постачальника. */
     supplierLines?: () => Promise<Array<{ item_id: string; order_id: string; order_number: number; name: string; sku: string | null; qty: number
-      supplier_id: string | null; supplier_name: string | null; customer_name: string | null; customer_phone: string | null; created_at: string }>>
+      supplier_id: string | null; supplier_name: string | null; customer_name: string | null; customer_phone: string | null; created_at: string
+      /** 29.11.2026 (пакет 7): стара каса цих полів не дає — тоді рядок без постачальника йде в «не вказано». */
+      product_id?: string | null; last_supplier_id?: string | null; last_supplier_name?: string | null }>>
     bulkOrdered?: (itemIds: string[]) => Promise<{ updated: number }>
     /** 24.11.2026 (план C2): скасувати всі замовлення (і заведених клієнтів) одного завантаження блокнота. */
     cancelNotebookBatch?: (input: { order_ids: string[]; customer_ids: string[] }) => Promise<{ orders: number; customers: number; kept_customers: number }>

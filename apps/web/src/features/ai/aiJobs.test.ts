@@ -30,6 +30,25 @@ describe('applying a background job to our goods goes through the main PC', () =
   })
 })
 
+// 29.11.2026, власник: «не можемо взяти 1000 товарів і зробити до них опис і характеристики».
+describe('description and characteristics job', () => {
+  it('sends only the description and the fields — no name, article or cleanup', async () => {
+    const bridge = { agentFingerprints: vi.fn(async () => [{ product_id: 'p1', fingerprint: 'fp', name: 'Акумулятор Varta 60Ah' }]), agentApply: vi.fn(async () => ({ updated: 1 })) }
+    const out = await applyProductChunk({ id: 'job-3', task: 'describe' },
+      [item('p1', '', { new_name: null, new_fields: { notes: 'Акумулятор Varta 60 Ач.', specs: { capacity: '60' } } })], bridge)
+    const sent = (bridge.agentApply.mock.calls[0] as unknown as [{ items: Array<{ changes: Record<string, unknown>; cleanup?: true }> }])[0].items[0]
+    expect(sent.changes).toEqual({ notes: 'Акумулятор Varta 60 Ач.', specs: { capacity: '60' } })
+    expect(sent.cleanup).toBeUndefined()
+    expect(out.applied).toEqual(['p1'])
+  })
+
+  it('the panel offers it for our goods only and shows what will be added', () => {
+    const panel = readFileSync(new URL('./AiJobsPanel.tsx', import.meta.url), 'utf8')
+    expect(panel).toContain("{target === 'products' && <option value=\"describe\">Опис і характеристики</option>}")
+    expect(panel).toContain('<DescribeProposal fields={item.new_fields} />')
+  })
+})
+
 describe('shared chat on every device', () => {
   it('one reply once: the copy from the server and from the screen with the same request number is not duplicated', () => {
     const entries = [{ role: 'user', text: 'a', rid: 'r1' }, { role: 'model', text: 'b', rid: 'r1' }, { role: 'model', text: 'b', rid: 'r1' }, { role: 'model', text: 'старе без номера' }, { role: 'model', text: 'старе без номера' }]

@@ -124,9 +124,10 @@ export default function SitePage() {
       <div className="w-full space-y-3" data-site-body>
         <p role="status" data-site-link={link.state} className={`rounded-lg border px-3 py-1.5 text-xs ${link.state === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : link.state === 'checking' ? 'border-gray-200 bg-white text-gray-600' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>{link.text}</p>
         {/* 26.11.2026, слово власника: «чотири колонки на всю ширину — некрасиво, багато порожнього місця». Розділи — компактний
-            перемикач за шириною слів, вкладки розділу — поруч в одному рядку; на телефоні рядок гортається пальцем. */}
+            перемикач за шириною слів, вкладки розділу — поруч в одному рядку. 29.11.2026 (аудит, знімки з телефона): на вузькому екрані вкладки
+            переносяться в другий рядок, а не ховаються за краєм — гортання рядка ніхто не помічав. */}
         <div className="flex flex-col gap-2 border-b border-gray-200 pb-2 lg:flex-row lg:items-center lg:gap-4">
-          <div role="tablist" aria-label="Розділи сайту" className="inline-flex w-max max-w-full shrink-0 gap-0.5 overflow-x-auto rounded-lg bg-gray-100 p-0.5" data-site-sections>
+          <div role="tablist" aria-label="Розділи сайту" className="flex max-w-full flex-wrap gap-0.5 rounded-lg bg-gray-100 p-0.5 lg:inline-flex lg:w-max lg:shrink-0 lg:flex-nowrap" data-site-sections>
             {SITE_SECTIONS.map(item => (
               <button key={item.id} type="button" role="tab" aria-selected={section === item.id} data-site-section={item.id}
                 ref={section === item.id ? node => node?.scrollIntoView?.({ inline: 'center', block: 'nearest' }) : undefined}
@@ -136,7 +137,7 @@ export default function SitePage() {
               </button>
             ))}
           </div>
-          <div role="tablist" aria-label="Вкладки розділу" className="flex gap-1 max-lg:overflow-x-auto lg:flex-wrap" data-site-subtabs>
+          <div role="tablist" aria-label="Вкладки розділу" className="flex flex-wrap gap-1" data-site-subtabs>
             {sectionTabs.map(item => (
               <button key={item.id} type="button" role="tab" aria-selected={current === item.id} data-site-tab={item.id} onClick={() => setTab(item.id)}
                 className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm ${current === item.id ? 'bg-yellow-100 font-semibold text-gray-900' : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'}`}>

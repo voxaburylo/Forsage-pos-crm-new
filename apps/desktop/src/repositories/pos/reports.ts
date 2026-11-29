@@ -40,7 +40,14 @@ export class LocalPosReports extends LocalPosFiscal {
          WHERE p.tenant_id = scope.tenant_id
            AND p.deleted_at IS NULL
            AND p.is_active = 1
-           AND p.qty_on_hand <= p.reorder_point) AS low_stock,
+           -- 29.11.2026 (план замовлень, «Дрібне» п. 18): «Закінчуються: 10 447 тов.» — це були всі нулі каталогу.
+           -- Тепер — лише ходовий товар: продавався за 90 днів і лишилось ≤ 1 шт (або не більше мінімального залишку).
+           AND p.is_service = 0
+           AND (p.qty_on_hand <= 1 OR (p.reorder_point > 0 AND p.qty_on_hand <= p.reorder_point))
+           AND EXISTS (SELECT 1 FROM sale_items si JOIN sales s ON s.id = si.sale_id AND s.tenant_id = si.tenant_id
+                        WHERE si.product_id = p.id AND si.tenant_id = p.tenant_id AND si.deleted_at IS NULL
+                          AND s.deleted_at IS NULL AND s.status = 'completed'
+                          AND s.created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days'))) AS low_stock,
         (SELECT COALESCE(SUM(MAX(p.qty_on_hand, 0) * COALESCE(p.purchase_price, 0)), 0)
          FROM products p
          WHERE p.tenant_id = scope.tenant_id

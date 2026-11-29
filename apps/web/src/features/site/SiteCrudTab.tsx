@@ -5,6 +5,7 @@ import { toast } from '@/components/ui/Toast'
 import { api } from '@/lib/api'
 import { compressWebp, errorText, isoToLocalInput, localInputToIso, putImage, siteCall, useSiteData, type UploadSlot } from './siteGateway'
 import { categoryRows, type SiteCategory } from './siteModel'
+import { SitePromoCategories } from './SitePromoCategories'
 
 type Row = Record<string, unknown> & { id?: string }
 
@@ -162,6 +163,9 @@ function Editor({ config, row, onClose, onSaved }: { config: CrudConfig; row: Ro
               <span className="font-medium text-gray-900">{field.label}</span>
             </label>
           )
+          // 29.11.2026 (аудит): акція — категорії галочками; «на всі товари» кодів не потребує.
+          if (field.type === 'ids' && config.name === 'promos' && form.target_type === 'all') return null
+          if (field.type === 'ids' && config.name === 'promos' && form.target_type === 'category') return <SitePromoCategories key={field.key} value={String(value ?? '')} onChange={next => set(field.key, next)} />
           if (field.type === 'image') return <ImageField key={field.key} field={field} value={String(value ?? '')} onChange={next => set(field.key, next)} />
           if (field.type === 'program_categories') return <ProgramCategoriesField key={field.key} field={field} value={Array.isArray(value) ? value as string[] : []} onChange={next => set(field.key, next)} />
           if (field.type === 'area') return (
@@ -258,7 +262,7 @@ export const BANNERS: CrudConfig = {
 const PROMO_TARGET = [{ value: 'all', label: 'Усі товари' }, { value: 'category', label: 'Категорії' }, { value: 'brand', label: 'Бренди' }, { value: 'product', label: 'Окремі товари' }]
 export const PROMOS: CrudConfig = {
   name: 'promos', list: 'promos.list', upsert: 'promos.upsert', remove: 'promos.delete', addLabel: 'Додати акцію',
-  emptyText: 'Акцій зараз немає. Натисніть «Додати акцію», вкажіть знижку у відсотках і на що вона діє. Перед запуском перевірте, що ціна зі знижкою не нижча за закупку.',
+  emptyText: 'Акцій зараз немає. Натисніть «Додати акцію», вкажіть знижку у відсотках і на що вона діє. Акцію, з якою наш товар став би дешевшим за закупку, програма не збереже й підкаже найбільшу знижку без збитку.',
   empty: () => ({ is_active: true, target_type: 'all', discount_percent: 5 }),
   title: row => String(row.title ?? ''),
   subtitle: row => `−${Number(row.discount_percent) || 0}% · ${PROMO_TARGET.find(option => option.value === row.target_type)?.label ?? ''} · ${day(row.starts_at)} — ${day(row.ends_at)}`,
@@ -266,7 +270,7 @@ export const PROMOS: CrudConfig = {
     { key: 'title', label: 'Назва акції', type: 'text', required: true },
     { key: 'discount_percent', label: 'Знижка, %', type: 'number', required: true },
     { key: 'target_type', label: 'На що діє', type: 'select', options: PROMO_TARGET },
-    { key: 'target_ids', label: 'Коди категорій, брендів або товарів', type: 'ids', hint: 'Через кому. Для «Усі товари» лишіть порожнім.' },
+    { key: 'target_ids', label: 'Коди брендів або товарів сайту', type: 'ids', hint: 'Через кому (номери з адмінки сайту). Категорії вибираються галочками.' },
     { key: 'badge_text', label: 'Напис на значку', type: 'text', hint: 'Наприклад: «Акція» або «Чорна пʼятниця».' },
     { key: 'starts_at', label: 'Початок', type: 'date' },
     { key: 'ends_at', label: 'Кінець', type: 'date' },

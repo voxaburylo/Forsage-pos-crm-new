@@ -158,6 +158,11 @@ export async function writeSiteAudit(user: { id: string; tenant_id: string }, ac
  */
 export async function siteGatewayAction(user: { id: string; tenant_id: string }, rawAction: unknown, rawParams: unknown, deps: SiteGatewayDeps = {}) {
   const { action, params, changes } = checkSiteCall(rawAction, rawParams)
+  // 29.11.2026: акція не може опустити наш товар нижче закупки (sitePromoGuard.ts).
+  if (action === 'promos.upsert') {
+    const { checkPromoFloor } = await import('./sitePromoGuard.js')
+    await checkPromoFloor(user.tenant_id, params, { listSiteCategories: () => callSiteGateway('categories.list', {}, deps) })
+  }
   const data = await callSiteGateway(action, params, deps)
   if (changes) {
     try { await writeSiteAudit(user, action, params) } catch {

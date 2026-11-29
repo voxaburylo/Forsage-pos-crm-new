@@ -127,6 +127,16 @@ jobs:
       - run: node apps/web/scripts/warehouse-action-ui-smoke.mjs
       - run: node apps/web/scripts/order-form-recovery-ui-smoke.mjs
       - run: node apps/web/scripts/orders-photo-ui-smoke.mjs
+      - run: node apps/web/scripts/supplier-orders-ui-smoke.mjs
+      # 29.11.2026 (аудит): перевірки екранів, які давно ніхто не запускав (3 з них устигли зламатися) — тепер у CI.
+      - run: node apps/web/scripts/workflow-navigation-ui-smoke.mjs
+      - run: node apps/web/scripts/sidebar-logout-ui-smoke.mjs
+      - run: node apps/web/scripts/catalog-window-smoke.cjs
+      - run: node apps/web/scripts/guard-navigation-ui-smoke.mjs
+      - run: node apps/web/scripts/payroll-day-rollover-ui-smoke.mjs
+      - run: node apps/web/scripts/period-report-ui-smoke.cjs
+      - run: node apps/web/scripts/shift-cash-ui-smoke.cjs
+      - run: node apps/web/scripts/writeoff-report-ui-smoke.cjs
       - run: node apps/web/scripts/ai-image-preparation-smoke.mjs
       - run: node apps/web/scripts/access-race-ui-smoke.mjs
       - run: node apps/web/scripts/customer-staff-action-ui-smoke.mjs

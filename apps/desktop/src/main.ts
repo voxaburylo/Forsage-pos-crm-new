@@ -111,6 +111,7 @@ import { BACKGROUND_TASK, clearHandoff, decideStart, handoffRequested, isBackgro
 import { spawn } from 'node:child_process'
 import { rehearsalRootFrom, runStartupRehearsal } from './diagnostics/startupRehearsal'
 import { allStaffRights, effectiveStaffRights, setStaffRight, WRITEOFF_CREATE_CHANNELS, writeoffRefusal } from './security/staffRights'
+import { visibleTillSettings } from './security/settingsVisibility'
 import { compactOutbox, previewOutboxCompaction } from './repositories/outboxCompaction'
 import { quickCheckInWorker } from './db/verifiedBackup'
 
@@ -1862,7 +1863,8 @@ app.whenReady().then(async () => {
     return requireLocalCatalog().listStaff().map((user: any) => ({ ...user, employee_price: prices[user.id] ?? null }))
   })
   handleDesktopIpc('desktop:catalog:get-settings', () =>
-    requireLocalCatalog().getSettings(),
+    // 29.11.2026: ключі ПРРО/VIN/банку й chat ID власника — лише власнику й адміністратору (як на сервері).
+    visibleTillSettings(requireLocalCatalog().getSettings(), (() => { try { return requireDesktopSession().role } catch { return null } })()),
   )
   handleDesktopIpc('desktop:catalog:update-settings', (_event, input) =>
     requireLocalCatalog().updateSettings(input),

@@ -58,7 +58,7 @@ fixture.api={get:async url=>{if(url==='/api/v1/waitlist')return{data:[fixture.wa
 fixture.sale={id:'sale-a',sale_number:'S-77',total:10000,discount:0,status:'completed',sync_status:'synced',payment_method:'cash',completed_at:'2026-10-12T08:00:00Z',customer:fixture.order.customer,sale_items:[],returns:[]};
 fixture.sales={list:async params=>{fixture.reads.push({kind:'sales',...params});return fixture.page([fixture.sale],params.page)},get:async()=>({data:fixture.sale})};
 `
-const server = await createServer({ cacheDir:createSmokeCache(),configFile:false,root:path.join(root,'apps/web'),logLevel:'error',optimizeDeps:{entries:[]},esbuild:{jsx:'automatic'},resolve:{alias:{'@':path.join(root,'apps/web/src')}},server:{host:'127.0.0.1',port:0},plugins:[tailwindcss(),{
+const server = await createServer({ cacheDir:createSmokeCache(),configFile:false,root:path.join(root,'apps/web'),logLevel:'error',optimizeDeps:{entries:[],include:['react','react-dom','react-dom/client','react-router-dom','zustand','lucide-react']},esbuild:{jsx:'automatic'},resolve:{alias:{'@':path.join(root,'apps/web/src')}},server:{host:'127.0.0.1',port:0},plugins:[tailwindcss(),{
   name:'workflow-navigation-fixtures',enforce:'pre',resolveId(id){if(id==='virtual:navigation.tsx'||Object.hasOwn(mocks,id))return'\0'+id},
   async load(id){if(id==='\0virtual:navigation.tsx')return transformWithEsbuild(entry,'fixture.tsx',{loader:'tsx',jsx:'automatic'});let source=id.startsWith('\0')?mocks[id.slice(1)]:undefined;for(const[name,mock]of Object.entries(mocks))if(id.replaceAll('\\','/').replace(/\.tsx?$/,'').endsWith('/src/'+name.slice(2)))source=mock;if(source)return transformWithEsbuild(source,'mock.tsx',{loader:'tsx',jsx:'automatic'})},
   configureServer(vite){vite.middlewares.use('/navigation-test',async(_req,res)=>{res.setHeader('content-type','text/html; charset=utf-8');res.end(await vite.transformIndexHtml('/navigation-test','<html><body><div id="root"></div><script>'+bootstrap+'</script><script type="module" src="/@id/__x00__virtual:navigation.tsx"></script></body></html>'))})},
@@ -104,10 +104,10 @@ try {
   assert.equal(await orders.getByPlaceholder('Пошук: № замовлення, клієнт, телефон, авто…').inputValue(),'')
   assert.equal(await orders.evaluate(()=>fixture.writes.length),0);await orders.close()
 
-  const sales=await setup('/sales');await sales.getByPlaceholder("Пошук за чеком, телефоном або ім'ям клієнта...").fill('S-77')
-  await waitRead(sales,'sales','search','S-77');await sales.getByRole('button',{name:'→',exact:true}).click();await waitRead(sales,'sales','page',2)
+  const sales=await setup('/sales');await sales.getByPlaceholder('Чек, клієнт, VIN або товар…').fill('S-77')
+  await waitRead(sales,'sales','search','S-77');await sales.getByRole('button',{name:'Наступна сторінка',exact:true}).click();await waitRead(sales,'sales','page',2)
   await sales.getByRole('button',{name:'#S-77',exact:true}).click();await sales.getByRole('button',{name:'Оформити повернення',exact:true}).click();await route(sales,'/returns?sale=S-77');await back(sales)
-  await sales.getByRole('button',{name:'#S-77',exact:true}).waitFor();assert.equal(await sales.getByPlaceholder("Пошук за чеком, телефоном або ім'ям клієнта...").inputValue(),'S-77')
+  await sales.getByRole('button',{name:'#S-77',exact:true}).waitFor();assert.equal(await sales.getByPlaceholder('Чек, клієнт, VIN або товар…').inputValue(),'S-77')
   assert.equal(await sales.evaluate(()=>fixture.reads.filter(r=>r.kind==='sales').at(-1).page),2);await sales.close()
 
   const waitlist=await setup('/waitlist');assert.equal(await waitlist.getByRole('link',{name:'Target customer',exact:true}).getAttribute('href'),'/customers/customer-a');assert.equal(await waitlist.getByRole('link',{name:'Synthetic product',exact:true}).getAttribute('href'),'/products/product-a');await waitlist.close()

@@ -57,14 +57,25 @@ export function latinWordsIn(text: string): string[] {
 export function guardProductText(facts: ProductFacts, fields: TextFields): string[] {
   const problems: string[] = []
   const all = [fields.description, fields.seo_title, fields.seo_description, fields.seo_keywords ?? ''].join(' \n ')
-  const source = factsText(facts), sourceLower = source.toLowerCase()
-  const length = (label: string, value: string, min: number, max: number) => {
+  const length =(label: string, value: string, min: number, max: number) => {
     if (value.length < min) problems.push(`${label} закороткий (${value.length} знаків)`)
     else if (value.length > max) problems.push(`${label} задовгий (${value.length} знаків)`)
   }
   length('опис', fields.description, TEXT_LIMITS.descriptionMin, TEXT_LIMITS.descriptionMax)
   length('заголовок для пошуковика', fields.seo_title, TEXT_LIMITS.titleMin, TEXT_LIMITS.titleMax)
   length('опис для пошуковика', fields.seo_description, TEXT_LIMITS.metaMin, TEXT_LIMITS.metaMax)
+  problems.push(...factProblems(facts, all))
+  if (fields.description && fields.seo_description && fields.description.trim() === fields.seo_description.trim()) problems.push('опис і опис для пошуковика однакові')
+  return problems
+}
+
+/**
+ * Головне правило без довжин: у тексті немає нічого, чого не було в даних товару (ціни, закупки, вигаданих чисел, розмірів,
+ * латинських назв, обіцянок), і він українською. 29.11.2026 — спільне з фоновою задачею «опис і характеристики» для карток.
+ */
+export function factProblems(facts: ProductFacts, all: string): string[] {
+  const problems: string[] = []
+  const source = factsText(facts), sourceLower = source.toLowerCase()
   if (MONEY.test(all)) problems.push('у тексті є ціна')
   if (SECRET.test(all)) problems.push('згадано закупівлю, націнку чи постачальника')
   // Російське слово з самої назви товару (бренд, модель) — не помилка; нове російське слово в тексті — так.
@@ -82,7 +93,6 @@ export function guardProductText(facts: ProductFacts, fields: TextFields): strin
   const strangers = latinWordsIn(all).filter(word => !COMMON_LATIN.has(word) && !sourceLower.includes(word))
   if (strangers.length) problems.push('назви, яких немає в даних товару: ' + strangers.slice(0, 5).join(', '))
   for (const [pattern, label] of PROMISES) if (pattern.test(all) && !pattern.test(source)) problems.push('обіцянка, якої немає в даних: ' + label)
-  if (fields.description && fields.seo_description && fields.description.trim() === fields.seo_description.trim()) problems.push('опис і опис для пошуковика однакові')
   return problems
 }
 

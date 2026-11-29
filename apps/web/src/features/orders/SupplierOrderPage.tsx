@@ -1,89 +1,177 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Copy, PackageCheck, RefreshCw } from 'lucide-react'
+import { ChevronDown, Copy, FileSpreadsheet, FileText, PackageCheck, Printer, RefreshCw } from 'lucide-react'
 import { Layout } from '@/components/Layout'
 import { Button, Card } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { desktopBridge } from '@/lib/desktopBridge'
-import { groupSupplierLines, supplierOrderText, type SupplierOrderGroup, type SupplierOrderLine } from './supplierOrderModel'
+import { PrintService } from '@/lib/printService'
+import { purchaseApi } from '@/features/autoPurchase/purchaseApi'
+import type { RestockRow } from '@/features/autoPurchase/restockModel'
+import { supplierApi } from '@/features/suppliers/supplierApi'
+import {
+  buildSupplierBuckets, letterFileName, letterHtml, letterSheetRows, letterText, NO_SUPPLIER_KEY, orderedItemIds, pickedQty, readQty,
+  type ClientLine, type SupplierBucket,
+} from './supplierOrdersModel'
 
-const quantity = (value: number) => Number.isInteger(value) ? String(value) : String(Number(value.toFixed(3)))
+const show = (value: number) => Number.isInteger(value) ? String(value) : String(Number(value.toFixed(3)))
 
 /**
- * 23.11.2026 (план C3): «Замовити в постачальника». Що з відкритих замовлень ще не замовлено — за постачальниками.
- * Скопіювати список для постачальника й одним рухом відмітити «замовлено». Дані й дії — на головному ПК.
+ * «Замовити постачальникам» (план замовлень, пакет 7; слово власника 29.11.2026: «сортувати по постачальниках, щоб я знав,
+ * у кого що замовляти, і щоб зручно було відправляти замовлення»). По кожному постачальнику — що замовили клієнти й що
+ * закінчується; кількість виправляється; лист — скопіювати, Excel, PDF чи друк; позиції клієнтів — «Відмітити замовленим».
+ * Дані й дії — на головному ПК (каса); тут нічого не замовляється саме.
  */
 export default function SupplierOrderPage() {
-  const [lines, setLines] = useState<SupplierOrderLine[] | null>(null)
+  const [lines, setLines] = useState<ClientLine[] | null>(null)
+  const [restock, setRestock] = useState<RestockRow[]>([])
+  const [restockNote, setRestockNote] = useState('')
+  const [suppliers, setSuppliers] = useState<Array<{ id: string; name: string }>>([])
+  const [overrides, setOverrides] = useState<Map<string, string>>(new Map())
+  const [edits, setEdits] = useState<Map<string, number>>(new Map())
+  const [open, setOpen] = useState<Set<string>>(new Set())
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
+  const [loading, setLoading] = useState(false)
 
   const load = useCallback(async () => {
     const read = desktopBridge()?.orders?.supplierLines
     if (!read) { setError('Список доступний лише на касі або через головний ПК.'); return }
-    setError('')
-    try { setLines(await read()) } catch (reason) {
+    setLoading(true); setError('')
+    try {
+      const [client, stock] = await Promise.allSettled([read(), purchaseApi.restockNeeds()])
+      if (client.status === 'rejected') throw client.reason
+      setLines(client.value as ClientLine[])
+      // Стара каса ще не рахує, що закінчується, — показуємо замовлення клієнтів і кажемо чому.
+      if (stock.status === 'fulfilled') { setRestock(stock.value.data as RestockRow[]); setRestockNote('') }
+      else { setRestock([]); setRestockNote(stock.reason instanceof Error ? stock.reason.message : 'Не вдалося порахувати, що закінчується') }
+      setEdits(new Map())
+    } catch (reason) {
       setLines(null)
       setError(reason instanceof Error ? reason.message : 'Не вдалося завантажити список')
-    }
+    } finally { setLoading(false) }
   }, [])
-  useEffect(() => { void load() }, [load])
-  const groups = useMemo(() => groupSupplierLines(lines ?? []), [lines])
+  useEffect(() => {
+    void load()
+    void supplierApi.list({ per_page: 500, is_active: 'true' }).then(result => setSuppliers(result.data.map(row => ({ id: row.id, name: row.name }))), () => undefined)
+  }, [load])
 
-  async function copy(group: SupplierOrderGroup) {
-    try {
-      await navigator.clipboard.writeText(supplierOrderText(group))
-      toast.success('Список скопійовано — вставте в месенджер постачальника')
-    } catch { toast.error('Не вдалося скопіювати. Виділіть список і скопіюйте вручну.') }
+  const names = useMemo(() => new Map(suppliers.map(row => [row.id, row.name])), [suppliers])
+  const buckets = useMemo(() => buildSupplierBuckets(lines ?? [], restock, overrides, names), [lines, restock, overrides, names])
+  const setQty = (key: string, text: string) => setEdits(current => new Map(current).set(key, readQty(text)))
+  const chooseSupplier = (key: string, id: string) => {
+    setOverrides(current => { const next = new Map(current); if (id) next.set(key, id); else next.delete(key); return next })
+    // Товар переходить до списку вибраного постачальника — розкриваємо його, щоб було видно, куди він пішов.
+    if (id) setOpen(current => new Set(current).add(id))
   }
 
-  async function markOrdered(group: SupplierOrderGroup) {
-    const mark = desktopBridge()?.orders?.bulkOrdered
-    if (!mark || busy) return
-    if (!window.confirm(`Відмітити «замовлено» ${group.lines.length} поз. (${group.title})?`)) return
-    setBusy(group.key)
+  async function copy(bucket: SupplierBucket) {
+    const text = letterText(bucket, edits)
+    if (!text) { toast.error('У листі немає жодної позиції з кількістю'); return }
+    try { await navigator.clipboard.writeText(text); toast.success('Скопійовано — вставте в месенджер чи лист постачальнику') } catch { toast.error('Не вдалося скопіювати') }
+  }
+  async function excel(bucket: SupplierBucket) {
+    const rows = letterSheetRows(bucket, edits)
+    if (!rows.length) { toast.error('У листі немає жодної позиції з кількістю'); return }
     try {
-      const result = await mark(group.lines.map(line => line.item_id))
+      const XLSX = await import('xlsx')
+      const sheet = XLSX.utils.json_to_sheet(rows)
+      sheet['!cols'] = [{ wch: 5 }, { wch: 22 }, { wch: 60 }, { wch: 11 }]
+      const book = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(book, sheet, 'Замовлення')
+      XLSX.writeFile(book, letterFileName(bucket.title, 'xlsx'))
+      toast.success('Файл Excel збережено')
+    } catch { toast.error('Не вдалося зберегти Excel') }
+  }
+  function print(bucket: SupplierBucket, pdf: boolean) {
+    if (!letterSheetRows(bucket, edits).length) { toast.error('У листі немає жодної позиції з кількістю'); return }
+    PrintService.printHtml(letterHtml(bucket, edits), { mode: 'window', width: 800, height: 1000 })
+    if (pdf) toast.success('У вікні друку виберіть принтер «Microsoft Print to PDF» або «Зберегти як PDF»')
+  }
+  async function markOrdered(bucket: SupplierBucket) {
+    const mark = desktopBridge()?.orders?.bulkOrdered
+    const ids = orderedItemIds(bucket, edits)
+    if (!mark || busy || !ids.length) return
+    if (!window.confirm(`Відмітити «замовлено» ${ids.length} поз. замовлень клієнтів (${bucket.title})?`)) return
+    setBusy(bucket.key)
+    try {
+      const result = await mark(ids)
       toast.success(`Відмічено «замовлено»: ${result.updated}`)
       await load()
-    } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : 'Не вдалося відмітити')
-    } finally { setBusy('') }
+    } catch (reason) { toast.error(reason instanceof Error ? reason.message : 'Не вдалося відмітити') } finally { setBusy('') }
   }
 
   return (
-    <Layout title="Замовити в постачальника">
-      <div className="mx-auto max-w-4xl space-y-4 p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="flex-1 text-sm text-gray-600">Позиції відкритих замовлень, які ще не замовлено. Скопіюйте список, надішліть постачальнику й відмітьте «замовлено».</p>
-          <Button size="sm" variant="secondary" onClick={() => void load()}><RefreshCw size={14} /> Оновити</Button>
+    <Layout title="Замовити постачальникам">
+      <div className="mx-auto max-w-5xl space-y-3 p-3 sm:p-4" data-supplier-orders>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="min-w-0 flex-1 text-sm text-gray-600">По кожному постачальнику — що замовили клієнти й що закінчується на складі. Виправте кількість (0 — не замовляти), надішліть лист постачальнику й відмітьте «замовлено».</p>
+          <Button size="sm" variant="secondary" icon={<RefreshCw size={14} />} loading={loading} onClick={() => void load()}>Оновити</Button>
         </div>
         {error && <Card className="p-4"><p role="alert" className="text-sm text-red-700">{error}</p></Card>}
+        {restockNote && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-restock-note>Що закінчується, не пораховано: {restockNote}</p>}
         {!lines && !error && <p role="status" className="text-sm text-gray-500">Завантаження…</p>}
-        {lines && groups.length === 0 && <Card className="p-4 text-sm text-gray-600">Усе замовлено — чекати нічого не треба.</Card>}
-        {groups.map(group => (
-          <Card key={group.key} className="overflow-hidden" data-supplier-group={group.key}>
-            <div className="flex flex-wrap items-center gap-2 border-b bg-gray-50 px-4 py-3">
-              <h2 className="flex-1 font-semibold text-gray-900">{group.title} <span className="font-normal text-gray-500">· {group.lines.length} поз.</span></h2>
-              <Button size="sm" variant="secondary" onClick={() => void copy(group)}><Copy size={14} /> Скопіювати список</Button>
-              <Button size="sm" loading={busy === group.key} disabled={Boolean(busy)} onClick={() => void markOrdered(group)}><PackageCheck size={14} /> Замовлено</Button>
-            </div>
-            <ul className="divide-y text-sm">
-              {group.lines.map(line => (
-                <li key={line.item_id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2">
-                  <span className="min-w-0 flex-1">
-                    {line.sku && <span className="mr-2 font-mono text-gray-700">{line.sku}</span>}
-                    <span className="text-gray-900">{line.name}</span>
-                    <span className="ml-2 font-semibold">× {quantity(line.qty)}</span>
+        {lines && buckets.length === 0 && <Card className="p-4 text-sm text-gray-600">Замовляти нічого не треба: замовлення клієнтів замовлено, на складі все є з запасом.</Card>}
+        {buckets.map(bucket => {
+          const expanded = open.has(bucket.key) || buckets.length === 1
+          const clients = bucket.rows.filter(row => row.client_qty > 0).length
+          const toOrder = bucket.rows.filter(row => pickedQty(row, edits) > 0).length
+          const items = orderedItemIds(bucket, edits).length
+          return (
+            // Не Card: він не передає data-атрибути й додає внутрішній відступ навколо шапки групи.
+            <section key={bucket.key} className="overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm" data-supplier-group={bucket.key}>
+              <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 bg-gray-50 px-3 py-2.5 sm:px-4">
+                <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={expanded} onClick={() => setOpen(current => { const next = new Set(current); if (next.has(bucket.key)) next.delete(bucket.key); else next.add(bucket.key); return next })}>
+                  <ChevronDown size={16} className={`shrink-0 text-gray-400 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
+                  <span className="min-w-0">
+                    <span className="block font-semibold text-gray-900">{bucket.title}</span>
+                    <span className="block text-xs text-gray-500">до замовлення {toOrder} поз.{clients ? ` · для клієнтів ${clients}` : ''}{bucket.rows.length - clients ? ` · на склад ${bucket.rows.length - clients}` : ''}</span>
                   </span>
-                  <Link to={`/orders/${line.order_id}`} className="text-xs text-blue-700 hover:underline">
-                    № {line.order_number}{line.customer_name ? ` · ${line.customer_name}` : ''}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        ))}
+                </button>
+                {bucket.key !== NO_SUPPLIER_KEY && (
+                  <div className="flex flex-wrap gap-1.5">
+                    <Button size="sm" variant="secondary" icon={<Copy size={14} />} onClick={() => void copy(bucket)}>Скопіювати</Button>
+                    <Button size="sm" variant="secondary" icon={<FileSpreadsheet size={14} />} onClick={() => void excel(bucket)}>Excel</Button>
+                    <Button size="sm" variant="secondary" icon={<FileText size={14} />} onClick={() => print(bucket, true)}>PDF</Button>
+                    <Button size="sm" variant="secondary" icon={<Printer size={14} />} onClick={() => print(bucket, false)}>Друк</Button>
+                    {items > 0 && <Button size="sm" icon={<PackageCheck size={14} />} loading={busy === bucket.key} disabled={Boolean(busy)} onClick={() => void markOrdered(bucket)}>Замовлено ({items})</Button>}
+                  </div>
+                )}
+              </div>
+              {bucket.key === NO_SUPPLIER_KEY && <p className="border-b border-amber-100 bg-amber-50 px-3 py-2 text-xs text-amber-900 sm:px-4">Ці товари ще не приходили накладною, тож постачальник невідомий. Виберіть постачальника в рядку — товар перейде до його списку.</p>}
+              {expanded && (
+                <ul className="divide-y divide-gray-100 text-sm">
+                  {bucket.rows.map(row => (
+                    <li key={row.key} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 sm:px-4" data-supplier-row={row.client_qty > 0 ? 'client' : 'stock'}>
+                      <span className="min-w-0 flex-1 basis-60">
+                        {row.sku && <span className="mr-2 font-mono text-gray-700">{row.sku}</span>}
+                        <span className="text-gray-900">{row.name}</span>
+                        <span className="mt-0.5 block text-xs text-gray-500">
+                          {row.client_qty > 0 && <>клієнтам {show(row.client_qty)}{' '}</>}
+                          {row.refs.map(ref => <Link key={ref.item_id} to={`/orders/${ref.order_id}`} className="mr-2 text-blue-700 hover:underline">№ {ref.order_number}{ref.customer_name ? ' · ' + ref.customer_name : ''}</Link>)}
+                          {row.stock_qty > 0 && <span className="mr-2">на склад {show(row.stock_qty)}{row.qty_on_hand !== null ? ` (залишок ${show(row.qty_on_hand)}, продано за 30 дн. ${show(row.sold_30 ?? 0)})` : ''}</span>}
+                          {row.guessed && <span className="text-amber-700">постачальник — за останнім приходом</span>}
+                        </span>
+                      </span>
+                      {bucket.key === NO_SUPPLIER_KEY || overrides.has(row.key)
+                        ? <select aria-label={'Постачальник: ' + row.name} value={overrides.get(row.key) ?? ''} onChange={event => chooseSupplier(row.key, event.target.value)}
+                            className="max-w-[12rem] rounded-lg border border-gray-200 px-2 py-1.5 text-sm">
+                            <option value="">Вибрати постачальника…</option>
+                            {suppliers.map(supplier => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
+                          </select>
+                        : null}
+                      <label className="flex items-center gap-1.5 text-xs text-gray-500">Замовити
+                        <input inputMode="decimal" aria-label={'Замовити: ' + row.name} defaultValue={show(pickedQty(row, edits))} key={row.key + ':' + bucket.key}
+                          onChange={event => setQty(row.key, event.target.value)}
+                          className="w-20 rounded-lg border border-gray-200 px-2 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-accent" />
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )
+        })}
       </div>
     </Layout>
   )

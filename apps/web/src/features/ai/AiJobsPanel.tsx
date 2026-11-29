@@ -7,6 +7,7 @@ import { desktopBridge } from '@/lib/desktopBridge'
 import { requestDesktopSync } from '@/features/products/productApi'
 import { LoadRing } from '@/features/settings/LoadRing'
 import { aiJobsApi, applyProductChunk, JOB_STATUS_LABEL, type AiJob, type AiJobItem, type JobItemState } from './aiJobs'
+import { DescribeProposal } from './DescribeProposal'
 import type { ChatCatalogBridge } from './aiCatalogApply'
 
 /**
@@ -77,22 +78,33 @@ export function AiJobsPanel() {
       <div className="space-y-3 border-t border-gray-100 px-3 py-3">
         <details className="rounded-lg border border-gray-100 px-2.5 py-2" data-ai-jobs-new>
           <summary className="cursor-pointer text-xs font-medium text-gray-600">Нова задача вручну (можна й просто написати в чаті: «наведи порядок у назвах»)</summary>
-          <p className="mt-2 text-xs text-gray-500">Сервер наводить порядок у назвах чи перекладає їх сам, пачками, навіть коли телефон чи ПК вимкнено. Картки не змінюються, доки ви не переглянете й не натиснете «Застосувати».</p>
+          <p className="mt-2 text-xs text-gray-500">Сервер наводить порядок у назвах, перекладає їх чи пише опис і характеристики сам, пачками, навіть коли телефон чи ПК вимкнено. Опис пишеться лише туди, де його немає, характеристики — лише в порожні поля. Картки не змінюються, доки ви не переглянете й не натиснете «Застосувати».</p>
         <div className="mt-2 flex flex-wrap items-end gap-2">
-          <select aria-label="Які товари" value={target} onChange={event => setTarget(event.target.value)} className={select}>
+          <select aria-label="Які товари" value={target} onChange={event => { setTarget(event.target.value); if (event.target.value !== 'products' && task === 'describe') { setTask('cleanup'); setFilter('messy_names') } }} className={select}>
             <option value="products">Наші товари</option>
             {suppliers.map(supplier => <option key={supplier.id} value={supplier.id}>Товари {supplier.name}</option>)}
           </select>
-          <select aria-label="Що зробити" value={task} onChange={event => setTask(event.target.value as AiJob['task'])} className={select}>
+          <select aria-label="Що зробити" value={task} onChange={event => {
+            const next = event.target.value as AiJob['task']
+            setTask(next)
+            // 29.11.2026: опис і характеристики — лише наші товари; відбір «у наявності» чи «усі».
+            if (next === 'describe') { setTarget('products'); setFilter('in_stock') } else if (filter === 'in_stock') setFilter('messy_names')
+          }} className={select}>
             <option value="cleanup">Порядок у назвах</option>
             <option value="translate">Переклад українською</option>
             <option value="cleanup_translate">Порядок і переклад</option>
+            {target === 'products' && <option value="describe">Опис і характеристики</option>}
           </select>
-          <select aria-label="Які назви" value={filter} onChange={event => setFilter(event.target.value)} className={select}>
-            <option value="messy_names">Лише «брудні» назви</option>
-            <option value="russian_names">Лише російські</option>
-            <option value="all">Усі</option>
-          </select>
+          {task === 'describe'
+            ? <select aria-label="Які товари описати" value={filter} onChange={event => setFilter(event.target.value)} className={select}>
+                <option value="in_stock">Лише в наявності</option>
+                <option value="all">Усі товари</option>
+              </select>
+            : <select aria-label="Які назви" value={filter} onChange={event => setFilter(event.target.value)} className={select}>
+                <option value="messy_names">Лише «брудні» назви</option>
+                <option value="russian_names">Лише російські</option>
+                <option value="all">Усі</option>
+              </select>}
           <Button size="sm" loading={busy === 'create'} onClick={() => void prepare()}>Підготувати</Button>
         </div>
         </details>
@@ -105,7 +117,7 @@ export function AiJobsPanel() {
                 <p className="text-sm font-medium text-gray-900">{job.title}</p>
                 <p className="mt-0.5 text-xs text-gray-500">
                   {JOB_STATUS_LABEL[job.status]} · оброблено {job.processed.toLocaleString('uk-UA')} з {job.total.toLocaleString('uk-UA')}
-                  {job.changed > 0 && <> · нових назв {job.changed.toLocaleString('uk-UA')}</>}
+                  {job.changed > 0 && <> · {job.task === 'describe' ? 'з пропозиціями' : 'нових назв'} {job.changed.toLocaleString('uk-UA')}</>}
                   {job.suspicious > 0 && <> · <span className="text-amber-700">підозрілих {job.suspicious.toLocaleString('uk-UA')}</span></>}
                   {job.applied > 0 && <> · застосовано {job.applied.toLocaleString('uk-UA')}</>}
                   {' · '}{job.cost_usd > 0 ? 'витрачено ' + money(job.cost_usd) : job.status === 'ready' ? `орієнтовно ${money(job.estimate.cost_usd)}, ≈ ${job.estimate.minutes} хв` : ''}
@@ -225,7 +237,7 @@ function JobReview({ job, onClose }: { job: AiJob; onClose: () => void }) {
                 onChange={event => setPicked(current => { const next = new Set(current); if (event.target.checked) next.add(item.item_key); else next.delete(item.item_key); return next })} />
               <span className="min-w-0 flex-1 space-y-1 sm:contents">
                 <span className="block min-w-0 break-words text-gray-500"><span className="text-[11px] font-semibold uppercase text-gray-400 sm:hidden">Було: </span>{item.old_name}{item.sku ? <span className="block text-xs">арт. {item.sku}</span> : null}</span>
-                <span className="block min-w-0 break-words text-gray-900"><span className="text-[11px] font-semibold uppercase text-emerald-700 sm:hidden">Стане: </span>{item.new_name ?? '—'}{item.new_sku ? <span className="block text-xs text-gray-500">новий артикул {item.new_sku}</span> : null}
+                <span className="block min-w-0 break-words text-gray-900"><span className="text-[11px] font-semibold uppercase text-emerald-700 sm:hidden">{job.task === 'describe' ? 'Додасться: ' : 'Стане: '}</span>{job.task === 'describe' ? <DescribeProposal fields={item.new_fields} /> : item.new_name ?? '—'}{item.new_sku ? <span className="block text-xs text-gray-500">новий артикул {item.new_sku}</span> : null}
                   {item.note && <span className={`block text-xs ${item.state === 'suspicious' || item.state === 'failed' ? 'text-amber-700' : 'text-gray-400'}`}>{item.note}</span>}</span>
               </span>
             </label>

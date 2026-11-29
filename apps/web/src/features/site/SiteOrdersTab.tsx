@@ -5,6 +5,7 @@ import { toast } from '@/components/ui/Toast'
 import { api } from '@/lib/api'
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { useAuthStore } from '@/stores/authStore'
+import { SitePager } from './SitePager'
 import {
   ORDER_STATUSES, ORDER_STATUS_TEXT, errorText, isUuid, siteCall, siteOrderToProgramOrder, uah, useSiteData,
   type SiteOrder, type SiteOrderStatus,
@@ -146,13 +147,17 @@ function OrderCard({ order, onClose, onChanged }: { order: SiteOrder; onClose: (
   )
 }
 
+const ORDERS_PAGE = 50
+
 export function SiteOrdersTab() {
   const [status, setStatus] = useState<SiteOrderStatus | ''>('')
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState<SiteOrder | null>(null)
+  const [page, setPage] = useState(0)
   useEffect(() => { const timer = window.setTimeout(() => setQuery(search.trim()), 400); return () => window.clearTimeout(timer) }, [search])
-  const { data, error, loading, reload } = useSiteData<SiteOrder[]>('orders.list', { ...(status ? { status } : {}), ...(query ? { search: query } : {}), limit: 50, offset: 0 })
+  useEffect(() => { setPage(0) }, [status, query])
+  const { data, error, loading, reload } = useSiteData<SiteOrder[]>('orders.list', { ...(status ? { status } : {}), ...(query ? { search: query } : {}), limit: ORDERS_PAGE, offset: page * ORDERS_PAGE })
   const orders = Array.isArray(data) ? data : []
 
   return (
@@ -188,6 +193,7 @@ export function SiteOrdersTab() {
           </li>
         ))}
       </ul>
+      <SitePager page={page} size={ORDERS_PAGE} shown={orders.length} onPage={setPage} />
       {open && <OrderCard key={open.id} order={open} onClose={() => setOpen(null)} onChanged={() => void reload()} />}
     </Card>
   )
