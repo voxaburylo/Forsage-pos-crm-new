@@ -84,6 +84,14 @@ describe('manager PC fast start from a permanent folder', () => {
   })
 })
 
+// 28.11.2026 (власник: «окно загрузки»): portable-EXE показує картинку, поки розпаковує програму (~50 с на ПК менеджера).
+it('the portable build shows a loading picture while it unpacks', () => {
+  const pkg = JSON.parse(readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'))
+  expect(pkg.build.portable.splashImage).toBe('build/splash.bmp')
+  const bmp = readFileSync(path.join(__dirname, '..', 'build', 'splash.bmp'))
+  expect(bmp.subarray(0, 2).toString('ascii')).toBe('BM')
+})
+
 describe('manager update client', () => {
   const deps = (env: NodeJS.ProcessEnv, execPath: string) => ({ packaged: true, releaseId: RELEASE, env, execPath,
     isClient: () => true, busy: () => false, session: () => null, network: () => null, record: () => undefined })

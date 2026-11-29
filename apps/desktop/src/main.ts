@@ -93,6 +93,8 @@ import { buildLanDiagnosis, readFirewallState, requestFirewallRule } from './lan
 import { assertLanIdentityConnection, canPairEmptyClient, cacheLanIdentity, hasLanIdentity, loginLanClient } from './lan/clientIdentity'
 import { createPortableReleaseSource, readPortableUpdateOutcome } from './updates/portableUpdate'
 import { ManagerUpdateClient } from './updates/managerUpdateClient'
+import { applyStagedMainTillAtStartup } from './updates/mainTillStartup'
+import { finishMainTillUpdate, mainTillFailure } from './updates/mainTillUpdate'
 import { portableNewerThanFolder } from './updates/managerAppFolder'
 import { LanOrderClient } from './lan/orderClient'
 import { isSpoolerGuardError, postflightPrinter, preflightPrinter } from './print/spoolerGuard'
@@ -1314,6 +1316,16 @@ app.whenReady().then(async () => {
     return
   }
   blackBox?.record('app-ready')
+  // 28.11.2026 (власник: «обновляется только при перезапуске и окно загрузки»): підготовлена версія ставиться тут,
+  // до бази й мережі, з вікном «Оновлення програми…» (updates/mainTillStartup.ts).
+  if (gotSingleInstanceLock && await applyStagedMainTillAtStartup({ packaged: app.isPackaged, background: backgroundMode,
+    execPath: process.execPath, env: process.env, currentReleaseId: desktopBuildInfo?.releaseId, pid: process.pid,
+    record: (event, details) => blackBox?.record(event, details) })) {
+    try { releaseOwner(ownerDataRoot) } catch { /* помічник дочекається виходу процесу */ }
+    await blackBox?.close()
+    app.exit(0)
+    return
+  }
   // Перший друк дня не чекає запуску PowerShell (на старому ПК це 3–5 с). Після старту, щоб не гальмувати запуск.
   setTimeout(() => prewarmPrintShell(app.getPath('userData')), 20_000).unref?.()
   powerMonitor.on('suspend', () => blackBox?.record('system-suspend'))
@@ -1375,6 +1387,18 @@ app.whenReady().then(async () => {
   const opened = openLocalDatabaseOrExplain(dataRoot)
   if (!opened) return
   localDatabase = opened.database
+  // 28.11.2026: перший запуск після оновлення при старті — ставимо portable-EXE цієї збірки (з нього оновлюється ПК менеджера).
+  if (process.env.LOCALAPPDATA) {
+    const localAppData = process.env.LOCALAPPDATA
+    setTimeout(() => {
+      const failure = mainTillFailure(localAppData, desktopBuildInfo?.releaseId)
+      if (failure) recordDesktopProblem({ source: 'app', code: 'update.main_till_failed', title: 'Нову версію каси не встановлено', detail: failure })
+      void finishMainTillUpdate({ localAppData, currentReleaseId: desktopBuildInfo?.releaseId })
+        .then(done => { if (done) blackBox?.record('main-till-update-finished', { release: desktopBuildInfo?.releaseId }) })
+        .catch(error => recordDesktopProblem({ source: 'app', code: 'update.portable_failed', title: 'Нову версію каси встановлено, але файл для ПК менеджера не замінено',
+          detail: (error instanceof Error ? error.message : String(error)) + '. Каса працює; ПК менеджера оновиться після наступного встановлення.' }))
+    }, 15_000).unref()
+  }
   blackBox?.record('database-opened', { schemaVersion: localDatabase.info().schemaVersion, integrityChecked: localDatabase.integrityChecked })
   // 25.11.2026 (власник: «холодний пуск довгий»): відмітки кроків запуску — щоб у журналі було видно, що саме гальмує.
   const startupPhase = (phase: string) => blackBox?.record('startup-phase', { phase, ms: Math.round(performance.now()) })
