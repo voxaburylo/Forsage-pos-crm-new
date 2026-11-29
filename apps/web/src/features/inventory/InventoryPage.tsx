@@ -202,14 +202,13 @@ export default function InventoryPage() {
   const firstShown = total === 0 ? 0 : (page - 1) * 20 + 1
   const lastShown = Math.min(page * 20, total)
   return (
-    <Layout title="Ревізія залишків">
+    // 29.11.2026 (огляд кнопок): «Нова ревізія» — у шапці справа, як «Новий акт» у сусідній вкладці «Списання»,
+    // а не посеред сторінки над таблицею.
+    <Layout title="Ревізія залишків" actions={canManage ? <Button icon={<Plus size={16} />} onClick={() => setModalOpen(true)}>Нова ревізія</Button> : undefined}>
       <div className="max-w-3xl">
         <p className="mb-4 text-sm text-gray-500">
           Звірте фактичну кількість товарів із залишками в системі. Розбіжності буде видно під час ревізії.
         </p>
-        <div className="flex justify-end mb-4">
-          {canManage && <Button icon={<Plus size={16} />} onClick={() => setModalOpen(true)}>Нова ревізія</Button>}
-        </div>
         <Card padding="none">
           <Table columns={columns} data={sessions} keyFn={(s) => s.id} loading={loading}
             empty={<p className="text-gray-400 text-sm py-12 text-center">Ревізій ще не було</p>} />

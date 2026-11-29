@@ -52,7 +52,9 @@ describe('order paste from the clipboard', () => {
   it('the order form pastes text outside input fields only, and has the clipboard button', () => {
     const form = readFileSync(new URL('./OrderFormPage.tsx', import.meta.url), 'utf8')
     expect(form).toContain('if (isEditableTarget(event.target) || !isRecognizableText(text)) return')
-    expect(form).toContain('📋 Вставити з буфера')
+    // 29.11.2026: шапку «Позиції замовлення» з кнопкою винесено в OrderItemsHeader.tsx.
+    expect(readFileSync(new URL('./OrderItemsHeader.tsx', import.meta.url), 'utf8')).toContain('📋 Вставити з буфера')
+    expect(form).toContain('onPaste={() => { void pasteFromClipboard() }}')
     expect(form).toContain('placeRecognizedRow(row, (await productApi.search(row.sku, 10, { silent: true })).data ?? [])')
   })
 })

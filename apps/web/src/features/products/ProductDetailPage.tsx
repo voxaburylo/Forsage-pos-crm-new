@@ -328,7 +328,7 @@ function ProductDetail() {
             📌 Резерв
           </Button>}
           {canDeleteProduct && (
-<Button variant="danger" size="sm" disabled={writes.busy || editorBusy} icon={<Trash2 size={14} />} onClick={() => setConfirmDeleteOpen(true)}>
+<Button variant="danger-outline" size="sm" disabled={writes.busy || editorBusy} icon={<Trash2 size={14} />} onClick={() => setConfirmDeleteOpen(true)}>
               Видалити
             </Button>
           )}

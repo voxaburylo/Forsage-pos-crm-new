@@ -19,6 +19,8 @@ import { api } from '@/lib/api'
 import { recognizeVehicleImage } from '@/lib/vehicleOcr'
 import { Layout } from '@/components/Layout'
 import { Button, Input, Card } from '@/components/ui'
+import { AddLineButton } from '@/components/ui/AddLineButton'
+import { OrderItemsHeader } from './OrderItemsHeader'
 import { buildMessengerText, printInvoice, printDeliveryNote, loadSellerRequisites, hasSellerRequisites, loadOrderThumbnails, printOrderForm } from './orderDocuments'
 import { toast } from '@/components/ui/Toast'
 import { OrderProductResults } from './OrderProductResults'
@@ -1818,26 +1820,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
             {/* ─── Додані позиції замовлення ─── */}
             <Card padding="none">
-              <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
-                <h4 className="font-bold text-gray-800 text-sm">Позиції замовлення</h4>
-                <div className="flex items-center gap-3">
-                  <label title="Скриншот кошика постачальника: вставте (Ctrl+V), перетягніть сюди або виберіть файл"
-                    onDragOver={(event) => event.preventDefault()}
-                    onDrop={(event) => { event.preventDefault(); void addCartScreenshot(Array.from(event.dataTransfer.files)) }}
-                    className={`text-xs font-semibold ${cartBusy ? 'text-gray-400' : 'cursor-pointer text-blue-600 hover:text-blue-700'}`}>
-                    {cartBusy ? 'Розпізнаю…' : '📎 Скрин кошика'}
-                    <input type="file" accept="image/*" multiple className="hidden" disabled={cartBusy}
-                      onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void addCartScreenshot(files) }} />
-                  </label>
-                  {/* 25.11.2026: скриншот або текст кошика з буфера одним натиском (або Ctrl+V будь-де поза полями). */}
-                  <button type="button" onClick={() => { void pasteFromClipboard() }} disabled={cartBusy} data-order-paste-clipboard
-                    title="Вставити з буфера обміну скриншот кошика або скопійований текст: позиції розпізнаються й розкладаються по полях. Те саме — Ctrl+V у вікні замовлення."
-                    className={`text-xs font-semibold ${cartBusy ? 'text-gray-400' : 'text-blue-600 hover:text-blue-700'}`}>
-                    📋 Вставити з буфера
-                  </button>
-                  <span className="text-xs text-gray-400">{items.filter((r) => r.name.trim()).length} шт</span>
-                </div>
-              </div>
+              <OrderItemsHeader count={items.filter((r) => r.name.trim()).length} cartBusy={cartBusy}
+                onCartFiles={files => { void addCartScreenshot(files) }} onPaste={() => { void pasteFromClipboard() }} />
               {items.length === 0 ? (
                 <p className="px-4 py-8 text-center text-sm text-gray-400">
                   Почніть із пошуку товару вгорі або додайте замовлену запчастину вручну кнопкою внизу.
@@ -1949,14 +1933,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
               )}
 
               <div className="border-t border-gray-100 p-3">
-                <button
-                  type="button"
-                  onClick={() => addManualItemRow()}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-yellow-400 px-4 py-3 text-sm font-bold text-gray-900 transition-colors hover:bg-yellow-500"
-                >
-                  <Plus size={17} />
-                  Новий рядок
-                </button>
+                <AddLineButton onClick={() => addManualItemRow()} icon={<Plus size={17} />}>Новий рядок</AddLineButton>
               </div>
 
               {!isDesktop && (
