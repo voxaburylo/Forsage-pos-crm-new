@@ -11,7 +11,7 @@ router.use(requireAuth)
 const replySchema = z.object({
   chat_id:  z.number(),
   text:     z.string().min(1).max(2000),
-  order_id: z.string().uuid().optional(),
+  order_id: z.string().guid().optional(),
 })
 
 // POST /api/v1/telegram/reply — надіслати повідомлення клієнту в Telegram

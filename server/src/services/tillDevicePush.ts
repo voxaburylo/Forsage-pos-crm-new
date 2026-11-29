@@ -16,7 +16,7 @@ export const devicePushSchema = z.object({
   operations: z.array(z.object({
     sequence: z.number().int().positive(),
     operation_id: z.string().min(1),
-    tenant_id: z.string().uuid(),
+    tenant_id: z.string().guid(),
     device_id: z.string().min(1),
     aggregate_type: z.string().min(1),
     aggregate_id: z.string().min(1),

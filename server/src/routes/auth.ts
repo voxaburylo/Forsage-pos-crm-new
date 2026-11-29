@@ -36,7 +36,7 @@ router.post('/login', loginLimiter, async (req, res, next) => {
   try {
     const parsed = loginSchema.safeParse(req.body)
     if (!parsed.success) {
-      throw new AppError('VALIDATION_ERROR', parsed.error.errors[0]?.message ?? 'Невірні дані', 422)
+      throw new AppError('VALIDATION_ERROR', parsed.error.issues[0]?.message ?? 'Невірні дані', 422)
     }
 
     const { phone, password } = parsed.data
@@ -159,7 +159,7 @@ router.post('/set-pin', requireAuth, async (req, res, next) => {
   try {
     const schema = z.object({
       pin: z.string().regex(/^\d{4}$/, 'PIN має містити рівно 4 цифри'),
-      user_id: z.string().uuid().optional(),
+      user_id: z.string().guid().optional(),
     })
     const parsed = schema.safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Невірний PIN', 422, parsed.error.flatten())
@@ -198,7 +198,7 @@ router.post('/set-pin', requireAuth, async (req, res, next) => {
 router.post('/change-password', requireAuth, async (req, res, next) => {
   try {
     const schema = z.object({
-      user_id:  z.string().uuid().optional(),  // чий пароль міняємо (опціонально — свій)
+      user_id:  z.string().guid().optional(),  // чий пароль міняємо (опціонально — свій)
       password: z.string().min(8, 'Мінімум 8 символів'),
     })
     const parsed = schema.safeParse(req.body)

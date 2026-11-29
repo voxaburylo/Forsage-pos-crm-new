@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
+import { patchOf } from '../validators/patchSchema.js'
 import { requireAuth, requireRole } from '../middleware/auth.js'
 import { AppError } from '../middleware/errorHandler.js'
 import {
@@ -97,7 +98,7 @@ router.post('/categories', requireRole('owner', 'admin', 'manager', 'storekeeper
 
 router.put('/categories/:id', requireRole('owner', 'admin'), async (req, res, next) => {
   try {
-    const parsed = categorySchema.partial().safeParse(req.body)
+    const parsed = patchOf(categorySchema).safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Невірні дані', 422, parsed.error.flatten())
     res.json({ data: await adminService.updateCategory(String(req.params.id), parsed.data, req.user!.tenant_id) })
   } catch (err) { next(err) }
@@ -135,7 +136,7 @@ router.post('/brands', requireRole('owner', 'admin', 'manager', 'storekeeper', '
 
 router.put('/brands/:id', requireRole('owner', 'admin'), async (req, res, next) => {
   try {
-    const parsed = brandSchema.partial().safeParse(req.body)
+    const parsed = patchOf(brandSchema).safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Невірні дані', 422, parsed.error.flatten())
     res.json({ data: await adminService.updateBrand(String(req.params.id), parsed.data, req.user!.tenant_id) })
   } catch (err) { next(err) }

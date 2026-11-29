@@ -10,7 +10,7 @@ router.use(requireRole('owner', 'admin'))
 
 const listSchema = z.object({
   entity_type: z.string().optional(),
-  user_id:     z.string().uuid().optional(),
+  user_id:     z.string().guid().optional(),
   date_from:   z.string().optional(),
   date_to:     z.string().optional(),
   page:        z.coerce.number().int().positive().default(1),

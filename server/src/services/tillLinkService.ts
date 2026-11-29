@@ -37,7 +37,7 @@ export function readOutboxReport(raw: unknown): { waiting: number; oldest_at: st
 }
 
 export async function tillBeat(tenantId: string, deviceId: string, outbox?: unknown) {
-  if (!z.string().uuid().safeParse(deviceId).success) throw new AppError('VALIDATION_ERROR', 'Некоректний ідентифікатор каси', 422)
+  if (!z.string().guid().safeParse(deviceId).success) throw new AppError('VALIDATION_ERROR', 'Некоректний ідентифікатор каси', 422)
   const report = readOutboxReport(outbox)
   // Окремим запитом і без права зупинити зв'язок: стан черги — довідка для тривоги власнику.
   if (report) void pool.query(

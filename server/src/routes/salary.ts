@@ -13,14 +13,14 @@ const router = Router()
 router.use(requireAuth)
 
 const createSchema = z.object({
-  employee_id:   z.string().uuid(),
+  employee_id:   z.string().guid(),
   employee_name: z.string().min(1).max(200),
   amount:        z.number().int().min(1),
   type:          z.enum(['salary', 'bonus', 'advance', 'penalty']).default('salary'),
   method:        z.enum(['cash', 'card', 'transfer']).default('cash'),
   period:        z.string().regex(/^\d{4}-\d{2}$/).optional().nullable(),
   note:          z.string().max(1000).optional().nullable(),
-  shift_id:      z.string().uuid().optional().nullable(),
+  shift_id:      z.string().guid().optional().nullable(),
   work_date:     z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 })
 
@@ -63,12 +63,12 @@ async function assertCashAvailable(
 }
 
 const tireCashHandoverSchema = z.object({
-  employee_id: z.string().uuid(),
+  employee_id: z.string().guid(),
   employee_name: z.string().min(1).max(200),
   work_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  shift_id: z.string().uuid(),
+  shift_id: z.string().guid(),
   amount: z.number().int().positive(),
-  operation_id: z.string().uuid(),
+  operation_id: z.string().guid(),
 })
 
 function plusDays(date: string, days: number): string {
@@ -252,11 +252,11 @@ async function buildTireServiceReport(tenantId: string, date: string) {
   } }
 }
 const dailyPayoutSchema = z.object({
-  employee_id:   z.string().uuid(),
+  employee_id:   z.string().guid(),
   employee_name: z.string().min(1).max(200),
   method:        z.enum(['cash', 'card', 'transfer']).default('cash'),
   fund_source:   z.enum(['cashbox', 'owner_funds']).default('cashbox'),
-  shift_id:      z.string().uuid().optional().nullable(),
+  shift_id:      z.string().guid().optional().nullable(),
   work_date:     z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 })
 

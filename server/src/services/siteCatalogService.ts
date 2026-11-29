@@ -20,9 +20,9 @@ export const catalogQuerySchema = z.object({
   // 26.11.2026 (власник): ще «з фото» і «в наявності».
   flag: z.enum(['', 'no_barcode', 'no_photo', 'with_photo', 'in_stock', 'in_stock_photo', 'hidden', 'no_stock']).default(''),
   // 26.11.2026 (власник: «і за постачальниками»): товари одного підключення (Омега, GPL); з ним «наших» не показуємо.
-  connection: z.union([z.literal(''), z.string().uuid()]).optional().default(''),
+  connection: z.union([z.literal(''), z.string().guid()]).optional().default(''),
   // 26.11.2026: категорія програми (разом із вкладеними) або 'none' — «Без категорії»; порожньо — усі товари.
-  category: z.union([z.literal(''), z.literal('none'), z.string().uuid()]).optional().default(''),
+  category: z.union([z.literal(''), z.literal('none'), z.string().guid()]).optional().default(''),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   per_page: z.coerce.number().int().min(10).max(200).default(50),
 })

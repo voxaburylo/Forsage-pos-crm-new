@@ -26,8 +26,8 @@ router.get('/', requireRole('owner', 'admin', 'manager'), async (req, res, next)
 router.post('/', requireRole('owner', 'admin', 'manager', 'cashier'), async (req, res, next) => {
   try {
     const schema = z.object({
-      product_id:  z.string().uuid(),
-      customer_id: z.string().uuid(),
+      product_id:  z.string().guid(),
+      customer_id: z.string().guid(),
     })
     const parsed = schema.safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Невірні дані', 422)

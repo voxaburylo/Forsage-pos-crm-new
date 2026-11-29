@@ -39,7 +39,7 @@ export const updateUserSchema = z.object({
 // --- Categories ---
 export const categorySchema = z.object({
   name:       z.string().min(1).max(200),
-  parent_id:  z.string().uuid().optional().nullable(),
+  parent_id:  z.string().guid().optional().nullable(),
   sort_order: z.number().int().min(0).default(0),
 })
 

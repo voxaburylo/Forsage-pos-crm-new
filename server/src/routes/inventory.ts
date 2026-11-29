@@ -136,7 +136,7 @@ router.post('/', requireRole(...MANAGER_ROLES), async (req, res, next) => {
   try {
     const schema = z.object({
       name: z.string().trim().min(1).max(200),
-      created_by: z.string().uuid().optional(),
+      created_by: z.string().guid().optional(),
       created_at: z.string().optional(),
     })
     const parsed = schema.safeParse(req.body)
@@ -155,7 +155,7 @@ router.post('/', requireRole(...MANAGER_ROLES), async (req, res, next) => {
 
 router.delete('/:id', requireRole(...MANAGER_ROLES), async (req, res, next) => {
   try {
-    const parsedId = z.string().uuid().safeParse(req.params.id)
+    const parsedId = z.string().guid().safeParse(req.params.id)
     if (!parsedId.success) throw new AppError('VALIDATION_ERROR', 'Некоректний ідентифікатор ревізії', 422)
     const sessionId = parsedId.data
     await runTransaction(async (client) => {
@@ -223,7 +223,7 @@ router.get('/:id/product', requireRole(...COUNTER_ROLES), async (req, res, next)
   try {
     const parsedQuery = z.object({
       code: z.string().trim().min(1).max(100).optional(),
-      product_id: z.string().uuid().optional(),
+      product_id: z.string().guid().optional(),
     }).refine((value) => value.code || value.product_id).parse(req.query)
     const code = parsedQuery.code
     const sessionId = String(req.params.id)
@@ -271,7 +271,7 @@ router.get('/:id/product', requireRole(...COUNTER_ROLES), async (req, res, next)
 })
 
 const countSchema = z.object({
-  product_id: z.string().uuid(),
+  product_id: z.string().guid(),
   qty: z.number().min(0).max(1_000_000),
   price_checked: z.boolean().default(false),
   observed_retail_price: z.number().int().min(0).optional().nullable(),
@@ -307,7 +307,7 @@ router.post('/:id/scan', requireRole(...COUNTER_ROLES), async (req, res, next) =
   try {
     const schema = z.object({
       barcode: z.string().trim().max(100).optional(),
-      product_id: z.string().uuid().optional(),
+      product_id: z.string().guid().optional(),
     }).refine((value) => value.barcode || value.product_id)
     const parsed = schema.safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Потрібен штрихкод або товар', 422)
@@ -496,7 +496,7 @@ router.delete('/:id/items/:itemId', requireRole(...COUNTER_ROLES), async (req, r
 router.post('/:id/apply-price', requireRole('owner', 'admin', 'manager', 'cashier', 'storekeeper'), async (req, res, next) => {
   try {
     const parsed = z.object({
-      product_id: z.string().uuid(),
+      product_id: z.string().guid(),
       retail_price: z.number().int().min(0).max(100_000_000_000),
     }).safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Невірна ціна', 422, parsed.error.flatten())

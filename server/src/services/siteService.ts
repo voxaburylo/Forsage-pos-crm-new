@@ -25,7 +25,7 @@ export const siteSettingsSchema = z.object({
   /** Віддавати сайту лише товари, які є на складі. */
   only_in_stock: z.boolean(),
   /** Розділи каталогу, приховані від сайту (разом із вкладеними). */
-  hidden_category_ids: z.array(z.string().uuid()).max(500),
+  hidden_category_ids: z.array(z.string().guid()).max(500),
   /** Ціна сайту відносно ціни продажу, у відсотках: −10 = дешевше на 10%, 5 = дорожче на 5%. Не нижче закупки. */
   price_change_pct: z.number().min(-50).max(100),
   /** Приймати замовлення із сайту. */
@@ -121,7 +121,7 @@ export async function revokeSiteKey(tenantId: string, userId: string) {
 export async function siteSectionAllowed(user: { id: string; role: string; tenant_id: string }, staffId?: string | null): Promise<boolean> {
   if (user.role === 'owner') return true
   const id = staffId ?? user.id
-  if (!z.string().uuid().safeParse(id).success) return false
+  if (!z.string().guid().safeParse(id).success) return false
   const { rows } = await pool.query('SELECT 1 FROM site_settings WHERE tenant_id = $1 AND $2::uuid = ANY(access_user_ids)', [user.tenant_id, id])
   return rows.length > 0
 }
@@ -131,7 +131,7 @@ export async function readSiteAccessIds(tenantId: string): Promise<string[]> {
   return Array.isArray(row?.access_user_ids) ? row.access_user_ids as string[] : []
 }
 
-export const siteAccessSchema = z.object({ user_ids: z.array(z.string().uuid()).max(50) }).strict()
+export const siteAccessSchema = z.object({ user_ids: z.array(z.string().guid()).max(50) }).strict()
 
 export async function saveSiteAccessIds(tenantId: string, ownerId: string, userIds: string[]): Promise<string[]> {
   const ids = [...new Set(userIds)]
@@ -248,14 +248,14 @@ export const siteProductsQuery = z.object({
   updated_since: z.string().datetime({ offset: true }).optional(),
   /** Продовження: значення next_cursor з попередньої відповіді. */
   cursor: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/).optional(),
-  category_id: z.string().uuid().optional(),
+  category_id: z.string().guid().optional(),
 })
 
 function readCursor(cursor: string | undefined): { at: string; id: string } | null {
   if (!cursor) return null
   try {
     const [at, id] = Buffer.from(cursor, 'base64url').toString('utf8').split('|')
-    if (!at || Number.isNaN(Date.parse(at)) || !z.string().uuid().safeParse(id).success) throw new Error('bad')
+    if (!at || Number.isNaN(Date.parse(at)) || !z.string().guid().safeParse(id).success) throw new Error('bad')
     return { at, id }
   } catch { throw new AppError('VALIDATION_ERROR', 'Некоректний cursor', 422) }
 }
@@ -363,7 +363,7 @@ export async function siteSupplierOffers(access: SiteAccess, rawQuery: unknown) 
 }
 
 export async function siteProductById(access: SiteAccess, id: string) {
-  if (!z.string().uuid().safeParse(id).success) throw new AppError('NOT_FOUND', 'Товар не знайдено', 404)
+  if (!z.string().guid().safeParse(id).success) throw new AppError('NOT_FOUND', 'Товар не знайдено', 404)
   const s = access.settings
   const row = (await pool.query(
     `${HIDDEN_CATEGORIES_SQL}
@@ -383,7 +383,7 @@ export const siteOrderSchema = z.object({
   delivery: z.string().trim().max(300).optional(),
   comment: z.string().trim().max(500).optional(),
   items: z.array(z.object({
-    product_id: z.string().uuid(),
+    product_id: z.string().guid(),
     qty: z.number().positive().max(100_000).refine(value => Math.round(value * 1000) === value * 1000),
   }).strict()).min(1).max(60),
 }).strict()

@@ -139,8 +139,8 @@ async function auditOrder(
 }
 
 const createOrderSchema = z.object({
-  customer_id:           z.string().uuid().optional().nullable(),
-  chat_id:               z.string().uuid().optional().nullable(),
+  customer_id:           z.string().guid().optional().nullable(),
+  chat_id:               z.string().guid().optional().nullable(),
   vehicle_info:          z.object({
     make: z.string().optional(),
     model: z.string().optional(),
@@ -153,13 +153,13 @@ const createOrderSchema = z.object({
   prepayment:            z.number().int().min(0).default(0),
   prepayment_method:     z.enum(['cash', 'card', 'transfer']).optional().nullable(),
   prepayment_is_fiscal:  z.boolean().default(false),
-  parent_draft_id:       z.string().uuid().optional().nullable(),
-  exchange_source_order_id: z.string().uuid().optional().nullable(),
+  parent_draft_id:       z.string().guid().optional().nullable(),
+  exchange_source_order_id: z.string().guid().optional().nullable(),
   items: z.array(z.object({
     sku:          z.string().max(200).optional().nullable(),
     name:         z.string().min(1).max(500),
-    product_id:   z.string().uuid().optional().nullable(),
-    supplier_id:  z.string().uuid().optional().nullable(),
+    product_id:   z.string().guid().optional().nullable(),
+    supplier_id:  z.string().guid().optional().nullable(),
     source_type:  z.enum(['warehouse', 'supplier']).default('supplier'),
     item_type:    z.enum(['product', 'service']).default('product'),
     buy_price:    z.number().int().min(0).default(0),
@@ -469,11 +469,11 @@ router.get('/', async (req, res, next) => {
 router.put('/:id/draft', requireRole('owner', 'admin', 'manager'), async (req, res, next) => {
   try {
     const schema = z.object({
-      customer_id: z.string().uuid().optional().nullable(),
+      customer_id: z.string().guid().optional().nullable(),
       comment:     z.string().max(2000).optional().nullable(),
       vehicle_info: z.any().optional(),
       items: z.array(z.object({
-        id:             z.string().uuid().optional(),
+        id:             z.string().guid().optional(),
         name:           z.string().min(1).max(500),
         sku:            z.string().optional().nullable(),
         qty:            z.number().min(0.001).default(1),
@@ -569,12 +569,12 @@ router.post('/:id/convert', requireRole('owner', 'admin', 'manager'), async (req
   try {
     const convertSchema = z.object({
       items: z.array(z.object({
-        item_id: z.string().uuid(),
+        item_id: z.string().guid(),
         selected_variant: z.object({
           brand: z.string().max(200).optional().nullable(),
           price: z.number().int().min(0),
           sku: z.string().max(200).optional().nullable(),
-          product_id: z.string().uuid().optional().nullable(),
+          product_id: z.string().guid().optional().nullable(),
         })
       })).min(1),
     })
@@ -795,11 +795,11 @@ router.post('/:id/send-telegram', requireRole('owner', 'admin', 'manager'), asyn
 router.post('/:id/payments', requireRole('owner', 'admin', 'cashier'), async (req, res, next) => {
   try {
     const schema = z.object({
-      payment_id: z.string().uuid(),
+      payment_id: z.string().guid(),
       amount:     z.number().int().min(1),
       method:     z.enum(['cash', 'card', 'transfer', 'account']),
       is_fiscal:  z.boolean().default(false),
-      shift_id:   z.string().uuid().optional().nullable(),
+      shift_id:   z.string().guid().optional().nullable(),
       notes:      z.string().max(500).optional().nullable(),
     })
     const parsed = schema.safeParse(req.body)
@@ -1135,7 +1135,7 @@ router.post('/:id/complete', requireRole('owner', 'admin', 'cashier'), async (re
       cash_amount: z.number().int().min(0).default(0),
       card_amount: z.number().int().min(0).default(0),
       is_fiscal: z.boolean().default(false),
-      shift_id: z.string().uuid().optional().nullable(),
+      shift_id: z.string().guid().optional().nullable(),
     })
     const parsed = schema.safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Невірні дані', 422)
@@ -1294,7 +1294,7 @@ router.get('/:id', async (req, res, next) => {
 // POST /api/v1/customer-orders/bulk-arrival — масове приймання
 router.post('/bulk-arrival', requireRole('owner', 'admin', 'manager', 'storekeeper'), async (req, res, next) => {
   try {
-    const schema = z.object({ item_ids: z.array(z.string().uuid()).min(1) })
+    const schema = z.object({ item_ids: z.array(z.string().guid()).min(1) })
     const parsed = schema.safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Невірні дані', 422)
 
@@ -1365,16 +1365,16 @@ router.put('/:id', requireRole('owner', 'admin', 'manager'), async (req, res, ne
         engine_volume: z.string().optional(),
         vin: z.string().optional(),
       }).optional().nullable(),
-      customer_id:           z.string().uuid().optional().nullable(),
+      customer_id:           z.string().guid().optional().nullable(),
       prepayment:            z.number().int().min(0).optional(),
       prepayment_method:     z.enum(['cash', 'card', 'transfer']).optional().nullable(),
       prepayment_is_fiscal:  z.boolean().optional(),
       items: z.array(z.object({
-        id:             z.string().uuid().optional(),
+        id:             z.string().guid().optional(),
         name:           z.string().min(1).max(500),
         sku:            z.string().optional().nullable(),
-        product_id:     z.string().uuid().optional().nullable(),
-        supplier_id:    z.string().uuid().optional().nullable(),
+        product_id:     z.string().guid().optional().nullable(),
+        supplier_id:    z.string().guid().optional().nullable(),
         source_type:    z.enum(['warehouse', 'supplier']).default('supplier'),
         item_type:      z.enum(['product', 'service']).default('product'),
         item_status:    z.enum(['pending', 'ordered', 'arrived', 'canceled']).optional(),

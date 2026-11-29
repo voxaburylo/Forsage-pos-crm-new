@@ -13,7 +13,7 @@ router.use(requireRole('owner', 'admin', 'manager', 'storekeeper'))
 const listSchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   per_page: z.coerce.number().int().positive().max(100).default(50),
-  product_id: z.string().uuid().optional(),
+  product_id: z.string().guid().optional(),
 })
 
 router.get('/', async (req, res, next) => {
@@ -43,7 +43,7 @@ router.get('/', async (req, res, next) => {
 
 // Створити переміщення
 const createSchema = z.object({
-  product_id: z.string().uuid(),
+  product_id: z.string().guid(),
   qty: z.number().positive(),
   from_bin: z.string().max(100).optional().nullable(),
   to_bin: z.string().min(1).max(100),

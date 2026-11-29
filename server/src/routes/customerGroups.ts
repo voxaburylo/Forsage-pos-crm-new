@@ -89,7 +89,7 @@ router.delete('/:id', requireRole('owner', 'admin', 'manager'), async (req, res,
 // POST /api/v1/customer-groups/:groupId/members — додати клієнтів до групи
 router.post('/:groupId/members', requireRole('owner', 'admin', 'manager'), async (req, res, next) => {
   try {
-    const schema = z.object({ customer_ids: z.array(z.string().uuid()).min(1) })
+    const schema = z.object({ customer_ids: z.array(z.string().guid()).min(1) })
     const parsed = schema.safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Невірні дані', 422)
 

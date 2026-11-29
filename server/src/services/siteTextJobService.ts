@@ -27,7 +27,7 @@ export const createTextJobSchema = z.object({
 export const textJobActionSchema = z.object({
   action: z.enum(['approve_sample', 'redo_sample', 'pause', 'resume', 'cancel', 'revert', 'retry_failed', 'write_review', 'reject_review']),
   style_note: z.string().trim().max(2000).optional(),
-  product_ids: z.array(z.string().uuid()).max(500).optional(),
+  product_ids: z.array(z.string().guid()).max(500).optional(),
 })
 type JobRow = { id: string; tenant_id: string; created_by: string; scope: string; overwrite: boolean; style_note: string | null; status: string; total: number; processed: number; written: number; review: number; skipped: number; failed: number; cost_usd: string; last_error: string | null; created_at: string; updated_at: string }
 type Item = { product_id: string; seq: number; name: string; state: string; new_fields: TextFields | null; old_fields: Record<string, unknown> | null }

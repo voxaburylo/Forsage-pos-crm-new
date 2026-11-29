@@ -8,7 +8,7 @@ const router = Router()
 router.use(requireAuth)
 
 const itemSchema = z.object({
-  product_id:   z.string().uuid().optional().nullable(),
+  product_id:   z.string().guid().optional().nullable(),
   product_name: z.string().min(1).max(500),
   sku:          z.string().max(200).optional().nullable(),
   qty:          z.number().int().min(1),
@@ -16,7 +16,7 @@ const itemSchema = z.object({
 })
 
 const createSchema = z.object({
-  employee_id:   z.string().uuid(),
+  employee_id:   z.string().guid(),
   employee_name: z.string().min(1).max(200),
   items:         z.array(itemSchema).min(1),
   note:          z.string().max(1000).optional().nullable(),

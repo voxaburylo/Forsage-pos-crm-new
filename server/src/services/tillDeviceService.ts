@@ -12,7 +12,7 @@ import { AppError } from '../middleware/errorHandler.js'
  * Нічого в даних магазину ним змінити не можна: дію виконує каса у своїй базі з правами працівника з вебу.
  * На сервері лежить лише хеш; сам ключ видається один раз і зберігається в захищеному сховищі Windows.
  */
-const uuid = z.string().uuid()
+const uuid = z.string().guid()
 const hash = (token: string) => createHash('sha256').update(token).digest('hex')
 
 /** Видати (або замінити) ключ пристрою. Лише власник чи адміністратор, лише з програми на касі. */

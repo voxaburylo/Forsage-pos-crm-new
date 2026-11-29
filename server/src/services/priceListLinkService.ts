@@ -12,7 +12,7 @@ export const TOKEN_PATTERN = /^[A-Za-z0-9_-]{32}$/
 
 export const createPriceLinkSchema = z.object({
   title: z.string().trim().min(1).max(120),
-  product_ids: z.array(z.string().uuid()).min(1).max(500),
+  product_ids: z.array(z.string().guid()).min(1).max(500),
   discount_pct: z.number().min(0).max(50).default(0),
   expires_days: z.number().int().min(1).max(90).default(14),
   show_stock: z.boolean().default(true),

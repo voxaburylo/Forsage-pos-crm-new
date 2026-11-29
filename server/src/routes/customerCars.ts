@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
+import { patchOf } from '../validators/patchSchema.js'
 import { requireAuth, requireRole } from '../middleware/auth.js'
 import { AppError } from '../middleware/errorHandler.js'
 import { db } from '../db/supabase.js'
@@ -8,7 +9,7 @@ const router = Router()
 router.use(requireAuth)
 
 const carSchema = z.object({
-  customer_id: z.string().uuid(),
+  customer_id: z.string().guid(),
   make:        z.string().min(1).max(100),
   model:       z.string().min(1).max(100),
   year:        z.number().int().min(1900).max(2100).optional().nullable(),
@@ -75,7 +76,7 @@ router.post('/', requireRole('owner', 'admin', 'manager', 'cashier'), async (req
 // PUT /api/v1/customer-cars/:id — оновити авто
 router.put('/:id', requireRole('owner', 'admin', 'manager'), async (req, res, next) => {
   try {
-    const parsed = carSchema.partial().safeParse(req.body)
+    const parsed = patchOf(carSchema).safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Невірні дані', 422, parsed.error.flatten())
 
     // Перевіряємо що авто належить тененту

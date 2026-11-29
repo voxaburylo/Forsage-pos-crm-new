@@ -150,10 +150,10 @@ export async function bulkUpdate(req: Request, res: Response, next: NextFunction
   try {
     const { z } = await import('zod')
     const bulkUpdateSchema = z.object({
-      product_ids: z.array(z.string().uuid()).min(1),
+      product_ids: z.array(z.string().guid()).min(1),
       updates: z.object({
-        category_id: z.string().uuid().optional().nullable(),
-        brand_id: z.string().uuid().optional().nullable(),
+        category_id: z.string().guid().optional().nullable(),
+        brand_id: z.string().guid().optional().nullable(),
         storage_bin: z.string().max(50).optional().nullable(),
         retail_price_action: z.object({
           type: z.enum(['percent', 'amount', 'markup', 'markup_table']),
@@ -356,7 +356,7 @@ export async function getCobuy(req: Request, res: Response, next: NextFunction) 
 export async function addCobuy(req: Request, res: Response, next: NextFunction) {
   try {
     const { z } = await import('zod')
-    const parsed = z.object({ product_ids: z.array(z.string().uuid()).min(1) }).safeParse(req.body)
+    const parsed = z.object({ product_ids: z.array(z.string().guid()).min(1) }).safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Масив product_ids обов\'язковий', 422)
     await productService.getProduct(String(req.params.id), req.user!.tenant_id)
     for (const productId of parsed.data.product_ids) {
@@ -451,8 +451,8 @@ export async function merge(req: Request, res: Response, next: NextFunction) {
   try {
     const { z } = await import('zod')
     const schema = z.object({
-      primary_product_id: z.string().uuid('ID основного товару обов\'язковий'),
-      duplicate_product_id: z.string().uuid('ID дубліката обов\'язковий'),
+      primary_product_id: z.string().guid('ID основного товару обов\'язковий'),
+      duplicate_product_id: z.string().guid('ID дубліката обов\'язковий'),
     })
     const parsed = schema.safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Невірні дані', 422, parsed.error.flatten())

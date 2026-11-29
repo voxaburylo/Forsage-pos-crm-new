@@ -37,8 +37,8 @@ export const createJobSchema = z.object({
   target: z.enum(['products', 'supplier_offers']),
   task: z.enum(['cleanup', 'translate', 'cleanup_translate', 'describe']),
   filter: z.enum(['messy_names', 'russian_names', 'all', 'in_stock']).default('messy_names'),
-  connection_id: z.string().uuid().optional(),
-  category_id: z.string().uuid().optional(),
+  connection_id: z.string().guid().optional(),
+  category_id: z.string().guid().optional(),
 }).superRefine((value, ctx) => {
   if (value.task === 'describe') {
     if (value.target !== 'products') ctx.addIssue({ code: 'custom', path: ['target'], message: 'Опис і характеристики — лише для наших товарів' })

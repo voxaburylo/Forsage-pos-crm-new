@@ -13,7 +13,7 @@ import { downloadImage, isAiPhotoUrl, removeStored, storePhoto, type StoreDeps }
  * Адресу головного фото в картку ставить головний ПК (каса — головна база); сервер у товари каси нічого не пише.
  * Галерея (решта вибраних фото) — таблиця product_photos у хмарі: її бачить сайт, у касі її немає.
  */
-const uuid = z.string().uuid()
+const uuid = z.string().guid()
 export const productSchema = z.object({ id: uuid, name: z.string().trim().min(1).max(500), sku: z.string().max(200).nullish(), brand: z.string().max(200).nullish() })
 export const searchSchema = z.object({ product: productSchema })
 export const saveSchema = z.object({ product: productSchema, urls: z.array(z.string().url().max(1500)).min(1).max(5) })

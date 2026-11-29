@@ -20,8 +20,8 @@ router.get('/suggestions', async (req, res, next) => {
 })
 
 const ruleSchema = z.object({
-  product_id:  z.string().uuid(),
-  supplier_id: z.string().uuid().optional().nullable(),
+  product_id:  z.string().guid(),
+  supplier_id: z.string().guid().optional().nullable(),
   min_qty:     z.number().positive().default(1),
   max_qty:     z.number().positive().default(100),
   is_active:   z.boolean().default(true),

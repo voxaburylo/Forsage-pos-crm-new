@@ -147,7 +147,7 @@ router.post('/:id/deposit', requireRole('owner', 'admin', 'manager', 'cashier'),
     const parsed = z.object({
       amount:   z.number().int().min(1).max(100_000_000_00),
       method:   z.enum(['cash', 'card', 'transfer']),
-      shift_id: z.string().uuid().optional().nullable(),
+      shift_id: z.string().guid().optional().nullable(),
       notes:    z.string().max(500).optional().nullable(),
     }).safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Вкажіть коректну суму', 422, parsed.error.flatten())
@@ -165,10 +165,10 @@ router.post('/:id/deposit', requireRole('owner', 'admin', 'manager', 'cashier'),
 router.post('/:id/deposit/payout', requireRole('owner', 'admin', 'cashier'), async (req, res, next) => {
   try {
     const parsed = z.object({
-      payout_id: z.string().uuid().optional(),
+      payout_id: z.string().guid().optional(),
       amount: z.number().int().min(1).max(100_000_000_00),
       method: z.enum(['cash', 'card', 'transfer']),
-      shift_id: z.string().uuid().optional().nullable(),
+      shift_id: z.string().guid().optional().nullable(),
       notes: z.string().max(500).optional().nullable(),
     }).safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Вкажіть коректну суму видачі', 422, parsed.error.flatten())
