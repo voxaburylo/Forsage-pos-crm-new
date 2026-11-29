@@ -59,7 +59,7 @@ router.post('/customer/:id/redeem', requireRole('owner', 'admin'), async (req, r
   try {
     const schema = z.object({
       amount:  z.number().int().positive(),
-      sale_id: z.string().uuid(),
+      sale_id: z.string().guid(),
     })
     const parsed = schema.safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Невірні дані', 422, parsed.error.flatten())

@@ -43,7 +43,7 @@ router.get('/staff-profitability', requireRole('owner', 'admin'), async (req, re
 router.get('/kpi/calculate', requireRole('owner', 'admin'), async (req, res, next) => {
   try {
     const schema = z.object({
-      user_id: z.string().uuid(),
+      user_id: z.string().guid(),
       period: z.string().regex(/^\d{4}-\d{2}$/),
     })
     const q = schema.safeParse(req.query)
@@ -178,7 +178,7 @@ router.get('/kpi/targets', requireRole('owner', 'admin'), async (req, res, next)
 router.post('/kpi/targets', requireRole('owner', 'admin'), async (req, res, next) => {
   try {
     const schema = z.object({
-      user_id: z.string().uuid(),
+      user_id: z.string().guid(),
       period: z.string().regex(/^\d{4}-\d{2}$/),
       targets: z.array(z.object({
         metric_type: z.enum(['sales_revenue', 'sales_count', 'orders_count', 'avg_check']),

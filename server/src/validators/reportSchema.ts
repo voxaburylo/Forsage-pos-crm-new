@@ -8,7 +8,7 @@ export const periodSchema = z.object({
 })
 
 export const shiftReportSchema = z.object({
-  id: z.string().uuid('Невірний ID зміни'),
+  id: z.string().guid('Невірний ID зміни'),
 })
 
 export type PeriodQuery = z.infer<typeof periodSchema>

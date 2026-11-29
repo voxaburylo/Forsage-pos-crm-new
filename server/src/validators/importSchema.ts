@@ -13,13 +13,13 @@ export const columnMappingSchema = z.object({
 
 export const parseImportSchema = z.object({
   text:        z.string().min(1).max(2_000_000),
-  supplier_id: z.string().uuid().optional().nullable(),
+  supplier_id: z.string().guid().optional().nullable(),
 })
 
 export const previewImportSchema = z.object({
   text: z.string().min(1).max(2_000_000),
   mapping: columnMappingSchema,
-  supplier_id: z.string().uuid().optional().nullable(),
+  supplier_id: z.string().guid().optional().nullable(),
 })
 
 export const parsedItemSchema = z.object({
@@ -33,13 +33,13 @@ export const parsedItemSchema = z.object({
   barcode:       z.string().optional().nullable(),
   storage_bin:   z.string().optional().nullable(),
   matched:       z.boolean(),
-  product_id:    z.string().uuid().optional().nullable(),
+  product_id:    z.string().guid().optional().nullable(),
   match_quality: z.enum(['exact', 'fuzzy', 'new']).optional(),
   warnings:      z.array(z.string()).optional().default([]),
 })
 
 export const confirmImportSchema = z.object({
-  supplier_id:    z.string().uuid().optional().nullable(),
+  supplier_id:    z.string().guid().optional().nullable(),
   invoice_number: z.string().max(100).optional().nullable(),
   notes:          z.string().max(2000).optional().nullable(),
   items:          z.array(parsedItemSchema).min(1),

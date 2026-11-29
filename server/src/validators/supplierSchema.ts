@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { patchOf } from './patchSchema.js'
 
 export function normalizePhone(raw: string): string {
   const digits = raw.replace(/\D/g, '')
@@ -26,7 +27,7 @@ export const createSupplierSchema = z.object({
   notes:        z.string().max(2000).optional().nullable(),
 })
 
-export const updateSupplierSchema = createSupplierSchema.partial()
+export const updateSupplierSchema = patchOf(createSupplierSchema)
 
 export type CreateSupplierInput = z.infer<typeof createSupplierSchema>
 export type UpdateSupplierInput = z.infer<typeof updateSupplierSchema>
@@ -34,27 +35,27 @@ export type SupplierListQuery   = z.infer<typeof supplierListSchema>
 
 // Supply invoices
 export const supplyInvoiceItemSchema = z.object({
-  product_id:     z.string().uuid(),
+  product_id:     z.string().guid(),
   qty:            z.number().positive(),
   purchase_price: z.number().int().min(0),
   total:          z.number().int().min(0),
 })
 
 export const createSupplyInvoiceSchema = z.object({
-  supplier_id:    z.string().uuid().optional().nullable(),
+  supplier_id:    z.string().guid().optional().nullable(),
   invoice_number: z.string().max(100).optional().nullable(),
   notes:          z.string().max(2000).optional().nullable(),
   paid_amount:    z.number().int().min(0).optional(),            // копійки, оплачено постачальнику
   payment_method: z.enum(['cash', 'card', 'transfer']).optional().nullable(),
   fund_source:    z.enum(['cashbox', 'owner_funds', 'bank_account', 'business_card']).optional().nullable(),
-  shift_id:       z.string().uuid().optional().nullable(),
+  shift_id:       z.string().guid().optional().nullable(),
   items:          z.array(supplyInvoiceItemSchema).min(1),
 })
 
 export const supplyInvoiceDraftPayloadSchema = z.object({}).passthrough()
 
 export const updateSupplyInvoiceSchema = z.object({
-  supplier_id:    z.string().uuid().optional().nullable(),
+  supplier_id:    z.string().guid().optional().nullable(),
   invoice_number: z.string().max(100).optional().nullable(),
   notes:          z.string().max(2000).optional().nullable(),
   items:          z.array(supplyInvoiceItemSchema).optional(),
@@ -62,8 +63,8 @@ export const updateSupplyInvoiceSchema = z.object({
 })
 
 export const saveSupplyInvoiceDraftSchema = z.object({
-  invoice_id:     z.string().uuid().optional().nullable(),
-  supplier_id:    z.string().uuid().optional().nullable(),
+  invoice_id:     z.string().guid().optional().nullable(),
+  supplier_id:    z.string().guid().optional().nullable(),
   invoice_number: z.string().max(100).optional().nullable(),
   notes:          z.string().max(2000).optional().nullable(),
   total:          z.number().int().min(0).optional(),
@@ -74,7 +75,7 @@ export const invoicePaymentSchema = z.object({
   amount:         z.number().int().positive(),                   // копійки доплати
   payment_method: z.enum(['cash', 'card', 'transfer']).default('cash'),
   fund_source:    z.enum(['cashbox', 'owner_funds', 'bank_account', 'business_card']),
-  shift_id:       z.string().uuid().optional().nullable(),
+  shift_id:       z.string().guid().optional().nullable(),
   note:           z.string().max(500).optional().nullable(),
 }).superRefine((value, ctx) => {
   if (value.fund_source === 'cashbox' && !value.shift_id) {
@@ -85,7 +86,7 @@ export const invoicePaymentSchema = z.object({
 export const supplyInvoiceListSchema = z.object({
   search:      z.string().trim().max(200).optional(),
   status:      z.enum(['draft', 'posted', 'cancelled']).optional(),
-  supplier_id: z.string().uuid().optional(),
+  supplier_id: z.string().guid().optional(),
   page:        z.coerce.number().int().positive().default(1),
   per_page:    z.coerce.number().int().positive().max(100).default(20),
 })

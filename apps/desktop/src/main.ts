@@ -1535,7 +1535,7 @@ app.whenReady().then(async () => {
     writeDesktopDiagnostic('lan-update-source-unavailable', error)
   }
   // 27.11.2026: телефони через Wi-Fi без інтернету — ті самі права, що й веб через сервер (executeWebRequest).
-  const phoneAccess = new PhoneLanAccess(dataRoot, { authenticate: (phone, password) => lanAuthenticate(phone, password), resolveSession: resolveLanSession, execute: executeWebRequest })
+  const phoneAccess = new PhoneLanAccess(dataRoot, { authenticate: (phone, password) => lanAuthenticate(phone, password, 'phone'), resolveSession: resolveLanSession, execute: executeWebRequest })
   handleDesktopIpc('desktop:lan:phone-access', () => phoneAccessStatus(phoneAccess, localNetwork?.getStatus()))
   handleDesktopIpc('desktop:lan:phone-access-set', (_event, action) => { changePhoneAccess(phoneAccess, action); return phoneAccessStatus(phoneAccess, localNetwork?.getStatus()) })
   // Автоматично, поки є інтернет: працівник, що вже увійшов на телефоні, отримує адресу, код і свій сеанс Wi-Fi.
@@ -1544,9 +1544,10 @@ app.whenReady().then(async () => {
     const profile = requireLocalStaff().listUsers(session.tenant_id).find((user: { id: string }) => user.id === session.id) ?? null
     return phoneAccess.issueFor(session, profile, localNetwork?.getStatus())
   })
-  const lanAuthenticate = async (phone: string, password: string) => {
+  const lanAuthenticate = async (phone: string, password: string, source: 'lan' | 'phone' = 'lan') => {
     // Без номера телефону — вхід лише паролем (23.11.2026): працівника визначає сам пароль.
-    if (!phone) return requireLocalStaff().loginWithPasswordOnly(password)
+    // 29.11.2026: спроби з мережі рахуються окремо від екрана каси (не блокують вхід на касі).
+    if (!phone) return requireLocalStaff().loginWithPasswordOnly(password, undefined, source)
     try {
       return requireLocalStaff().loginWithPassword(phone, password)
     } catch (error) {
@@ -2016,7 +2017,7 @@ app.whenReady().then(async () => {
     const generation = ++desktopLoginGeneration
     const network = localNetwork!
     assertLanIdentityConnection(requireLocalDatabase(), network.getStatus())
-    const localLogin = () => requireLocalStaff().loginWithPasswordOnly(password)
+    const localLogin = () => requireLocalStaff().loginWithPasswordOnly(password, undefined, 'screen')
     // 23.11.2026, рішення власника «логін прибираємо, досить пароля»: ПК менеджера теж входить лише паролем —
     // пароль перевіряє головний ПК і повертає, хто це; без зв'язку — за збереженим на цьому ПК входом.
     const user = network.getStatus().mode === 'client'

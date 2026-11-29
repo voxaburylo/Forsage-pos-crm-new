@@ -53,7 +53,7 @@ const productFields = z.object({
 }).strict()
 
 export const productUpdatePayload = z.object({
-  product_id: z.string().uuid(),
+  product_id: z.string().guid(),
   /** Те, що бачив працівник у вебі: каса відмовить, якщо поле встигли змінити інакше. */
   base: productFields,
   changes: productFields.refine(value => Object.keys(value).length > 0, 'Немає змін'),
@@ -61,8 +61,8 @@ export const productUpdatePayload = z.object({
 
 /** 21.11.2026: закриття незакритої зміни з вебу — каса читає відкриті зміни і закриває у своїй базі. */
 export const shiftClosePayload = z.object({
-  shift_id: z.string().uuid(),
-  cashier_id: z.string().uuid(),
+  shift_id: z.string().guid(),
+  cashier_id: z.string().guid(),
   /** Готівка в касі за перерахунком, у копійках. */
   actual_amount: money,
   comment: z.string().trim().min(3).max(300),
@@ -79,7 +79,7 @@ const orderItem = z.object({
   sell_price: money,
   buy_price: money.optional(),
   /** Картка зі складу: каса сама бере з неї назву, артикул і закупку. */
-  product_id: z.string().uuid().optional(),
+  product_id: z.string().guid().optional(),
 }).strict().refine(item => !(item.sell_price > 0 && (item.buy_price ?? 0) > 0 && item.sell_price < (item.buy_price ?? 0)), 'Ціна продажу нижча за закупку')
 export const orderSavePayload = z.object({
   customer_phone: z.string().regex(/^[0-9]{10,12}$/).nullable().optional(),
@@ -127,7 +127,7 @@ export const invoiceDraftPayload = z.object({
  * Команда не чекає в черзі (залежить від стану замовлення на касі) і не несе грошей, станів чи змін наявних рядків.
  */
 export const orderAppendPayload = z.object({
-  order_id: z.string().uuid(),
+  order_id: z.string().guid(),
   author: text(120).nullable().optional(),
   comment: text(500).nullable().optional(),
   items: z.array(orderItem).min(1).max(60),
@@ -138,13 +138,13 @@ export const CANCEL_COMMAND = 'order.cancel'
 export const CANCELED_IN_WEB = 'Скасовано у вебі'
 
 export const createCommandSchema = z.discriminatedUnion('command', [
-  z.object({ operation_id: z.string().uuid(), command: z.literal('order.cancel'), payload: z.object({ operation_id: z.string().uuid() }).strict() }).strict(),
-  z.object({ operation_id: z.string().uuid(), command: z.literal('order.save'), payload: orderSavePayload }).strict(),
-  z.object({ operation_id: z.string().uuid(), command: z.literal('invoice.draft'), payload: invoiceDraftPayload }).strict(),
-  z.object({ operation_id: z.string().uuid(), command: z.literal('order.append'), payload: orderAppendPayload }).strict(),
-  z.object({ operation_id: z.string().uuid(), command: z.literal('product.update'), payload: productUpdatePayload }).strict(),
-  z.object({ operation_id: z.string().uuid(), command: z.literal('shift.list'), payload: z.object({}).strict() }).strict(),
-  z.object({ operation_id: z.string().uuid(), command: z.literal('shift.close'), payload: shiftClosePayload }).strict(),
+  z.object({ operation_id: z.string().guid(), command: z.literal('order.cancel'), payload: z.object({ operation_id: z.string().guid() }).strict() }).strict(),
+  z.object({ operation_id: z.string().guid(), command: z.literal('order.save'), payload: orderSavePayload }).strict(),
+  z.object({ operation_id: z.string().guid(), command: z.literal('invoice.draft'), payload: invoiceDraftPayload }).strict(),
+  z.object({ operation_id: z.string().guid(), command: z.literal('order.append'), payload: orderAppendPayload }).strict(),
+  z.object({ operation_id: z.string().guid(), command: z.literal('product.update'), payload: productUpdatePayload }).strict(),
+  z.object({ operation_id: z.string().guid(), command: z.literal('shift.list'), payload: z.object({}).strict() }).strict(),
+  z.object({ operation_id: z.string().guid(), command: z.literal('shift.close'), payload: shiftClosePayload }).strict(),
 ])
 /** Зміни каси з вебу — лише власник або адміністратор. */
 export const SHIFT_COMMAND_ROLES = ['owner', 'admin'] as const
@@ -154,7 +154,7 @@ export function commandAllowedForRole(command: string, role: string | undefined)
 
 export const commandResultSchema = z.object({
   status: z.enum(['done', 'failed']),
-  result: z.record(z.unknown()).nullable().optional(),
+  result: z.record(z.string(), z.unknown()).nullable().optional(),
   error: z.string().max(500).nullable().optional(),
 }).strict()
 
@@ -243,7 +243,7 @@ export async function listWaitingOrders(tenantId: string, command: string = QUEU
 
 /** Стан команди для вебу. Незабрану вчасно команду тут же позначаємо простроченою — каса її вже не візьме. */
 export async function readCommand(tenantId: string, operationId: string) {
-  if (!z.string().uuid().safeParse(operationId).success) throw new AppError('NOT_FOUND', 'Команду не знайдено', 404)
+  if (!z.string().guid().safeParse(operationId).success) throw new AppError('NOT_FOUND', 'Команду не знайдено', 404)
   await pool.query(
     `UPDATE till_commands SET status = 'expired', finished_at = now()
       WHERE tenant_id = $1 AND operation_id = $2 AND status = 'pending' AND created_at <= now() - ${PENDING_COMMAND_TTL_SQL}`,
@@ -268,7 +268,7 @@ export async function readCommand(tenantId: string, operationId: string) {
 export const SITE_COMMAND_SQL = `(command = 'order.site_cancel')`
 
 export async function claimCommands(tenantId: string, deviceId: string, knowsSiteOrders = false) {
-  if (!z.string().uuid().safeParse(deviceId).success) throw new AppError('VALIDATION_ERROR', 'Некоректний ідентифікатор каси', 422)
+  if (!z.string().guid().safeParse(deviceId).success) throw new AppError('VALIDATION_ERROR', 'Некоректний ідентифікатор каси', 422)
   await pool.query(
     `INSERT INTO till_presence (tenant_id, device_id, seen_at) VALUES ($1, $2, now())
      ON CONFLICT (tenant_id) DO UPDATE SET device_id = EXCLUDED.device_id, seen_at = now()`,
@@ -288,7 +288,7 @@ export async function claimCommands(tenantId: string, deviceId: string, knowsSit
 }
 
 export async function finishCommand(tenantId: string, deviceId: string, id: string, input: z.infer<typeof commandResultSchema>) {
-  if (![deviceId, id].every(value => z.string().uuid().safeParse(value).success)) throw new AppError('VALIDATION_ERROR', 'Некоректна відповідь каси', 422)
+  if (![deviceId, id].every(value => z.string().guid().safeParse(value).success)) throw new AppError('VALIDATION_ERROR', 'Некоректна відповідь каси', 422)
   const { rowCount } = await pool.query(
     `UPDATE till_commands SET status = $4, result = $5::jsonb, error = $6, finished_at = now()
       WHERE tenant_id = $1 AND id = $2 AND device_id = $3 AND status = 'claimed'`,

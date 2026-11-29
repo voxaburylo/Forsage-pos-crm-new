@@ -4,6 +4,7 @@ import { catalogReviewSchema, reviewCatalog } from '../services/catalogAgentServ
 import { duplicateReviewSchema, reviewCatalogDuplicates } from '../services/catalogDuplicateReviewService.js'
 import { duplicateDecisionsSchema, saveDistinctPairs } from '../services/aiDuplicateDecisions.js'
 import { z } from 'zod'
+import { patchOf } from '../validators/patchSchema.js'
 import { photoAiRouter } from './photoAi.js'
 import { requireAuth, requireRole } from '../middleware/auth.js'
 import { AppError } from '../middleware/errorHandler.js'
@@ -303,7 +304,7 @@ const productPayload = z.object({
   description: optionalText(5000),
   retail_price_uah: optionalMoney,
   purchase_price_uah: optionalMoney,
-  category_id: z.string().uuid().optional().nullable(),
+  category_id: z.string().guid().optional().nullable(),
   category_name: optionalText(200),
   brand_name: optionalText(200),
   oem_number: optionalText(100),
@@ -339,13 +340,13 @@ const applySchema = z.discriminatedUnion('tool', [
   z.object({ tool: z.literal('create_order'), payload: orderPayload }),
   z.object({
     tool: z.literal('update_product'),
-    payload: productPayload.partial().extend({ product_id: z.string().uuid() }),
+    payload: patchOf(productPayload).extend({ product_id: z.string().guid() }),
   }),
   z.object({ tool: z.literal('create_product'), payload: productPayload }),
   z.object({ tool: z.literal('create_customer'), payload: customerPayload }),
   z.object({
     tool: z.literal('update_customer'),
-    payload: customerPayload.partial().extend({ customer_id: z.string().uuid() }),
+    payload: patchOf(customerPayload).extend({ customer_id: z.string().guid() }),
   }),
   z.object({
     tool: z.literal('create_category'),
@@ -367,7 +368,7 @@ const applySchema = z.discriminatedUnion('tool', [
     tool: z.literal('update_products_bulk'),
     payload: z.object({
       updates: z.array(z.object({
-        product_id: z.string().uuid(),
+        product_id: z.string().guid(),
         new_name: z.string().trim().min(1).max(500).optional(),
         new_sku: optionalText(80),
         cleanup: z.boolean().optional(),
@@ -379,8 +380,8 @@ const applySchema = z.discriminatedUnion('tool', [
     tool: z.literal('merge_products_bulk'),
     payload: z.object({
       merges: z.array(z.object({
-        primary_product_id: z.string().uuid(),
-        duplicate_product_id: z.string().uuid(),
+        primary_product_id: z.string().guid(),
+        duplicate_product_id: z.string().guid(),
       })).min(1).max(200),
     }),
   }),
@@ -413,7 +414,7 @@ router.put('/chat-state', requireRole('owner', 'admin', 'manager', 'cashier'), a
 // 26.11.2026: підтверджена пачка змін товарів постачальників із чату (наша назва, категорія, «прибрати»).
 router.post('/supplier-offers/apply', requireRole('owner', 'admin'), async (req, res, next) => {
   try {
-    const updates = z.object({ updates: z.array(z.record(z.unknown())).min(1).max(500) }).parse(req.body?.payload ?? {}).updates
+    const updates = z.object({ updates: z.array(z.record(z.string(), z.unknown())).min(1).max(500) }).parse(req.body?.payload ?? {}).updates
     const { applySupplierOfferUpdates } = await import('../services/aiSupplierTools.js')
     res.json({ data: { result: await applySupplierOfferUpdates(req.user!.tenant_id, updates) } })
   } catch (err) { next(err) }
@@ -432,35 +433,35 @@ router.post('/jobs', requireRole('owner', 'admin'), async (req, res, next) => {
   } catch (err) { next(err) }
 })
 router.get('/jobs/:id', requireRole('owner', 'admin'), async (req, res, next) => {
-  try { res.setHeader('Cache-Control', 'no-store'); res.json({ data: await getJob(req.user!.tenant_id, z.string().uuid().parse(req.params.id)) }) } catch (err) { next(err) }
+  try { res.setHeader('Cache-Control', 'no-store'); res.json({ data: await getJob(req.user!.tenant_id, z.string().guid().parse(req.params.id)) }) } catch (err) { next(err) }
 })
 router.post('/jobs/:id/:action(start|pause|cancel)', requireRole('owner', 'admin'), async (req, res, next) => {
   try {
-    res.json({ data: await changeJobStatus(req.user!.tenant_id, z.string().uuid().parse(req.params.id), req.params.action as 'start' | 'pause' | 'cancel') })
+    res.json({ data: await changeJobStatus(req.user!.tenant_id, z.string().guid().parse(req.params.id), req.params.action as 'start' | 'pause' | 'cancel') })
   } catch (err) { next(err) }
 })
 router.get('/jobs/:id/items', requireRole('owner', 'admin'), async (req, res, next) => {
   try {
     res.setHeader('Cache-Control', 'no-store')
-    res.json({ data: await listJobItems(req.user!.tenant_id, z.string().uuid().parse(req.params.id), String(req.query.state ?? 'proposed'), Number(req.query.page) || 1, Number(req.query.per_page) || 100) })
+    res.json({ data: await listJobItems(req.user!.tenant_id, z.string().guid().parse(req.params.id), String(req.query.state ?? 'proposed'), Number(req.query.page) || 1, Number(req.query.per_page) || 100) })
   } catch (err) { next(err) }
 })
 router.post('/jobs/:id/items/:to(approve|reject)', requireRole('owner', 'admin'), async (req, res, next) => {
   try {
     const { keys } = jobKeys.parse(req.body)
-    res.json({ data: { changed: await setItemsState(req.user!.tenant_id, z.string().uuid().parse(req.params.id), keys, req.params.to === 'approve' ? 'proposed' : 'rejected') } })
+    res.json({ data: { changed: await setItemsState(req.user!.tenant_id, z.string().guid().parse(req.params.id), keys, req.params.to === 'approve' ? 'proposed' : 'rejected') } })
   } catch (err) { next(err) }
 })
 // Товари постачальника — записуються в хмарі сервером.
 router.post('/jobs/:id/apply-offers', requireRole('owner', 'admin'), async (req, res, next) => {
-  try { res.json({ data: { applied: await applyOfferItems(req.user!.tenant_id, z.string().uuid().parse(req.params.id)) } }) } catch (err) { next(err) }
+  try { res.json({ data: { applied: await applyOfferItems(req.user!.tenant_id, z.string().guid().parse(req.params.id)) } }) } catch (err) { next(err) }
 })
 // Наші товари — записує головний ПК; екран повідомляє серверу результат пачки.
 router.post('/jobs/:id/applied', requireRole('owner', 'admin'), async (req, res, next) => {
   try {
     const body = z.object({ applied: z.array(z.string().min(1).max(160)).max(5000), failed: z.array(z.object({ key: z.string().min(1).max(160), error: z.string().max(500) })).max(5000) }).parse(req.body)
-    await markProductItems(req.user!.tenant_id, z.string().uuid().parse(req.params.id), body.applied, body.failed)
-    res.json({ data: await getJob(req.user!.tenant_id, z.string().uuid().parse(req.params.id)) })
+    await markProductItems(req.user!.tenant_id, z.string().guid().parse(req.params.id), body.applied, body.failed)
+    res.json({ data: await getJob(req.user!.tenant_id, z.string().guid().parse(req.params.id)) })
   } catch (err) { next(err) }
 })
 

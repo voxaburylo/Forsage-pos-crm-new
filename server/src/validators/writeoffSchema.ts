@@ -7,7 +7,7 @@ export const createWriteoffSchema = z.object({
   reason: z.enum(WRITEOFF_REASONS),
   notes:  z.string().max(2000).optional().nullable(),
   items:  z.array(z.object({
-    product_id: z.string().uuid(),
+    product_id: z.string().guid(),
     qty:        z.number().positive(),
   })).min(1).superRefine((items, ctx) => {
     const seen = new Set<string>()

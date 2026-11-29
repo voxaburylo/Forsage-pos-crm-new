@@ -22,14 +22,14 @@ export const DEFAULT_STOCK_ACTION_FOR_CONDITION: Record<string, string> = {
 }
 
 const returnItemSchema = z.object({
-  sale_item_id: z.string().uuid(),
-  product_id:   z.string().uuid(),
+  sale_item_id: z.string().guid(),
+  product_id:   z.string().guid(),
   quantity:     z.number().finite().positive().max(999_999_999).multipleOf(0.001),
   condition:    z.enum(ITEM_CONDITIONS).default('good'),
 })
 
 export const createReturnSchema = z.object({
-  sale_id:       z.string().uuid(),
+  sale_id:       z.string().guid(),
   reason:        z.enum(RETURN_REASONS),
   reason_note:   z.string().max(500).optional().nullable(),
   refund_method: z.enum(REFUND_METHODS),

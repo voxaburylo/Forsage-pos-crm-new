@@ -22,7 +22,7 @@ export const QUEUE_PARALLEL = 2, QUEUE_RUN_MS = 45_000, QUEUE_ITEM_MS = 30_000, 
 export const RETRY_MINUTES = [2, 5, 10, 20, 30], RETRY_LIMIT = 12
 
 export const createBatchSchema = z.object({ mode: z.enum(['review', 'auto']).default('review'), products: z.array(productSchema).min(1).max(BATCH_MAX) })
-export const eligibleSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(ELIGIBLE_MAX) })
+export const eligibleSchema = z.object({ ids: z.array(z.string().guid()).min(1).max(ELIGIBLE_MAX) })
 
 interface JobRow { id: string; tenant_id: string; mode: 'review' | 'auto'; status: string; stop_reason: string | null; total: number; done: number; found: number
   serper_calls: number; ai_calls: number; ai_usd: number | string; retry_at: Date | null; retries: number; created_at: Date; finished_at: Date | null }

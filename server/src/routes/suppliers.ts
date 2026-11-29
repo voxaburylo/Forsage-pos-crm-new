@@ -169,8 +169,8 @@ router.put('/:id', requireRole('owner', 'admin', 'manager'), async (req, res, ne
 router.post('/merge', requireRole('owner', 'admin'), async (req, res, next) => {
   try {
     const schema = z.object({
-      primary_supplier_id: z.string().uuid(),
-      duplicate_supplier_id: z.string().uuid(),
+      primary_supplier_id: z.string().guid(),
+      duplicate_supplier_id: z.string().guid(),
     })
     const parsed = schema.safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Невірні дані', 422, parsed.error.flatten())

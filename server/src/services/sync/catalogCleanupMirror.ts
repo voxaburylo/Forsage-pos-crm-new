@@ -8,9 +8,9 @@ import type { SyncOutboxOperation } from './syncCore.js'
 import { assertProductReferenceExists } from './syncGuards.js'
 export { preserveCleanupSpecs } from '../catalogCleanupGuards.js'
 
-const id = z.string().uuid().transform(v => v.toLowerCase())
+const id = z.string().guid().transform(v => v.toLowerCase())
 const date = z.string().refine(v => Number.isFinite(Date.parse(v)))
-const record = z.record(z.unknown())
+const record = z.record(z.string(), z.unknown())
 const common = { id, tenant_id:id, product_id:id, created_at:date, updated_at:date, deleted_at:date.nullable().optional() }
 const schema = z.object({
   version:z.literal(1),operation_id:id,target_id:id,source_ids:z.array(id).min(1).max(20),

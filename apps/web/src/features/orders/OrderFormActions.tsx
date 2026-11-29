@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { FileText, Truck } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { refreshSellerRequisites } from './sellerRequisitesShared'
+import { formatMoney } from '@/lib/utils'
 
 /**
  * Нижня панель бланка замовлення (винесено з OrderFormPage.tsx 28.11.2026, пакет 6 плану замовлень).
@@ -11,6 +12,9 @@ import { refreshSellerRequisites } from './sellerRequisitesShared'
 export function OrderFormActions(props: {
   hasValidItems: boolean
   saving: boolean
+  /** 29.11.2026 (план замовлень, пакет 2, п. 6): сума й кількість позицій — завжди на виду в панелі. */
+  totalKop?: number
+  lineCount?: number
   isDesktop: boolean
   editing: boolean
   draft: boolean
@@ -19,11 +23,13 @@ export function OrderFormActions(props: {
   onDetails: () => void
   onSave: (action: 'save' | 'order') => void
 }) {
-  const { hasValidItems, saving, isDesktop, editing, draft, onPrint, onCopyForClient, onDetails, onSave } = props
+  const { hasValidItems, saving, isDesktop, editing, draft, onPrint, onCopyForClient, onDetails, onSave, totalKop, lineCount } = props
   // Реквізити продавця — спільні для ПК каси; друк читає копію, тож оновлюємо її при відкритті бланка.
   useEffect(() => { void refreshSellerRequisites() }, [])
   return (
-    <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm space-y-3 lg:sticky lg:bottom-4 z-10" data-order-form-actions>
+    // 29.11.2026 (пакет 2, п. 6): панель прилипає до низу й на телефоні — «Оформити» не треба шукати внизу довгої сторінки.
+    <div className="sticky bottom-0 z-10 space-y-3 rounded-xl border border-gray-200 bg-white p-3 shadow-md sm:p-4 lg:bottom-4" data-order-form-actions>
+      {totalKop !== undefined && <p className="text-sm text-gray-700" data-order-form-total>Разом: <b className="text-gray-900">{formatMoney(totalKop)}</b>{lineCount ? ` · позицій: ${lineCount}` : ''}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" icon={<FileText size={14} />} disabled={!hasValidItems} onClick={() => onPrint('invoice')} title="Рахунок клієнту до оплати">
@@ -50,7 +56,7 @@ export function OrderFormActions(props: {
           </Button>}
         </div>
       </div>
-      <p className="text-xs text-gray-500">
+      <p className="hidden text-xs text-gray-500 sm:block">
         {draft
           ? 'Чернетка товар не бронює. «Оформити замовлення» бронює складські позиції. Замовлення постачальнику менеджер робить окремо.'
           : 'Збереження оновлює бронь складських позицій. Замовлення постачальнику менеджер робить окремо.'}

@@ -12,7 +12,7 @@ import { logger } from '../lib/logger.js'
 export const SITE_RESERVE_CHUNK = 1000
 export const SITE_RESERVE_FULL_MIN_MS = 60_000
 
-const itemSchema = z.object({ program_product_id: z.string().uuid(), qty: z.number().finite().min(0).max(1_000_000) })
+const itemSchema = z.object({ program_product_id: z.string().guid(), qty: z.number().finite().min(0).max(1_000_000) })
 export const siteReservePushSchema = z.object({ mode: z.enum(['full', 'changes']), items: z.array(itemSchema).max(50_000) })
 export type SiteReservePush = z.infer<typeof siteReservePushSchema>
 export type SiteReserveItem = z.infer<typeof itemSchema>

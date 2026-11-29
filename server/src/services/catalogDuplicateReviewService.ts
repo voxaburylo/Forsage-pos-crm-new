@@ -8,7 +8,7 @@ import { isAiIncompleteResponseError } from './aiResponseSafety.js'
 import { isAiBudgetError, withAiExecutionBudget } from './aiExecutionBudget.js'
 
 const product = z.object({
-  id: z.string().uuid(), name: z.string().min(1).max(500), sku: z.string().max(150),
+  id: z.string().guid(), name: z.string().min(1).max(500), sku: z.string().max(150),
   barcode: z.string().max(150).nullable(), additional_barcodes: z.array(z.string().max(150)).max(100).optional(),
   brand: z.string().max(150).nullable(), unit: z.string().max(40),
 }).strict()

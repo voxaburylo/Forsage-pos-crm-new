@@ -9,9 +9,9 @@ router.use(requireAuth)
 router.use(requireRole('owner', 'admin'))
 
 const createRuleSchema = z.object({
-  user_id: z.string().uuid().nullable().optional(),
-  brand_id: z.string().uuid().nullable().optional(),
-  category_id: z.string().uuid().nullable().optional(),
+  user_id: z.string().guid().nullable().optional(),
+  brand_id: z.string().guid().nullable().optional(),
+  category_id: z.string().guid().nullable().optional(),
   pct_from_revenue: z.number().min(0).max(100).default(0),
   pct_from_profit: z.number().min(0).max(100).default(0),
   rule_type: z.string().max(50).default('personal_sales'),
@@ -50,7 +50,7 @@ router.put('/rules/employee/:id', async (req, res, next) => {
       pct_from_profit: z.number().min(0).max(100),
     })).max(3) })
     const input = schema.safeParse(req.body)
-    const id = z.string().uuid().safeParse(req.params.id)
+    const id = z.string().guid().safeParse(req.params.id)
     if (!input.success || !id.success) throw new AppError('VALIDATION_ERROR', 'Некоректні дані правил працівника', 422)
     res.json({ data: await commissionService.replaceEmployeeRules(id.data, input.data.rules, req.user!.tenant_id) })
   } catch (err) { next(err) }

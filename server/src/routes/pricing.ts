@@ -90,8 +90,8 @@ router.post('/calculate', async (req, res, next) => {
     const schema = z.object({
       purchase_price: z.number().int().min(0),
       retail_price:   z.number().int().min(0),
-      category_id:    z.string().uuid().optional(),
-      customer_id:    z.string().uuid().optional(),
+      category_id:    z.string().guid().optional(),
+      customer_id:    z.string().guid().optional(),
       quantity:       z.number().positive().optional(),
     })
     const parsed = schema.safeParse(req.body)

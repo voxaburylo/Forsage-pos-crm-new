@@ -11,10 +11,10 @@ router.use(requireAuth)
 router.use(requireRole('owner', 'admin', 'manager', 'storekeeper'))
 
 const createManualReserveSchema = z.object({
-  product_id: z.string().uuid(),
+  product_id: z.string().guid(),
   qty: z.number().positive(),
-  order_id: z.string().uuid().optional().nullable(),
-  customer_id: z.string().uuid().optional().nullable(),
+  order_id: z.string().guid().optional().nullable(),
+  customer_id: z.string().guid().optional().nullable(),
   expires_at: z.string().datetime(),
 })
 

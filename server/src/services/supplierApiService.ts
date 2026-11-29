@@ -204,7 +204,7 @@ export const connectionSchema = z.union([
     name: z.string().trim().min(1).max(80).default('Омега'),
     api_key: z.string().trim().min(8).max(200).regex(/^[A-Za-z0-9_-]+$/).optional(),
     enabled: z.boolean().default(true),
-    supplier_id: z.string().uuid().nullable().optional(),
+    supplier_id: z.string().guid().nullable().optional(),
   }).strict(),
   // 25.11.2026: GPL входить логіном і паролем; зберігаються лише на сервері, назад не віддаються.
   z.object({
@@ -213,7 +213,7 @@ export const connectionSchema = z.union([
     login: z.string().trim().min(2).max(120).optional(),
     password: z.string().min(4).max(200).optional(),
     enabled: z.boolean().default(true),
-    supplier_id: z.string().uuid().nullable().optional(),
+    supplier_id: z.string().guid().nullable().optional(),
   }).strict(),
 ])
 

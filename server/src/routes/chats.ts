@@ -67,7 +67,7 @@ router.get('/:id/messages', requireRole('owner', 'admin', 'manager'), async (req
 router.patch('/:id/link-customer', requireRole('owner', 'admin', 'manager'), async (req, res, next) => {
   try {
     const chatId = String(req.params.id)
-    const schema = z.object({ customer_id: z.string().uuid() })
+    const schema = z.object({ customer_id: z.string().guid() })
     const parsed = schema.safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Невірний customer_id', 422)
 

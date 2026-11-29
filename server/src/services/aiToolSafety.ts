@@ -6,7 +6,7 @@ const schemas: Record<string, z.ZodTypeAny> = {
   // 21.11.2026: пакетна робота («усі масляні фільтри в наявності») — до 30 товарів і лише наявні.
   search_products: z.object({ query, limit: integer(30, 8), in_stock_only: z.boolean().optional() }).strict(),
   search_customers: z.object({ query, limit: integer(20, 10) }).strict(),
-  get_product: z.object({ product_id: z.string().uuid() }).strict(),
+  get_product: z.object({ product_id: z.string().guid() }).strict(),
   list_categories: z.object({}).strict(),
   list_brands: z.object({}).strict(),
   list_products_page: z.object({
@@ -20,7 +20,7 @@ export function parseAiReadArguments(name: string, args: unknown): Record<string
   if (!Object.hasOwn(schemas, name)) throw new Error('Невідомий інструмент читання.')
   const result = schemas[name].safeParse(args ?? {})
   if (!result.success) throw new Error('Некоректні параметри пошуку. Перевірте запит, цілий номер сторінки та допустимий ліміт.')
-  return result.data
+  return result.data as Record<string, any>
 }
 
 // Per user request, not global: a new request gets a fresh budget.

@@ -2086,7 +2086,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             </div>
 
             {/* Документи й збереження — OrderFormActions.tsx (рахунок-фактура й видаткова накладна на виду). */}
-            <OrderFormActions hasValidItems={hasValidItems} saving={saving} isDesktop={isDesktop}
+            <OrderFormActions hasValidItems={hasValidItems} saving={saving} isDesktop={isDesktop} totalKop={totalKop} lineCount={items.filter(item => item.name.trim()).length}
               editing={Boolean(id)} draft={!id || ['lead', 'quoted'].includes(loadedStatus)}
               onPrint={printDoc} onCopyForClient={() => { void copyMessengerText() }} onDetails={() => setStep(3)} onSave={action => { void handleSave(action) }} />
 

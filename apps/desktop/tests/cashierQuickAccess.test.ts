@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -59,6 +59,18 @@ describe('cashier login, quick goods and bulk price guard (16.11.2026)', () => {
     for (let i = 0; i < 9; i++) expect(() => staff.loginWithPasswordOnly('wrong-' + i)).toThrow('Невірний пароль')
     expect(() => staff.loginWithPasswordOnly('wrong-last')).toThrow('Забагато спроб')
     expect(() => staff.loginWithPasswordOnly('anna-2026')).toThrow('Забагато спроб')
+  })
+
+  // 29.11.2026 (аудит п. 7): 10 помилок із телефона чи ПК менеджера по Wi-Fi не блокують вхід на екрані каси.
+  it('wrong passwords from the network do not lock the till screen, and each source counts its own', () => {
+    user('cashier-a', '+380671110001', 'cashier', 'anna-2026')
+    for (let i = 0; i < 10; i++) expect(() => staff.loginWithPasswordOnly('wrong-' + i, undefined, 'phone')).toThrow()
+    expect(() => staff.loginWithPasswordOnly('anna-2026', undefined, 'phone')).toThrow('Забагато спроб')
+    expect(staff.loginWithPasswordOnly('anna-2026', undefined, 'screen').id).toBe('cashier-a')
+    expect(staff.loginWithPasswordOnly('anna-2026', undefined, 'lan').id).toBe('cashier-a')
+    const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
+    expect(main).toContain("lanAuthenticate(phone, password, 'phone')")
+    expect(main).toContain("loginWithPasswordOnly(password, undefined, 'screen')")
   })
 
   it('the password-only channel is reachable before login like the phone login', () => {

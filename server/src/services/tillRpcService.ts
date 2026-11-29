@@ -111,7 +111,7 @@ export async function callTill(tenantId: string, userId: string, input: z.infer<
  * `pending` — каса ще виконує; `expired` — каса його так і не забрала (нічого не виконано).
  */
 export async function readRpc(tenantId: string, userId: string, id: string) {
-  if (!z.string().uuid().safeParse(id).success) throw new AppError('VALIDATION_ERROR', 'Некоректний номер запиту', 422)
+  if (!z.string().guid().safeParse(id).success) throw new AppError('VALIDATION_ERROR', 'Некоректний номер запиту', 422)
   const { rows } = await pool.query('SELECT status, result, error FROM till_rpc WHERE tenant_id = $1 AND user_id = $2 AND id = $3', [tenantId, userId, id])
   const row = rows[0]
   if (!row) throw new AppError('NOT_FOUND', 'Запит не знайдено', 404)
@@ -122,7 +122,7 @@ export async function readRpc(tenantId: string, userId: string, id: string) {
 
 /** Каса: забрати свіжі запити вебу (атомарно, кожен лише раз). */
 export async function claimRpc(tenantId: string, deviceId: string) {
-  if (!z.string().uuid().safeParse(deviceId).success) throw new AppError('VALIDATION_ERROR', 'Некоректний ідентифікатор каси', 422)
+  if (!z.string().guid().safeParse(deviceId).success) throw new AppError('VALIDATION_ERROR', 'Некоректний ідентифікатор каси', 422)
   await pool.query(
     `INSERT INTO till_presence (tenant_id, device_id, seen_at) VALUES ($1, $2, now())
      ON CONFLICT (tenant_id) DO UPDATE SET device_id = EXCLUDED.device_id, seen_at = now()`,
@@ -142,7 +142,7 @@ export async function claimRpc(tenantId: string, deviceId: string) {
 }
 
 export async function finishRpc(tenantId: string, deviceId: string, id: string, input: z.infer<typeof rpcResultSchema>) {
-  if (![deviceId, id].every(value => z.string().uuid().safeParse(value).success)) throw new AppError('VALIDATION_ERROR', 'Некоректна відповідь каси', 422)
+  if (![deviceId, id].every(value => z.string().guid().safeParse(value).success)) throw new AppError('VALIDATION_ERROR', 'Некоректна відповідь каси', 422)
   const result = input.status === 'done' ? JSON.stringify(input.result ?? null) : null
   if (result && result.length > MAX_RPC_BYTES) {
     input = { status: 'failed', error: 'Відповідь каси завелика для вебу. Звузьте пошук або період.' }

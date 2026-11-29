@@ -8,7 +8,7 @@ import { logger } from '../lib/logger.js'
  * Таблиці ще немає (міграцію не застосовано) — пошук працює як раніше, а зберегти рішення не вдається з поясненням.
  */
 export const duplicateDecisionsSchema = z.object({
-  pairs: z.array(z.object({ a: z.string().uuid(), b: z.string().uuid() }).refine(pair => pair.a !== pair.b)).min(1).max(500),
+  pairs: z.array(z.object({ a: z.string().guid(), b: z.string().guid() }).refine(pair => pair.a !== pair.b)).min(1).max(500),
 })
 
 export const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`)

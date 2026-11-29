@@ -102,11 +102,11 @@ router.post('/quick-item', async (req, res, next) => {
 // POST /api/v1/sales/suspend — відкласти чек (без списання залишків і RPC)
 const suspendSaleSchema = z.object({
   confirmed_by_cashier: z.literal(true),
-  shift_id:       z.string().uuid(),
-  customer_id:    z.string().uuid().optional().nullable(),
-  manager_id:     z.string().uuid().optional().nullable(),
+  shift_id:       z.string().guid(),
+  customer_id:    z.string().guid().optional().nullable(),
+  manager_id:     z.string().guid().optional().nullable(),
   items:          z.array(z.object({
-    product_id: z.string().uuid(),
+    product_id: z.string().guid(),
     qty:        z.number().positive(),
     unit_price: z.number().int().positive(),
     discount:   z.number().int().min(0).default(0),

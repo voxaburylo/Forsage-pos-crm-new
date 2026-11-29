@@ -1,17 +1,17 @@
 import { z } from 'zod'
 
 export const saleItemSchema = z.object({
-  product_id: z.string().uuid(),
+  product_id: z.string().guid(),
   qty:        z.number().positive(),
   unit_price: z.number().int().positive(),   // копейки — береться з товару
   discount:   z.number().int().min(0).default(0),  // копейки
 })
 
 export const createSaleSchema = z.object({
-  shift_id:            z.string().uuid(),
-  customer_id:         z.string().uuid().optional().nullable(),
-  customer_order_id:   z.string().uuid().optional().nullable(),
-  manager_id:          z.string().uuid().optional().nullable(),
+  shift_id:            z.string().guid(),
+  customer_id:         z.string().guid().optional().nullable(),
+  customer_order_id:   z.string().guid().optional().nullable(),
+  manager_id:          z.string().guid().optional().nullable(),
   items:          z.array(saleItemSchema).min(1, 'Чек не може бути порожнім'),
   payment_method: z.enum(['cash', 'card', 'debt', 'mixed', 'transfer']),
   is_fiscal:      z.boolean().default(false),
@@ -40,21 +40,21 @@ export const createSaleSchema = z.object({
 
 export const calculatePriceSchema = z.object({
   items: z.array(z.object({
-    product_id: z.string().uuid(),
+    product_id: z.string().guid(),
     qty:        z.number().positive(),
   })).min(1),
 })
 
 export const saleListSchema = z.object({
-  shift_id:    z.string().uuid().optional(),
-  customer_id: z.string().uuid().optional(),
+  shift_id:    z.string().guid().optional(),
+  customer_id: z.string().guid().optional(),
   sale_number: z.string().optional(),
   search:      z.string().optional(),
   status:      z.string().optional(),
   product_barcode: z.string().optional(),
   product_search: z.string().max(200).optional(),
-  product_id: z.string().uuid().optional(),
-  seller_id: z.union([z.string().uuid(), z.literal('__unknown__')]).optional(),
+  product_id: z.string().guid().optional(),
+  seller_id: z.union([z.string().guid(), z.literal('__unknown__')]).optional(),
   unit_price: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
   include_returns: z.literal('1').optional(),
   history_filter_version: z.literal('1').optional(),
