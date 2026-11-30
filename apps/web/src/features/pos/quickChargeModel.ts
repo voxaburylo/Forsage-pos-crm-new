@@ -27,6 +27,16 @@ export function freeSaleLineName(baseName: string, description: string): string 
   return text ? `${baseName}: ${text}`.slice(0, 120) : baseName
 }
 
+/**
+ * 30.11.2026, власник: «у касі немає знижки на вільну суму». Рядок «Вільний продаж» додавався з явними 0 % — знижка
+ * клієнта (особиста, цінової групи, працівника) на нього не діяла, хоч на товари з каталогу діяла. Тепер вільна сума
+ * бере ту саму знижку клієнта, що й товари (undefined = «як у чеку»). Шиномонтаж — як було, без знижки: з цієї суми
+ * рахується робота майстра. Закупки у вільної суми немає, тож 100 % «за закупкою» на неї не діє (posLineAmounts).
+ */
+export function quickChargeDiscountPct(kind: 'tire_service' | 'free_sale'): number | undefined {
+  return kind === 'tire_service' ? 0 : undefined
+}
+
 export const TIRE_SERVICE_SKU = 'POS-TIRE-SERVICE'
 export type TireChargeMode = 'add' | 'replace'
 

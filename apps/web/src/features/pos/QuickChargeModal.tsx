@@ -8,7 +8,8 @@ import { useAuthStore } from '@/stores/authStore'
 import { requestDesktopSync } from '@/features/products/productApi'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { moneyOnlyAtTill } from '@/lib/moneyOnlyAtTill'
-import { freeSaleLineName, freeSaleName, freeSaleSku, nextFreeSaleIndex, TIRE_SERVICE_SKU, tireChargeTotal, type TireChargeMode } from './quickChargeModel'
+import { freeSaleLineName, freeSaleName, freeSaleSku, nextFreeSaleIndex, quickChargeDiscountPct, TIRE_SERVICE_SKU, tireChargeTotal, type TireChargeMode } from './quickChargeModel'
+import { posLineAmounts } from './posMoney'
 import { formatMoney } from '@/lib/utils'
 
 type Kind = 'tire_service' | 'free_sale'
@@ -38,6 +39,9 @@ export function QuickChargeModal({
   const existingTire = isTire ? store.items.find((item) => item.sku === TIRE_SERVICE_SKU) ?? null : null
   const enteredKop = Math.round(Number(amount.trim().replace(',', '.')) * 100)
   const enteredValid = Number.isSafeInteger(enteredKop) && enteredKop > 0
+  // Знижка клієнта, що ляже на вільну суму (видно ще до «Додати в чек»).
+  const customerPct = isTire ? 0 : store.automaticDiscountPct
+  const afterDiscount = customerPct > 0 && enteredValid ? posLineAmounts({ unitPrice: enteredKop, qty: 1, discount: 0, discountPct: customerPct }).total : null
 
   useEffect(() => {
     if (!open) return
@@ -113,7 +117,8 @@ export function QuickChargeModal({
         qty: 1,
         unitPrice: finalPrice,
         discount: 0,
-        discountPct: 0, // The cashier entered the final amount for this charge.
+        // 30.11.2026: вільна сума — зі знижкою клієнта, як товари; шиномонтаж — без знижки (сума майстра).
+        discountPct: quickChargeDiscountPct(kind),
         qtyOnHand: 999999,
         requiresCoreReturn: false,
         coreDepositAmount: 0,
@@ -127,7 +132,7 @@ export function QuickChargeModal({
       // Сума великими цифрами — щоб касир одразу побачив помилку набору (1920 замість 1900).
       toast.success(isTire
         ? `Шиномонтаж у чеку: ${formatMoney(finalPrice)}${workerName ? ' — ' + workerName : ''}${existingTire ? (tireMode === 'add' ? ' (додано ' + formatMoney(price) + ')' : ' (замінено)') : ''}`
-        : `Додано в чек: ${formatMoney(price)}`)
+        : `Додано в чек: ${formatMoney(afterDiscount ?? price)}${afterDiscount != null ? ` (зі знижкою клієнта ${customerPct}%)` : ''}`)
       onClose()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Не вдалося додати позицію')
@@ -153,11 +158,16 @@ export function QuickChargeModal({
 
         <div className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs text-gray-400">Сума до оплати, ₴</label>
+            <label className="mb-1 block text-xs text-gray-400">{customerPct > 0 ? 'Ціна до знижки, ₴' : 'Сума до оплати, ₴'}</label>
             <input autoFocus type="number" min="0.01" step="0.01" inputMode="decimal"
               value={amount} onChange={(e) => setAmount(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') add() }}
               className="w-full rounded-xl border border-gray-700 bg-[#2C2C2C] px-4 py-3 text-center text-2xl font-bold outline-none focus:border-yellow-400" />
+            {customerPct > 0 && (
+              <p className="mt-2 text-sm text-orange-300" data-free-sale-discount>
+                Знижка клієнта {customerPct}%{afterDiscount != null ? ` — до оплати ${formatMoney(afterDiscount)}` : ''}
+              </p>
+            )}
           </div>
           {isTire && (
             <div>
