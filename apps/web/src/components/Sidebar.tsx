@@ -273,6 +273,9 @@ export function Sidebar({ isOpen = false, onClose = () => {} }: SidebarProps) {
         const local = desktopBridge()?.orders
         // 30.11.2026: число в меню рахується тим самим правилом, що й список «Збірки» (inPickingQueue): раніше меню рахувало
         // за самим статусом і показувало 5, коли в списку було 1 («нові» замовлення без складських товарів збирати нічого).
+        // Каса рахує сама, дешево й тим самим правилом (countOrders з picking: true); стара збірка каси цього не знає і
+        // рахує за статусом, як раніше.
+        if (local?.count) return local.count({ statuses: PICKING_STATUSES, picking: true })
         if (local?.list) {
           // Compatibility with older desktop bridges: filter before loading, and stop on unmount.
           let count = 0

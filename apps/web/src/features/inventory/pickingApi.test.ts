@@ -46,6 +46,8 @@ describe('the picking queue holds only orders with work left', () => {
     const { readFileSync } = await import('node:fs')
     const sidebar = readFileSync(new URL('../../components/Sidebar.tsx', import.meta.url), 'utf8')
     expect(sidebar).toContain('filter((order: any) => inPickingQueue(order)).length')
+    // Число в меню рахує сама каса тим самим правилом (дешевий COUNT), а не читанням усіх замовлень.
+    expect(sidebar).toContain('local.count({ statuses: PICKING_STATUSES, picking: true })')
     expect(sidebar).not.toContain('local.count({ statuses: PICKING_STATUSES })')
   })
 })
