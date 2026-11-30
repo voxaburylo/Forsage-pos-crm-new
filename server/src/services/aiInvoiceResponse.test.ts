@@ -40,7 +40,10 @@ describe('photo invoice integrity', () => {
     expect(String(discounted.purchase_price_note)).toContain('можлива знижка')
     expect(()=>mergeAiInvoicePages([{products:[{...product,barcode:123}]}])).toThrow('текстове поле')
     expect(()=>mergeAiInvoicePages([{products:[product],supplier_name:[]}])).toThrow('реквізити')
-    expect(()=>mergeAiInvoicePages([{products:[product],supplier_name:'Перший'},{products:[product],supplier_name:'Другий'}])).toThrow('різні постачальники')
+    // 30.11.2026: інший постачальник на іншому фото — примітка в чернетку, а не відмова (aiInvoiceIdentity.test.ts).
+    const mixed=mergeAiInvoicePages([{products:[product],supplier_name:'Перший'},{products:[product],supplier_name:'Другий'}])
+    expect(mixed.supplier_name).toBe('Перший')
+    expect(mixed.total_note).toContain('Фото 2: постачальника прочитано як «Другий», а раніше — «Перший»')
   })
   it('caps the whole document at 2000 rows without truncating pages', () => {
     expect(mergeAiInvoicePages([{products:Array.from({length:1000},()=>product)},{products:Array.from({length:1000},()=>product)}]).products).toHaveLength(2000)

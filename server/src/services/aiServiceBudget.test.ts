@@ -188,9 +188,18 @@ describe('actual AI service budget wiring, synthetic Claude SDK and database onl
   mocks.create.mockResolvedValue(json({products:[{name:'Фільтр',qty:2,purchase_price_uah:120},{name:'',qty:5,purchase_price_uah:20}]}))
   await expect(recognizeSupplyInvoicePhoto('shop','user',{images:[photo]})).rejects.toMatchObject({code:'AI_INVALID_RESPONSE'})
  })
- it('does not join photos with different invoice numbers',async()=>{
+ // 30.11.2026 (власник: три фото однієї накладної — відмова «різні постачальники або номери»): інший номер на іншому
+ // фото більше не скасовує розбір — чернетка з першим номером і помітною приміткою; однаковий за змістом — без примітки.
+ it('photos with different invoice numbers give a draft with a note; the same number read differently gives no note',async()=>{
   for(const invoice_number of ['A-1','A-2'])mocks.create.mockResolvedValueOnce(json({invoice_number,products:[{name:'Фільтр',qty:2,purchase_price_uah:120}]}))
-  await expect(recognizeSupplyInvoicePhoto('shop','user',{images:[photo,photo]})).rejects.toMatchObject({code:'AI_INVALID_RESPONSE'})
+  const mixed=await recognizeSupplyInvoicePhoto('shop','user',{images:[photo,photo]})
+  expect(mixed.actions[0].payload.invoice_number).toBe('A-1')
+  expect(mixed.actions[0].payload.products).toHaveLength(2)
+  expect(String(mixed.actions[0].payload.total_note)).toContain('Фото 2: номер накладної прочитано як «A-2», а раніше — «A-1»')
+  for(const invoice_number of ['№ 000457 від 28.11.2026','457'])mocks.create.mockResolvedValueOnce(json({invoice_number,supplier_name:invoice_number==='457'?'Автокомфорт':'ТОВ «Автокомфорт»',products:[{name:'Фільтр',qty:2,purchase_price_uah:120}]}))
+  const same=await recognizeSupplyInvoicePhoto('shop','user',{images:[photo,photo]})
+  expect(same.actions[0].payload.invoice_number).toBe('№ 000457 від 28.11.2026')
+  expect(same.actions[0].payload.total_note).toBeUndefined()
  })
  it('rejects a syntactically complete partial photo response ending at max_tokens',async()=>{
   mocks.create.mockResolvedValue(json({products:[{name:'Фільтр',qty:2,purchase_price_uah:120}]},'max_tokens'))
