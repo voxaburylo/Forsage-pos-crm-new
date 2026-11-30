@@ -67,9 +67,10 @@ export interface ArticleLookupDeps {
  * Збій пошуку (немає зв'язку) не зупиняє решту: така позиція повертається як «не знайдено».
  */
 export async function resolveArticle(query: string, deps: ArticleLookupDeps): Promise<ArticleFill> {
-  // У нашій базі шукаємо сам номер, без слова-виробника («ман W79» → W79; «0 986 452 041» — увесь).
+  // У нашій базі шукаємо сам номер, без слова-виробника («ман W79» → W79); без такого слова — як набрали
+  // (пошук каси сам розуміє пробіли й дефіси: «0 986 452 041», «OC-90»).
   const { needles, brands } = articleQuery(query)
-  const needle = (brands.length ? needles[1] : needles[0]) ?? needles[0] ?? query
+  const needle = brands.length ? (needles[1] ?? needles[0] ?? query) : query.trim()
   const ours = exactOurs(query, await deps.searchOurs(needle).catch(() => []))
   if (ours && availableStock(ours) > 0) return { kind: 'ours', query, product: ours }
   const pick = offerPick(await deps.searchOffers(query).catch(() => []))

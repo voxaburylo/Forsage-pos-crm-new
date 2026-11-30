@@ -29,6 +29,8 @@ export function filledLine<T extends OrderLine>(row: T, pick: SupplierOfferPick,
 
 export function useArticleNames<T extends OrderLine>(input: {
   setItems: Dispatch<SetStateAction<T[]>>
+  /** Рядки бланка на цю мить (не знімок з минулого кадру). */
+  rows: () => T[]
   addProduct: (product: Product) => void
   addOffer: (pick: SupplierOfferPick) => void
   addManual: (name: string) => void
@@ -55,13 +57,10 @@ export function useArticleNames<T extends OrderLine>(input: {
     }
     const pick = fill.pick
     // Поки шукали, рядок могли змінити чи видалити: підставляємо лише в той самий рядок із тим самим текстом.
-    let done = false
-    input.setItems(rows => rows.map(item => {
-      if (lineKey(item) !== key || item.name.trim() !== query || !shouldFillName(item)) return item
-      done = true
-      return filledLine(item, pick)
-    }))
-    if (done) toast.success(`Назву підставлено: ${pick.offer.name}`)
+    const same = (item: T) => lineKey(item) === key && item.name.trim() === query && shouldFillName(item)
+    if (!input.rows().some(same)) return
+    input.setItems(rows => rows.map(item => same(item) ? filledLine(item, pick) : item))
+    toast.success(`Назву підставлено: ${pick.offer.name}`)
   }
 
   /** Вставили список артикулів — кожен стає позицією. */
@@ -74,7 +73,8 @@ export function useArticleNames<T extends OrderLine>(input: {
       for (const fill of fills) {
         if (fill.kind === 'ours') input.addProduct(fill.product)
         else if (fill.kind === 'offer') input.addOffer(fill.pick)
-        else input.addManual(fill.query)
+        // Не знайдений артикул лишається рядком як є; повторно його не шукаємо, коли курсор вийде з назви.
+        else { missed.current.add(fill.query.trim()); input.addManual(fill.query) }
       }
       const summary = articleListSummary(fills)
       if (fills.some(fill => fill.kind === 'none')) toast.warning(summary)

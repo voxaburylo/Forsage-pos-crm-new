@@ -165,6 +165,8 @@ jobs:
       - run: node apps/web/scripts/product-reference-ui-smoke.mjs
       - run: node apps/web/scripts/order-usability-ui-smoke.mjs
       - run: node apps/web/scripts/order-search-table-ui-smoke.mjs
+      # 30.11.2026: збірка замовлення сканером — штрихкод, рахунок штук, фото, кнопки під палець.
+      - run: node apps/web/scripts/picking-scan-ui-smoke.mjs
       - run: node apps/web/scripts/web-order-form-ui-smoke.mjs
       - run: node apps/web/scripts/web-invoice-photo-ui-smoke.mjs
       - run: node apps/web/scripts/responsive-shell-ui-smoke.mjs

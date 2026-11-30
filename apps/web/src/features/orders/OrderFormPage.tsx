@@ -1081,7 +1081,9 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
   // 30.11.2026 (слово власника: «вбиваємо артикул — і з бази підтягується назва… копіювати і вставляти артикули»):
   // артикул у назві рядка й вставлений список артикулів (useArticleNames.ts).
-  const articleNames = useArticleNames<ItemRow>({ setItems, addProduct: addProductAsItem, addOffer: addSupplierOffer, addManual: addManualItemRow })
+  const articleRows = useRef(items)
+  articleRows.current = items
+  const articleNames = useArticleNames<ItemRow>({ setItems, rows: () => articleRows.current, addProduct: addProductAsItem, addOffer: addSupplierOffer, addManual: addManualItemRow })
   const addArticleListRef = useRef(articleNames.addArticleList)
   useEffect(() => { addArticleListRef.current = articleNames.addArticleList })
 

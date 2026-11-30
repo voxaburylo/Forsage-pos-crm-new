@@ -65,7 +65,7 @@ describe('an article typed or pasted into the order form brings its name from th
     // Номер із пробілами шукаємо в нашій базі цілим.
     const spaced = deps([], [])
     await resolveArticle('0 986 452 041', spaced)
-    expect(spaced.searchOurs).toHaveBeenCalledWith('0986452041')
+    expect(spaced.searchOurs).toHaveBeenCalledWith('0 986 452 041')
     // Немає зв'язку — позиція не губиться і не зупиняє решту.
     const offline = { searchOurs: vi.fn(async () => { throw new Error('offline') }), searchOffers: vi.fn(async () => { throw new Error('offline') }) }
     expect((await resolveArticle('W79', offline)).kind).toBe('none')
