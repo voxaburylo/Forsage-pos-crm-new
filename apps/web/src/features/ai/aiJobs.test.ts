@@ -53,6 +53,10 @@ describe('two jobs over the same goods and approving suspicious names', () => {
     expect(panel).toContain('onClick={() => void approveAndApply()}>Погодити й застосувати')
     const service = readFileSync(new URL('../../../../../server/src/services/aiJobService.ts', import.meta.url), 'utf8')
     expect(service).toContain("status IN ('ready', 'running', 'paused', 'review')")
+    // 30.11.2026 (власник: «не виходить зробити опис і характеристики, бо висять фонові задачі»): задача про назви не
+    // блокує задачу про опис (різні поля картки) — блокуються лише задачі того самого роду.
+    expect(service).toContain("AND (task = 'describe') = ($4 = 'describe') LIMIT 1")
+    expect(service).toContain('[tenantId, input.target, input.connection_id ?? null, input.task]')
   })
 })
 

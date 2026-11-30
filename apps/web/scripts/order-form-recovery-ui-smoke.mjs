@@ -257,7 +257,7 @@ try{
   // Артикул зі словом-виробника в назві рядка → назва, виробник, постачальник і ціни з бази постачальників.
   await keys.evaluate(()=>{const w79={supplier:'Омега',supplier_id:null,external_id:'w79',number:'W79',brand:'MANN-FILTER',name:'Фільтр оливний двигуна RENAULT LOGAN',image_url:null,retail_price:31500,purchase_price:22000,total_qty:20,product_id:null,stock:[{warehouse:'Київ 6',city:'Київ',qty:5,days_to_ship:2}]};fixture.offerQueries=[];fixture.offersFor=q=>{fixture.offerQueries.push(q);return /w79/i.test(q)?[w79]:/QQ-404/.test(q)?[]:null}})
   await keys.getByRole('button',{name:'Новий рядок'}).click();await keys.keyboard.type('ман W79');await keys.keyboard.press('Enter')
-  await keys.waitForFunction(()=>[...document.querySelectorAll('input[data-order-line-name]')].some(i=>i.value==='Фільтр оливний двигуна RENAULT LOGAN MANN-FILTER W79 (Омега, Київ 6)'))
+  await keys.waitForFunction(()=>[...document.querySelectorAll('input[data-order-line-name]')].some(i=>i.value==='Фільтр оливний двигуна RENAULT LOGAN MANN-FILTER W79'))
   const named=keys.locator('[data-order-line]').last()
   assert.equal(await named.getByLabel(/^Продаж, грн/).inputValue(),'315.00')
   assert.ok(await keys.evaluate(()=>fixture.messages.some(m=>m.includes('Назву підставлено'))))
@@ -269,7 +269,7 @@ try{
   await keys.waitForFunction(()=>fixture.warnings.some(m=>m.includes('Додано позицій: 3')))
   const lineNames=await keys.locator('input[data-order-line-name]').evaluateAll(nodes=>nodes.map(n=>n.value))
   assert.ok(lineNames.includes('Фільтр оливи KNECHT OC90'),'our own card from the list: '+JSON.stringify(lineNames))
-  assert.equal(lineNames.filter(n=>n==='Фільтр оливний двигуна RENAULT LOGAN MANN-FILTER W79 (Омега, Київ 6)').length,2,'the supplier row from the list: '+JSON.stringify(lineNames))
+  assert.equal(lineNames.filter(n=>n==='Фільтр оливний двигуна RENAULT LOGAN MANN-FILTER W79').length,2,'the supplier row from the list: '+JSON.stringify(lineNames))
   assert.equal(lineNames.filter(n=>n==='QQ-404').length,1,'an unknown article stays as typed: '+JSON.stringify(lineNames))
   assert.ok(await keys.evaluate(()=>fixture.warnings.some(m=>m.includes('з нашого складу — 1')&&m.includes('від постачальників — 1')&&m.includes('не знайдено — 1'))))
   assert.equal(await keys.evaluate(()=>fixture.recognized.length),recognizedBefore,'a list of articles is not sent to the paid recognition')

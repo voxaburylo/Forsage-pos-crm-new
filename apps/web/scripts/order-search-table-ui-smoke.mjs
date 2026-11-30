@@ -49,7 +49,7 @@ import React,{useMemo,useState} from 'react';import{createRoot}from'react-dom/cl
 import{OrderSearchTable}from'/src/features/orders/OrderSearchTable.tsx';
 import{buildOrderSearchRows,searchSupplierColumns}from'/src/features/orders/orderSearchRows.ts';
 import{useSupplierAnswers}from'/src/features/orders/useSupplierAnswers.ts';
-window.reads=[];window.picks=[];window.searches=[];
+window.reads=[];window.picks=[];window.searches=[];window.plains=[];
 const LOCAL=${JSON.stringify(LOCAL)};
 function App(){const[q,setQ]=useState('W712/95');const answers=useSupplierAnswers(q);
   const rows=useMemo(()=>buildOrderSearchRows({query:q,local:q==='W712/95'?LOCAL:[],direct:answers.direct,crosses:answers.crosses}),[q,answers.direct,answers.crosses]);
@@ -59,6 +59,7 @@ function App(){const[q,setQ]=useState('W712/95');const answers=useSupplierAnswer
       onPickOffer={pick=>window.picks.push({kind:'offer',supplier:pick.offer.supplier,warehouse:pick.warehouse?.warehouse})}
       onPickOurs={ours=>window.picks.push({kind:'ours',id:ours.id,local:!!ours.product})}
       onPickProduct={product=>window.picks.push({kind:'analog',id:product.id})}
+      onPickPlain={line=>window.plains.push(line)}
       onSearch={code=>{window.searches.push(code);setQ(code)}}/></div>}
 createRoot(document.getElementById('root')).render(<App/>);
 `
@@ -101,6 +102,35 @@ try {
       await box.waitFor({ timeout: 30000 })
       // Кроси приходять пізніше за прямий пошук — чекаємо, поки зʼявиться аналог.
       await page.waitForFunction(() => document.querySelector('[data-order-search-table]')?.textContent?.includes('WL7168'), null, { timeout: 15000 })
+      if (view.phone) {
+        // 30.11.2026 (власник: «на телефоні внизу купа інформації — склади, фільтри… лише основні крос-номери»):
+        // короткий перелік «назва · виробник і номер», один дотик — позиція; складів і постачальників немає.
+        const compact = page.locator('[data-search-compact]')
+        assert.equal(await compact.isVisible(), true, 'телефон: короткий перелік')
+        assert.equal(await page.locator('[data-search-rows]').isVisible(), false, 'телефон: таблиці зі складами немає')
+        const lines = await compact.locator('li').evaluateAll(nodes => nodes.map(node => (node.textContent ?? '').replace(/\s+/g, ' ').trim()))
+        assert.equal(lines.length, 5, 'телефон: пʼять рядків: ' + JSON.stringify(lines))
+        assert.match(lines[0], /Фільтр масляний MANN W712\/95.*є у нас: 14/, 'телефон: наша картка з позначкою «є у нас»')
+        assert.deepEqual(lines.slice(2).map(text => (text.match(/WL7168|OC 90|H 14 W/) ?? [''])[0]), ['WL7168', 'OC 90', 'H 14 W'], 'телефон: основні кроси')
+        const all = lines.join(' | ')
+        for (const noise of ['Київ 1', 'ПЛТВ', 'Омега', 'GPL', 'дн.', 'Наш склад', 'шукати цей номер', 'Аналоги (']) assert.equal(all.includes(noise), false, 'телефон: без «' + noise + '»: ' + all)
+        assert.equal(await page.locator('[data-order-search-table]').evaluate(node => /Enter —|наш склад, /.test(node.innerText)), false, 'телефон: шапка без підказок про клавіші й переліку постачальників')
+        const sizes = await compact.locator('button[data-compact-pick]').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().height)))
+        assert.ok(Math.min(...sizes) >= 56, 'телефон: рядок під палець: ' + JSON.stringify(sizes))
+        // Дотик до крос-номера → позиція з правильною назвою, без постачальника й складу; до нашого товару → картка каси.
+        await compact.locator('button[data-compact-pick]', { hasText: 'OC 90' }).click()
+        await compact.locator('button[data-compact-pick]').first().click()
+        assert.deepEqual(await page.evaluate(() => window.plains), [{ name: 'Фільтр масляний KNECHT OC 90 для VW, Audi, Skoda, Seat 1.6–2.0', sku: 'OC 90', price: 28500 }])
+        assert.deepEqual(await page.evaluate(() => window.picks), [{ kind: 'ours', id: 'p1', local: true }])
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+        assert.ok(overflow <= 0, 'телефон: сторінка не їде вбік (' + overflow + ')')
+        if (shots) await page.screenshot({ path: path.join(shots, 'order-search-compact-phone.png'), fullPage: true })
+        assert.deepEqual(errors, [], 'телефон: помилки сторінки')
+        assert.deepEqual(blocked, [], 'телефон: жодних зовнішніх запитів')
+        cases.push(view.name)
+        await context.close()
+        continue
+      }
       const layout = view.phone ? '[data-search-cards]' : '[data-search-rows]'
       assert.equal(await page.locator(layout).isVisible(), true, view.name + ': потрібний вигляд')
       assert.equal(await page.locator(view.phone ? '[data-search-rows]' : '[data-search-cards]').isVisible(), false, view.name + ': другий вигляд схований')

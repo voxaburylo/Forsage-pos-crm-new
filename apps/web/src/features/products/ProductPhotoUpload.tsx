@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react'
 import { Upload, X, ImagePlus, Clipboard, Camera } from 'lucide-react'
 import { toast } from '@/components/ui/Toast'
-import { desktopBridge } from '@/lib/desktopBridge'
+import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { useScopedAction } from '@/hooks/useScopedAction'
 
 interface Props {
@@ -116,7 +116,11 @@ export function readClipboardImage(signal?: AbortSignal): Promise<Blob> {
 
 // ─── Завантаження у Supabase Storage ─────────────────────────────────────────
 export async function uploadToStorage(blob: Blob, folder: string): Promise<string> {
-  const localSave = desktopBridge()?.catalog.savePhoto
+  // 30.11.2026 (власник: «у веб-версії не можу завантажити фото ні з файлу, ні з буфера»): у вебі, відкритому через
+  // головний ПК, «місток» теж має savePhoto — фото їхало на диск головного ПК, а назад поверталась адреса file:///C:/…,
+  // якої браузер показати не може. На диск зберігаємо ЛИШЕ в самій програмі на ПК; у вебі й на телефоні — у хмарне
+  // сховище, і в картку йде звичайна https-адреса (її бачать і каса, і веб, і сайт).
+  const localSave = isDesktopRuntime() ? desktopBridge()?.catalog.savePhoto : undefined
   if (localSave) return localSave(folder, await blob.arrayBuffer())
 
   const { supabase } = await import('@/lib/supabase')

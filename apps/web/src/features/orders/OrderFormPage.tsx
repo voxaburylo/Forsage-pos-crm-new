@@ -47,6 +47,7 @@ import { OrderLineRow, shouldAutoPrice, type OrderLine } from './OrderLineRow'
 import { focusLastLineName, pickSearchFallback } from './orderFormKeys'
 import { articleLines, isArticleQuery } from './orderArticleLookup'
 import { useArticleNames } from './useArticleNames'
+import type { PlainLine } from './OrderSearchCompact'
 import { useCustomerSearchKeys } from './useCustomerSearchKeys'
 import { OrderLanNotice } from './OrderLanNotice'
 import { useAuthStore } from '@/stores/authStore'
@@ -1061,6 +1062,13 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     setSearchResults([])
   }
 
+  // 30.11.2026 (власник: «не треба складів… замовляти можемо де завгодно»): позиція лише з назвою, номером і орієнтовною ціною.
+  function addPlainLine(line: PlainLine) {
+    setItems((rows) => [...rows.filter((row) => row.name.trim() || row.sku.trim()), { ...EMPTY_ITEM, local_key: crypto.randomUUID(), source_type: 'supplier',
+      name: line.name, sku: line.sku, sell_price: line.price ? kopecksToHryvnia(line.price) : '0' }])
+    setSearch(''); setSearchResults([]); toast.success('Додано: ' + line.name); searchInputRef.current?.focus()
+  }
+
   // 30.11.2026 («Де є»): наш товар з таблиці — картка з каси (точний залишок); аналог, знайдений лише в хмарній копії,
   // беремо з каси за id; не вдалося — шукаємо його номер, щоб менеджер вибрав зі списку.
   async function addAvailableOurs(ours: AvailabilityOurs) {
@@ -1085,7 +1093,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   // артикул у назві рядка й вставлений список артикулів (useArticleNames.ts).
   const articleRows = useRef(items)
   articleRows.current = items
-  const articleNames = useArticleNames<ItemRow>({ setItems, rows: () => articleRows.current, addProduct: addProductAsItem, addOffer: addSupplierOffer, addManual: addManualItemRow })
+  const articleNames = useArticleNames<ItemRow>({ setItems, rows: () => articleRows.current, addProduct: addProductAsItem, addPlain: addPlainLine, addManual: addManualItemRow })
   const addArticleListRef = useRef(articleNames.addArticleList)
   useEffect(() => { addArticleListRef.current = articleNames.addArticleList })
 
@@ -1723,7 +1731,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
               {!searchLoading && (<>
                 <OrderSearchTable query={search} rows={searchRows} columns={searchColumns} activeIndex={keyboardPick.active} replacing={replaceIndex !== null}
                   showPurchase={canSeeSupplierPurchase} status={{ loading: supplierAnswers.loading, offline: supplierAnswers.offline, pending: supplierAnswers.pending, article: isArticleQuery(search, looksLikeArticle) }}
-                  onPickOurs={ours => { void addAvailableOurs(ours) }} onPickProduct={addProductAsItem} onPickOffer={addSupplierOffer} onSearch={setSearch} />
+                  onPickOurs={ours => { void addAvailableOurs(ours) }} onPickProduct={addProductAsItem} onPickOffer={addSupplierOffer} onPickPlain={addPlainLine} onSearch={setSearch} />
                 {/* 27.11.2026: пошук віддавав рівно 50 товарів і мовчав, що їх більше. */}
                 {searchResults.length >= searchLimit && searchLimit < ORDER_SEARCH_MAX && (
                   <button type="button" data-order-search-more disabled={searchLoading} onClick={() => setSearchLimit(limit => Math.min(limit + ORDER_SEARCH_PAGE, ORDER_SEARCH_MAX))}

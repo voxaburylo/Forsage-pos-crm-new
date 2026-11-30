@@ -4,7 +4,8 @@ import { toast } from '@/components/ui/Toast'
 import { productApi } from '@/features/products/productApi'
 import type { Product } from '@/types/product'
 import { articleListSummary, isBareArticle, offerPick, resolveArticle, safeToReplaceName, shouldFillName, type ArticleFill, type ArticleLookupDeps } from './orderArticleLookup'
-import { supplierOfferFields } from './orderAvailabilityModel'
+import { kopecksToHryvnia } from '@/types/product'
+import { plainLineName, type PlainLine } from './OrderSearchCompact'
 import { availableStock } from './orderUx'
 import type { OrderLine } from './OrderLineRow'
 import type { SupplierOffer, SupplierOfferPick } from './SupplierOfferSuggestions'
@@ -21,10 +22,20 @@ export const articleLookupDeps: ArticleLookupDeps = {
 const lineKey = (row: OrderLine) => row.id ?? row.local_key ?? ''
 const hasPrice = (value: string | undefined) => Number(String(value ?? '').replace(',', '.')) > 0
 
+/**
+ * Позиція з товару постачальника — лише назва, номер і орієнтовна ціна продажу (30.11.2026, слово власника: «не треба
+ * складів… замовляти ми можемо де завгодно»). Постачальника, склад, закупку й дату менеджер ставить сам.
+ */
+export function plainFromOffer(pick: SupplierOfferPick): PlainLine {
+  const offer = pick.offer
+  return { name: plainLineName({ name: offer.name, brand: offer.brand ?? '', code: offer.number }), sku: offer.number, price: offer.retail_price > 0 ? offer.retail_price : null }
+}
+
 /** Поля рядка з товару постачальника; кількість і вже введену ціну продажу не чіпаємо. */
-export function filledLine<T extends OrderLine>(row: T, pick: SupplierOfferPick, now = new Date()): T {
-  const fields = supplierOfferFields(pick, now)
-  return { ...row, ...fields, sell_price: hasPrice(row.sell_price) ? row.sell_price : fields.sell_price, sell_auto: hasPrice(row.sell_price) ? row.sell_auto : false }
+export function filledLine<T extends OrderLine>(row: T, pick: SupplierOfferPick): T {
+  const plain = plainFromOffer(pick)
+  const price = plain.price ? kopecksToHryvnia(plain.price) : row.sell_price
+  return { ...row, name: plain.name, sku: plain.sku, source_type: 'supplier', sell_price: hasPrice(row.sell_price) ? row.sell_price : price, sell_auto: hasPrice(row.sell_price) ? row.sell_auto : false }
 }
 
 export function useArticleNames<T extends OrderLine>(input: {
@@ -32,7 +43,7 @@ export function useArticleNames<T extends OrderLine>(input: {
   /** Рядки бланка на цю мить (не знімок з минулого кадру). */
   rows: () => T[]
   addProduct: (product: Product) => void
-  addOffer: (pick: SupplierOfferPick) => void
+  addPlain: (line: PlainLine) => void
   addManual: (name: string) => void
   deps?: ArticleLookupDeps
 }) {
@@ -80,7 +91,7 @@ export function useArticleNames<T extends OrderLine>(input: {
       for (const line of lines) fills.push(await resolveArticle(line, deps))
       for (const fill of fills) {
         if (fill.kind === 'ours') input.addProduct(fill.product)
-        else if (fill.kind === 'offer') input.addOffer(fill.pick)
+        else if (fill.kind === 'offer') input.addPlain(plainFromOffer(fill.pick))
         // Не знайдений артикул лишається рядком як є; повторно його не шукаємо, коли курсор вийде з назви.
         else { if (!fill.offline) missed.current.add(fill.query.trim()); input.addManual(fill.query) }
       }

@@ -77,10 +77,14 @@ describe('an article typed or pasted into the order form brings its name from th
   it('fills a line from the supplier’s row: name with maker and number, supplier, prices; quantity and a typed price stay', () => {
     const now = new Date(2026, 10, 30)
     const empty = { local_key: 'k', name: 'W79', sku: '', qty: '4', sell_price: '0', supplier_id: '', buy_price: '0', source_type: 'supplier' as const }
-    const filled = filledLine(empty, offerPick([offer()])!, now)
-    expect(filled).toMatchObject({ name: 'Фільтр оливний двигуна RENAULT LOGAN s MANN-FILTER W79 (Омега, Київ 6)', sku: 'W79', supplier_id: 'sup-1',
-      qty: '4', sell_price: '315.00', buy_price: '220.00', expected_date: '2026-12-02', source_type: 'supplier' })
-    expect(filledLine({ ...empty, sell_price: '400' }, offerPick([offer()])!, now).sell_price).toBe('400')
+    void now
+    const filled = filledLine(empty, offerPick([offer()])!)
+    // Власник 30.11: «не треба складів… замовляти можемо де завгодно» — лише назва, номер і орієнтовна ціна продажу;
+    // постачальника, закупку й дату програма не підставляє.
+    expect(filled).toMatchObject({ name: 'Фільтр оливний двигуна RENAULT LOGAN s MANN-FILTER W79', sku: 'W79', supplier_id: '',
+      qty: '4', sell_price: '315.00', buy_price: '0', source_type: 'supplier' })
+    expect(filled).not.toHaveProperty('expected_date')
+    expect(filledLine({ ...empty, sell_price: '400' }, offerPick([offer()])!).sell_price).toBe('400')
     // Після підстановки рядок більше не шукається (є артикул); рядок із карткою чи зі звичайною назвою — не чіпаємо.
     expect(shouldFillName(empty)).toBe(true)
     expect(shouldFillName(filled)).toBe(false)
