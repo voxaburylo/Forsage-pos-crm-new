@@ -1,9 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { createReadStream, existsSync, readFileSync } from 'node:fs'
-import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { MAIN_TILL_FINISH_POWERSHELL } from './mainTillFinishHelper'
+import { plainFs } from './plainFs'
+
+// 30.11.2026: лише файлова система без asar (plainFs.ts) — звичайний fs у Electron не може прочитати файл app.asar,
+// через це перше оновлення при перезапуску не встановилось.
+const { createReadStream, existsSync, readFileSync } = plainFs()
+const { copyFile, mkdir, readdir, rename, rm, stat, writeFile } = plainFs().promises
 
 /**
  * 28.11.2026 (власник: «программа обновляется только при перезапуске и окно загрузки» — відповідь на питання 27.11

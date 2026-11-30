@@ -1,7 +1,10 @@
 import { execFile } from 'node:child_process'
-import { existsSync, readFileSync, statSync } from 'node:fs'
-import { cp, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { plainFs } from './plainFs'
+
+// 30.11.2026: копія теки програми містить resources\app.asar — лише файлова система без asar (plainFs.ts).
+const { existsSync, readFileSync, statSync } = plainFs()
+const { cp, mkdir, readdir, rename, rm, stat, writeFile } = plainFs().promises
 
 /**
  * 28.11.2026 (власник: «на втором ПК холодный пуск секунд 50 … я устал переносить все флешкой»).
