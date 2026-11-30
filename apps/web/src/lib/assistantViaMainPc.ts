@@ -17,11 +17,31 @@ export function isAssistantPath(path: string): boolean {
 
 type Answer = { status: number; content_type: string; text: string }
 
+/**
+ * 30.11.2026: товари постачальників для бланка замовлення. На ПК менеджера ключа зв'язку немає (запит вище повертає
+ * null) — тоді той самий запит-читання передає головний ПК окремою вузькою командою (supplierOffersRelay.ts у касі).
+ */
+export function supplierOffersRequest(method: string, path: string): { kind: 'search' | 'crosses' | 'details'; q: string } | null {
+  if (method !== 'GET') return null
+  const match = /^\/supplier-offers\/(search|crosses|details)\?q=([^&#]{1,400})$/.exec(path)
+  if (!match) return null
+  try {
+    const q = decodeURIComponent(match[2]).trim()
+    return q && q.length <= 80 ? { kind: match[1] as 'search' | 'crosses' | 'details', q } : null
+  } catch { return null }
+}
+
 async function call(input: { method: string; path: string; body?: string }): Promise<Answer | null> {
   if (!isDesktopRuntime()) return null
-  const send = desktopBridge()?.link?.assistant
-  if (!send) return null
-  try { return await send(input) } catch { return null }
+  const bridge = desktopBridge()
+  const send = bridge?.link?.assistant
+  let answer: Answer | null = null
+  if (send) { try { answer = await send(input) } catch { answer = null } }
+  if (answer) return answer
+  const offers = supplierOffersRequest(input.method, input.path)
+  const relay = bridge?.supplierOffers?.get
+  if (!offers || !relay) return null
+  try { return await relay(offers) } catch { return null }
 }
 
 /** Відповідь сервера через головний ПК у звичному вигляді; null — цим шляхом піти не можна (діє звичайний). */

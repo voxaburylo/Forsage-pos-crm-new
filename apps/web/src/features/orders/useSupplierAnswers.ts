@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '@/lib/api'
 import type { SupplierCrossAnswer } from '@/features/products/SupplierCrossAnalogs'
 import { looksLikeArticle, type SupplierOffer } from './SupplierOfferSuggestions'
+import { isArticleQuery } from './orderArticleLookup'
 
 /**
  * Товари постачальників і аналоги за кросами для запиту-артикула (винесено з OrderAvailability.tsx 30.11.2026, пакет Б).
@@ -26,7 +27,7 @@ export function useSupplierAnswers(query: string, enabled = true): SupplierAnswe
   const [state, setState] = useState<{ direct: SupplierAnswerState; crosses: SupplierAnswerState }>({ direct: 'idle', crosses: 'idle' })
   useEffect(() => {
     setDirect([]); setCrosses(null)
-    if (!enabled || !looksLikeArticle(needle)) { setState({ direct: 'idle', crosses: 'idle' }); return }
+    if (!enabled || !isArticleQuery(needle, looksLikeArticle)) { setState({ direct: 'idle', crosses: 'idle' }); return }
     setState({ direct: 'loading', crosses: 'loading' })
     let cancelled = false
     const q = encodeURIComponent(needle)

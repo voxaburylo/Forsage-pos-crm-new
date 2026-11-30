@@ -28,6 +28,8 @@ const WEB_DENIED_PREFIXES = [
   'desktop:backup', 'desktop:problems:', 'desktop:web-rpc:', 'desktop:window:', 'desktop:get-runtime-info',
   'desktop:catalog:cleanup-', 'desktop:orders:offline-status', 'desktop:orders:discard-offline', 'desktop:orders:retry-offline',
   'desktop:diagnostic',
+  // 30.11.2026: товари постачальників через головний ПК — лише для ПК менеджера; у вебі є свій вхід на сервер.
+  'desktop:supplier-offers:',
   // Автор зміни PIN/пароля передається аргументом — з вебу його можна було б підробити; лише команда сервера.
   'desktop:staff:apply-remote-secret',
 ]

@@ -94,6 +94,7 @@ import { assertLanIdentityConnection, canPairEmptyClient, cacheLanIdentity, hasL
 import { createPortableReleaseSource, readPortableUpdateOutcome } from './updates/portableUpdate'
 import { ManagerUpdateClient } from './updates/managerUpdateClient'
 import { applyStagedMainTillAtStartup, startupUpdateInput } from './updates/mainTillStartup'
+import { registerSupplierOffersRelay } from './link/supplierOffersRelay'
 import { finishMainTillUpdate, mainTillFailure } from './updates/mainTillUpdate'
 import { portableNewerThanFolder } from './updates/managerAppFolder'
 import { LanOrderClient } from './lan/orderClient'
@@ -2051,6 +2052,8 @@ app.whenReady().then(async () => {
     return getTillDeviceLink().assistant({ method: String(input?.method ?? 'GET').toUpperCase(), path: String(input?.path ?? ''),
       body: typeof input?.body === 'string' ? input.body : undefined, role: session.role, staffId: session.id })
   })
+  // 30.11.2026: товари постачальників для бланка замовлення — і з ПК менеджера через головний ПК (link/supplierOffersRelay.ts).
+  registerSupplierOffersRelay({ handle: handleDesktopIpc, session: requireDesktopSession, isMainTill, link: getTillDeviceLink })
   // Вікно програми просить передати зміни зараз. null — ключа ПК ще немає: тоді вікно надсилає по-старому, своєю сесією.
   handleDesktopIpc('desktop:link:push-outbox', () => getOutboxPusher().pushNow())
   // Ключ видає сервер власнику чи адміністратору; сюди його приносить вікно програми одразу після видачі.

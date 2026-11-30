@@ -3,6 +3,7 @@ import { pool } from '../db/pg.js'
 import { applyMarkup, roundingFromSettings, type MarkupRule } from '../lib/markup.js'
 import { AppError } from '../middleware/errorHandler.js'
 import { guessCategory, learnCategories } from './supplierCategories.js'
+import { articleQuery, brandMatches } from './supplierArticleQuery.js'
 
 /**
  * Постачальники з API (рішення власника 24.11.2026). Перший — Омега (public.omega.page).
@@ -640,13 +641,27 @@ export async function requestSyncNow(tenantId: string, id: string) {
  * роздрібну ціну; закупку — лише якщо withPurchase.
  */
 export async function searchOffers(tenantId: string, query: string, withPurchase: boolean) {
-  const needle = code(query)
-  if (needle.length < 3) return []
+  // 30.11.2026: «MANN W 79», «фільтр ман W79», «CTR CBKK-10» — номер шукаємо і без слів-виробників (supplierArticleQuery.ts).
+  const { needles, brands } = articleQuery(query)
+  let rows: any[] = []
+  for (const needle of needles) {
+    rows = await offersByNumber(tenantId, needle)
+    if (rows.length) break
+  }
+  if (brands.length) rows = [...rows.filter(row => brandMatches(row.brand, brands)), ...rows.filter(row => !brandMatches(row.brand, brands))]
+  return offersWithWarehouses(tenantId, rows, withPurchase)
+}
+
+async function offersByNumber(tenantId: string, needle: string): Promise<any[]> {
   const { rows } = await pool.query(
     `SELECT o.connection_id, c.name AS supplier, c.supplier_id, o.external_id, o.number, o.brand, COALESCE(o.custom_name, o.name) AS name, o.image_url, o.purchase_price, COALESCE(o.custom_price, o.retail_price) AS retail_price, o.stock, o.total_qty, o.product_id, o.updated_at, o.description, o.category_name
        FROM supplier_offers o JOIN supplier_api_connections c ON c.id = o.connection_id AND c.enabled
       WHERE o.tenant_id = $1 AND NOT o.hidden AND (o.number_code = $2 OR (length($2) >= 5 AND o.number_code LIKE $2 || '%'))
       ORDER BY (o.number_code = $2) DESC, o.total_qty > 0 DESC, o.retail_price LIMIT 30`, [tenantId, needle])
+  return rows
+}
+
+async function offersWithWarehouses(tenantId: string, rows: any[], withPurchase: boolean) {
   if (!rows.length) return []
   const warehouses = (await pool.query('SELECT connection_id, code, name, city, days_to_ship, is_active FROM supplier_warehouses WHERE tenant_id = $1', [tenantId])).rows
   const byKey = new Map(warehouses.map((w: any) => [w.connection_id + '|' + w.code, w]))

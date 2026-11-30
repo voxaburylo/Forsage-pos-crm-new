@@ -1,0 +1,39 @@
+/**
+ * Запит менеджера → можливі номери деталі (30.11.2026, слово власника: «вбиваємо артикул CTR або MANN-фільтр W79 —
+ * і з бази підтягується назва»).
+ *
+ * Номер у базі постачальників зберігається «ключем»: великі літери й цифри без пробілів і знаків (W79, CBKK10,
+ * 0986452041). Менеджер же вставляє як є: «MANN W 79», «фільтр ман W79», «CTR CBKK-10». Якщо зліпити весь запит в один
+ * ключ, вийде MANNW79 — такого номера немає, і програма мовчить. Тому пробуємо по черзі:
+ *  1) увесь запит одним ключем (номери з пробілами: «0 986 452 041»);
+ *  2) лише слова з цифрами, зліплені разом («MANN W 79» → W79; «bosch 0 986 452 041» → 0986452041);
+ *  3) два останні слова разом (літера окремо від цифр: «MANN-FILTER W 79» → W79);
+ *  4) найдовше слово з цифрою («CBKK-10 передній» → CBKK10).
+ * Слова без цифр — підказка про виробника («MANN», «CTR»): збіг виробника піднімає рядок нагору, але не відсіює інші.
+ */
+const key = (value: string) => value.normalize('NFKC').toLocaleUpperCase('uk-UA').replace(/[^A-ZА-ЯІЇЄҐ0-9]/g, '')
+
+export interface ArticleQuery {
+  /** Можливі ключі номера, від найімовірнішого; без повторів; кожен щонайменше 3 знаки. */
+  needles: string[]
+  /** Ключі слів без цифр (щонайменше 2 літери) — імовірний виробник. */
+  brands: string[]
+}
+
+export function articleQuery(query: string): ArticleQuery {
+  const words = String(query ?? '').trim().split(/\s+/).filter(Boolean)
+  const withDigit = words.filter(word => /\d/.test(word)).map(key).filter(Boolean)
+  // Літера окремо від цифр («MANN-FILTER W 79»): два останні слова разом.
+  const lastTwo = words.length > 2 ? key(words.slice(-2).join('')) : ''
+  const candidates = [key(words.join('')), withDigit.join(''), lastTwo, [...withDigit].sort((a, b) => b.length - a.length)[0] ?? '']
+  const needles = [...new Set(candidates.filter(needle => needle.length >= 3 && /\d/.test(needle)))].slice(0, 4)
+  const brands = [...new Set(words.filter(word => !/\d/.test(word)).map(key).filter(word => word.length >= 2))]
+  return { needles, brands }
+}
+
+/** Чи схожий виробник рядка на підказку з запиту: «MAN» ↔ «MANN-FILTER», «CTR» ↔ «CTR». */
+export function brandMatches(brand: string | null | undefined, hints: readonly string[]): boolean {
+  const value = key(String(brand ?? ''))
+  if (!value || !hints.length) return false
+  return hints.some(hint => value.startsWith(hint) || hint.startsWith(value))
+}
