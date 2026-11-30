@@ -54,7 +54,8 @@ export function offerPick(offers: readonly SupplierOffer[]): SupplierOfferPick |
 export type ArticleFill =
   | { kind: 'ours'; query: string; product: Product }
   | { kind: 'offer'; query: string; pick: SupplierOfferPick }
-  | { kind: 'none'; query: string }
+  /** offline — постачальників спитати не вдалося (немає зв'язку): це не «не знайдено». */
+  | { kind: 'none'; query: string; offline?: boolean }
 
 export interface ArticleLookupDeps {
   searchOurs: (query: string) => Promise<Product[]>
@@ -73,22 +74,44 @@ export async function resolveArticle(query: string, deps: ArticleLookupDeps): Pr
   const needle = brands.length ? (needles[1] ?? needles[0] ?? query) : query.trim()
   const ours = exactOurs(query, await deps.searchOurs(needle).catch(() => []))
   if (ours && availableStock(ours) > 0) return { kind: 'ours', query, product: ours }
-  const pick = offerPick(await deps.searchOffers(query).catch(() => []))
+  let offline = false
+  const pick = offerPick(await deps.searchOffers(query).catch(() => { offline = true; return [] }))
   if (pick) return { kind: 'offer', query, pick }
-  return ours ? { kind: 'ours', query, product: ours } : { kind: 'none', query }
+  if (ours) return { kind: 'ours', query, product: ours }
+  return offline ? { kind: 'none', query, offline: true } : { kind: 'none', query }
 }
 
 /** Підсумок для людини після вставки списку. */
 export function articleListSummary(fills: readonly ArticleFill[]): string {
   const count = (kind: ArticleFill['kind']) => fills.filter(fill => fill.kind === kind).length
+  const offline = fills.filter(fill => fill.kind === 'none' && fill.offline).length, missing = count('none') - offline
   const parts = [count('ours') ? `з нашого складу — ${count('ours')}` : '', count('offer') ? `від постачальників — ${count('offer')}` : '',
-    count('none') ? `не знайдено — ${count('none')} (лишились артикулом, допишіть назву)` : ''].filter(Boolean)
+    missing ? `не знайдено — ${missing} (лишились артикулом, допишіть назву)` : '',
+    offline ? `немає зв'язку з базою постачальників — ${offline} (лишились артикулом)` : ''].filter(Boolean)
   return `Додано позицій: ${fills.length}. ${parts.join(', ')}.`
 }
 
 /** Чи варто шукати назву для рядка: рядок «під замовлення» без картки й без артикула, а в назві — номер деталі. */
-export function shouldFillName(row: { name: string; sku: string; product_id?: string | null }): boolean {
-  return !row.product_id && !row.sku.trim() && row.name.trim().length <= 60 && mentionsArticle(row.name)
+export function shouldFillName(row: { id?: string; name: string; sku: string; product_id?: string | null; supplier_id?: string; buy_price?: string }): boolean {
+  // Лише НОВИЙ порожній рядок: збережений рядок, рядок із постачальником чи закупкою людина вже заповнила сама — не чіпаємо.
+  if (row.id || row.product_id || row.sku.trim() || (row.supplier_id ?? '').trim() || Number(String(row.buy_price ?? '0').replace(',', '.')) > 0) return false
+  const name = row.name.trim()
+  return name.length <= 60 && name.split(/\s+/).length <= 3 && mentionsArticle(name)
+}
+
+/**
+ * Чи можна замінити вписане людиною на знайдений товар. Чистий номер («W79») — так. Номер зі словом («ман W79»,
+ * «Лампа H7», «Масло 5W40») — лише коли це слово схоже на виробника знайденого товару: інакше слово було назвою,
+ * а збіг номера випадковий, і заміна зіпсувала б рядок.
+ */
+export function safeToReplaceName(query: string, pick: SupplierOfferPick): boolean {
+  const { brands } = articleQuery(query)
+  return brands.length === 0 || brandMatches(pick.offer.brand, brands)
+}
+
+/** Чи вписано самий номер, без слів: лише тоді «не знайдено» варте повідомлення (для «Лампа H7» мовчимо). */
+export function isBareArticle(query: string): boolean {
+  return articleQuery(query).brands.length === 0 && mentionsArticle(query)
 }
 
 /** Запит, за яким варто питати постачальників: чистий артикул або артикул зі словом-виробником. */

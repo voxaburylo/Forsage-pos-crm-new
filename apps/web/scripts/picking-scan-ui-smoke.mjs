@@ -38,7 +38,7 @@ const modules = {
   '@/features/orders/PickingListPrint': `export const printPickingList=()=>{window.fx.prints.push('list')}`,
   '@/features/labels/LabelDesigner': `export const DEFAULT_BIN_LABEL={};export const loadProductLabelSettings=async()=>({});export const printLabels=async()=>{window.fx.prints.push('label')}`,
   '@/features/products/productApi': `const CARDS=${JSON.stringify(CARDS)};const key=v=>String(v??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-    export const productApi={search:async q=>{window.fx.searches.push(q);return{data:CARDS.filter(c=>[c.sku,c.barcode,...c.additional_barcodes].some(v=>key(v).includes(key(q))))}},
+    export const productApi={search:async q=>{window.fx.searches.push(q);await new Promise(done=>setTimeout(done,150));return{data:CARDS.filter(c=>[c.sku,c.barcode,...c.additional_barcodes].some(v=>key(v).includes(key(q))))}},
       get:async id=>({data:CARDS.find(c=>c.id===id)??null})};export const requestDesktopSync=()=>{}`,
   '@/features/inventory/pickingApi': `export const PICKING_STATUSES=['new'];export const inPickingQueue=()=>true;
     const clone=()=>JSON.parse(JSON.stringify(window.fx.order));
@@ -115,10 +115,9 @@ try {
       assert.equal(await scan.inputValue(), '', view.name + ': поле очищене для наступного скану')
 
       // 3. Три штуки: перший і другий скан лише рахують, третій — «зібрано». Додатковий штрихкод картки теж годиться.
-      await send('0087295122655')
+      // Два коди поспіль, не чекаючи відповіді (пошук картки тут навмисно повільний, 150 мс): жоден не губиться.
+      await send('0087295122655'); await send('2000998780791')
       await line('i2').locator('[data-picking-progress]').waitFor({ timeout: 10000 })
-      assert.equal(await line('i2').locator('[data-picking-progress]').innerText(), 'Відскановано 1 з 3')
-      await send('2000998780791')
       await page.waitForFunction(() => document.querySelector('[data-picking-item="i2"] [data-picking-progress]')?.textContent === 'Відскановано 2 з 3')
       assert.equal((await fx()).picks.length, 1, view.name + ': дві штуки з трьох — позиція ще не зібрана')
       assert.equal(await line('i2').getAttribute('data-picked'), 'no')

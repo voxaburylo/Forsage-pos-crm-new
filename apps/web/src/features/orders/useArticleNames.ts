@@ -3,7 +3,7 @@ import { api } from '@/lib/api'
 import { toast } from '@/components/ui/Toast'
 import { productApi } from '@/features/products/productApi'
 import type { Product } from '@/types/product'
-import { articleListSummary, offerPick, resolveArticle, shouldFillName, type ArticleFill, type ArticleLookupDeps } from './orderArticleLookup'
+import { articleListSummary, isBareArticle, offerPick, resolveArticle, safeToReplaceName, shouldFillName, type ArticleFill, type ArticleLookupDeps } from './orderArticleLookup'
 import { supplierOfferFields } from './orderAvailabilityModel'
 import { availableStock } from './orderUx'
 import type { OrderLine } from './OrderLineRow'
@@ -48,7 +48,13 @@ export function useArticleNames<T extends OrderLine>(input: {
     if (!key || !shouldFillName(row) || missed.current.has(query)) return
     missed.current.add(query)
     const fill = await resolveArticle(query, deps)
-    if (fill.kind === 'none') { toast.warning(`«${query}» не знайдено в базі постачальників — допишіть назву вручну.`); return }
+    // Немає зв'язку — це не «не знайдено»: кажемо як є і дозволяємо спробувати ще раз.
+    if (fill.kind === 'none' && fill.offline) {
+      missed.current.delete(query)
+      if (isBareArticle(query)) toast.warning(`Немає зв'язку з базою постачальників — назву для «${query}» не підставлено. Допишіть вручну або спробуйте пізніше.`)
+      return
+    }
+    if (fill.kind === 'none') { if (isBareArticle(query)) toast.warning(`«${query}» не знайдено в базі постачальників — допишіть назву вручну.`); return }
     if (fill.kind === 'ours') {
       const left = availableStock(fill.product)
       toast.warning(left > 0 ? `«${query}» є на нашому складі (${left} шт): ${fill.product.name}. Додайте його через пошук — тоді товар забронюється.`
@@ -56,6 +62,8 @@ export function useArticleNames<T extends OrderLine>(input: {
       return
     }
     const pick = fill.pick
+    // Слово в назві не схоже на виробника знайденого товару («Лампа H7», «Масло 5W40») — це назва, а не артикул: не чіпаємо.
+    if (!safeToReplaceName(query, pick)) return
     // Поки шукали, рядок могли змінити чи видалити: підставляємо лише в той самий рядок із тим самим текстом.
     const same = (item: T) => lineKey(item) === key && item.name.trim() === query && shouldFillName(item)
     if (!input.rows().some(same)) return
@@ -74,7 +82,7 @@ export function useArticleNames<T extends OrderLine>(input: {
         if (fill.kind === 'ours') input.addProduct(fill.product)
         else if (fill.kind === 'offer') input.addOffer(fill.pick)
         // Не знайдений артикул лишається рядком як є; повторно його не шукаємо, коли курсор вийде з назви.
-        else { missed.current.add(fill.query.trim()); input.addManual(fill.query) }
+        else { if (!fill.offline) missed.current.add(fill.query.trim()); input.addManual(fill.query) }
       }
       const summary = articleListSummary(fills)
       if (fills.some(fill => fill.kind === 'none')) toast.warning(summary)

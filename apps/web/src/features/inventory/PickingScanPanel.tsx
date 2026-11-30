@@ -32,7 +32,7 @@ export function PickingScanPanel({ orders, onChanged }: { orders: EnrichedCustom
         setProblem(`«${scanned}»: такого товару не чекає жодне замовлення. Якщо товар прийшов під замовлення — перевірте артикул у замовленні або відкрийте його зі списку нижче.`)
         return
       }
-      await pickingApi.pickItem(target.item.id, 'arrived')
+      await pickingApi.pickItem(target.item.id, 'arrived', target.order.id)
       const orderCell = String(target.order.pickup_cell ?? '').trim()
       setLast({ target, cell: orderCell }); setCell(orderCell)
       await onChanged()

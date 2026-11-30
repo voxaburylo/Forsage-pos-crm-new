@@ -55,7 +55,10 @@ describe('picking one order with a scanner', () => {
   it('the screen uses it: barcode search, camera icon, photos, a dialog of the program instead of the browser one', () => {
     const read = (name: string) => readFileSync(new URL('./' + name, import.meta.url), 'utf8')
     const page = read('WarehousePicking.tsx')
-    expect(page).toContain('findPickLine(currentOrder.items, scanned, exactScanProducts(scanned, found))')
+    expect(page).toContain('findPickLine(order.items, scanned, exactScanProducts(scanned, found))')
+    // Сканер шле коди один за одним: поле звільняється одразу, коди обробляються чергою.
+    expect(page).toContain('scanQueue.current = scanQueue.current.then(() => processScan(scanned))')
+    expect(page).toContain("pickingApi.pickItem(item.id, newStatus, currentOrder.id)")
     expect(page).toContain('if (progress.complete) await handlePickItem(result.item, true)')
     expect(page).toContain('data-scan-field')
     expect(page).toContain('<LiveCameraButton')

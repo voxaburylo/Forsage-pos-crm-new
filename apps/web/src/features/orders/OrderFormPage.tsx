@@ -781,6 +781,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   // Єдине поле пошуку товару в замовленні: шукаємо ЛИШЕ у власній базі.
   const { search, setSearch, searchResults, setSearchResults, searchLimit, setSearchLimit, searchLoading, searchError, settledQuery } = useOrderProductSearch()
   const [replaceIndex, setReplaceIndex] = useState<number | null>(null)
+  const replacingRef = useRef(false)
+  replacingRef.current = replaceIndex !== null
   const searchInputRef = useRef<HTMLInputElement>(null)
   /** «Раніше замовляли» і «Де є» під пошуком — для Enter / ↓, коли на складі порожньо (orderFormKeys.ts). */
   const searchExtrasRef = useRef<HTMLDivElement>(null)
@@ -1026,7 +1028,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       // 30.11.2026: список артикулів (по одному в рядку) — у поле пошуку або просто у вікно замовлення: кожен стає
       // позицією з назвою з бази, без платного розпізнавання. В інші поля (коментар) текст вставляється як завжди.
       const list = articleLines(text)
-      if (list && (!isEditableTarget(event.target) || event.target === searchInputRef.current)) {
+      if (list && !replacingRef.current && (!isEditableTarget(event.target) || event.target === searchInputRef.current)) {
         event.preventDefault()
         void addArticleListRef.current(list)
         return

@@ -5,8 +5,8 @@ vi.mock('@/lib/api', () => ({ api: { get: vi.fn() } }))
 vi.mock('@/components/ui/Toast', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), warning: vi.fn(), error: vi.fn() }) }))
 vi.mock('@/features/products/productApi', () => ({ productApi: { search: vi.fn() } }))
 import type { Product } from '@/types/product'
-import { articleQuery } from './articleQuery'
-import { articleLines, articleListSummary, exactOurs, isArticleQuery, mentionsArticle, offerPick, resolveArticle, shouldFillName } from './orderArticleLookup'
+import { articleQuery, brandMatches } from './articleQuery'
+import { articleLines, articleListSummary, exactOurs, isArticleQuery, isBareArticle, mentionsArticle, offerPick, resolveArticle, safeToReplaceName, shouldFillName } from './orderArticleLookup'
 import { looksLikeArticle, type SupplierOffer } from './SupplierOfferSuggestions'
 import { filledLine } from './useArticleNames'
 
@@ -68,7 +68,10 @@ describe('an article typed or pasted into the order form brings its name from th
     expect(spaced.searchOurs).toHaveBeenCalledWith('0 986 452 041')
     // Немає зв'язку — позиція не губиться і не зупиняє решту.
     const offline = { searchOurs: vi.fn(async () => { throw new Error('offline') }), searchOffers: vi.fn(async () => { throw new Error('offline') }) }
-    expect((await resolveArticle('W79', offline)).kind).toBe('none')
+    expect(await resolveArticle('W79', offline)).toEqual({ kind: 'none', query: 'W79', offline: true })
+    // …і в підсумку це названо «немає зв'язку», а не «не знайдено».
+    expect(articleListSummary([{ kind: 'none', query: 'W79', offline: true }, { kind: 'none', query: 'QQ-404' }]))
+      .toBe("Додано позицій: 2. не знайдено — 1 (лишились артикулом, допишіть назву), немає зв'язку з базою постачальників — 1 (лишились артикулом).")
   })
 
   it('fills a line from the supplier’s row: name with maker and number, supplier, prices; quantity and a typed price stay', () => {
@@ -83,6 +86,30 @@ describe('an article typed or pasted into the order form brings its name from th
     expect(shouldFillName(filled)).toBe(false)
     expect(shouldFillName({ ...empty, product_id: 'p1' })).toBe(false)
     expect(shouldFillName({ ...empty, name: 'Фільтр масляний' })).toBe(false)
+  })
+
+  // Повторна перевірка 30.11 (власник: «це наша основна програма… якщо десь буде незручно — величезний мінус»):
+  // підстановка не має права зіпсувати рядок, який людина заповнила сама.
+  it('never touches a line a person has filled: saved, with a supplier, with a purchase price, or a long name', () => {
+    const fresh = { local_key: 'k', name: 'W79', sku: '', qty: '1', sell_price: '0', supplier_id: '', buy_price: '0' }
+    expect(shouldFillName(fresh)).toBe(true)
+    expect(shouldFillName({ ...fresh, id: 'saved-row' })).toBe(false)
+    expect(shouldFillName({ ...fresh, supplier_id: 'sup-1' })).toBe(false)
+    expect(shouldFillName({ ...fresh, buy_price: '120,50' })).toBe(false)
+    expect(shouldFillName({ ...fresh, name: 'Колодки гальмівні передні TRW GDB1330' })).toBe(false)
+  })
+
+  it('a word that is not the maker of the found part means the person typed a name, not an article', () => {
+    const pick = offerPick([offer()])!
+    // Чистий номер і номер зі словом-виробником (латиницею чи кирилицею) — замінюємо.
+    for (const text of ['W79', 'man W79', 'ман W79', 'MANN-FILTER W79']) expect(safeToReplaceName(text, pick), text).toBe(true)
+    // «Лампа H7», «Масло 5W40», інший виробник — це назва: не чіпаємо, навіть якщо номер десь збігся.
+    for (const text of ['Лампа W79', 'Масло W79', 'bosch W79']) expect(safeToReplaceName(text, pick), text).toBe(false)
+    // І про «не знайдено» кажемо лише для чистого номера — на «Лампа H7» програма мовчить.
+    expect(isBareArticle('QQ-404')).toBe(true)
+    expect(isBareArticle('Лампа H77')).toBe(false)
+    expect(brandMatches('MANN-FILTER', ['МАН'])).toBe(true)
+    expect(brandMatches('BOSCH', ['МАН'])).toBe(false)
   })
 
   it('tells what was added and what needs a name', () => {
@@ -103,7 +130,7 @@ describe('an article typed or pasted into the order form brings its name from th
     expect(read('OrderLineRow.tsx')).toMatch(/onBlur=\{\(\) => onNameCommitted\?\.\(\)\}/)
     const page = read('OrderFormPage.tsx')
     expect(page).toContain('onNameCommitted={() => { void articleNames.fillLineName(items[idx]) }}')
-    expect(page).toMatch(/const list = articleLines\(text\)\s+if \(list && \(!isEditableTarget\(event\.target\) \|\| event\.target === searchInputRef\.current\)\)/)
+    expect(page).toContain('if (list && !replacingRef.current && (!isEditableTarget(event.target) || event.target === searchInputRef.current)) {')
     // Платного розпізнавання для списку артикулів немає.
     expect(read('useArticleNames.ts')).not.toMatch(/\/ai\//)
   })

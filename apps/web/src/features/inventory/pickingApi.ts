@@ -36,8 +36,12 @@ function enrich(order: any): EnrichedCustomerOrder {
 export const PICKING_STATUSES = ['new', 'ordered', 'in_progress', 'arrived', 'called', 'no_answer', 'ready']
 
 /** «Нове» замовлення потрапляє в чергу, лише коли в ньому є що взяти зі складу (самі деталі під замовлення — нічого збирати). */
-export function inPickingQueue(order: { status: string; items?: Array<{ source_type?: string | null; item_status?: string | null }> }): boolean {
+export function inPickingQueue(order: { status: string; pickup_cell?: string | null; items?: Array<{ source_type?: string | null; item_status?: string | null }> }): boolean {
   if (!PICKING_STATUSES.includes(order.status)) return false
+  // 30.11.2026 (прохід на копії бази): зібране замовлення з коміркою видачі лишалось у черзі з кнопкою «Продовжити збірку» —
+  // черга = лише те, де ще є що робити. Усе зібрано й комірку вказано — далі ним займається видача.
+  const live = (order.items ?? []).filter(item => item.item_status !== 'canceled')
+  if (String(order.pickup_cell ?? '').trim() && live.length > 0 && live.every(item => item.item_status === 'arrived' || item.item_status === 'handed')) return false
   if (order.status !== 'new') return true
   return (order.items ?? []).some(item => item.source_type === 'warehouse' && item.item_status !== 'canceled')
 }
@@ -67,12 +71,14 @@ export const pickingApi = {
     return api.get<{ data: EnrichedCustomerOrder }>(`/api/v1/picking/orders/${id}`)
   },
 
-  pickItem: async (itemId: string, status: 'pending' | 'arrived') => {
+  // 30.11.2026: екран знає, з якого замовлення позиція, — передає його, і каса не перечитує всі замовлення заради одного
+  // рядка (раніше кожне «зібрано» читало до 500 замовлень із позиціями). Без orderId — як було.
+  pickItem: async (itemId: string, status: 'pending' | 'arrived', orderId?: string) => {
     const local = desktopBridge()?.orders
     if (local?.list && local.updateItemStatus) {
-      const order = (await localOrders()).find((row) => row.items.some((item) => item.id === itemId))
-      if (!order) throw new Error('Позицію замовлення не знайдено')
-      await local.updateItemStatus(order.id, itemId, status)
+      const owner = orderId ?? (await localOrders()).find((row) => row.items.some((item) => item.id === itemId))?.id
+      if (!owner) throw new Error('Позицію замовлення не знайдено')
+      await local.updateItemStatus(owner, itemId, status)
       requestDesktopSync()
       return { data: { success: true } }
     }
@@ -84,7 +90,9 @@ export const pickingApi = {
     if (local?.get && local.save && local.updateStatus) {
       const order = await local.get(orderId)
       if (!order) throw new Error('Замовлення не знайдено')
-      await local.save({ ...order, pickup_cell: pickupCell }, orderId)
+      // 30.11.2026 (знайдено проходом на копії бази): каса з 27.09 не приймає правку замовлення без його версії —
+      // комірка видачі зі «Збірки» не зберігалась узагалі («Немає версії замовлення»). Версію беремо з щойно прочитаного.
+      await local.save({ ...order, pickup_cell: pickupCell, expected_updated_at: (order as { updated_at?: string }).updated_at }, orderId)
       await local.updateStatus(orderId, 'ready')
       requestDesktopSync()
       return { data: { success: true } }

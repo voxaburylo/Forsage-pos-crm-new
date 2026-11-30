@@ -44,7 +44,7 @@ describe('scanning arrived goods in order picking', () => {
   it('the scanner is optional: the panel is folded until asked for and lives on the picking list', () => {
     const panel = readFileSync(new URL('./PickingScanPanel.tsx', import.meta.url), 'utf8')
     expect(panel).toContain('const [open, setOpen] = useState(false)')
-    expect(panel).toContain("pickingApi.pickItem(target.item.id, 'arrived')")
+    expect(panel).toContain("pickingApi.pickItem(target.item.id, 'arrived', target.order.id)")
     expect(readFileSync(new URL('./WarehousePicking.tsx', import.meta.url), 'utf8')).toContain('<PickingScanPanel orders={orders} onChanged={loadOrders} />')
   })
 })

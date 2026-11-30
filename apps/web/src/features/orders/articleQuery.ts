@@ -25,9 +25,14 @@ export function articleQuery(query: string): ArticleQuery {
   return { needles, brands }
 }
 
-/** Чи схожий виробник рядка на підказку з запиту: «MAN» ↔ «MANN-FILTER», «CTR» ↔ «CTR». */
+/** Виробника часто пишуть кирилицею («ман», «бош») — для порівняння переводимо в латиницю за звучанням. */
+const LATIN: Record<string, string> = { А: 'A', Б: 'B', В: 'V', Г: 'G', Ґ: 'G', Д: 'D', Е: 'E', Є: 'E', Ж: 'ZH', З: 'Z', И: 'I', І: 'I', Ї: 'I', Й: 'Y', К: 'K', Л: 'L', М: 'M',
+  Н: 'N', О: 'O', П: 'P', Р: 'R', С: 'S', Т: 'T', У: 'U', Ф: 'F', Х: 'H', Ц: 'C', Ч: 'CH', Ш: 'SH', Щ: 'SCH', Ю: 'YU', Я: 'YA' }
+const latin = (value: string) => [...value].map(char => LATIN[char] ?? char).join('')
+
+/** Чи схожий виробник рядка на підказку з запиту: «MAN» і «ман» ↔ «MANN-FILTER», «CTR» ↔ «CTR». */
 export function brandMatches(brand: string | null | undefined, hints: readonly string[]): boolean {
-  const value = key(String(brand ?? ''))
+  const value = latin(key(String(brand ?? '')))
   if (!value || !hints.length) return false
-  return hints.some(hint => value.startsWith(hint) || hint.startsWith(value))
+  return hints.map(latin).some(hint => value.startsWith(hint) || hint.startsWith(value))
 }

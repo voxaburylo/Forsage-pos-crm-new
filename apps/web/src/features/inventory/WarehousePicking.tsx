@@ -58,7 +58,11 @@ export default function WarehousePicking() {
   const [orders, setOrders] = useState<EnrichedCustomerOrder[]>([])
   const [loadingOrders, setLoadingOrders] = useState(false)
 
-  const [currentOrder, setCurrentOrder] = useState<EnrichedCustomerOrder | null>(null)
+  const [currentOrder, setCurrentOrderState] = useState<EnrichedCustomerOrder | null>(null)
+  // 30.11.2026: сканер шле коди швидше, ніж екран перемальовується — обробники читають замовлення й рахунок з «живих» посилань,
+  // а не зі знімка минулого кадру (інакше другий скан затирав би результат першого).
+  const orderRef = useRef<EnrichedCustomerOrder | null>(null)
+  function setCurrentOrder(order: EnrichedCustomerOrder | null) { orderRef.current = order; setCurrentOrderState(order) }
   const [loadingDetail, setLoadingDetail] = useState(false)
 
   // Поля для завершення збірки (введення ячейки)
@@ -72,10 +76,12 @@ export default function WarehousePicking() {
   const [barcodeInput, setBarcodeInput] = useState('')
   // 30.11.2026: скільки штук кожної позиції вже відскановано (лише на цьому екрані; у базу йде «зібрано» цілою позицією),
   // фото карток для рядків і вікно підтвердження «зібрати все».
-  const [counted, setCounted] = useState<Record<string, number>>({})
+  const [counted, setCountedState] = useState<Record<string, number>>({})
+  const countedRef = useRef<Record<string, number>>({})
+  function setCounted(update: (current: Record<string, number>) => Record<string, number>) { countedRef.current = update(countedRef.current); setCountedState(countedRef.current) }
   const [pickAllOpen, setPickAllOpen] = useState(false)
   const photos = usePickingPhotos(currentOrder?.items ?? [])
-  useEffect(() => { setCounted({}) }, [orderId])
+  useEffect(() => { setCounted(() => ({})) }, [orderId])
   // Не рендеримо весь список одразу — лише перші N, решту за «показати всі».
   const [showAllPickOrders, setShowAllPickOrders] = useState(false)
   const PICK_RENDER_CAP = 80
@@ -122,7 +128,7 @@ export default function WarehousePicking() {
     if (!currentOrder) return
     const newStatus: EnrichedOrderItem['item_status'] = isPicked ? 'arrived' : 'pending'
     try {
-      await pickingApi.pickItem(item.id, newStatus)
+      await pickingApi.pickItem(item.id, newStatus, currentOrder.id)
       if (isPicked) {
         playSuccessBeep()
         toast.success('Товар зібрано')
@@ -134,7 +140,7 @@ export default function WarehousePicking() {
       }
       
       // Локально оновлюємо статус, щоб користувач бачив миттєвий результат
-      const updatedItems = currentOrder.items.map(i => 
+      const updatedItems = (orderRef.current ?? currentOrder).items.map(i => 
         i.id === item.id ? { ...i, item_status: newStatus } : i
       )
       
@@ -147,7 +153,7 @@ export default function WarehousePicking() {
         .filter(i => i.source_type === 'supplier')
         .every(i => i.item_status === 'arrived' || i.item_status === 'handed' || i.item_status === 'canceled')
 
-      setCurrentOrder({ ...currentOrder, items: updatedItems })
+      setCurrentOrder({ ...(orderRef.current ?? currentOrder), items: updatedItems })
 
       if (allWarehousePicked && isPicked) {
         if (allSupplierItemsReady) {
@@ -169,12 +175,12 @@ export default function WarehousePicking() {
     if (!currentOrder) return
     const newStatus: EnrichedOrderItem['item_status'] = arrived ? 'arrived' : 'pending'
     try {
-      await pickingApi.pickItem(item.id, newStatus)
+      await pickingApi.pickItem(item.id, newStatus, currentOrder.id)
       if (arrived) { playSuccessBeep(); toast.success('Позицію позначено як «Надійшло»') }
       else { playWarning(); toast.success('Статус позиції скинуто') }
 
-      const updatedItems = currentOrder.items.map((i) => i.id === item.id ? { ...i, item_status: newStatus } : i)
-      setCurrentOrder({ ...currentOrder, items: updatedItems })
+      const updatedItems = (orderRef.current ?? currentOrder).items.map((i) => i.id === item.id ? { ...i, item_status: newStatus } : i)
+      setCurrentOrder({ ...(orderRef.current ?? currentOrder), items: updatedItems })
 
       const allWarehousePicked = updatedItems
         .filter((i) => i.source_type === 'warehouse')
@@ -198,7 +204,7 @@ export default function WarehousePicking() {
     setLoadingDetail(true)
     try {
       for (const item of pendingItems) {
-        await pickingApi.pickItem(item.id, 'arrived')
+        await pickingApi.pickItem(item.id, 'arrived', currentOrder.id)
       }
       playSuccessBeep()
       toast.success('Усі складські позиції позначено як зібрані')
@@ -224,34 +230,38 @@ export default function WarehousePicking() {
 
   // Сканування в збірці (30.11.2026): код звіряється зі штрихкодами картки й з артикулом; кожен скан — одна штука;
   // позиція «зібрана», коли нараховано всю кількість (pickingCount.ts). Раніше — лише артикул і вся позиція за раз.
-  const scanBusy = useRef(false)
-  async function handleBarcodeScan(e: React.KeyboardEvent<HTMLInputElement>) {
+  // Сканер шле коди один за одним, не чекаючи відповіді: поле звільняється одразу, а коди стають у чергу й обробляються
+  // по одному — жоден скан не губиться і не «злипається» з наступним.
+  const scanQueue = useRef<Promise<void>>(Promise.resolve())
+  function handleBarcodeScan(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key !== 'Enter') return
     e.preventDefault()
-    const scanned = barcodeInput.trim()
-    if (!scanned || !currentOrder || scanBusy.current) return
-    scanBusy.current = true
-    try {
-      const found = await productApi.search(scanned, 10).then(answer => answer.data as Array<{ id: string; sku?: string | null; barcode?: string | null; additional_barcodes?: unknown }>, () => [])
-      const result = findPickLine(currentOrder.items, scanned, exactScanProducts(scanned, found))
-      if (result.kind === 'unknown') {
-        playErrorTone()
-        toast.error(`«${scanned}»: такого товару немає серед складських позицій цього замовлення`)
-        return
-      }
-      if (result.kind === 'already') {
-        playWarning()
-        toast.warning(`Уже зібрано: ${result.item.name}`)
-        return
-      }
-      const progress = countAfterScan(result.item, counted)
-      setCounted(current => ({ ...current, [result.item.id]: progress.count }))
-      if (progress.complete) await handlePickItem(result.item, true)
-      else { playSuccessBeep(); toast.success(`${result.item.name}: ${progress.count} з ${progress.need}`) }
-    } finally {
-      scanBusy.current = false
-      setBarcodeInput('')
+    const scanned = e.currentTarget.value.trim()
+    setBarcodeInput('')
+    if (!scanned) return
+    scanQueue.current = scanQueue.current.then(() => processScan(scanned)).catch(() => undefined)
+  }
+  async function processScan(scanned: string) {
+    if (!orderRef.current) return
+    const found = await productApi.search(scanned, 10).then(answer => answer.data as Array<{ id: string; sku?: string | null; barcode?: string | null; additional_barcodes?: unknown }>, () => [])
+    // Замовлення читаємо ПІСЛЯ пошуку: попередній скан із черги міг уже відмітити позицію.
+    const order = orderRef.current
+    if (!order) return
+    const result = findPickLine(order.items, scanned, exactScanProducts(scanned, found))
+    if (result.kind === 'unknown') {
+      playErrorTone()
+      toast.error(`«${scanned}»: такого товару немає серед складських позицій цього замовлення`)
+      return
     }
+    if (result.kind === 'already') {
+      playWarning()
+      toast.warning(`Уже зібрано: ${result.item.name}`)
+      return
+    }
+    const progress = countAfterScan(result.item, countedRef.current)
+    setCounted(current => ({ ...current, [result.item.id]: progress.count }))
+    if (progress.complete) await handlePickItem(result.item, true)
+    else { playSuccessBeep(); toast.success(`${result.item.name}: ${progress.count} з ${progress.need}`) }
   }
 
   // Розрахунок статусу готовності деталей постачальника
