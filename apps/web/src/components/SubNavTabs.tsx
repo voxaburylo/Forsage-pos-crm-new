@@ -42,7 +42,9 @@ export function SubNavTabs({ tabs, currentRole }: SubNavTabsProps) {
   })
 
   return (
-    <div className="flex border-b border-gray-100 mb-4 -mx-4 px-4 -mt-4 md:-mx-6 md:px-6 md:-mt-6 bg-white shrink-0">
+    // max-w-none (29.11.2026): смуга вкладок на всю ширину — загальне правило .app-main > * (max-width: 100%) разом із
+    // від'ємними відступами обрізало її на 48 px до правого краю.
+    <div className="flex border-b border-gray-100 mb-4 -mx-4 px-4 -mt-4 md:-mx-6 md:px-6 md:-mt-6 max-w-none bg-white shrink-0" data-sub-nav-tabs>
       <div className="flex flex-wrap gap-x-5 gap-y-0">
         {visibleTabs.map((tab) => {
           const isActive = (() => {

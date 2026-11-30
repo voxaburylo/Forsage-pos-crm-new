@@ -25,6 +25,15 @@ const SIZES: Record<Size, string> = {
   lg: 'px-6 py-3 text-base rounded-xl min-h-[56px]',
 }
 
+/**
+ * 29.11.2026 (огляд кнопок): жовтий головної кнопки (.bg-accent в index.css) задано поза шарами Tailwind і він перемагав
+ * будь-який колір із className — червоне «Скасувати замовлення» у вікні підтвердження, зелені «Видати клієнту» й
+ * «Оплата / видача в касі» виходили жовтими (білий текст на жовтому). Кнопка зі своїм фоном у className не бере жовтий фон.
+ */
+function primaryClass(className: string): string {
+  return /(^|\s)bg-/.test(className) ? 'font-semibold' : VARIANTS.primary
+}
+
 export function Button({
   variant = 'primary',
   size = 'md',
@@ -35,6 +44,7 @@ export function Button({
   className = '',
   ...props
 }: Props) {
+  const look = variant === 'primary' ? primaryClass(className) : VARIANTS[variant]
   return (
     <button
       {...props}
@@ -42,7 +52,7 @@ export function Button({
       className={`
         inline-flex items-center justify-center gap-2 transition-colors
         disabled:opacity-50 disabled:cursor-not-allowed
-        ${VARIANTS[variant]} ${SIZES[size]} ${className}
+        ${look} ${SIZES[size]} ${className}
       `}
     >
       {loading ? (

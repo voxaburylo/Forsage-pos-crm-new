@@ -26,6 +26,7 @@ import { adminApi } from '@/features/admin/adminApi'
 import type { Product } from '@/types/product'
 import { Layout } from '@/components/Layout'
 import { Button, Input, Card, Modal } from '@/components/ui'
+import { AddLineButton } from '@/components/ui/AddLineButton'
 import { toast } from '@/components/ui/Toast'
 import { shiftApi } from '@/features/pos/shiftApi'
 import { formatMoney } from '@/lib/utils'
@@ -2068,9 +2069,7 @@ export default function InvoiceFormPage() {
 
           {canEditDraft && (
             <div className="p-3 border-t border-gray-100 bg-white">
-              <Button type="button" onClick={() => addDraftItem()} className="w-full min-h-[48px]">
-                + Новий рядок
-              </Button>
+              <AddLineButton onClick={() => addDraftItem()}>+ Новий рядок</AddLineButton>
             </div>
           )}
         </Card>

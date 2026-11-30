@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronDown, Pause, Play, Search, X } from 'lucide-react'
+import { chipClass } from '@/components/ui/tabStyles'
 import { Button, Modal } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { api } from '@/lib/api'
@@ -232,7 +233,7 @@ function JobReview({ job, onClose }: { job: AiJob; onClose: () => void }) {
         <div className="flex flex-wrap gap-1.5" role="tablist">
           {TABS.map(tab => (
             <button key={tab.state} type="button" role="tab" aria-selected={state === tab.state} onClick={() => { setState(tab.state); setPage(1) }}
-              className={`rounded-lg px-2.5 py-1 text-sm ${state === tab.state ? 'bg-gray-900 text-white' : 'border border-gray-200 bg-white text-gray-700'}`}>
+              className={`rounded-lg px-2.5 py-1 text-sm ${chipClass(state === tab.state)}`}>
               {tab.label} {(counts[tab.state] ?? 0).toLocaleString('uk-UA')}
             </button>
           ))}

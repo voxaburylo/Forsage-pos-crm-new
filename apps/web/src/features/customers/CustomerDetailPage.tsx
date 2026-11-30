@@ -110,7 +110,7 @@ export default function CustomerDetailPage() {
       title={`${customer.full_name ?? customer.phone}${customer.primary_vin ? `  ${customer.primary_vin}` : ''}`}
       actions={
         <div className="flex gap-2">
-          {local && ['owner', 'admin'].includes(role ?? '') && <Button variant="danger" size="sm" disabled={draftState.busy} icon={<Trash2 size={14} />} onClick={() => setDeleteModal(true)}>
+          {local && ['owner', 'admin'].includes(role ?? '') && <Button variant="danger-outline" size="sm" disabled={draftState.busy} icon={<Trash2 size={14} />} onClick={() => setDeleteModal(true)}>
             Видалити
           </Button>}
         </div>

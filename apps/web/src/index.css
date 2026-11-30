@@ -143,6 +143,10 @@ html, body {
  * і поле стислося до нуля — ціну не можна було ввести (фото власника 24.11). У шарі base клас екрана завжди сильніший.
  */
 @layer base {
+  /* 29.11.2026 (огляд кнопок): кнопки шапки на телефоні переносяться рядками, а не їдуть за край; підпис кнопки
+     не ламається на два рядки («Фото / ШІ», «Видати / клієнту»). Екрани часто загортають кнопки у власний div. */
+  :where([data-app-actions]) > :where(div, span) { flex-wrap: wrap; justify-content: flex-end; }
+  :where([data-app-actions]) :where(button, a) { white-space: nowrap; }
   :where(.app-main) > * { min-width: 0; max-width: 100%; }
   /* Широка таблиця прокручується у власній рамці, а не разом зі сторінкою. */
   .app-main :where(div:has(> table)) { max-width: 100%; overflow-x: auto; }

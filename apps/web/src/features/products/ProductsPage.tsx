@@ -28,6 +28,7 @@ import { hryvniaToKopecks, kopecksToHryvnia, stockStatus } from '@/types/product
 import { updateCatalogPages } from './catalogPageUpdate'
 import { Layout } from '@/components/Layout'
 import { Button, Badge, Modal, ConfirmDialog, SplitButton } from '@/components/ui'
+import { MenuButton } from '@/components/ui/MenuButton'
 import { toast } from '@/components/ui/Toast'
 import { useAuthStore } from '@/stores/authStore'
 import { getCachedBrands, getCachedCategories, listProductsOffline } from '@/lib/offlineDB'
@@ -571,10 +572,13 @@ export default function ProductsPage() {
       title={`Товари${total ? ` (${total})` : ''}`}
       actions={
         <div className="flex gap-1.5">
-          <span className="hidden md:flex gap-1.5">
-            <Button variant="secondary" size="sm" icon={<Upload size={13} />} onClick={() => setImportOpen(true)}>Імпорт</Button>
-            <Button variant="secondary" size="sm" icon={<Download size={13} />} onClick={handleExportExcel}>Експорт Excel</Button>
-            <Button variant="secondary" size="sm" icon={<Download size={13} />} onClick={handleExportCsv}>Експорт CSV</Button>
+          {/* 29.11.2026 (огляд кнопок): імпорт і два експорти — рідкі дії, одна кнопка-меню замість трьох у шапці. */}
+          <span className="hidden md:inline-flex">
+            <MenuButton label="Файли" icon={<Upload size={13} />} data-products-files items={[
+              { label: 'Імпорт', icon: <Upload size={14} />, onClick: () => setImportOpen(true) },
+              { label: 'Експорт Excel', icon: <Download size={14} />, onClick: handleExportExcel },
+              { label: 'Експорт CSV', icon: <Download size={14} />, onClick: handleExportCsv },
+            ]} />
           </span>
           {/* 27.11.2026: масовий «Пошук фото з ШІ» для товарів без фото. */}
           {['owner', 'admin'].includes(role) && <PhotoAiBulkButton onChanged={load} />}
@@ -645,8 +649,9 @@ export default function ProductsPage() {
         <div className="flex-1 min-w-0 flex flex-col gap-3">
 
           {/* Панель пошуку */}
-          <div className="flex flex-col md:flex-row gap-2 md:items-center">
-            <div className="relative flex-1 min-w-0">
+          {/* 29.11.2026: на телефоні чотири відбори — два в рядку, а не кожен на всю ширину (займали пів екрана). */}
+          <div className="grid grid-cols-2 gap-2 md:flex md:flex-row md:items-center" data-products-filters>
+            <div className="relative col-span-2 flex-1 min-w-0">
               <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
               <input
                 value={search} onChange={(e) => handleSearchChange(e.target.value)} data-scan-field
@@ -669,7 +674,7 @@ export default function ProductsPage() {
               value={brandFilter}
               onChange={(e) => { setBrandFilter(e.target.value); setPage(1) }}
               aria-label="Фільтр за брендом"
-              className="w-full md:w-auto px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400 text-gray-700 cursor-pointer"
+              className="col-span-2 w-full md:w-auto px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400 text-gray-700 cursor-pointer"
             >
               <option value="">Всі бренди</option>
               {brands.map((b) => (

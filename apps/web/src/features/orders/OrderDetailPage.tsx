@@ -349,7 +349,8 @@ export default function OrderDetailPage() {
           {/* 25.11.2026: видає менеджер (або касир) — неоплачене одразу борг клієнта, гроші приймає каса. */}
           {serverActionsReady && !terminal && <HandOverOrderButton order={order} onDone={() => { void load() }} />}
           {serverActionsReady && hasPendingWarehouseItems && !terminal && (
-            <Button className="bg-yellow-500 hover:bg-yellow-600 text-black font-semibold" onClick={() => navigate(`/inventory/picking?orderId=${id}`)}>
+            // 29.11.2026: одна головна кнопка в шапці — «Видати клієнту» (зелена); «Зібрати» — звичайна, поруч.
+            <Button variant="secondary" onClick={() => navigate(`/inventory/picking?orderId=${id}`)} data-order-pick>
               📦<span className="hidden sm:inline">&nbsp;Зібрати</span>
             </Button>
           )}

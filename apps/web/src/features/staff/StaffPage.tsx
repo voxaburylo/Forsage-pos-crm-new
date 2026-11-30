@@ -219,7 +219,7 @@ export default function StaffPage() {
           <div className="flex items-center gap-4 w-full sm:w-auto justify-between sm:justify-end">
             <p className="text-xs text-gray-500">Всього співробітників: <span className="font-semibold text-gray-900">{payrollUsers.length}</span></p>
             <Button disabled={saving} icon={<Plus size={16}/>} onClick={()=>{if(!action.isBusy())setAddOpen(true)}}>Додати співробітника</Button>
-            <Button disabled={saving} onClick={()=>{if(!action.isBusy())setShowArchived(!showArchived)}}>{showArchived?'До команди':'Архів працівників'}</Button>
+            <Button variant="secondary" disabled={saving} onClick={()=>{if(!action.isBusy())setShowArchived(!showArchived)}}>{showArchived?'До команди':'Архів працівників'}</Button>
           </div>
         </div>
 

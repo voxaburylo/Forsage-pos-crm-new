@@ -31,7 +31,7 @@ export const SITE_SECTIONS: ReadonlyArray<{ id: SectionId; label: string; tabs: 
     { id: 'all', label: 'Каталог' }, { id: 'photos', label: 'Фото' }, { id: 'promos', label: 'Акції' },
   ] },
   { id: 'sales', label: 'Замовлення', tabs: [
-    { id: 'orders', label: 'Замовлення' }, { id: 'customers', label: 'Покупці' }, { id: 'reviews', label: 'Відгуки' },
+    { id: 'orders', label: 'Усі замовлення' }, { id: 'customers', label: 'Покупці' }, { id: 'reviews', label: 'Відгуки' },
   ] },
   { id: 'showcase', label: 'Вітрина', tabs: [
     { id: 'home', label: 'Головна сторінка' }, { id: 'categories', label: 'Меню каталогу' }, { id: 'banners', label: 'Банери' }, { id: 'pages', label: 'Сторінки і статті' },
@@ -39,9 +39,10 @@ export const SITE_SECTIONS: ReadonlyArray<{ id: SectionId; label: string; tabs: 
   // 26.11.2026, слово власника: той самий ШІ-помічник, але тут він відповідає за SEO, описи товарів і форум.
   // 27.11.2026: форум сайту — теми, відповіді від магазину, розділи («Доповнення 5» контракту сайту).
   { id: 'promo', label: 'Просування', tabs: [{ id: 'seo', label: 'Тексти й SEO' }, { id: 'forum', label: 'Форум' }] },
+  // 29.11.2026 (огляд кнопок, план 2.3): «Замовлення → Замовлення» і «Налаштування → Налаштування сайту» звучали двічі.
   { id: 'setup', label: 'Налаштування', tabs: [
     // 27.11.2026, слово власника: усі ключі, які він вставляє сам (постачальники з API, Serper для фото), — тут.
-    { id: 'settings', label: 'Налаштування сайту' }, { id: 'keys', label: 'Ключі API', ownerOnly: true }, { id: 'catalog', label: 'Каталог для сайту', ownerOnly: true }, { id: 'access', label: 'Доступ', ownerOnly: true },
+    { id: 'settings', label: 'Основне' }, { id: 'keys', label: 'Ключі API', ownerOnly: true }, { id: 'catalog', label: 'Каталог для сайту', ownerOnly: true }, { id: 'access', label: 'Доступ', ownerOnly: true },
   ] },
 ]
 export const SITE_TABS: readonly SiteTab[] = SITE_SECTIONS.flatMap(section => section.tabs)

@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import { ChevronDown, Search } from 'lucide-react'
+import { chipClass } from '@/components/ui/tabStyles'
 
 /**
  * 21.11.2026 (план зручності, «Налаштування»): була одна довга сторінка з ~20 блоків уперемішку.
@@ -99,8 +100,7 @@ export function SettingsTabBar() {
         {SETTINGS_TABS.map(tab => (
           <button key={tab.id} type="button" role="tab" aria-selected={!query && active === tab.id}
             onClick={() => setActive(tab.id)}
-            className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${!query && active === tab.id
-              ? 'bg-gray-900 text-white' : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-100'}`}>
+            className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${chipClass(!query && active === tab.id)}`}>
             {tab.label}
           </button>
         ))}
