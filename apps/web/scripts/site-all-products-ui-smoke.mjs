@@ -74,7 +74,10 @@ try {
       assert.equal(await page.locator('[data-catalog-row="supplier"]').count(), 6, label)
       // Один рядок на товар: навіть дуже довга назва обрізається, рядок не росте.
       const heights = await page.locator('[data-catalog-row]').evaluateAll(items => items.map(item => item.getBoundingClientRect().height))
-      assert.ok(Math.max(...heights) <= (size.name === "iphone" ? 72 : 56), `${label}: рядок товару не вміщається в один рядок ${JSON.stringify(heights)}`)
+      // 30.11.2026 (пакет 136): на телефоні під назвою додано рядок «склади й залишки» — рядок товару став вищий (≈84 px),
+      // але, як і раніше, однакової висоти для всіх: довга назва й довгий перелік складів обрізаються, а не переносяться.
+      assert.ok(Math.max(...heights) <= (size.name === "iphone" ? 88 : 56), `${label}: рядок товару не вміщається в один рядок ${JSON.stringify(heights)}`)
+      assert.ok(Math.max(...heights) - Math.min(...heights) <= 2, `${label}: рядки товарів різної висоти ${JSON.stringify(heights)}`)
       const width = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
       assert.ok(width, `${label}: сторінка їде вбік`)
       // Масові дії: наші й постачальників — свої кнопки.

@@ -196,9 +196,10 @@ describe('order hand-over with the unpaid rest on the customer debt', () => {
     expect(partial.data.rest_order_id).toBeTruthy()
     expect(db.prepare('SELECT item_status FROM customer_order_items WHERE id = ?').get(stockItem)).toEqual({ item_status: 'handed' })
     expect(db.prepare('SELECT qty_on_hand FROM products WHERE id = ?').get(stock)).toEqual({ qty_on_hand: 8 })
-    expect(db.prepare('SELECT status FROM customer_orders WHERE id = ?').get(partial.data.rest_order_id)).toEqual({ status: 'ordered' })
-    orders.updateOrderItemStatus(partial.data.rest_order_id!, partItem, 'arrived')
-    expect(db.prepare('SELECT status FROM customer_orders WHERE id = ?').get(partial.data.rest_order_id)).toEqual({ status: 'ready' })
+    const restOrderId = partial.data.rest_order_id!
+    expect(db.prepare('SELECT status FROM customer_orders WHERE id = ?').get(restOrderId)).toEqual({ status: 'ordered' })
+    orders.updateOrderItemStatus(restOrderId, partItem, 'arrived')
+    expect(db.prepare('SELECT status FROM customer_orders WHERE id = ?').get(restOrderId)).toEqual({ status: 'ready' })
 
     // Замовлення з одних складських товарів: одразу «до видачі» й видається цілком.
     const only = orders.saveOrder({ tenant_id: DEFAULT_TENANT_ID, manager_id: managerId, customer_id: customerId, initial_status: 'new',
