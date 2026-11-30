@@ -64,10 +64,32 @@ describe('Complete AI invoice response contract', () => {
     // Примітку сервера про суму переносимо в чернетку.
     expect(collectSupplyResponse([response({tool:'create_products_bulk',payload:{products:[row],total_note:'Підсумок накладної 1,00 грн'}})],1).metadata.total_note).toBe('Підсумок накладної 1,00 грн')
   })
-  it.each(['supplier_name','supplier_id','invoice_number'])('rejects conflicting %s instead of taking the first part', key => {
+  // 30.11.2026 (власник: три фото однієї накладної — відмова «різні постачальники або номери»).
+  it.each(['supplier_name','supplier_id','invoice_number'])('a non-text %s is still refused', key => {
     const item=(value:unknown)=>({tool:'create_products_bulk',payload:{products:[row],[key]:value}})
-    expect(()=>collectSupplyResponse([response(item('A'),item('B'))],1)).toThrow('різні постачальники')
     expect(()=>collectSupplyResponse([response(item(23))],1)).toThrow('реквізити')
+  })
+  it('the same supplier and number read differently in the parts are one invoice, without a note', () => {
+    const part=(supplier_name:string,invoice_number:string)=>response({tool:'create_supply_invoice_bulk',payload:{products:[row],supplier_name,invoice_number}})
+    const result=collectSupplyResponse([part('ТОВ «Автокомфорт»','№ 000123 від 30.11.2026'),part('Автокомфорт','123'),part('АВТОКОМФОРТ ТОВ','РН-123')],3)
+    expect(result.metadata).toEqual({supplier_name:'ТОВ «Автокомфорт»',invoice_number:'№ 000123 від 30.11.2026'})
+    expect(result.products).toHaveLength(3)
+  })
+  it('really different suppliers or numbers are a visible note, not a refusal; the first value is kept', () => {
+    const part=(payload:Record<string,unknown>)=>response({tool:'create_supply_invoice_bulk',payload:{products:[row],...payload}})
+    const result=collectSupplyResponse([part({supplier_name:'Автокомфорт',invoice_number:'123'}),part({supplier_name:'Техніксs',invoice_number:'777'})],2)
+    expect(result.metadata.supplier_name).toBe('Автокомфорт')
+    expect(result.metadata.invoice_number).toBe('123')
+    expect(result.metadata.total_note).toContain('Частина 2: постачальника прочитано як «Техніксs», а раніше — «Автокомфорт»')
+    expect(result.metadata.total_note).toContain('номер накладної прочитано як «777», а раніше — «123»')
+    expect(result.products).toHaveLength(2)
+  })
+  it('different supplier cards are never guessed: the card is left for the person to choose', () => {
+    const part=(supplier_id:string)=>response({tool:'create_supply_invoice_bulk',payload:{products:[row],supplier_id}})
+    const result=collectSupplyResponse([part('card-a'),part('card-b')],2)
+    expect(result.metadata.supplier_id).toBeUndefined()
+    expect(result.metadata.total_note).toContain('різні картки постачальника')
+    expect(collectSupplyResponse([part('card-a'),part('card-a')],2).metadata).toEqual({supplier_id:'card-a'})
   })
   it('enforces the total limit across parts, not just each individual action', () => {
     expect(()=>collectSupplyResponse([response(action(Array(1500).fill(row))),response(action(Array(501).fill(row)))],2)).toThrow('2000')

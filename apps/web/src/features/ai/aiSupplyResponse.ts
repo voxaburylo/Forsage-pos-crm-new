@@ -2,6 +2,7 @@ import type { AiSupplyRow } from './aiSupplyImport'
 import { MAX_SUPPLY_ROWS, normalizeSupplyRows } from './aiSupplyImport'
 import { readSupplyNumber } from './aiSupplyNumber'
 import { assertSupplySourceChecks, type SupplySourceCheck } from './aiSupplySourceChecks'
+import { mergeInvoiceIdentity } from './aiInvoiceIdentity'
 
 type Metadata = { supplier_id?: string; supplier_name?: string; invoice_number?: string; total_note?: string }
 const uah = (kopecks: bigint) => (Number(kopecks) / 100).toLocaleString('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' грн'
@@ -27,6 +28,8 @@ export function collectSupplyResponse(responses: readonly unknown[], expectedPar
     throw new AiSupplyResponseError('Отримано не всі частини накладної. Неповну накладну не створено.', 'invalid-part')
   const products: AiSupplyRow[] = []
   const metadata: Metadata = {}
+  const identityNotes: string[] = []
+  let supplierCardConflict = false
   const invoiceTotals: bigint[] = []
   for (const [partIndex, response] of responses.entries()) {
     const part = 'Частина ' + (partIndex + 1)
@@ -58,12 +61,24 @@ export function collectSupplyResponse(responses: readonly unknown[], expectedPar
           throw new AiSupplyResponseError(part + ': некоректні реквізити накладної. Повторіть розбір.', 'invalid-part')
         const normalized = value.trim()
         if (!normalized) continue
-        if (metadata[key] !== undefined && metadata[key] !== normalized)
-          throw new AiSupplyResponseError('У частинах різні постачальники або номери накладної. Розділіть документи та повторіть розбір.', 'conflict')
-        metadata[key] = normalized
+        // 30.11.2026 (власник: три фото однієї накладної — відмова «різні постачальники або номери»): реквізити
+        // порівнюються за змістом (aiInvoiceIdentity.ts); справжня розбіжність — примітка в чернетку, а не відмова.
+        if (key === 'supplier_id') {
+          if (metadata.supplier_id !== undefined && metadata.supplier_id !== normalized) supplierCardConflict = true
+          else metadata.supplier_id = normalized
+          continue
+        }
+        const conflict = mergeInvoiceIdentity(metadata, key, normalized, part)
+        if (conflict) identityNotes.push(conflict)
       }
     }
   }
+  // Частини вказали різні картки постачальника — картку не вгадуємо: людина вибере її в чернетці.
+  if (supplierCardConflict) {
+    delete metadata.supplier_id
+    identityNotes.push('У частинах вказано різні картки постачальника — виберіть постачальника в накладній вручну.')
+  }
+  if (identityNotes.length) metadata.total_note = [...identityNotes, metadata.total_note].filter(Boolean).join(' ')
   const sum = products.reduce((total, row) => total + (BigInt(Math.round(row.qty * 1000)) * BigInt(Math.round(row.purchase_price_uah * 100)) + 500n) / 1000n, 0n)
   // 27.11.2026 (PDF власника з колонками «грн» і «$»): частини назвали різні підсумки — не відмова. Береться той, що
   // дорівнює сумі рядків; жоден — помітна примітка (як і для знижки), накладну перевіряє людина.

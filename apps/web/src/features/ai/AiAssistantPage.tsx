@@ -613,7 +613,8 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
       }
 
       if ((responses.length === 0 || requestInvoice) && failedAt >= 0) throw Object.assign(
-        new Error(`${failureMessage}. Накладну не створено; вкладення збережено для повторної спроби.`), { cause: failureReason })
+        // 30.11.2026: причина сервера вже закінчується крапкою — виходило «…повторіть розбір.. Накладну не створено».
+        new Error(`${failureMessage.replace(/[.\s]+$/, '')}. Накладну не створено; вкладення збережено для повторної спроби.`), { cause: failureReason })
 
       let actions = requestInvoice ? [] : responses.flatMap((response) => response.actions)
       let totalNote = ''

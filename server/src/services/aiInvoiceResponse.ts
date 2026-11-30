@@ -1,4 +1,5 @@
 import { AppError } from '../middleware/errorHandler.js'
+import { mergeInvoiceIdentity } from './aiInvoiceIdentity.js'
 
 type InvoiceRow = { name: string; qty: number; purchase_price_uah: number; [key: string]: string | number }
 type InvoicePage = { supplier_name?: string; invoice_number?: string; invoice_total?: number; total_note?: string; products: InvoiceRow[] }
@@ -139,6 +140,7 @@ function checkPrintedTotals(controls: PageControl[]): { total?: number; notes: s
 export function mergeAiInvoicePages(pages: readonly unknown[], declaredCurrency?: 'USD' | 'EUR'): InvoicePage {
   const merged: InvoicePage = { products: [] }
   const controls: PageControl[] = []
+  const identityNotes: string[] = []
   for (const [pageIndex, page] of pages.entries()) {
     const location = 'Фото ' + (pageIndex + 1)
     if (!isRecord(page) || !Array.isArray(page.products) || !hasAiInvoicePhotoContent(page)) return invalidInvoice(location + ': відсутня таблиця товарів.')
@@ -155,10 +157,10 @@ export function mergeAiInvoicePages(pages: readonly unknown[], declaredCurrency?
       const value = page[key]
       if (value === undefined || value === null || value === '') continue
       if (typeof value !== 'string') return invalidInvoice(location + ': некоректні реквізити накладної.')
-      const text = value.trim()
-      if (!text) continue
-      if (merged[key] !== undefined && merged[key] !== text) return invalidInvoice('На фото різні постачальники або номери накладної.')
-      merged[key] = text
+      // 30.11.2026 (власник: три фото однієї накладної — відмова «різні постачальники або номери»): реквізити
+      // порівнюються за змістом (aiInvoiceIdentity.ts); справжня розбіжність — примітка в чернетку, а не відмова.
+      const conflict = mergeInvoiceIdentity(merged, key, value, location)
+      if (conflict) identityNotes.push(conflict)
     }
     for (const [index, raw] of page.products.entries()) {
       const rowLocation = location + ', рядок ' + (index + 1)
@@ -191,7 +193,8 @@ export function mergeAiInvoicePages(pages: readonly unknown[], declaredCurrency?
   if (!merged.products.length) return invalidInvoice('Відсутня таблиця товарів.')
   const checked = checkPrintedTotals(controls)
   if (checked.total !== undefined) merged.invoice_total = checked.total
-  if (checked.notes.length) merged.total_note = checked.notes.join(' ')
+  const notes = [...identityNotes, ...checked.notes]
+  if (notes.length) merged.total_note = notes.join(' ')
   return merged
 }
 
