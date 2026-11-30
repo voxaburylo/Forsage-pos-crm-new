@@ -42,7 +42,8 @@ describe('order form header: customer and car in one line', () => {
   })
   it('the form uses the header on a PC instead of two green cards and the «Специфікація» card', () => {
     const form = read('./OrderFormPage.tsx')
-    expect(form).toContain('{isDesktop && step > 1 && (\n          <OrderFormHeader ')
+    // Через \s+: на раннері GitHub файл має інші переведення рядків, ніж локально.
+    expect(form).toMatch(/\{isDesktop && step > 1 && \(\s+<OrderFormHeader /)
     expect(form).not.toContain('Клієнта обрано')
     expect(form).not.toContain('border-green-100 bg-green-50/40')
     // «Специфікація замовлення» лишилась лише на телефоні (крок із кнопкою «назад»).
