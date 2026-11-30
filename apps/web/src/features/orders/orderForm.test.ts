@@ -86,13 +86,13 @@ describe('thumbnails come from the main PC and never hold the print up', () => {
 describe('the form on screen', () => {
   const form = readFileSync(new URL('./OrderFormPage.tsx', import.meta.url), 'utf8')
 
-  it('lines are a table on a wide screen with the same columns as the header; cards on a phone', () => {
-    expect(form).toContain("const ORDER_ITEM_COLUMNS = 'lg:grid-cols-[")
-    expect(form).toContain("'hidden px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-gray-500 lg:grid lg:gap-x-2 ' + ORDER_ITEM_COLUMNS")
-    expect(form).toContain("'px-3 py-3 sm:px-4 lg:grid lg:items-center lg:gap-x-2 lg:gap-y-2 lg:py-2 ' + ORDER_ITEM_COLUMNS")
-    // Підписи полів лишаються для програм читання з екрана і для телефона.
-    expect(form).toContain('<span className="mb-1 block text-xs text-gray-600 lg:sr-only">Кількість</span>')
-    expect(form).toContain('data-order-line-sum')
+  // 30.11.2026 (пакет Б): рядок позиції — окремий компонент; назва на всю ширину, поля під нею (orderFormOneScreen.test.tsx).
+  it('every line is drawn by OrderLineRow; field captions stay for screen readers and the phone', () => {
+    expect(form).toContain('<OrderLineRow key={row.id ?? row.local_key ?? idx} row={row} index={idx}')
+    expect(form).not.toContain('ORDER_ITEM_COLUMNS')
+    const line = read('./OrderLineRow.tsx')
+    expect(line).toContain('<span className={caption}>Кількість</span>')
+    expect(line).toContain('data-order-line-sum')
   })
 
   it('total and paid under the lines; the printed form is in the documents', () => {

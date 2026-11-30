@@ -66,9 +66,9 @@ describe('order form keyboard', () => {
     expect(hook).toContain('if (options.focusWhen) inputRef.current?.focus()')
     expect(form).toContain('pickSearchFallback(e.key, searchExtrasRef.current)')
     expect(form).toContain("focusLastLineName(document.querySelector('[data-order-items-table]'))")
-    expect(form).toContain('<input data-order-line-name value={row.name}')
+    expect(read('./OrderLineRow.tsx')).toContain('<input data-order-line-name value={row.name}')
     expect(read('./OrderPartSuggestions.tsx')).toContain('data-part-suggestion-pick')
-    expect(read('./OrderAvailability.tsx')).toContain('data-avail-pick')
+    expect(read('./OrderSearchTable.tsx')).toContain('data-avail-pick')
   })
 
   it('the bottom bar is the last element of the whole form, so it sticks from the first screen', () => {
