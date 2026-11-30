@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { ExternalLink, PlugZap } from 'lucide-react'
 import { Layout } from '@/components/Layout'
 import { Button } from '@/components/ui'
@@ -14,6 +14,8 @@ import { SiteAccessTab, useSiteSection } from './siteAccess'
 import { SiteSeoAssistantTab } from './SiteSeoAssistantTab'
 import { SiteForumTab } from './SiteForumTab'
 import { SiteKeysTab } from './SiteKeysTab'
+// Вкладка «Фото ШІ» підвантажується лише коли її відкрили (свої залежності: каса, пошук товарів, вікно фото).
+const SitePhotoAiTab = lazy(() => import('./SitePhotoAiTab').then(module => ({ default: module.SitePhotoAiTab })))
 
 /**
  * 26.11.2026, слово власника: «навести порядок у вкладках сайту — там товар, тут товар, там категорія; чітка зрозуміла
@@ -21,14 +23,14 @@ import { SiteKeysTab } from './SiteKeysTab'
  * Чотири розділи; у кожному — свої вкладки. Окремої «Товари на сайті» більше немає: фото й опис нашого товару —
  * у його картці («Товари → Усі товари», натиснути рядок).
  */
-type TabId = 'seo' | 'forum' | 'all' | 'photos' | 'categories' | 'promos' | 'orders' | 'customers' | 'reviews' | 'home' | 'banners' | 'pages' | 'settings' | 'keys' | 'catalog' | 'access'
+type TabId = 'seo' | 'forum' | 'all' | 'photos' | 'photo_ai' | 'categories' | 'promos' | 'orders' | 'customers' | 'reviews' | 'home' | 'banners' | 'pages' | 'settings' | 'keys' | 'catalog' | 'access'
 type SectionId = 'goods' | 'sales' | 'showcase' | 'promo' | 'setup'
 interface SiteTab { id: TabId; label: string; ownerOnly?: boolean }
 export const SITE_SECTIONS: ReadonlyArray<{ id: SectionId; label: string; tabs: readonly SiteTab[] }> = [
   // 26.11.2026, слово власника: «товари → категорії → товари в категорії, як на великих сайтах». Категорії — ліворуч у
   // «Товарах»; окрема вкладка «Категорії сайту» (розділи меню сайту) переїхала у «Вітрину» як «Меню каталогу».
   { id: 'goods', label: 'Товари', tabs: [
-    { id: 'all', label: 'Каталог' }, { id: 'photos', label: 'Фото' }, { id: 'promos', label: 'Акції' },
+    { id: 'all', label: 'Каталог' }, { id: 'photos', label: 'Фото' }, { id: 'photo_ai', label: 'Фото ШІ' }, { id: 'promos', label: 'Акції' },
   ] },
   { id: 'sales', label: 'Замовлення', tabs: [
     { id: 'orders', label: 'Усі замовлення' }, { id: 'customers', label: 'Покупці' }, { id: 'reviews', label: 'Відгуки' },
@@ -50,6 +52,7 @@ const sectionOf = (tab: TabId) => SITE_SECTIONS.find(section => section.tabs.som
 
 /** Для чого кожна вкладка і що на ній робити — одним-двома реченнями (24.11.2026: власник: «не зрозуміло, що для чого»). */
 export const SITE_TAB_INTRO: Record<TabId, string> = {
+  photo_ai: 'Програма сама шукає фото в інтернеті для товарів без фото й перевіряє, що на фото саме цей товар. Вибираєте категорію й кількість, натискаєте «Почати» — фото з’являються галереєю, усі вже відмічені: зніміть галочку з того, що не подобається, і натисніть «Зберегти все». Пошук платний (Serper і помічник ШІ) — перед запуском видно, скільки найбільше буде витрачено.',
   seo: 'Той самий ШІ-помічник, але для сайту: пише заголовки, описи й ключові слова товарів і розділів для Google, статті, теми для форуму, розкладає товари по категоріях, перевіряє сторінки. Великі роботи робить сам після одного вашого «годиться».',
   forum: 'Форум сайту: теми покупців і магазину. Тут відповідаєте від імені магазину, створюєте теми, ховаєте зайве, закріплюєте важливе. Видалене не повернути — якщо є сумнів, краще сховати.',
   all: 'Категорії — ліворуч (на телефоні — кнопка «Категорія»), як на великих сайтах: виберіть категорію — праворуч її товари разом із вкладеними; «Усі товари» — усе підряд. Наші й від постачальників (Омега, GPL) — в одному списку. Натисніть наш товар — відкриється його сторінка для сайту: фото, опис, характеристики, «сховати»; назва, ціна й штрихкод — кнопкою «картка програми». Позначте кілька — масові дії: ціни, штрихкоди, видалення наших; ціна ±% і «прибрати з сайту» для товарів постачальників. Ціна ніколи не нижча за закупку.',
@@ -155,6 +158,7 @@ export default function SitePage() {
         {current === 'forum' && <SiteForumTab />}
         {current === 'all' && <SiteAllProductsTab />}
         {current === 'photos' && <SitePhotosTab />}
+        {current === 'photo_ai' && <Suspense fallback={<p className="text-sm text-gray-500">Завантаження…</p>}><SitePhotoAiTab /></Suspense>}
         {current === 'categories' && <SiteCrudTab config={CATEGORIES} />}
         {current === 'promos' && <SiteCrudTab config={PROMOS} />}
         {current === 'orders' && <SiteOrdersTab />}

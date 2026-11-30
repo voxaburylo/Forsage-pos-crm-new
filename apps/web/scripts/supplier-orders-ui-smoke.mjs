@@ -35,7 +35,7 @@ const modules = {
   '@/features/autoPurchase/purchaseApi': `export const purchaseApi={restockNeeds:async()=>({data:${JSON.stringify(restock)}})};`,
   '@/features/suppliers/supplierApi': `export const supplierApi={list:async()=>({data:[{id:'omega',name:'Омега'},{id:'vitol',name:'Vitol'},{id:'gpl',name:'GPL'}],pagination:{}})};`,
   '@/lib/printService': `export const PrintService={printHtml:html=>{window.fixture.printed=html}};`,
-  '@/features/inventory/pickingApi': `export const PICKING_STATUSES=[];`,
+  '@/features/inventory/pickingApi': `export const PICKING_STATUSES=[];export const inPickingQueue=()=>false;`,
   '@/components/ui/Toast': `export const toast={error:m=>{window.fixture.error=m},success:m=>{window.fixture.success=m},warning(){},info(){}};export function ToastContainer(){return null}`,
   '@/components/DataFreshness': `export function DataFreshness(){return null}`,
   '@/components/BuildBadge': `export function BuildBadge(){return null}`,

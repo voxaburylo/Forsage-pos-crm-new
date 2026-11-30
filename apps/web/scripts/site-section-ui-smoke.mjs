@@ -43,7 +43,7 @@ const modules = {
     export const isWebReadOnlyRequest=()=>false;`,
   '@/lib/apiBaseUrl': `export const API_BASE_URL='https://example.test'`,
   '@/lib/desktopBridge': `export const isDesktopRuntime=()=>false;export const desktopBridge=()=>null;`,
-  '@/features/inventory/pickingApi': `export const PICKING_STATUSES=[];`,
+  '@/features/inventory/pickingApi': `export const PICKING_STATUSES=[];export const inPickingQueue=()=>false;`,
   '@/components/ui/Toast': `export const toast={error(){},success(){},warning(){},info(){}};export function ToastContainer(){return null}`,
   '@/components/DataFreshness': `export function DataFreshness(){return null}`,
   '@/components/BuildBadge': `export function BuildBadge(){return null}`,

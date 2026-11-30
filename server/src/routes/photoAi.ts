@@ -84,7 +84,7 @@ photoAiRouter.post('/eligible', staff, async (req, res, next) => {
 photoAiRouter.post('/jobs', staff, async (req, res, next) => {
   try {
     const parsed = createBatchSchema.safeParse(req.body)
-    if (!parsed.success) throw bad('Партія — від 1 до 50 товарів')
+    if (!parsed.success) throw bad('Партія — від 1 до 1000 товарів')
     res.json({ data: await createBatch(req.user!.tenant_id, req.user!.id, parsed.data) })
   } catch (err) { next(err) }
 })
