@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useState, useMemo, useRef, useId } from 'react'
+import { useEffect, useLayoutEffect, useState, useMemo, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams, useParams } from 'react-router-dom'
 import { customerPhoneFromSearch } from '@/features/customers/customerCreateModel'
 import { readOrderList } from './orderConvenience'
 import { OrderReadError } from './OrderReadError'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
-import { Plus, Trash2, User, Car, Check, ChevronRight, ArrowLeft, Search, ClipboardList, X } from 'lucide-react'
+import { Plus, User, Car, Check, ChevronRight, ArrowLeft, Search, ClipboardList, X } from 'lucide-react'
 import { orderApi, type CreateOrderPayload, type CustomerOrder } from './orderApi'
 import { productApi } from '@/features/products/productApi'
 import { productIdFromParam } from '@/features/products/analogModel'
@@ -23,11 +23,11 @@ import { AddLineButton } from '@/components/ui/AddLineButton'
 import { OrderItemsHeader } from './OrderItemsHeader'
 import { buildMessengerText, printInvoice, printDeliveryNote, loadSellerRequisites, hasSellerRequisites, loadOrderThumbnails, printOrderForm } from './orderDocuments'
 import { toast } from '@/components/ui/Toast'
-import { OrderProductResults } from './OrderProductResults'
-import { OrderLinePriceWarning } from './OrderLinePriceWarning'
 import { OrderPartSuggestions, type OrderPartSuggestion } from './OrderPartSuggestions'
-import type { SupplierOfferPick } from './SupplierOfferSuggestions'
-import { OrderAvailability } from './OrderAvailability'
+import { looksLikeArticle, type SupplierOfferPick } from './SupplierOfferSuggestions'
+import { OrderSearchTable, pickSearchRow } from './OrderSearchTable'
+import { buildOrderSearchRows, lineSku, searchSupplierColumns, type OrderSearchRow } from './orderSearchRows'
+import { useSupplierAnswers } from './useSupplierAnswers'
 import { supplierOfferFields, type AvailabilityOurs } from './orderAvailabilityModel'
 import { useStaffRights } from '@/lib/staffRights'
 import { readOrderItemPhotos } from './orderItemPhotos'
@@ -39,7 +39,11 @@ import { readOrderFormDraft, writeOrderFormDraft, removeOrderFormDraft } from '.
 import { beginOrderSaveAttempt, checkOrderSaveAttempt, clearOrderSaveAttempt, readOrderSaveAttempt } from './orderSaveAttempt'
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { saveOrderForm } from './orderFormSave'
+import { normalizeSupplierName, type Supplier } from './SupplierQuickPicker'
 import { OrderFormActions } from './OrderFormActions'
+import { OrderFormHeader, orderVehicleText } from './OrderFormHeader'
+import { CustomerOpenOrders } from './CustomerOpenOrders'
+import { OrderLineRow, shouldAutoPrice, type OrderLine } from './OrderLineRow'
 import { focusLastLineName, pickSearchFallback } from './orderFormKeys'
 import { useCustomerSearchKeys } from './useCustomerSearchKeys'
 import { OrderLanNotice } from './OrderLanNotice'
@@ -84,12 +88,6 @@ function vinMake(vin: string): string {
   return VIN_WMI[cleanVin.slice(0, 4)] ?? VIN_WMI[cleanVin.slice(0, 3)] ?? 'Авто'
 }
 
-interface Supplier { id: string; name: string }
-
-function normalizeSupplierName(value: string): string {
-  return value.trim().toLocaleLowerCase('uk-UA')
-}
-
 function uniqueSuppliers(list: Supplier[]): Supplier[] {
   const seen = new Set<string>()
   return list.filter((supplier) => {
@@ -100,106 +98,8 @@ function uniqueSuppliers(list: Supplier[]): Supplier[] {
   })
 }
 
-function SupplierQuickPicker({
-  suppliers,
-  value,
-  onChange,
-  onCreate,
-  placeholder = 'Постачальник',
-}: {
-  suppliers: Supplier[]
-  value: string
-  onChange: (supplierId: string) => void
-  onCreate: (name: string) => Promise<Supplier | null>
-  placeholder?: string
-}) {
-  const [text, setText] = useState('')
-  const [creating, setCreating] = useState(false)
-  const reactListId = useId()
-  const listId = `supplier-list-${reactListId.replace(/:/g, '')}`
-
-  useEffect(() => {
-    if (!value) return
-    const selected = suppliers.find((supplier) => supplier.id === value)
-    if (selected) setText(selected.name)
-  }, [value, suppliers])
-
-  function applyText(nextText: string) {
-    setText(nextText)
-    const exact = suppliers.find((supplier) => normalizeSupplierName(supplier.name) === normalizeSupplierName(nextText))
-    onChange(exact?.id ?? '')
-  }
-
-  async function handleCreate() {
-    const name = text.trim()
-    if (!name) {
-      toast.error('Вкажіть назву постачальника')
-      return
-    }
-    const exact = suppliers.find((supplier) => normalizeSupplierName(supplier.name) === normalizeSupplierName(name))
-    if (exact) {
-      onChange(exact.id)
-      setText(exact.name)
-      return
-    }
-    setCreating(true)
-    try {
-      const created = await onCreate(name)
-      if (created) {
-        onChange(created.id)
-        setText(created.name)
-      }
-    } finally {
-      setCreating(false)
-    }
-  }
-
-  return (
-    <div className="flex gap-1.5">
-      <input
-        value={text}
-        list={listId}
-        onChange={(event) => applyText(event.target.value)}
-        placeholder={placeholder}
-        className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300"
-      />
-      <datalist id={listId}>
-        {suppliers.map((supplier) => <option key={supplier.id} value={supplier.name} />)}
-      </datalist>
-      {text.trim() && !suppliers.some((supplier) => normalizeSupplierName(supplier.name) === normalizeSupplierName(text)) && <button
-        type="button"
-        onClick={handleCreate}
-        disabled={creating}
-        title="Додати постачальника"
-        className="shrink-0 rounded-lg border border-gray-200 bg-white px-3 text-sm font-bold text-gray-600 hover:border-yellow-300 hover:bg-yellow-50 hover:text-yellow-700 disabled:opacity-60"
-      >
-        {creating ? '...' : <Plus size={16} />}
-      </button>}
-    </div>
-  )
-}
-
-interface ItemRow {
-  local_key?: string
-  id?:         string
-  name:        string
-  sku:         string
-  qty:         string
-  sell_price:  string
-  supplier_id: string
-  expected_date?: string
-  product_id?: string | null
-  stock?:      number
-  item_type?:  'product' | 'service'
-  item_status?: CustomerOrder['items'][number]['item_status']
-  buy_price?:  string
-  source_type?: 'warehouse' | 'supplier'
-  /** 24.11.2026 (план C2): мініатюра зі скриншота кошика чи з довідника — зберігає головний ПК. '' — прибрати збережену. */
-  photo_data_url?: string
-}
-
-/** Колонки таблиці позицій на широкому екрані: №, назва, артикул, к-сть, закупка+націнка, продаж, сума, джерело, дії. */
-const ORDER_ITEM_COLUMNS = 'lg:grid-cols-[1.75rem_minmax(0,3fr)_minmax(0,1.2fr)_4.5rem_minmax(0,1.8fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)_11rem]'
+/** Рядок позиції бланка — опис у OrderLineRow.tsx. */
+type ItemRow = OrderLine
 
 const EMPTY_ITEM: ItemRow = { name: '', sku: '', qty: '1', sell_price: '0', supplier_id: '', expected_date: '', product_id: null, item_type: 'product', buy_price: '0', source_type: 'supplier' }
 
@@ -915,7 +815,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         ...EMPTY_ITEM,
         local_key: crypto.randomUUID(),
         name: p.name,
-        sku: p.sku ?? '',
+        // 30.11.2026 (пакет Б): службовий код «AUTO-…» у рядок замовлення не кладемо — людині він нічого не каже.
+        sku: lineSku(p.sku),
         sell_price: kopecksToHryvnia(p.retail_price),
         buy_price: p.purchase_price ? kopecksToHryvnia(p.purchase_price) : '0',
         product_id: p.id,
@@ -931,7 +832,16 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     // 27.11.2026, огляд: після «Додати» курсор зникав — для наступної позиції знову клікали в пошук.
     searchInputRef.current?.focus()
   }
-  const keyboardPick = useKeyboardPick({ query: search, settledQuery, loading: searchLoading, items: searchResults, onPick: addProductAsItem })
+  // 30.11.2026 (пакет Б, п. 8): одна таблиця результатів — наші картки, товари постачальників і аналоги (orderSearchRows.ts).
+  // Під час заміни товару в рядку — лише наші картки, постачальників не питаємо.
+  const supplierAnswers = useSupplierAnswers(search, replaceIndex === null)
+  const searchRows = useMemo(() => {
+    const rows = buildOrderSearchRows({ query: search, local: searchResults, direct: supplierAnswers.direct, crosses: supplierAnswers.crosses })
+    return replaceIndex !== null ? rows.filter(row => row.kind === 'ours') : rows
+  }, [search, searchResults, supplierAnswers.direct, supplierAnswers.crosses, replaceIndex])
+  const searchColumns = useMemo(() => searchSupplierColumns(searchRows), [searchRows])
+  const keyboardPick = useKeyboardPick({ query: search, settledQuery, loading: searchLoading, items: searchRows,
+    onPick: (row: OrderSearchRow) => { pickSearchRow(row, replaceIndex !== null, ours => { void addAvailableOurs(ours) }, addSupplierOffer) } })
 
   // 23.11.2026 (план B1b): «У замовлення» з аналогів у «Товарах» відкриває нове замовлення з ?product=<товар>.
   // Товар додається звичним шляхом форми — один раз, коли форма готова.
@@ -1033,9 +943,6 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
   // Items manipulation
   function removeItem(i: number) { setItems((p) => p.filter((_, idx) => idx !== i)); setReplaceIndex(null) }
-  function updateItem<K extends keyof ItemRow>(i: number, key: K, val: ItemRow[K]) {
-    setItems((p) => p.map((row, idx) => idx === i ? { ...row, [key]: val } : row))
-  }
 
   // 22.11.2026 (етап 2 плану): скриншот кошика постачальника → позиції замовлення.
   // Вставка Ctrl+V будь-де на бланку, перетягування файла або невелика кнопка біля списку позицій.
@@ -1182,25 +1089,26 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
           : Math.round(scaled)
         kop = r * step
       }
-      return { ...row, sell_price: String(kop / 100) }
+      return { ...row, sell_price: String(kop / 100), sell_auto: false }
     }))
   }
 
   // «За таблицею»: роздрібна за правилами націнки від закупки (як у картці товару/накладній).
-  async function applyMarkupTable(index: number) {
+  // 30.11.2026 (пакет Б, п. 9): silent — програма сама рахує ціну, щойно введено закупку (без повідомлень; людина може виправити).
+  async function applyMarkupTable(index: number, silent = false) {
     const row = items[index]
     const buy = Math.round((orderNumber(row?.buy_price ?? '0') || 0) * 100)
-    if (!buy) { toast.error('Спершу вкажіть ціну закупки'); return }
+    if (!buy) { if (!silent) toast.error('Спершу вкажіть ціну закупки'); return }
     try {
       const res = await pricingApi.autoRetail(buy)
       if (savingRef.current || backupFinished.current) return
       const retailPrice = res.data.retail_price
       if (retailPrice != null) setItems((current) => current.map((item) => {
         const same = item === row || (row.id && item.id === row.id) || (row.local_key && item.local_key === row.local_key)
-        return same && item.sell_price === row.sell_price && Math.round(orderNumber(item.buy_price ?? '0') * 100) === buy ? { ...item, sell_price: String(retailPrice / 100) } : item
+        return same && item.sell_price === row.sell_price && Math.round(orderNumber(item.buy_price ?? '0') * 100) === buy ? { ...item, sell_price: String(retailPrice / 100), sell_auto: silent } : item
       }))
-      else toast.warning('Націнка за таблицею не налаштована')
-    } catch { toast.error('Помилка розрахунку за таблицею') }
+      else if (!silent) toast.warning('Націнка за таблицею не налаштована')
+    } catch { if (!silent) toast.error('Помилка розрахунку за таблицею') }
   }
 
 
@@ -1427,27 +1335,25 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         </div>
         )}
 
+        {/* 30.11.2026 (пакет Б, п. 7): на ПК клієнт і авто — одним рядком над пошуком (замість двох зелених карток і «Специфікації»). */}
+        {isDesktop && step > 1 && (
+          <OrderFormHeader customerName={selectedCustomer?.full_name ?? null} customerPhone={selectedCustomer?.phone ?? null}
+            debtKop={Number((selectedCustomer as { debt_balance?: number } | null)?.debt_balance ?? 0)}
+            vehicle={selectedCustomer ? { text: orderVehicleText(selectedVehicle, loadedVehicleInfo), vin: selectedVehicle?.vin ?? loadedVehicleInfo?.vin ?? null } : null}
+            vehicleChoosing={step === 2} onChangeCustomer={() => setStep(1)} onChangeVehicle={() => setStep(2)} />
+        )}
+        {/* 30.11.2026 (пакет Б, п. 10): у клієнта вже є відкрите замовлення — підказка дописати туди, а не створювати друге. */}
+        {step > 1 && selectedCustomer && (
+          <CustomerOpenOrders customerId={selectedCustomer.id} currentOrderId={id}
+            onOpen={(orderId, edit) => navigate(edit ? '/orders/' + orderId + '/edit' : '/orders/' + orderId)} />
+        )}
+
         {/* ─────────────── STEP 1: SELECT CUSTOMER ─────────────── */}
-        {(isDesktop || step === 1) && (
+        {step === 1 && (
           <div className="space-y-6">
             {isDesktop && step > 1 ? (
-              <Card className="border-green-100 bg-green-50/40">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-green-500 text-white">
-                      <Check size={16} />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-green-700">Клієнта обрано</p>
-                      <p className="truncate text-sm font-bold text-gray-900">
-                        {selectedCustomer?.full_name ?? selectedCustomer?.phone ?? 'Гість'}
-                      </p>
-                      {selectedCustomer?.phone && <p className="text-xs text-gray-500">{selectedCustomer.phone}</p>}
-                    </div>
-                  </div>
-                  <Button size="sm" variant="secondary" onClick={() => setStep(1)}>Змінити</Button>
-                </div>
-              </Card>
+              // 30.11.2026 (пакет Б): на ПК вибраний клієнт — у шапці бланка (OrderFormHeader.tsx), окремої картки немає.
+              null
             ) : (
             <Card className="max-w-2xl mx-auto lg:max-w-none">
               <div className="text-center space-y-2 mb-6">
@@ -1596,30 +1502,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         )}
 
         {/* ─────────────── STEP 2: SELECT VEHICLE ─────────────── */}
-        {(isDesktop || step === 2) && selectedCustomer && (
+        {(isDesktop ? step <= 2 : step === 2) && selectedCustomer && (
           <div className="space-y-6 max-w-2xl mx-auto lg:max-w-none">
             {isDesktop && step > 2 ? (
-              <Card className="border-green-100 bg-green-50/40">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-green-500 text-white">
-                      <Check size={16} />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-green-700">Автомобіль</p>
-                      <p className="truncate text-sm font-bold text-gray-900">
-                        {selectedVehicle
-                          ? `${selectedVehicle.brand} ${selectedVehicle.model}${selectedVehicle.year ? ` (${selectedVehicle.year})` : ''}`
-                          : loadedVehicleInfo
-                            ? `${loadedVehicleInfo.make ?? ''} ${loadedVehicleInfo.model ?? ''}${loadedVehicleInfo.year ? ` (${loadedVehicleInfo.year})` : ''}`.trim() || 'Авто із замовлення'
-                            : 'Без прив’язаного автомобіля'}
-                      </p>
-                      {(selectedVehicle?.vin || loadedVehicleInfo?.vin) && <p className="font-mono text-xs text-gray-500">{selectedVehicle?.vin ?? loadedVehicleInfo?.vin}</p>}
-                    </div>
-                  </div>
-                  <Button size="sm" variant="secondary" onClick={() => setStep(2)}>Змінити</Button>
-                </div>
-              </Card>
+              // Вибране авто — теж у шапці бланка.
+              null
             ) : (
             <Card>
               <div className="flex items-center gap-3 border-b border-gray-100 pb-4 mb-4">
@@ -1751,7 +1638,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         {/* ─────────────── STEP 3: PARTS SPECIFICATION ─────────────── */}
         {(isDesktop || step === 3) && (
           <div className="space-y-6">
-            {/* Header info */}
+            {/* Телефон: заголовок кроку з «назад». На ПК клієнт і авто — у шапці бланка, сума — в нижній панелі (пакет Б). */}
+            {!isDesktop && (
             <div className="bg-white border border-gray-100 rounded-2xl p-4 md:p-6 shadow-sm flex flex-wrap justify-between items-center gap-4">
               <div className="flex items-center gap-3">
                 {!isDesktop && <Button size="sm" variant="ghost" onClick={() => setStep(selectedCustomer ? 2 : 1)} icon={<ArrowLeft size={14} />} title="Назад до даних клієнта" />}
@@ -1778,6 +1666,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                 <p className="text-lg font-bold text-yellow-600">{formatMoney(totalKop)}</p>
               </div>
             </div>
+            )}
 
             {/* ─── Єдине поле пошуку товару ─── */}
             <Card>
@@ -1794,7 +1683,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   onChange={(e) => setSearch(e.target.value)}
                   onKeyDown={(e) => {
                     // 30.11.2026 (пакет А): на складі порожньо — Enter бере «Раніше замовляли» або перший рядок «Де є», ↓ веде туди.
-                    if (!keyboardPick.onKeyDown(e) && searchResults.length === 0 && !searchLoading && pickSearchFallback(e.key, searchExtrasRef.current)) e.preventDefault()
+                    if (!keyboardPick.onKeyDown(e) && searchRows.length === 0 && !searchLoading && pickSearchFallback(e.key, searchExtrasRef.current)) e.preventDefault()
                   }}
                   placeholder="Артикул, OEM, назва або штрихкод..."
                   autoFocus
@@ -1809,9 +1698,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                 <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">{searchError}</p>
               )}
 
-              {/* Знайдені товари та їх аналоги */}
-              {!searchLoading && searchResults.length > 0 && (<>
-                <OrderProductResults products={searchResults} onSelect={addProductAsItem} replacing={replaceIndex !== null} ordered activeIndex={keyboardPick.active} />
+              {/* 30.11.2026 (пакет Б): одна таблиця — наші картки, товари постачальників і аналоги (OrderSearchTable.tsx). */}
+              {!searchLoading && (<>
+                <OrderSearchTable query={search} rows={searchRows} columns={searchColumns} activeIndex={keyboardPick.active} replacing={replaceIndex !== null}
+                  showPurchase={canSeeSupplierPurchase} status={{ loading: supplierAnswers.loading, offline: supplierAnswers.offline, pending: supplierAnswers.pending, article: looksLikeArticle(search.trim()) }}
+                  onPickOurs={ours => { void addAvailableOurs(ours) }} onPickProduct={addProductAsItem} onPickOffer={addSupplierOffer} onSearch={setSearch} />
                 {/* 27.11.2026: пошук віддавав рівно 50 товарів і мовчав, що їх більше. */}
                 {searchResults.length >= searchLimit && searchLimit < ORDER_SEARCH_MAX && (
                   <button type="button" data-order-search-more disabled={searchLoading} onClick={() => setSearchLimit(limit => Math.min(limit + ORDER_SEARCH_PAGE, ORDER_SEARCH_MAX))}
@@ -1823,12 +1714,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
               {/* Довідник запчастин «під замовлення»: спершу склад (вище), потім те, що вже замовляли. */}
               <div ref={searchExtrasRef}>
               {replaceIndex === null && <OrderPartSuggestions query={search} onPick={addSuggestedPart} />}
-              {/* 30.11.2026: «Де є» — сам артикул і аналоги за кросами: наш склад, склади Омеги, GPL… (замість двох блоків). */}
-              {replaceIndex === null && <OrderAvailability query={search} local={searchResults} onPickOffer={addSupplierOffer} onPickOurs={(ours) => void addAvailableOurs(ours)} onSearch={setSearch} showPurchase={canSeeSupplierPurchase} />}
               </div>
 
               {/* Не знайдено → пропонуємо додати під замовлення */}
-              {replaceIndex === null && !searchLoading && !searchError && search.trim().length >= 2 && searchResults.length === 0 && (
+              {replaceIndex === null && !searchLoading && !searchError && search.trim().length >= 2 && searchRows.length === 0 && (
                 <button
                   type="button"
                   onClick={openBackorder}
@@ -1853,98 +1742,15 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                 </p>
               ) : (
                 <div className="divide-y divide-gray-100" data-order-items-table>
-                  {/* 23.11.2026 (план 4.3): на широкому екрані позиції — таблицею (один рядок на позицію), на телефоні — картками. */}
-                  <div className={'hidden px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-gray-500 lg:grid lg:gap-x-2 ' + ORDER_ITEM_COLUMNS} aria-hidden="true">
-                    <span>№</span><span>Назва, бренд</span><span>Артикул / OEM</span><span>К-сть</span><span>Закупка, націнка</span>
-                    <span>Продаж</span><span className="text-right">Сума</span><span>Джерело</span><span />
-                  </div>
-                  {items.map((row, idx) => {
-                    const backorder = row.source_type === 'supplier'
-                    const locked = !!row.item_status && row.item_status !== 'pending'
-                    const shortage = !backorder && row.item_type !== 'service' && row.stock !== undefined && orderNumber(row.qty) > row.stock
-                    const fieldClass = 'w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300'
-                    return (
-                      <div key={row.id ?? row.local_key ?? idx} className={(backorder ? 'bg-amber-50/40 ' : '') + 'px-3 py-3 sm:px-4 lg:grid lg:items-center lg:gap-x-2 lg:gap-y-2 lg:py-2 ' + ORDER_ITEM_COLUMNS}>
-                        <span className="hidden text-sm font-semibold text-gray-500 lg:block">{idx + 1}</span>
-                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 lg:contents">
-                          <div className="flex flex-wrap items-center gap-2 lg:order-[8]">
-                            <span className="text-xs font-semibold text-gray-600 lg:hidden">Позиція {idx + 1}</span>
-                            {row.product_id && !locked ? (
-                              <select aria-label={`Джерело позиції ${idx + 1}`} value={row.source_type ?? 'warehouse'}
-                                onChange={(e) => setItems((rows) => rows.map((item, index) => index === idx ? { ...item, source_type: e.target.value as 'warehouse' | 'supplier', supplier_id: '', expected_date: '' } : item))}
-                                className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs">
-                                <option value="warehouse">Зі складу</option>
-                                <option value="supplier">Під замовлення</option>
-                              </select>
-                            ) : <span className={backorder ? 'text-xs text-orange-700' : 'text-xs text-green-700'}>{backorder ? 'Під замовлення' : 'Зі складу'}</span>}
-                            {!backorder && row.stock !== undefined && row.item_type !== 'service' && <span className="text-xs text-gray-500">Доступно: {row.stock}</span>}
-                          </div>
-                          <div className="flex items-center gap-2 lg:order-[9] lg:justify-end">
-                            {!locked && <button type="button" onClick={() => startReplacement(idx)} className="rounded-lg border border-gray-200 px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50">Замінити товар ▾</button>}
-                            <button type="button" onClick={() => removeItem(idx)} title="Видалити рядок" aria-label={`Видалити позицію ${idx + 1}`} className="rounded p-1.5 text-red-600 hover:bg-red-50"><Trash2 size={16} /></button>
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-2 gap-3 lg:contents">
-                          <label className="col-span-2 lg:col-span-1">
-                            <span className="mb-1 block text-xs text-gray-600 lg:sr-only">Назва запчастини, бренд *</span>
-                            <span className="flex items-center gap-1.5">
-                              {/* 24.11.2026 (план C2): мініатюра зі скриншота кошика чи довідника; невдалу можна прибрати. */}
-                              {row.photo_data_url && (
-                                <span className="relative shrink-0" data-order-form-photo>
-                                  <img src={row.photo_data_url} alt="" draggable={false} className="h-9 w-9 rounded border border-gray-200 bg-white object-contain" />
-                                  <button type="button" aria-label="Прибрати мініатюру" title="Прибрати мініатюру"
-                                    onClick={(event) => { event.preventDefault(); setItems((rows) => rows.map((item, index) => index === idx ? { ...item, photo_data_url: '' } : item)) }}
-                                    className="absolute -right-1.5 -top-1.5 rounded-full border border-gray-200 bg-white px-1 text-[10px] leading-4 text-gray-500 hover:text-red-600">×</button>
-                                </span>
-                              )}
-                              <input data-order-line-name value={row.name} onChange={(e) => updateItem(idx, 'name', e.target.value)} placeholder="Назва та бренд запчастини" className={fieldClass} />
-                            </span>
-                          </label>
-                          <label>
-                            <span className="mb-1 block text-xs text-gray-600 lg:sr-only">Артикул / OEM</span>
-                            <input value={row.sku} onChange={(e) => updateItem(idx, 'sku', e.target.value)} className={fieldClass} />
-                          </label>
-                          <label>
-                            <span className="mb-1 block text-xs text-gray-600 lg:sr-only">Кількість</span>
-                            <input type="number" min="0" step="1" value={row.qty} onChange={(e) => updateItem(idx, 'qty', e.target.value)} className={fieldClass} aria-invalid={shortage} />
-                          </label>
-                          <label>
-                            <span className="mb-1 block text-xs text-gray-600 lg:sr-only">Закупка, грн</span>
-                            <div className="flex gap-1">
-                              <input inputMode="decimal" value={row.buy_price ?? '0'} onChange={(e) => updateItem(idx, 'buy_price', e.target.value)} className={fieldClass + ' min-w-0'} />
-                              <select value="" aria-label={`Націнка позиції ${idx + 1}`} title="Розрахувати ціну продажу"
-                                onChange={(e) => { const value = e.target.value; if (value === 'table') void applyMarkupTable(idx); else if (value) applyMarkup(idx, Number(value)) }}
-                                className="w-24 shrink-0 rounded-lg border border-gray-200 bg-white px-1 text-xs">
-                                <option value="">Націнка</option>
-                                <option value="table">За таблицею</option>
-                                {markupOptions.map((pct) => <option key={pct} value={pct}>{pct}%</option>)}
-                              </select>
-                            </div>
-                          </label>
-                          <label>
-                            <span className="mb-1 block text-xs text-gray-600 lg:sr-only">Продаж, грн</span>
-                            <input inputMode="decimal" value={row.sell_price} onChange={(e) => updateItem(idx, 'sell_price', e.target.value)} className={fieldClass + ' font-semibold'} />
-                          </label>
-                          <p className="col-span-2 text-right text-sm text-gray-700 lg:col-span-1" data-order-line-sum>
-                            <span className="text-xs text-gray-500 lg:sr-only">Сума: </span>
-                            <span className="font-semibold">{formatMoney(Math.round(orderNumber(row.sell_price) * 100) * (orderNumber(row.qty) || 0))}</span>
-                          </p>
-                          <OrderLinePriceWarning name={row.name} itemType={row.item_type} buy={row.buy_price} sell={row.sell_price} />
-                          {backorder && <>
-                            <div className="lg:order-[10] lg:col-start-2 lg:col-span-3">
-                              <span className="mb-1 block text-xs text-gray-600">Постачальник</span>
-                              <SupplierQuickPicker suppliers={suppliers} value={row.supplier_id} onChange={(value) => updateItem(idx, 'supplier_id', value)} onCreate={createSupplierFromName} placeholder="Пошук або новий" />
-                            </div>
-                            <label className="lg:order-[11] lg:col-span-2">
-                              <span className="mb-1 block text-xs text-gray-600">Очікуємо</span>
-                              <input type="date" value={row.expected_date ?? ''} onChange={(e) => updateItem(idx, 'expected_date', e.target.value)} className={fieldClass} />
-                            </label>
-                          </>}
-                        </div>
-                        {shortage && <p role="alert" className="mt-2 text-xs font-medium text-red-700 lg:order-[12] lg:col-span-full lg:mt-0">Доступно {row.stock}, потрібно {row.qty}. Зменшіть кількість або виберіть «Під замовлення».</p>}
-                      </div>
-                    )
-                  })}
+                  {/* 30.11.2026 (пакет Б, п. 9 і 11): рядок позиції — OrderLineRow.tsx (назва на всю ширину; на телефоні — два рядки й «ще»). */}
+                  {items.map((row, idx) => (
+                    <OrderLineRow key={row.id ?? row.local_key ?? idx} row={row} index={idx} suppliers={suppliers} markupOptions={markupOptions}
+                      onPatch={patch => setItems(rows => rows.map((item, index) => index === idx ? { ...item, ...patch } : item))}
+                      onRemove={() => removeItem(idx)} onReplace={() => startReplacement(idx)}
+                      onMarkup={percent => applyMarkup(idx, percent)} onMarkupTable={() => { void applyMarkupTable(idx) }}
+                      onBuyCommitted={() => { if (shouldAutoPrice(items[idx])) void applyMarkupTable(idx, true) }}
+                      onCreateSupplier={createSupplierFromName} />
+                  ))}
                 </div>
               )}
 

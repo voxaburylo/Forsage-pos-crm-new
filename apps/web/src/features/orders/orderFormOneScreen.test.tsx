@@ -1,0 +1,161 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it, vi } from 'vitest'
+import { renderToStaticMarkup } from 'react-dom/server'
+vi.mock('@/components/ui/Toast', () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }))
+vi.mock('@/features/products/productApi', () => ({ productApi: { getAnalogs: vi.fn() } }))
+vi.mock('./orderApi', () => ({ orderApi: { list: vi.fn() } }))
+import { OrderFormHeader, orderVehicleText } from './OrderFormHeader'
+import { OrderLineRow, shouldAutoPrice, type OrderLine } from './OrderLineRow'
+import { openOrderLines } from './CustomerOpenOrders'
+import { OrderSearchTable } from './OrderSearchTable'
+import { buildOrderSearchRows, searchSupplierColumns } from './orderSearchRows'
+import type { CustomerOrder } from './orderApi'
+import type { Product } from '@/types/product'
+
+const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8')
+const noop = () => {}
+const line = (extra: Partial<OrderLine> = {}): OrderLine => ({ name: 'Колодки задні Renault Megane s', sku: '', qty: '1', sell_price: '0', supplier_id: '', buy_price: '0', source_type: 'supplier', item_type: 'product', product_id: null, ...extra })
+
+// 30.11.2026 (план замовлень, пакет Б): бланк «на один екран».
+describe('order form header: customer and car in one line', () => {
+  it('shows the customer, the debt and the car with «змінити»; a quick order has no car', () => {
+    const html = renderToStaticMarkup(<OrderFormHeader customerName="Павло s" customerPhone="0687935449" debtKop={150000}
+      vehicle={{ text: 'Renault Clio (2012)', vin: 'VF1BR2V0H47347161' }} vehicleChoosing={false} onChangeCustomer={noop} onChangeVehicle={noop} />)
+    expect(html).toContain('Павло s')
+    expect(html).toContain('0687935449')
+    expect(html).toMatch(/⚠ Борг: 1\s500,00/)
+    expect(html).toContain('Renault Clio (2012)')
+    expect(html).toContain('VF1BR2V0H47347161')
+    expect(html.match(/змінити/g)).toHaveLength(2)
+    const guest = renderToStaticMarkup(<OrderFormHeader customerName={null} customerPhone={null} debtKop={0} vehicle={null} vehicleChoosing={false} onChangeCustomer={noop} onChangeVehicle={noop} />)
+    expect(guest).toContain('Гість')
+    expect(guest).not.toContain('Авто:')
+    // Без імені — телефон один раз, а не двічі.
+    const phoneOnly = renderToStaticMarkup(<OrderFormHeader customerName={null} customerPhone="0966429071" debtKop={0} vehicle={null} vehicleChoosing={false} onChangeCustomer={noop} onChangeVehicle={noop} />)
+    expect(phoneOnly.match(/0966429071/g)).toHaveLength(1)
+  })
+  it('car text: the chosen car, the car saved in the order, or «без авто»', () => {
+    expect(orderVehicleText({ brand: 'Renault', model: 'Clio', year: 2012 }, null)).toBe('Renault Clio (2012)')
+    expect(orderVehicleText(null, { make: 'Skoda', model: 'Octavia' })).toBe('Skoda Octavia')
+    expect(orderVehicleText(null, {})).toBe('авто із замовлення')
+    expect(orderVehicleText(null, null)).toBe('без авто')
+  })
+  it('the form uses the header on a PC instead of two green cards and the «Специфікація» card', () => {
+    const form = read('./OrderFormPage.tsx')
+    // Через \s+: на раннері GitHub файл має інші переведення рядків, ніж локально.
+    expect(form).toMatch(/\{isDesktop && step > 1 && \(\s+<OrderFormHeader /)
+    expect(form).not.toContain('Клієнта обрано')
+    expect(form).not.toContain('border-green-100 bg-green-50/40')
+    // «Специфікація замовлення» лишилась лише на телефоні (крок із кнопкою «назад»).
+    expect(form).toMatch(/\{!isDesktop && \(\s+<div className="bg-white border border-gray-100 rounded-2xl p-4 md:p-6[\s\S]{0,400}Специфікація замовлення/)
+    expect(form.split('\n').length).toBeLessThan(2000)
+  })
+})
+
+describe('order line: the name takes the whole width, the price follows the markup grid', () => {
+  const render = (row: OrderLine) => renderToStaticMarkup(<OrderLineRow row={row} index={0} suppliers={[]} markupOptions={[30]} onPatch={noop} onRemove={noop} onReplace={noop}
+    onMarkup={noop} onMarkupTable={noop} onBuyCommitted={noop} onCreateSupplier={async () => null} />)
+  it('a «to order» line has the supplier and the expected date in the same row of fields', () => {
+    const html = render(line({ buy_price: '100', sell_price: '180', sell_auto: true }))
+    expect(html).toContain('data-order-line="supplier"')
+    expect(html).toContain('data-order-line-name')
+    for (const caption of ['Артикул / OEM', 'Кількість', 'Закупка, грн', 'Продаж, грн', 'Сума', 'Постачальник', 'Очікуємо']) expect(html).toContain(caption)
+    expect(html).toContain('за сіткою')
+    expect(html).toContain('180,00')
+    // Назва не в сітці колонок: поле тягнеться на всю ширину рядка.
+    expect(html).toMatch(/<label class="min-w-0 flex-1">/)
+  })
+  it('a stock line shows the source select and has no supplier fields', () => {
+    const html = render(line({ product_id: 'p1', source_type: 'warehouse', stock: 4, buy_price: '150', sell_price: '250' }))
+    expect(html).toContain('data-order-line="warehouse"')
+    expect(html).toContain('Джерело позиції 1')
+    expect(html).toContain('Доступно: 4')
+    expect(html).not.toContain('Постачальник')
+    expect(html).not.toContain('за сіткою')
+  })
+  it('on a phone the secondary fields are under «ще»; a line without a purchase price opens them at once', () => {
+    const filled = render(line({ buy_price: '100', sell_price: '180' }))
+    expect(filled).toContain('aria-expanded="false"')
+    expect(filled).toMatch(/class="col-span-4 lg:order-1 lg:w-36 hidden lg:block"/)
+    const empty = render(line())
+    expect(empty).toContain('aria-expanded="true"')
+    expect(empty).toContain('Вкажіть закупку')
+  })
+  it('the price is calculated by the grid only for a manual line and only until a person sets it', () => {
+    expect(shouldAutoPrice(line({ buy_price: '100' }))).toBe(true)
+    expect(shouldAutoPrice(line({ buy_price: '100', sell_price: '180', sell_auto: true }))).toBe(true)
+    // Людина поставила свою ціну — програма її не чіпає.
+    expect(shouldAutoPrice(line({ buy_price: '100', sell_price: '175', sell_auto: false }))).toBe(false)
+    expect(shouldAutoPrice(line({ buy_price: '100', sell_price: '175' }))).toBe(false)
+    expect(shouldAutoPrice(line({ buy_price: '0' }))).toBe(false)
+    expect(shouldAutoPrice(line({ buy_price: '100', product_id: 'p1' }))).toBe(false)
+    expect(shouldAutoPrice(line({ buy_price: '100', item_type: 'service' }))).toBe(false)
+    expect(shouldAutoPrice(line({ buy_price: '100', item_status: 'ordered' }))).toBe(false)
+    const form = read('./OrderFormPage.tsx')
+    expect(form).toContain('onBuyCommitted={() => { if (shouldAutoPrice(items[idx])) void applyMarkupTable(idx, true) }}')
+    expect(form).toContain('sell_auto: silent } : item')
+    // Ручний вибір націнки — це вже рішення людини.
+    expect(form).toContain("return { ...row, sell_price: String(kop / 100), sell_auto: false }")
+  })
+})
+
+describe('the customer already has an open order', () => {
+  const order = (id: string, status: string, created_at: string, extra: Partial<CustomerOrder> = {}) => ({
+    id, status, created_at, order_number: Number(id), kp_number: null, total_amount: 150000,
+    items: [{ id: 'i' + id, item_status: 'pending', source_type: 'supplier' }, { id: 'c' + id, item_status: 'canceled', source_type: 'supplier' }], ...extra,
+  }) as unknown as CustomerOrder
+  it('lists registered, not yet handed-over orders, newest first, without drafts, closed ones and the order being edited', () => {
+    const lines = openOrderLines([order('5', 'new', '2026-11-27T10:00:00Z'), order('7', 'ready', '2026-11-30T10:00:00Z'), order('3', 'lead', '2026-11-29T10:00:00Z'),
+      order('2', 'completed', '2026-11-20T10:00:00Z'), order('9', 'ordered', '2026-11-28T10:00:00Z')], '9')
+    expect(lines.map(item => item.number)).toEqual(['#7', '#5'])
+    expect(lines[1]).toMatchObject({ lines: 1, total: 150000, stage: 'замовити постачальнику' })
+    expect(openOrderLines([], undefined)).toEqual([])
+  })
+  it('the form asks the till as soon as the customer is chosen and offers to add lines there', () => {
+    const form = read('./OrderFormPage.tsx')
+    expect(form).toContain('<CustomerOpenOrders customerId={selectedCustomer.id} currentOrderId={id}')
+    expect(form).toContain("navigate(edit ? '/orders/' + orderId + '/edit' : '/orders/' + orderId)")
+    const notice = read('./CustomerOpenOrders.tsx')
+    expect(notice).toContain("status: OPEN_ORDER_STATUSES")
+    expect(notice).toContain('Дописати в {order.number}')
+  })
+})
+
+describe('one search table on screen', () => {
+  const product = (id: string, sku: string, name: string, qty: number): Product => ({ id, sku, name, barcode: null, brand_id: null, category_id: null, unit: 'шт', purchase_price: 10000,
+    retail_price: 25000, qty_on_hand: qty, reorder_point: 0, notes: null, is_active: true, is_service: false, storage_bin: null, is_favorite: null, photo_url: null, specs: null, created_at: '', updated_at: '' })
+  const offer = { supplier: 'Омега', supplier_id: null, external_id: '1', number: 'ZZ-900', brand: 'TEST', name: 'Сайлентблок тестовий ZZ-900 s', image_url: null, retail_price: 45000,
+    total_qty: 7, product_id: null, stock: [{ warehouse: 'Київ 1', city: 'Київ', qty: 7, days_to_ship: 2 }] }
+  const status = { loading: false, offline: false, pending: false, article: true }
+  const table = (rows: ReturnType<typeof buildOrderSearchRows>, replacing = false, activeIndex = 0) => renderToStaticMarkup(
+    <OrderSearchTable query="ZZ-900" rows={rows} columns={searchSupplierColumns(rows)} activeIndex={activeIndex} replacing={replacing} showPurchase={false} status={status}
+      onPickOurs={noop} onPickProduct={noop} onPickOffer={noop} onSearch={noop} />)
+  it('our stock and every supplier are columns of one table; the selected row is marked', () => {
+    const rows = buildOrderSearchRows({ query: 'ZZ-900', local: [product('a', 'AUTO-1', 'Сайлентблок наш s', 3), product('b', '89834', 'Сайлентблок без залишку', 0)], direct: [offer], crosses: null })
+    const html = table(rows)
+    expect(html).toContain('Знайдено: 3 · наш склад, Омега')
+    expect(html).toContain('3 шт · 250,00')
+    expect(html).toContain('немає · під замовлення')
+    expect(html).toContain('Київ 1 — 7 · 2 дн.')
+    expect(html).toContain('код 89834')
+    expect(html).not.toContain('AUTO-1')
+    expect(html).not.toContain('Аналоги (')
+    expect(html.match(/data-search-active="true"/g)).toHaveLength(2)   // таблиця ПК і картки телефона
+    expect(html).toContain('Enter — додати вибраний рядок')
+  })
+  it('while replacing a line only our cards are offered', () => {
+    const rows = buildOrderSearchRows({ query: 'ZZ-900', local: [product('b', '89834', 'Сайлентблок без залишку', 0)], direct: [offer], crosses: null }).filter(row => row.kind === 'ours')
+    const html = table(rows, true)
+    expect(html).toContain('немає · замінити')
+    expect(html).not.toContain('Омега')
+    expect(html).toContain('Enter — замінити вибраний рядок')
+  })
+  it('nothing in our base yet: a status line instead of an empty table', () => {
+    const empty = (state: Partial<typeof status>) => renderToStaticMarkup(<OrderSearchTable query="ZZ-900" rows={[]} columns={[]} activeIndex={0} replacing={false} showPurchase={false}
+      status={{ ...status, ...state }} onPickOurs={noop} onPickProduct={noop} onPickOffer={noop} onSearch={noop} />)
+    expect(empty({ loading: true })).toContain('Шукаю в постачальників')
+    expect(empty({ offline: true })).toContain('Постачальників зараз не видно')
+    expect(empty({})).toBe('')
+    expect(empty({ article: false, loading: true })).toBe('')
+  })
+})

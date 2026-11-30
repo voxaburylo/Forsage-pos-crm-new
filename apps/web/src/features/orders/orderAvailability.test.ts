@@ -62,9 +62,10 @@ describe('«where is it» table in the order form', () => {
   it('wiring: one block instead of two, arrows move between buttons, our goods are added through the till card', () => {
     const form = readFileSync(new URL('./OrderFormPage.tsx', import.meta.url), 'utf8')
     expect(form).not.toContain('SupplierCrossHints')
-    expect(form).toContain('onPickOurs={(ours) => void addAvailableOurs(ours)}')
+    expect(form).toContain('onPickOurs={ours => { void addAvailableOurs(ours) }}')
     expect(form).toMatch(/async function addAvailableOurs[\s\S]{0,300}productApi\.get\(ours\.id\)/)
-    const view = readFileSync(new URL('./OrderAvailability.tsx', import.meta.url), 'utf8')
+    // 30.11.2026 (пакет Б): «Де є» стала частиною єдиної таблиці результатів (OrderSearchTable.tsx).
+    const view = readFileSync(new URL('./OrderSearchTable.tsx', import.meta.url), 'utf8') + readFileSync(new URL('./useSupplierAnswers.ts', import.meta.url), 'utf8')
     expect(view).toContain('onKeyDown={moveFocus}')
     expect(view).toContain("'/api/v1/supplier-offers/crosses?q='")
   })

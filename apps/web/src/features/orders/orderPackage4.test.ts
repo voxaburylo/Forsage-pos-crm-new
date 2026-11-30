@@ -26,6 +26,6 @@ describe('orders: list, card and form hints', () => {
     expect(card).toContain('data-order-item-supplier')
     const actions = readFileSync(new URL('./OrderItemActions.tsx', import.meta.url), 'utf8')
     expect(actions).toContain("const main = actions.find(action => action.status !== 'canceled')")
-    expect(readFileSync(new URL('./OrderFormPage.tsx', import.meta.url), 'utf8')).toContain('<OrderLinePriceWarning name={row.name}')
+    expect(readFileSync(new URL('./OrderLineRow.tsx', import.meta.url), 'utf8')).toContain('<OrderLinePriceWarning name={row.name}')
   })
 })

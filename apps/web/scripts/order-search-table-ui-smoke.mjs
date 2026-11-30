@@ -1,7 +1,9 @@
-// 30.11.2026, власник: «вбив артикул — і показують, на якому складі є товар: на нашому, на Омезі чи на GPL, назва товару —
-// щоб менеджеру з підбору було зручно й швидко». Справжня таблиця «Де є» (OrderAvailability) на вигаданих даних, без мережі:
-// ПК — таблиця з колонкою на постачальника, телефон — картки без виїзду вбік; натиск складу й нашого залишку кладе рядок;
-// стрілки ходять кнопками.   node apps/web/scripts/order-availability-ui-smoke.mjs [тека для знімків]
+// 30.11.2026 (план замовлень, пакет Б, п. 8): одна таблиця результатів пошуку в бланку замовлення — наші картки, товари
+// постачальників і аналоги (замінила список наших товарів і окрему таблицю «Де є»; раніше — order-availability-ui-smoke).
+// Справжній OrderSearchTable на вигаданих даних, без мережі: ПК — таблиця з колонкою на постачальника, телефон — картки
+// без виїзду вбік; наша картка стоїть один раз, склади постачальника з тим самим номером — у її рядку; натиск складу й
+// нашого залишку кладе рядок; аналоги з власної бази — лише коли вони є.
+//   node apps/web/scripts/order-search-table-ui-smoke.mjs [тека для знімків]
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
@@ -28,22 +30,35 @@ const CROSSES = { query: 'W71295', pending: false, crosses: [
   { code: 'WL7168', brand: 'WIX', replacement_type: null, ours: [{ id: 'p9', name: 'Фільтр масляний WIX WL7168', sku: 'WL7168', qty_on_hand: 2, retail_price: 33000 }], supplier: [] },
   { code: 'H 14 W', brand: 'HENGST', replacement_type: null, ours: [], supplier: [] },
 ] }
-const LOCAL = [{ id: 'p1', name: 'Фільтр масляний MANN W712/95', sku: 'W712/95', qty_on_hand: 14, qty_available: 14, retail_price: 37000 }]
+// Наша картка з бренд-назвою MANN; друга — без залишку, з внутрішнім кодом.
+const LOCAL = [
+  { id: 'p1', name: 'Фільтр масляний MANN W712/95', sku: 'W712/95', qty_on_hand: 14, qty_available: 14, retail_price: 37000, unit: 'шт', barcode: null, storage_bin: 'А-3', is_service: false },
+  { id: 'p2', name: 'Фільтр масляний MANN W712/95 (стара партія)', sku: '89834', qty_on_hand: 0, qty_available: 0, retail_price: 35000, unit: 'шт', barcode: null, storage_bin: null, is_service: false },
+]
+const ANALOG = { id: 'pa', name: 'Фільтр масляний BOSCH 0451103314', sku: '0451103314', qty_on_hand: 3, qty_available: 3, retail_price: 31000, unit: 'шт' }
 
 const modules = {
   '@/lib/api': `const DIRECT=${JSON.stringify(DIRECT)};const CROSSES=${JSON.stringify(CROSSES)};
     export const api={get:async p=>{window.reads.push(p);if(p.includes('/supplier-offers/search'))return{data:DIRECT};if(p.includes('/supplier-offers/crosses'))return{data:CROSSES};throw Error('Unexpected read '+p)},
       post:()=>{throw Error('Unexpected write')},patch:()=>{throw Error('Unexpected write')},put:()=>{throw Error('Unexpected write')},delete:()=>{throw Error('Unexpected write')}};`,
+  // Аналоги у власній базі є лише в першої картки.
+  '@/features/products/productApi': `export const productApi={getAnalogs:async id=>({analogs:id==='p1'?[${JSON.stringify(ANALOG)}]:[]})};`,
 }
 const entry = `
-import React,{useState} from 'react';import{createRoot}from'react-dom/client';import'/src/index.css';
-import{OrderAvailability}from'/src/features/orders/OrderAvailability.tsx';
+import React,{useMemo,useState} from 'react';import{createRoot}from'react-dom/client';import'/src/index.css';
+import{OrderSearchTable}from'/src/features/orders/OrderSearchTable.tsx';
+import{buildOrderSearchRows,searchSupplierColumns}from'/src/features/orders/orderSearchRows.ts';
+import{useSupplierAnswers}from'/src/features/orders/useSupplierAnswers.ts';
 window.reads=[];window.picks=[];window.searches=[];
-function App(){const[q,setQ]=useState('W712/95');
+const LOCAL=${JSON.stringify(LOCAL)};
+function App(){const[q,setQ]=useState('W712/95');const answers=useSupplierAnswers(q);
+  const rows=useMemo(()=>buildOrderSearchRows({query:q,local:q==='W712/95'?LOCAL:[],direct:answers.direct,crosses:answers.crosses}),[q,answers.direct,answers.crosses]);
   return <div className="p-4"><input aria-label="Пошук" value={q} onChange={e=>setQ(e.target.value)} className="border"/>
-    <OrderAvailability query={q} local={${JSON.stringify(LOCAL)}} showPurchase={false}
+    <OrderSearchTable query={q} rows={rows} columns={searchSupplierColumns(rows)} activeIndex={0} replacing={false} showPurchase={false}
+      status={{loading:answers.loading,offline:answers.offline,pending:answers.pending,article:true}}
       onPickOffer={pick=>window.picks.push({kind:'offer',supplier:pick.offer.supplier,warehouse:pick.warehouse?.warehouse})}
       onPickOurs={ours=>window.picks.push({kind:'ours',id:ours.id,local:!!ours.product})}
+      onPickProduct={product=>window.picks.push({kind:'analog',id:product.id})}
       onSearch={code=>{window.searches.push(code);setQ(code)}}/></div>}
 createRoot(document.getElementById('root')).render(<App/>);
 `
@@ -52,18 +67,18 @@ const server = await createServer({
   esbuild: { jsx: 'automatic' }, resolve: { alias: { '@': path.join(root, 'apps/web/src') } },
   optimizeDeps: { include: ['react', 'react-dom', 'react-dom/client'] },
   server: { host: '127.0.0.1', port: 0 }, plugins: [tailwindcss(), {
-    name: 'order-availability-fixture', enforce: 'pre',
-    resolveId(id) { if (id === 'virtual:order-availability.tsx' || id in modules) return '\0' + id },
+    name: 'order-search-table-fixture', enforce: 'pre',
+    resolveId(id) { if (id === 'virtual:order-search-table.tsx' || id in modules) return '\0' + id },
     async load(id) {
-      if (id === '\0virtual:order-availability.tsx') return transformWithEsbuild(entry, 'fixture.tsx', { loader: 'tsx', jsx: 'automatic' })
+      if (id === '\0virtual:order-search-table.tsx') return transformWithEsbuild(entry, 'fixture.tsx', { loader: 'tsx', jsx: 'automatic' })
       const normalized = id.replaceAll('\\', '/')
       for (const [key, source] of Object.entries(modules)) {
         if (id === '\0' + key || normalized.endsWith('/src/' + key.slice(2) + '.ts')) return source
       }
     },
-    configureServer(vite) { vite.middlewares.use('/availability-test', async (_req, res) => {
+    configureServer(vite) { vite.middlewares.use('/search-table-test', async (_req, res) => {
       res.setHeader('content-type', 'text/html; charset=utf-8')
-      res.end(await vite.transformIndexHtml('/availability-test', '<html><head><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/@id/__x00__virtual:order-availability.tsx"></script></body></html>'))
+      res.end(await vite.transformIndexHtml('/search-table-test', '<html><head><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/@id/__x00__virtual:order-search-table.tsx"></script></body></html>'))
     }) },
   }],
 })
@@ -81,32 +96,47 @@ try {
       page.on('pageerror', error => errors.push(error.message))
       const blocked = []
       await page.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : (blocked.push(route.request().url()), route.abort()))
-      await page.goto(base + 'availability-test')
-      const box = page.locator('[data-order-availability]')
+      await page.goto(base + 'search-table-test')
+      const box = page.locator('[data-order-search-table]')
       await box.waitFor({ timeout: 30000 })
       // Кроси приходять пізніше за прямий пошук — чекаємо, поки зʼявиться аналог.
-      await page.waitForFunction(() => document.querySelector('[data-order-availability]')?.textContent?.includes('WL7168'), null, { timeout: 15000 })
-      const layout = view.phone ? '[data-availability-cards]' : '[data-availability-table]'
+      await page.waitForFunction(() => document.querySelector('[data-order-search-table]')?.textContent?.includes('WL7168'), null, { timeout: 15000 })
+      const layout = view.phone ? '[data-search-cards]' : '[data-search-rows]'
       assert.equal(await page.locator(layout).isVisible(), true, view.name + ': потрібний вигляд')
-      assert.equal(await page.locator(view.phone ? '[data-availability-table]' : '[data-availability-cards]').isVisible(), false, view.name + ': другий вигляд схований')
+      assert.equal(await page.locator(view.phone ? '[data-search-rows]' : '[data-search-cards]').isVisible(), false, view.name + ': другий вигляд схований')
       if (!view.phone) {
-        const head = await page.locator('[data-availability-table] thead').innerText()
-        assert.match(head, /НАШ СКЛАД[\s\S]*ОМЕГА[\s\S]*GPL/i, 'колонки: наш склад, Омега, GPL')
+        const head = await page.locator('[data-search-rows] thead').innerText()
+        assert.match(head, /НАШ СКЛАД[\s\S]*ОМЕГА[\s\S]*GPL/i, 'колонки: наш склад і постачальники')
       }
-      // Порядок: сам артикул, аналог у нас, аналог у постачальників, номер без наявності — схований за «показати ще».
-      const order = await page.locator(view.phone ? `${layout} > li` : `${layout} tbody > tr`).evaluateAll(nodes => nodes.map(node => node.textContent ?? '').filter(text => /W712\/95|WL7168|OC 90|H 14 W/.test(text)).map(text => (text.match(/W712\/95|WL7168|OC 90|H 14 W/) ?? [''])[0]))
-      assert.deepEqual(order, ['W712/95', 'WL7168', 'OC 90'], view.name + ': порядок рядків')
-      assert.match(await page.locator('[data-availability-more]').innerText(), /Показати ще 1 \(з них без наявності 1\)/)
+      // Порядок: наші картки (з артикулом і з внутрішнім кодом), потім аналоги.
+      const rowsText = await page.locator(view.phone ? `${layout} > li` : `${layout} tbody > tr`).evaluateAll(nodes => nodes.map(node => node.textContent ?? ''))
+      assert.equal(rowsText.length, 5, view.name + ': пʼять рядків, наша картка не дублюється: ' + JSON.stringify(rowsText.map(text => text.slice(0, 70))))
+      assert.match(rowsText[0], /шукали[\s\S]*W712\/95[\s\S]*14 шт[\s\S]*Київ 1 — 80/, view.name + ': наша картка і склади Омеги в одному рядку')
+      assert.match(rowsText[1], /стара партія[\s\S]*код 89834[\s\S]*немає · під замовлення/, view.name + ': картка без залишку з внутрішнім кодом')
+      assert.deepEqual(rowsText.slice(2).map(text => (text.match(/WL7168|OC 90|H 14 W/) ?? [''])[0]), ['WL7168', 'OC 90', 'H 14 W'], view.name + ': аналоги')
+      assert.equal(rowsText.filter(text => text.includes('Аналоги (')).length, 0)
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       assert.ok(overflow <= 0, view.name + ': сторінка не їде вбік (' + overflow + ')')
-      if (shots) await page.screenshot({ path: path.join(shots, `order-availability-${view.name}.png`), fullPage: true })
+      // Десять рядків мають уміщатись на екрані ПК: рядок не вищий за 64 px.
+      if (!view.phone) {
+        const heights = await page.locator(`${layout} tbody > tr`).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().height)))
+        assert.ok(Math.max(...heights) <= 84, 'рядок таблиці компактний: ' + JSON.stringify(heights))
+      }
+      // Аналоги з власної бази: посилання лише в картки, де вони є.
+      await page.locator(layout).locator('[data-search-analogs]').first().waitFor({ timeout: 10000 })
+      assert.equal(await page.locator(layout).locator('[data-search-analogs]').count(), 1, view.name + ': посилання на аналоги — одне')
+      if (shots) await page.screenshot({ path: path.join(shots, `order-search-table-${view.name}.png`), fullPage: true })
 
       // Натиск складу → рядок «під замовлення» з цим складом; наш залишок → картка каси.
       await page.locator(`${layout} button[data-avail-pick]`, { hasText: 'Київ 1 — 80' }).first().click()
       await page.locator(`${layout} button[data-avail-pick]`, { hasText: '14 шт' }).first().click()
       await page.locator(`${layout} button[data-avail-pick]`, { hasText: 'ПЛТВ — 6' }).first().click()
+      await page.locator(`${layout} button[data-avail-pick]`, { hasText: 'немає · під замовлення' }).first().click()
+      await page.locator(layout).locator('[data-search-analogs]').first().click()
+      await page.locator(layout).getByRole('button', { name: 'Додати', exact: true }).first().click()
       assert.deepEqual(await page.evaluate(() => window.picks), [
-        { kind: 'offer', supplier: 'Омега', warehouse: 'Київ 1' }, { kind: 'ours', id: 'p1', local: true }, { kind: 'offer', supplier: 'GPL', warehouse: 'ПЛТВ' }])
+        { kind: 'offer', supplier: 'Омега', warehouse: 'Київ 1' }, { kind: 'ours', id: 'p1', local: true }, { kind: 'offer', supplier: 'GPL', warehouse: 'ПЛТВ' },
+        { kind: 'ours', id: 'p2', local: true }, { kind: 'analog', id: 'pa' }])
       // «ще N» складів Омеги розгортає решту.
       await page.locator(layout).getByRole('button', { name: 'ще 1' }).first().click()
       assert.equal(await page.locator(`${layout} button[data-avail-pick]`, { hasText: 'Житомир 1 — 10' }).count(), 1)

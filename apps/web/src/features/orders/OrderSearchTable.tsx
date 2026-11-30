@@ -1,0 +1,246 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import type { Product } from '@/types/product'
+import { productApi } from '@/features/products/productApi'
+import { normalizeAnalogs, queueAnalogLookup } from '@/features/pos/analogLookup'
+import { formatMoney } from '@/lib/utils'
+import type { SupplierOfferPick } from './SupplierOfferSuggestions'
+import { sortedStock, type AvailabilityOurs } from './orderAvailabilityModel'
+import { primaryPick, type OrderSearchRow } from './orderSearchRows'
+import { availableStock } from './orderUx'
+
+/**
+ * Одна таблиця результатів пошуку товару в бланку замовлення (30.11.2026, план замовлень, пакет Б, п. 8).
+ * Замінила список наших товарів (OrderProductResults) і окрему таблицю «Де є» (OrderAvailability): рядок — товар,
+ * колонки — «Наш склад» і кожен постачальник зі складами. Перша кнопка рядка — головна дія; Enter у полі пошуку
+ * натискає її у вибраному рядку, ↓↑ вибирають рядок. Аналоги з власної бази показуються, лише коли вони є.
+ */
+const SHOWN_ROWS = 10
+const CHIPS_PER_SUPPLIER = 3
+const qtyText = (qty: number) => Number.isInteger(qty) ? String(qty) : qty.toFixed(2)
+
+interface Props {
+  query: string
+  rows: OrderSearchRow[]
+  columns: string[]
+  /** Рядок, вибраний стрілками в полі пошуку. */
+  activeIndex: number
+  /** Заміна товару в рядку замовлення: лише наші картки. */
+  replacing: boolean
+  showPurchase: boolean
+  status: { loading: boolean; offline: boolean; pending: boolean; article: boolean }
+  onPickOurs: (ours: AvailabilityOurs) => void
+  onPickProduct: (product: Product) => void
+  onPickOffer: (pick: SupplierOfferPick) => void
+  onSearch: (code: string) => void
+}
+
+/** Стрілки ↑↓ (і ←→) — між кнопками таблиці, коли курсор уже в ній. */
+function moveFocus(event: KeyboardEvent<HTMLElement>) {
+  const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0
+  if (!step) return
+  const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-avail-pick]')].filter(button => button.offsetParent !== null)
+  const at = buttons.indexOf(document.activeElement as HTMLButtonElement)
+  if (at < 0) return
+  const next = buttons[at + step]
+  if (next) { event.preventDefault(); next.focus() }
+}
+
+/** Аналоги нашої картки з власної бази. Посилання з'являється, лише коли аналоги є (раніше в кожному рядку стояло «Аналоги (0)»). */
+function OurAnalogs({ product, detail, replacing, onPick }: { product: Product; detail: string; replacing: boolean; onPick: (product: Product) => void }) {
+  const root = useRef<HTMLSpanElement>(null)
+  const [visible, setVisible] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [analogs, setAnalogs] = useState<Product[] | null>(null)
+  useEffect(() => {
+    if (!root.current || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) setVisible(true) })
+    observer.observe(root.current)
+    return () => observer.disconnect()
+  }, [])
+  useEffect(() => {
+    if (!visible) return
+    let active = true
+    // Лише видимі рядки, по одному запиту за раз, ті самі зв'язки каталогу, що й на касі.
+    void queueAnalogLookup(() => active, () => productApi.getAnalogs(product.id))
+      .then(result => { if (active && result) setAnalogs(normalizeAnalogs(product.id, result.analogs ?? [])) })
+      .catch(() => { /* аналоги — підказка; без них рядок працює */ })
+    return () => { active = false }
+  }, [product.id, visible])
+  return (
+    <span ref={root} className="block">
+      {/* Один рядок під назвою: код з етикетки, полиця й посилання на аналоги — щоб у таблиці вміщалось більше товарів. */}
+      <span className="flex flex-wrap gap-x-2 text-[11px] text-gray-500">
+        {detail && <span className="break-words">{detail}</span>}
+        {analogs && analogs.length > 0 && (
+          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="font-medium text-blue-700 hover:underline" data-search-analogs>
+            {open ? 'згорнути аналоги' : `аналоги в нашій базі: ${analogs.length}`}
+          </button>
+        )}
+      </span>
+      {open && analogs && (
+        <span className="mt-1 block divide-y divide-blue-100 rounded-lg border-l-2 border-blue-200 bg-blue-50/50">
+          {analogs.map(analog => {
+            const stock = availableStock(analog)
+            return (
+              <span key={analog.id} className="flex flex-wrap items-center gap-2 px-2 py-1.5">
+                <span className="min-w-0 flex-1 basis-40 break-words text-xs text-gray-800">{analog.name}</span>
+                <span className={`text-[11px] ${stock > 0 ? 'text-green-700' : 'text-orange-700'}`}>{stock > 0 ? `${qtyText(stock)} ${analog.unit ?? 'шт'}` : 'немає'}</span>
+                <span className="text-xs font-semibold tabular-nums">{formatMoney(analog.retail_price)}</span>
+                <button type="button" data-avail-pick onClick={() => onPick(analog)} className="rounded-lg bg-yellow-400 px-2 py-1 text-xs font-semibold hover:bg-yellow-500">{replacing ? 'Замінити' : 'Додати'}</button>
+              </span>
+            )
+          })}
+        </span>
+      )}
+    </span>
+  )
+}
+
+export function OrderSearchTable({ query, rows, columns, activeIndex, replacing, showPurchase, status, onPickOurs, onPickProduct, onPickOffer, onSearch }: Props) {
+  const needle = query.trim()
+  const [all, setAll] = useState(false)
+  const [open, setOpen] = useState<Set<string>>(new Set())
+  useEffect(() => { setAll(false); setOpen(new Set()) }, [needle])
+  useEffect(() => {
+    if (activeIndex > 0) document.querySelectorAll('[data-search-active="true"]').forEach(node => { if ((node as HTMLElement).offsetParent !== null) node.scrollIntoView({ block: 'nearest' }) })
+  }, [activeIndex])
+
+  const list = replacing ? rows.filter(row => row.kind === 'ours') : rows
+  const suppliers = replacing ? [] : columns
+  if (!list.length) {
+    if (!status.article || replacing) return null
+    if (status.loading) return <p className="mt-2 text-xs text-gray-400" data-search-status>Шукаю в постачальників і аналоги…</p>
+    if (status.offline) return <p className="mt-2 text-xs text-gray-400" data-search-status>Постачальників зараз не видно (немає інтернету чи звʼязку з сервером).</p>
+    return status.pending ? <p className="mt-2 text-xs text-gray-400" data-search-status>Кроси для цього артикула ще завантажуються з Омеги — спробуйте за хвилину.</p> : null
+  }
+  // Вибраний стрілками рядок завжди на виду, навіть якщо він далі за перші десять.
+  const shown = all ? list.length : Math.min(list.length, Math.max(SHOWN_ROWS, activeIndex + 1))
+  const visible = list.slice(0, shown)
+  const hidden = list.length - shown
+  const toggle = (key: string) => setOpen(current => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next })
+  const verb = replacing ? 'замінити' : 'під замовлення'
+
+  const oursCell = (row: OrderSearchRow) => {
+    const item = row.ours
+    if (!item) return <span className="text-gray-300">—</span>
+    const has = row.oursQty > 0 || row.service
+    if (!has && row.kind !== 'ours') return <span className="text-gray-300">—</span>
+    return (
+      <button type="button" data-avail-pick data-search-ours={has ? 'stock' : 'empty'} onClick={() => onPickOurs(item)}
+        title={(has ? 'Додати зі складу магазину: ' : 'Картка є, на складі немає — додати під замовлення: ') + item.name}
+        className={has
+          ? 'whitespace-nowrap rounded-lg bg-green-50 px-2 py-1 text-xs font-semibold text-green-800 ring-1 ring-green-300 hover:bg-green-100 focus:outline-none focus:ring-2 focus:ring-green-500'
+          : 'whitespace-nowrap rounded-lg bg-white px-2 py-1 text-xs text-orange-800 ring-1 ring-orange-300 hover:bg-orange-50 focus:outline-none focus:ring-2 focus:ring-orange-500'}>
+        {row.service ? 'послуга' : has ? qtyText(row.oursQty) + ' ' + (item.product?.unit ?? 'шт') : 'немає · ' + verb}{has && item.price ? ' · ' + formatMoney(item.price) : ''}
+      </button>
+    )
+  }
+  const supplierCell = (row: OrderSearchRow, supplier: string) => {
+    const offers = row.offers.filter(offer => offer.supplier === supplier && offer.total_qty > 0)
+    if (!offers.length) return <span className="text-gray-300">—</span>
+    const chips = offers.flatMap(offer => sortedStock(offer).map(rest => ({ offer, rest })))
+    const shownChips = open.has(row.key + supplier) ? chips : chips.slice(0, CHIPS_PER_SUPPLIER)
+    return (
+      <div className="flex flex-wrap gap-1">
+        {shownChips.map(({ offer, rest }) => (
+          <button key={offer.external_id + rest.warehouse} type="button" data-avail-pick onClick={() => onPickOffer({ offer, warehouse: rest })}
+            title={`${supplier}: ${offer.name} — ${formatMoney(offer.retail_price)}${showPurchase && offer.purchase_price ? ', закупка ' + formatMoney(offer.purchase_price) : ''}. Додати під замовлення.`}
+            className="rounded-lg bg-white px-2 py-1 text-xs text-emerald-900 ring-1 ring-emerald-300 hover:bg-emerald-50 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            {rest.warehouse} — {qtyText(rest.qty)}{rest.days_to_ship != null ? ` · ${rest.days_to_ship} дн.` : ''}
+          </button>
+        ))}
+        {chips.length > CHIPS_PER_SUPPLIER && (
+          <button type="button" onClick={() => toggle(row.key + supplier)} className="px-1 text-xs text-emerald-700 underline">
+            {open.has(row.key + supplier) ? 'менше' : `ще ${chips.length - CHIPS_PER_SUPPLIER}`}
+          </button>
+        )}
+      </div>
+    )
+  }
+  const title = (row: OrderSearchRow) => {
+    const head = [row.brand, row.code].filter(Boolean).join(' ')
+    return (
+      <div className="min-w-0">
+        <p className="break-words text-sm leading-snug">
+          {row.mark === 'exact' && <span className="mr-1 rounded bg-yellow-100 px-1 text-[11px] font-semibold text-yellow-800">шукали</span>}
+          {row.mark === 'cross' && <span className="mr-1 rounded bg-violet-50 px-1 text-[11px] font-medium text-violet-800" data-search-cross>за крос-номером {needle}</span>}
+          {row.mark === 'analog' && <span className="mr-1 rounded bg-blue-50 px-1 text-[11px] text-blue-700">аналог</span>}
+          {head && <span className="mr-1.5 font-semibold text-gray-900">{head}</span>}
+          <span className={head ? 'text-gray-700' : 'font-semibold text-gray-900'}>{row.name}</span>
+        </p>
+        {row.detail && !(row.kind === 'ours' && row.ours?.product) && <p className="break-words text-[11px] text-gray-500">{row.detail}</p>}
+        {/* Категорія й опис від постачальника (GPL дає їх у прайсі). */}
+        {!replacing && row.offers.filter(offer => offer.category_name || offer.description).slice(0, 1).map(offer => (
+          <p key="info" className="line-clamp-1 break-words text-[11px] text-gray-500" title={offer.description ?? undefined}>{[offer.category_name, offer.description].filter(Boolean).join(' · ')}</p>
+        ))}
+        {row.kind === 'ours' && row.ours?.product && <OurAnalogs product={row.ours.product} detail={row.detail} replacing={replacing} onPick={onPickProduct} />}
+        {row.kind === 'analog' && !replacing && <button type="button" onClick={() => onSearch(row.code)} className="text-[11px] text-blue-700 hover:underline">шукати цей номер</button>}
+      </div>
+    )
+  }
+  const rowClass = (row: OrderSearchRow, index: number) => (index === activeIndex ? 'bg-yellow-50 ring-2 ring-inset ring-yellow-300 ' : '') + (row.inStock || row.kind === 'ours' ? '' : 'opacity-60')
+
+  return (
+    <section className="mt-3 rounded-xl border border-gray-200 bg-white" data-order-search-table onKeyDown={moveFocus} aria-label="Результати пошуку товару">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-b border-gray-100 px-3 py-1.5">
+        <p className="text-xs font-semibold text-gray-800">Знайдено: {list.length}{suppliers.length ? ' · наш склад, ' + suppliers.join(', ') : ''}</p>
+        <p className="text-[11px] text-gray-500">
+          {!replacing && status.loading ? 'ще шукаю в постачальників… ' : ''}{!replacing && status.offline ? 'постачальників зараз не видно. ' : ''}{!replacing && status.pending ? 'частина кросів ще завантажується з Омеги. ' : ''}
+          Enter — {replacing ? 'замінити' : 'додати'} вибраний рядок · ↓↑ — вибір
+        </p>
+      </div>
+
+      {/* ПК: рядок на товар, колонка на кожного постачальника. */}
+      <table className="hidden w-full text-left md:table" data-search-rows>
+        <thead className="bg-gray-50 text-[11px] uppercase tracking-wide text-gray-500">
+          <tr>
+            <th className="px-3 py-1.5 font-semibold">Товар</th>
+            <th className="px-2 py-1.5 font-semibold">Наш склад</th>
+            {suppliers.map(supplier => <th key={supplier} className="px-2 py-1.5 font-semibold">{supplier}</th>)}
+            <th className="px-3 py-1.5 text-right font-semibold">Ціна{suppliers.length ? ' від' : ''}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100 align-top">
+          {visible.map((row, index) => (
+            <tr key={row.key} className={rowClass(row, index)} data-search-row={row.kind} data-search-active={index === activeIndex ? 'true' : undefined}>
+              <td className="px-3 py-1.5">{title(row)}</td>
+              <td className="px-2 py-1.5">{oursCell(row)}</td>
+              {suppliers.map(supplier => <td key={supplier} className="px-2 py-1.5">{supplierCell(row, supplier)}</td>)}
+              <td className="whitespace-nowrap px-3 py-1.5 text-right text-sm font-semibold tabular-nums">{row.price != null ? formatMoney(row.price) : '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {/* Телефон: картка на рядок — наш склад і кожен постачальник окремим рядком під назвою. */}
+      <ul className="divide-y divide-gray-100 md:hidden" data-search-cards>
+        {visible.map((row, index) => (
+          <li key={row.key} className={'space-y-1.5 px-3 py-2 ' + rowClass(row, index)} data-search-row={row.kind} data-search-active={index === activeIndex ? 'true' : undefined}>
+            <div className="flex items-start justify-between gap-2">{title(row)}
+              <span className="shrink-0 text-sm font-semibold tabular-nums">{row.price != null ? formatMoney(row.price) : ''}</span>
+            </div>
+            <div className="flex items-center gap-2 text-xs"><span className="w-16 shrink-0 text-gray-500">Наш склад</span>{oursCell(row)}</div>
+            {suppliers.filter(supplier => row.offers.some(offer => offer.supplier === supplier && offer.total_qty > 0)).map(supplier => (
+              <div key={supplier} className="flex items-start gap-2 text-xs"><span className="w-16 shrink-0 pt-1 text-gray-500">{supplier}</span>{supplierCell(row, supplier)}</div>
+            ))}
+          </li>
+        ))}
+      </ul>
+
+      {hidden > 0 && (
+        <button type="button" onClick={() => setAll(true)} className="w-full border-t border-gray-100 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50" data-search-more>
+          Показати ще {hidden}
+        </button>
+      )}
+    </section>
+  )
+}
+
+/** Головна дія рядка для Enter у полі пошуку (див. primaryPick). */
+export function pickSearchRow(row: OrderSearchRow, replacing: boolean, onPickOurs: (ours: AvailabilityOurs) => void, onPickOffer: (pick: SupplierOfferPick) => void): boolean {
+  const pick = primaryPick(row, replacing)
+  if (!pick) return false
+  if (pick.kind === 'ours') onPickOurs(pick.ours)
+  else onPickOffer(pick.pick)
+  return true
+}
