@@ -13,6 +13,7 @@ import { canDeleteCatalog } from '@/features/products/catalogDeletePermissions'
 import { ProductEditor } from './SiteProductsTab'
 import { SiteCategoryPanel } from './SiteCategoryPanel'
 import { categoryPath, type CatalogCategoryTree, type CatalogSource } from './siteCategoryTree'
+import { ourStockText, StockCell, type StockLine } from './siteStock'
 
 /**
  * 26.11.2026, слово власника: «у вкладці “Сайт” — ще всі товари, і наші, і від постачальників, у купі: перегляд,
@@ -26,6 +27,8 @@ export interface CatalogRow {
   kind: 'ours' | 'supplier'; id: string; sku: string | null; name: string; brand: string | null; barcode: string | null
   price: number; purchase?: number | null; qty: number; photo: string | null; category: string | null; supplier: string | null
   hidden: boolean; linked: boolean; custom: boolean
+  // 29.11.2026: склади постачальника й останній прихід нашого товару (siteStock.tsx).
+  stock?: StockLine[]; days?: number | null; last_supplier?: string | null; last_received?: string | null
 }
 interface CatalogPage { rows: CatalogRow[]; total: number; ours_total: number; page: number; pages: number }
 interface OfferCard {
@@ -41,9 +44,9 @@ const qtyText = (qty: number) => Number.isInteger(qty) ? String(qty) : qty.toFix
 
 export const catalogApi = {
   // «conn:<id>» у виборі «Чиї товари» — товари одного постачальника (Омега, GPL).
-  list: (params: { q: string; source: string; flag: string; page: number; category?: string }) => {
+  list: (params: { q: string; source: string; flag: string; page: number; category?: string; sort?: 'name' | 'qty' }) => {
     const connection = params.source.startsWith('conn:') ? params.source.slice(5) : ''
-    return api.get<{ data: CatalogPage }>(`${BASE}?${new URLSearchParams({ q: params.q, source: connection ? 'supplier' : params.source, connection, flag: params.flag, category: params.category ?? '', page: String(params.page), per_page: '50' })}`, quiet)
+    return api.get<{ data: CatalogPage }>(`${BASE}?${new URLSearchParams({ q: params.q, source: connection ? 'supplier' : params.source, connection, flag: params.flag, category: params.category ?? '', sort: params.sort ?? 'name', page: String(params.page), per_page: '50' })}`, quiet)
   },
   categories: () => api.get<{ data: CatalogCategoryTree }>(`${BASE}/categories`, quiet),
   offer: (key: string) => api.get<{ data: OfferCard }>(`${BASE}/offers/${encodeURIComponent(key)}`, quiet),
@@ -59,6 +62,7 @@ export function SiteAllProductsTab() {
   const [query, setQuery] = useState('')
   const [source, setSource] = useState('all')
   const [flag, setFlag] = useState('')
+  const [sort, setSort] = useState<'name' | 'qty'>('name')
   const [page, setPage] = useState(1)
   const [data, setData] = useState<CatalogPage | null>(null)
   const [error, setError] = useState('')
@@ -80,9 +84,9 @@ export function SiteAllProductsTab() {
   // Пошук — через пів секунди після останньої літери, щоб не смикати сервер на кожну.
   useEffect(() => { const timer = window.setTimeout(() => { setQuery(q.trim()); setPage(1) }, 450); return () => window.clearTimeout(timer) }, [q])
   const load = useCallback(async () => {
-    try { setData((await catalogApi.list({ q: query, source, flag, page, category })).data); setError('') }
+    try { setData((await catalogApi.list({ q: query, source, flag, page, category, sort })).data); setError('') }
     catch (reason) { setError(message(reason, 'Не вдалося отримати товари. Потрібен інтернет.')) }
-  }, [query, source, flag, page, category])
+  }, [query, source, flag, page, category, sort])
   const path = tree && category && category !== 'none' ? categoryPath(tree.categories, category) : []
   useEffect(() => { void load() }, [load])
 
@@ -186,12 +190,21 @@ export function SiteAllProductsTab() {
       {!data && !error && <p role="status" className="py-4 text-sm text-gray-500">Завантажуємо…</p>}
       {data && (
         <>
-          <p className="text-xs text-gray-500">Знайдено {data.total.toLocaleString('uk-UA')}: наших {data.ours_total.toLocaleString('uk-UA')}, постачальників {(data.total - data.ours_total).toLocaleString('uk-UA')}. Натисніть рядок — відкриється картка.</p>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <p className="text-xs text-gray-500">Знайдено {data.total.toLocaleString('uk-UA')}: наших {data.ours_total.toLocaleString('uk-UA')}, постачальників {(data.total - data.ours_total).toLocaleString('uk-UA')}. Натисніть рядок — відкриється картка.</p>
+            {/* 29.11.2026 (власник: «на якому складі який залишок»): де товару найбільше — першим. Не в ряду фільтрів:
+                там на телефоні третій список не вміщається, а фільтри «одне під одним» власник прибрав 26.11. */}
+            <label className="flex items-center gap-1 text-xs text-gray-500">Порядок:
+              <select aria-label="Порядок" value={sort} onChange={event => { setSort(event.target.value === 'qty' ? 'qty' : 'name'); setPage(1) }} className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-sm text-gray-900" data-site-sort>
+                <option value="name">за назвою</option><option value="qty">більший залишок першим</option>
+              </select>
+            </label>
+          </div>
           <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
             <div className="flex items-center gap-2 border-b border-gray-100 bg-gray-50 px-2 py-1.5 text-xs text-gray-500">
               {/* 29.11.2026 (аудит, знімки з телефона): галочка була 13×13 px — пальцем не влучити. Тепер область натискання ~38 px. */}
               <label className="-m-1.5 flex shrink-0 cursor-pointer items-center p-2.5"><input type="checkbox" className="h-[18px] w-[18px]" aria-label="Вибрати всі на сторінці" checked={allPicked} onChange={event => { for (const row of pageRows) toggle(row, event.target.checked) }} /></label>
-              <span className="flex-1">Товар</span><span className="hidden w-28 sm:block">Штрихкод</span><span className="w-[4.6rem] text-right sm:w-24">Ціна</span><span className="w-8 text-right sm:w-12">К-сть</span><span className="hidden w-6 sm:block" />
+              <span className="flex-1">Товар</span><span className="hidden w-60 lg:block xl:w-80">Склади й залишки</span><span className="hidden w-28 sm:block">Штрихкод</span><span className="w-[4.6rem] text-right sm:w-24">Ціна</span><span className="w-8 text-right sm:w-12">К-сть</span><span className="hidden w-6 sm:block" />
             </div>
             <ul className="divide-y divide-gray-100">
               {pageRows.map(row => (
@@ -206,7 +219,9 @@ export function SiteAllProductsTab() {
                       {[row.sku, row.brand, row.category].filter(Boolean).join(' · ')}
                       {row.kind === 'supplier' && row.linked ? ' · є в нас' : ''}{row.hidden ? ' · прибрано' : ''}{row.custom ? ' · змінено' : ''}
                     </span>
+                    <StockCell row={row} wrap className="lg:hidden" />
                   </button>
+                  <StockCell row={row} className="hidden w-60 shrink-0 lg:block xl:w-80" />
                   <span className="hidden w-28 truncate font-mono text-xs text-gray-600 sm:block">{row.barcode || <span className="text-gray-300">—</span>}</span>
                   <span className="w-[4.6rem] shrink-0 text-right text-[13px] tabular-nums sm:w-24 sm:text-sm">{formatMoney(row.price)}</span>
                   <span className={`w-8 shrink-0 text-right tabular-nums sm:w-12 ${row.qty > 0 ? "text-gray-700" : "text-gray-300"}`}>{qtyText(row.qty)}</span>
@@ -242,7 +257,8 @@ function OwnProductModal({ row, onClose, onOpenCard }: { row: CatalogRow; onClos
     <Modal open onClose={onClose} title={row.name} size="lg">
       <div className="space-y-4" data-site-own-card={row.id}>
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">
-          <span>{[row.sku ? 'Артикул ' + row.sku : '', row.barcode ? 'Штрихкод ' + row.barcode : '', formatMoney(row.price), 'залишок ' + qtyText(row.qty)].filter(Boolean).join(' · ')}</span>
+          <span>{[row.sku ? 'Артикул ' + row.sku : '', row.barcode ? 'Штрихкод ' + row.barcode : '', formatMoney(row.price)].filter(Boolean).join(' · ')}
+            <span className="block text-xs text-gray-500" data-site-own-stock>{ourStockText(row)}</span></span>
           <Button size="sm" variant="secondary" icon={<ExternalLink size={14} />} onClick={onOpenCard} data-site-open-card>Назва, ціна, штрихкод — у картці програми</Button>
         </div>
         <ProductEditor product={{ id: row.id, name: row.name, sku: row.sku, barcode: row.barcode }} />

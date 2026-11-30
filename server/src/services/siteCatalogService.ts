@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { pool } from '../db/pg.js'
 import { AppError } from '../middleware/errorHandler.js'
 import { categoryRows, categorySubtree } from './siteCatalogCategories.js'
+import { loadLastSuppliers, loadWarehouses, shortestDays, stockLines, type StockLine } from './siteCatalogStock.js'
 
 /**
  * 26.11.2026, слово власника: «у вкладці “Сайт” хай будуть ще всі товари — і наші, і від постачальників — у купі,
@@ -23,6 +24,8 @@ export const catalogQuerySchema = z.object({
   connection: z.union([z.literal(''), z.string().guid()]).optional().default(''),
   // 26.11.2026: категорія програми (разом із вкладеними) або 'none' — «Без категорії»; порожньо — усі товари.
   category: z.union([z.literal(''), z.literal('none'), z.string().guid()]).optional().default(''),
+  // 29.11.2026 (власник: «зрозуміло, на якому складі який залишок»): сортування «більший залишок першим».
+  sort: z.enum(['name', 'qty']).optional().default('name'),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   per_page: z.coerce.number().int().min(10).max(200).default(50),
 })
@@ -34,6 +37,10 @@ export type CatalogRow = {
   kind: 'ours' | 'supplier'; id: string; sku: string | null; name: string; brand: string | null; barcode: string | null
   price: number; purchase?: number | null; qty: number; photo: string | null; category: string | null; supplier: string | null
   hidden: boolean; linked: boolean; custom: boolean
+  /** Товар постачальника: залишки по складах (більші першими) і найкоротший строк відправки, днів. */
+  stock?: StockLine[]; days?: number | null
+  /** Наш товар: від кого й коли останній проведений прихід. */
+  last_supplier?: string | null; last_received?: string | null
 }
 
 /** Пошук: слова з пробілами шукаються кожне окремо в назві, артикулі й штрихкоді («фільтр mann 712»). */
@@ -46,6 +53,9 @@ export const OFFER_SEARCH_EXPR = "lower(COALESCE(o.custom_name, o.name) || ' ' |
 /** Сортування за назвою — той самий вираз, що в індексах idx_products_tenant_lower_name / idx_supplier_offers_tenant_name. */
 const OURS_ORDER = 'lower(p.name), p.id'
 const OFFERS_ORDER = 'lower(COALESCE(o.custom_name, o.name)), o.external_id'
+/** «Більший залишок першим»: індексу немає, але товарів постачальників ~130 тис. — вибірка 50 кращих триває ~0,2 с. */
+export const catalogOrder = (kind: 'ours' | 'supplier', sort: CatalogQuery['sort']) =>
+  sort === 'qty' ? (kind === 'ours' ? 'p.qty_on_hand DESC, ' + OURS_ORDER : 'o.total_qty DESC, ' + OFFERS_ORDER) : (kind === 'ours' ? OURS_ORDER : OFFERS_ORDER)
 
 /** Вибрана категорія: список id (сама + вкладені), 'none' або нічого. */
 type CategoryPick = string[] | 'none' | null
@@ -98,7 +108,7 @@ export async function listSiteCatalog(tenantId: string, role: string, query: Cat
       `SELECT 'ours' AS kind, p.id::text AS id, p.sku, p.name, b.name AS brand, p.barcode, p.retail_price AS price, p.purchase_price AS purchase,
               p.qty_on_hand AS qty, p.photo_url AS photo, c.name AS category, NULL AS supplier, false AS hidden, false AS linked, false AS custom
          FROM products p LEFT JOIN brands b ON b.id = p.brand_id LEFT JOIN categories c ON c.id = p.category_id
-        WHERE ${oursWhere} ORDER BY ${OURS_ORDER} LIMIT ${size} OFFSET ${offset}`, oursParams)
+        WHERE ${oursWhere} ORDER BY ${catalogOrder('ours', query.sort)} LIMIT ${size} OFFSET ${offset}`, oursParams)
     rows.push(...found)
   }
   const left = size - rows.length
@@ -108,21 +118,34 @@ export async function listSiteCatalog(tenantId: string, role: string, query: Cat
       `SELECT 'supplier' AS kind, o.connection_id::text || ':' || o.external_id AS id, o.number AS sku, COALESCE(o.custom_name, o.name) AS name, o.brand,
               COALESCE(o.custom_barcode, o.barcode) AS barcode, COALESCE(o.custom_price, o.retail_price) AS price, o.purchase_price AS purchase,
               o.total_qty AS qty, o.image_url AS photo, COALESCE(oc.name, o.category_name) AS category, sc.name AS supplier, o.hidden, o.product_id IS NOT NULL AS linked,
-              (o.custom_name IS NOT NULL OR o.custom_barcode IS NOT NULL OR o.custom_price IS NOT NULL) AS custom
+              (o.custom_name IS NOT NULL OR o.custom_barcode IS NOT NULL OR o.custom_price IS NOT NULL) AS custom,
+              o.connection_id::text AS connection_id, o.stock
          FROM supplier_offers o JOIN supplier_api_connections sc ON sc.id = o.connection_id
          LEFT JOIN categories oc ON oc.id = o.category_id AND oc.deleted_at IS NULL
-        WHERE ${offersWhere} ORDER BY ${OFFERS_ORDER} LIMIT ${left} OFFSET ${offersOffset}`, offersParams)
+        WHERE ${offersWhere} ORDER BY ${catalogOrder('supplier', query.sort)} LIMIT ${left} OFFSET ${offersOffset}`, offersParams)
     rows.push(...found)
   }
   const total = oursTotal + offersTotal
   const purchase = SEES_PURCHASE.has(role)
+  const [warehouses, lastSuppliers] = await Promise.all([
+    loadWarehouses(rows.filter(row => row.kind === 'supplier').map(row => String(row.connection_id))),
+    loadLastSuppliers(tenantId, rows.filter(row => row.kind === 'ours').map(row => String(row.id))),
+  ])
+  const extra = (row: any): Partial<CatalogRow> => {
+    if (row.kind === 'supplier') {
+      const stock = stockLines(row.stock, warehouses.get(String(row.connection_id)))
+      return { stock, days: shortestDays(stock) }
+    }
+    const last = lastSuppliers.get(String(row.id))
+    return { last_supplier: last?.supplier ?? null, last_received: last?.received_at ?? null }
+  }
   return {
     total, ours_total: oursTotal, page: query.page, pages: Math.max(1, Math.ceil(total / size)),
     rows: rows.map((row: any) => ({
       kind: row.kind, id: row.id, sku: row.sku, name: row.name, brand: row.brand, barcode: row.barcode,
       price: Number(row.price) || 0, ...(purchase ? { purchase: row.purchase == null ? null : Number(row.purchase) } : {}),
       qty: Number(row.qty) || 0, photo: row.photo, category: row.category, supplier: row.supplier,
-      hidden: Boolean(row.hidden), linked: Boolean(row.linked), custom: Boolean(row.custom),
+      hidden: Boolean(row.hidden), linked: Boolean(row.linked), custom: Boolean(row.custom), ...extra(row),
     })),
   }
 }
