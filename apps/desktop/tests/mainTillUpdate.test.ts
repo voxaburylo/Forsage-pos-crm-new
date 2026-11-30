@@ -118,8 +118,9 @@ describe('main till installs a prepared version at start', () => {
     expect(existsSync(f.p.lock)).toBe(false)
   })
 
-  it('the finisher script fits the Windows command line and never kills processes', () => {
-    expect(Buffer.from(MAIN_TILL_FINISH_POWERSHELL, 'utf16le').toString('base64').length).toBeLessThan(30_000)
+  it('the finisher script fits the helper environment variable and never kills processes', () => {
+    // 30.11.2026: скрипт іде змінною середовища (helperLaunch.ts), а не командним рядком.
+    expect(Buffer.from(MAIN_TILL_FINISH_POWERSHELL, 'utf8').toString('base64').length).toBeLessThan(30_000)
     expect(MAIN_TILL_FINISH_POWERSHELL).not.toMatch(/Stop-Process|taskkill|ExecutionPolicy|Invoke-Expression|Invoke-WebRequest/i)
   })
 })

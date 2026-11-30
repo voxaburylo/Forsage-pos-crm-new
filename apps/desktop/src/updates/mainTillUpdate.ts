@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { MAIN_TILL_FINISH_POWERSHELL } from './mainTillFinishHelper'
 import { plainFs } from './plainFs'
+import { launchSurvivingPowerShell } from './helperLaunch'
 
 // 30.11.2026: лише файлова система без asar (plainFs.ts) — звичайний fs у Electron не може прочитати файл app.asar,
 // через це перше оновлення при перезапуску не встановилось.
@@ -48,6 +48,10 @@ export function mainTillPaths(localAppData: string) {
     stagedPortable: path.join(stage, 'Forsage-portable.exe'), result: path.join(stage, 'result.json'),
     // 29.11.2026: замок однієї установки й прохання «після установки відкрий вікно» (див. activeMainTillLock).
     lock: path.join(stage, 'apply.lock'), openWindow: path.join(stage, 'open-window.request'),
+    // 30.11.2026: слід «помічника запущено» — щоб невдала установка не повторювалась при кожному запуску.
+    dispatched: path.join(stage, 'dispatched.json'),
+    // Позначка «ця каса вміє ставити оновлення при перезапуску» — поза текою stage (її очищає stage-main-till.cjs).
+    ready: path.join(root, 'updates', 'main-till-ready.json'),
     appDir: path.join(root, 'app'), pending: path.join(root, 'app.pending'),
     previousDir: path.join(root, 'old-builds', 'app-before-update'),
     rollbackPortable: path.join(root, 'old-builds', 'Forsage-before-update.exe'),
@@ -196,25 +200,48 @@ export async function requestWindowAfterUpdate(localAppData: string): Promise<vo
   await writeFile(mainTillPaths(localAppData).openWindow, new Date().toISOString())
 }
 
+/**
+ * 30.11.2026: версія способу оновлення при перезапуску. 2 — помічник запускається через helperLaunch.ts, фон версію не
+ * ставить, покинута установка не блокує запуск. Збірки до цього (протокол 1) після підготовленого оновлення НЕ
+ * запускались узагалі, тому stage-main-till.cjs готує версію лише касі, яка при останньому запуску записала позначку
+ * з протоколом 2 і тим самим випуском, що зараз працює. Старішим збіркам — лише install-main-till.cjs.
+ */
+export const MAIN_TILL_SELF_UPDATE_PROTOCOL = 2
+export async function writeMainTillReady(localAppData: string, releaseId: string): Promise<void> {
+  const p = mainTillPaths(localAppData)
+  await mkdir(path.dirname(p.ready), { recursive: true })
+  await writeFile(p.ready, JSON.stringify({ protocol: MAIN_TILL_SELF_UPDATE_PROTOCOL, releaseId, at: new Date().toISOString() }))
+}
+
 /** Крок 3: помічник міняє теки після виходу цього процесу й відкриває програму знову. */
-export async function launchMainTillFinisher(input: { localAppData: string; lock: MainTillLock; parentPid: number; background: boolean; systemRoot: string | undefined }) {
+export async function launchMainTillFinisher(input: { localAppData: string; lock: MainTillLock; parentPid: number; background: boolean; systemRoot: string | undefined
+  /** Лише для репетицій і перевірок: після заміни тек нічого не запускати. */
+  relaunch?: 'none' }) {
   if (process.platform !== 'win32' || !input.systemRoot) throw Error('Встановлення доступне лише у Windows')
   const p = mainTillPaths(input.localAppData)
   const job = { protocol: 1, jobId: input.lock.jobId, pid: input.parentPid, appDir: p.appDir, pending: p.pending, previous: p.previousDir,
-    result: p.result, lock: p.lock, openWindow: p.openWindow, releaseId: input.lock.releaseId, relaunch: input.background ? 'background' : 'window',
+    result: p.result, lock: p.lock, openWindow: p.openWindow, releaseId: input.lock.releaseId, relaunch: input.relaunch ?? (input.background ? 'background' : 'window'),
     deadline: new Date(Date.now() + 3 * 60_000).toISOString() }
-  const command = Buffer.from(MAIN_TILL_FINISH_POWERSHELL, 'utf16le').toString('base64')
-  if (command.length > 30_000) throw Error('Команда помічника задовга для Windows')
-  const powershell = path.join(input.systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-  const child = spawn(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', command], {
-    windowsHide: true, detached: true, stdio: 'ignore',
-    env: { ...process.env, FORSAGE_MAIN_TILL_JOB: Buffer.from(JSON.stringify(job), 'utf8').toString('base64') },
-  })
-  await new Promise<void>((resolve, reject) => { child.once('error', reject); child.once('spawn', resolve) })
-  child.unref()
-  // Власник замка тепер — помічник: поки він живий, ніхто інший установку не почне. Не записалось — не біда:
-  // помічник міняє теки лише зі своїм замком, а новий запуск забере покинутий замок і почне установку сам.
-  if (child.pid) { try { await writeFile(p.lock, JSON.stringify({ ...input.lock, finisherPid: child.pid })) } catch { /* див. вище */ } }
+  // Позначка «помічника запущено»: якщо наступний запуск каси побачить її без результату й без живого помічника —
+  // установка не вдалась, і каса має відкритись на старій версії, а не пробувати знову (mainTillStartup.ts).
+  await writeFile(p.dispatched, JSON.stringify({ protocol: 1, releaseId: input.lock.releaseId, jobId: input.lock.jobId, at: new Date().toISOString() }))
+  // 30.11.2026: запуск через helperLaunch.ts. Раніше — spawn(powershell, { detached: true }): такий PowerShell виходить,
+  // нічого не виконавши, і каса після підготовленого оновлення не запускалась узагалі.
+  // Свій номер процесу помічник дописує в замок сам (mainTillFinishHelper.ts).
+  await launchSurvivingPowerShell({ systemRoot: input.systemRoot, script: MAIN_TILL_FINISH_POWERSHELL,
+    env: { ...process.env, FORSAGE_MAIN_TILL_JOB: Buffer.from(JSON.stringify(job), 'utf8').toString('base64') } })
+}
+
+/**
+ * Попередня спроба поставити цю версію запустила помічника, але результату немає, і помічник уже не працює:
+ * установка не відбулась. true — більше не пробувати (каса відкривається на поточній версії).
+ */
+export function mainTillDispatchUnfinished(localAppData: string, releaseId: string, alive: (pid: number | undefined) => boolean = pidAlive): boolean {
+  const p = mainTillPaths(localAppData)
+  const mark = readJson<{ releaseId?: string }>(p.dispatched)
+  if (!mark || mark.releaseId !== releaseId) return false
+  if (readJson<MainTillResult>(p.result)?.releaseId === releaseId) return false
+  return activeMainTillLock(localAppData, alive) === null
 }
 
 /**

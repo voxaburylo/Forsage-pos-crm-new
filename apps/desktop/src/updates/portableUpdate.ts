@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { spawn } from 'node:child_process'
 import { createReadStream, lstatSync, mkdirSync, openSync, closeSync, readSync, readFileSync, realpathSync, type BigIntStats } from 'node:fs'
 import { open, rename, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { PORTABLE_UPDATE_POWERSHELL } from './portableUpdateHelper'
+import { helperScriptValue, launchSurvivingPowerShell, powershellPath } from './helperLaunch'
 
 export const MAX_UPDATE_BYTES = 512 * 1024 * 1024
 export const UPDATE_CHUNK_BYTES = 512 * 1024
@@ -258,11 +258,11 @@ export async function launchPortableUpdateAfterQuit(input: {
   const job: UpdateJob = { protocol: 1, jobId: randomUUID(), root: directory, destination, parentPid,
     releaseId: offered.releaseId, sha256: offered.sha256, size: offered.size, previousHash,
     deadline: new Date(Date.now() + 5 * 60_000).toISOString(), relaunch: input.relaunch === true }
-  const command = Buffer.from(PORTABLE_UPDATE_POWERSHELL, 'utf16le').toString('base64')
-  if (command.length > 30_000) throw Error('Update helper command exceeds Windows limit')
+  // Перевіряємо заздалегідь (до замків): скрипт уміщається в змінну середовища, PowerShell є.
+  helperScriptValue(PORTABLE_UPDATE_POWERSHELL)
   const systemRoot = process.env.SystemRoot
-  if (!systemRoot || !path.isAbsolute(systemRoot)) throw Error('Windows PowerShell location is unavailable')
-  const powershell = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  powershellPath(systemRoot)
+  if (!systemRoot) throw Error('Windows PowerShell location is unavailable')
   const lockFiles = [destination + '.update-lock', path.join(directory, 'install.lock')]
   const owned: Array<{ file: string; stat: BigIntStats }> = []
   const lastFile = path.join(directory, 'last-job.json'), lastTemp = path.join(directory, `${job.jobId}.last.partial`)
@@ -281,14 +281,15 @@ export async function launchPortableUpdateAfterQuit(input: {
     assertPlainDirectory(directory)
     await rename(lastTemp, lastFile)
     published = true
-    const child = spawn(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', command], {
-      windowsHide: true, detached: true, stdio: 'ignore',
-      env: { SystemRoot: systemRoot, WINDIR: systemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP,
+    // 30.11.2026: запуск через helperLaunch.ts. Раніше — spawn(powershell, { detached: true }): такий PowerShell виходить,
+    // нічого не виконавши (оновлення головної каси цього дня зупинило касу). Середовище помічника — те саме, вузьке;
+    // cmd.exe потребує ще ComSpec і PATHEXT для власної роботи.
+    await launchSurvivingPowerShell({ systemRoot, script: PORTABLE_UPDATE_POWERSHELL,
+      env: { SystemRoot: systemRoot, WINDIR: systemRoot, ComSpec: path.join(systemRoot, 'System32', 'cmd.exe'), PATHEXT: '.COM;.EXE;.BAT;.CMD',
+        TEMP: process.env.TEMP, TMP: process.env.TMP,
         USERPROFILE: process.env.USERPROFILE, LOCALAPPDATA: process.env.LOCALAPPDATA,
-        FORSAGE_UPDATE_JOB: Buffer.from(JSON.stringify(job), 'utf8').toString('base64') },
-    })
-    await new Promise<void>((resolve, reject) => { child.once('error', reject); child.once('spawn', resolve) })
-    dispatched = true; child.unref()
+        FORSAGE_UPDATE_JOB: Buffer.from(JSON.stringify(job), 'utf8').toString('base64') } })
+    dispatched = true
     return { jobId: job.jobId, resultFile: path.join(directory, `${job.jobId}.result.json`) }
   } catch (error) {
     if (published && !dispatched) {

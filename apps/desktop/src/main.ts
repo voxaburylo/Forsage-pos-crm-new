@@ -93,7 +93,7 @@ import { buildLanDiagnosis, readFirewallState, requestFirewallRule } from './lan
 import { assertLanIdentityConnection, canPairEmptyClient, cacheLanIdentity, hasLanIdentity, loginLanClient } from './lan/clientIdentity'
 import { createPortableReleaseSource, readPortableUpdateOutcome } from './updates/portableUpdate'
 import { ManagerUpdateClient } from './updates/managerUpdateClient'
-import { applyStagedMainTillAtStartup } from './updates/mainTillStartup'
+import { applyStagedMainTillAtStartup, startupUpdateInput } from './updates/mainTillStartup'
 import { finishMainTillUpdate, mainTillFailure } from './updates/mainTillUpdate'
 import { portableNewerThanFolder } from './updates/managerAppFolder'
 import { LanOrderClient } from './lan/orderClient'
@@ -1319,8 +1319,9 @@ app.whenReady().then(async () => {
   blackBox?.record('app-ready')
   // 28.11.2026 (власник: «обновляется только при перезапуске и окно загрузки»): підготовлена версія ставиться тут,
   // до бази й мережі, з вікном «Оновлення програми…» (updates/mainTillStartup.ts).
-  if (gotSingleInstanceLock && await applyStagedMainTillAtStartup({ packaged: app.isPackaged, background: backgroundMode,
-    execPath: process.execPath, env: process.env, currentReleaseId: desktopBuildInfo?.releaseId, pid: process.pid,
+  // 30.11.2026: фоновий запуск версію не ставить; репетиція оновлення — лише в незібраній програмі (mainTillStartup.ts).
+  if (gotSingleInstanceLock && await applyStagedMainTillAtStartup({ ...startupUpdateInput(app, process.env, process.execPath), background: backgroundMode,
+    env: process.env, currentReleaseId: desktopBuildInfo?.releaseId, pid: process.pid,
     record: (event, details) => blackBox?.record(event, details) }) === 'exit') {
     try { releaseOwner(ownerDataRoot) } catch { /* помічник дочекається виходу процесу */ }
     await blackBox?.close()

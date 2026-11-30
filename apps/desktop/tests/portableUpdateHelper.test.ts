@@ -8,6 +8,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { launchPortableUpdateAfterQuit, readPortableUpdateOutcome, type StagedUpdate } from '../src/updates/portableUpdate'
 import { PORTABLE_UPDATE_POWERSHELL } from '../src/updates/portableUpdateHelper'
+import { HELPER_BOOTSTRAP } from '../src/updates/helperLaunch'
 
 vi.mock('node:child_process', async importOriginal => {
   const actual = await importOriginal<typeof childProcess>()
@@ -158,19 +159,24 @@ describe('installation preparation fails closed before spawning', () => {
     expect(readFileSync(second.destination + '.update-lock', 'utf8')).toBe('owned by operator installer')
     expect(existsSync(path.join(second.directory, 'install.lock'))).toBe(false)
   })
-  it('dispatches a hidden detached fixed helper with no broad inherited credentials or policy override', async () => {
+  // 30.11.2026: помічник іде через прихований cmd.exe «start /b» (helperLaunch.ts). Раніше — powershell з detached: true:
+  // такий PowerShell виходить, нічого не виконавши (оновлення головної каси зупинило касу).
+  it('dispatches the fixed helper through a hidden cmd launcher, never detached, with no broad inherited credentials or policy override', async () => {
     const f = fixture(), child = new EventEmitter() as childProcess.ChildProcess
-    child.unref = vi.fn()
     vi.stubEnv('FORSAGE_SYNTHETIC_PRIVATE_TEST', 'not-to-be-forwarded')
-    const spawn = vi.mocked(childProcess.spawn).mockImplementation(() => { setImmediate(() => child.emit('spawn')); return child })
+    const spawn = vi.mocked(childProcess.spawn).mockImplementation(() => { setImmediate(() => child.emit('exit', 0)); return child })
     const result = await launchPortableUpdateAfterQuit({ packaged: true, portableExecutable: f.destination, localAppData: f.root, update: f.update, quitConfirmed: true })
     expect(spawn).toHaveBeenCalledOnce()
     const [program, args, options] = spawn.mock.calls[0] as [string, string[], childProcess.SpawnOptions]
-    expect(program).toBe(powershell)
-    expect(args).toEqual(['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(PORTABLE_UPDATE_POWERSHELL, 'utf16le').toString('base64')])
-    expect(options).toMatchObject({ windowsHide: true, detached: true, stdio: 'ignore' })
+    expect(program).toBe(path.join(path.dirname(path.dirname(path.dirname(powershell))), 'cmd.exe'))
+    expect(args.slice(0, 3)).toEqual(['/d', '/s', '/c'])
+    expect(args[3]).toBe('"start "" /b "' + powershell + '" -NoLogo -NoProfile -NonInteractive -EncodedCommand ' + Buffer.from(HELPER_BOOTSTRAP, 'utf16le').toString('base64') + '"')
+    expect(args[3]).not.toMatch(/ExecutionPolicy|Bypass/i)
+    expect(options).toMatchObject({ windowsHide: true, windowsVerbatimArguments: true, stdio: 'ignore' })
+    expect(options.detached).toBeUndefined()
+    // Сам скрипт — сталий, у змінній середовища помічника.
+    expect(Buffer.from(String(options.env?.FORSAGE_HELPER_SCRIPT), 'base64').toString('utf8')).toBe(PORTABLE_UPDATE_POWERSHELL)
     expect(options.env?.FORSAGE_SYNTHETIC_PRIVATE_TEST).toBeUndefined()
-    expect(child.unref).toHaveBeenCalledOnce()
     expect(readPortableUpdateOutcome(f.root)).toMatchObject({ state: 'waiting', jobId: result.jobId })
     expect(hash(readFileSync(f.destination))).toBe(f.job.previousHash)
     expect(existsSync(f.destination + '.update-lock')).toBe(true)
