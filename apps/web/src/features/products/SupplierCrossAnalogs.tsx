@@ -11,7 +11,9 @@ import { formatMoney } from '@/lib/utils'
 export interface SupplierCross {
   code: string; brand: string; replacement_type: string | null
   ours: Array<{ id: string; name: string; sku: string | null; qty_on_hand: number; retail_price: number }>
-  supplier: Array<{ external_id: string; number: string; brand: string | null; name: string; image_url: string | null; retail_price: number; purchase_price?: number; total_qty: number }>
+  supplier: Array<{ external_id: string; number: string; brand: string | null; name: string; image_url: string | null; retail_price: number; purchase_price?: number; total_qty: number
+    /** 30.11.2026: чий товар (Омега, GPL) і склади — для таблиці «Де є» в бланку замовлення. */
+    supplier?: string | null; supplier_id?: string | null; stock?: Array<{ warehouse: string; city: string | null; qty: number; days_to_ship: number | null }> }>
 }
 export interface SupplierCrossAnswer { query: string; crosses: SupplierCross[]; pending: boolean }
 

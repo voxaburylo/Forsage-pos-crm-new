@@ -160,6 +160,7 @@ jobs:
       - run: node apps/web/scripts/invoice-usability-ui-smoke.mjs
       - run: node apps/web/scripts/product-reference-ui-smoke.mjs
       - run: node apps/web/scripts/order-usability-ui-smoke.mjs
+      - run: node apps/web/scripts/order-availability-ui-smoke.mjs
       - run: node apps/web/scripts/web-order-form-ui-smoke.mjs
       - run: node apps/web/scripts/web-invoice-photo-ui-smoke.mjs
       - run: node apps/web/scripts/responsive-shell-ui-smoke.mjs
