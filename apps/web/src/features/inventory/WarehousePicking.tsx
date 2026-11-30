@@ -10,6 +10,7 @@ import { pickingApi, type EnrichedCustomerOrder, type EnrichedOrderItem } from '
 import { printPickingList } from '@/features/orders/PickingListPrint'
 import { DEFAULT_BIN_LABEL, loadProductLabelSettings, printLabels } from '@/features/labels/LabelDesigner'
 import { playSuccessBeep, playWarning, playErrorTone } from '@/lib/audioService'
+import { formatOrderNo } from '@/features/orders/orderActions'
 
 function PickingSteps({ active }: { active: 1 | 2 | 3 }) {
   const steps = [
@@ -340,7 +341,7 @@ export default function WarehousePicking() {
 
     return (
       <Layout 
-        title={`Комплектація #${currentOrder.id.slice(0, 8)}`}
+        title={`Комплектація ${formatOrderNo(currentOrder)}`}
         onBack={() => setSearchParams({})}
         actions={
           <div className="flex gap-2">
@@ -368,7 +369,7 @@ export default function WarehousePicking() {
             <div className="flex justify-between items-start flex-wrap gap-4">
               <div>
                 <h3 className="font-bold text-lg text-gray-900">
-                  #{currentOrder.id.slice(0, 8)}
+                  {formatOrderNo(currentOrder)}
                   {currentOrder.kp_number && <span className="text-gray-400 font-normal ml-2">({currentOrder.kp_number})</span>}
                 </h3>
                 <p className="text-sm text-gray-500 mt-1">
@@ -600,7 +601,8 @@ export default function WarehousePicking() {
   const filteredOrders = orders.filter(order => {
     const q = searchQuery.toLowerCase().trim()
     if (q) {
-      const orderIdMatch = order.id.toLowerCase().includes(q)
+      // 30.11.2026 (пакет А): у черзі й заголовку — номер замовлення («№ 7»), а не шматок внутрішнього коду; шукається теж він.
+      const orderIdMatch = order.id.toLowerCase().includes(q) || String(order.order_number ?? '').includes(q.replace('#', '').replace('№', '').trim() || q)
       const custNameMatch = order.customer?.full_name?.toLowerCase().includes(q)
       const custPhoneMatch = order.customer?.phone?.includes(q)
       const commentMatch = order.comment?.toLowerCase().includes(q)
@@ -714,7 +716,7 @@ export default function WarehousePicking() {
                           onClick={() => setSearchParams({ orderId: order.id })}
                           className="font-bold text-gray-950 hover:text-yellow-600 text-sm md:text-base text-left"
                         >
-                          Замовлення #{order.id.slice(0, 8)}
+                          Замовлення {formatOrderNo(order)}
                         </button>
                         <Badge color={order.status === 'ordered' ? 'yellow' : 'gray'}>
                           {order.status === 'ordered' ? 'Замовлено' : 'Нове'}

@@ -64,8 +64,26 @@ describe('drafts reserve nothing; a registered order does', () => {
   it('a new form registered at once is created registered, with its reserve', () => {
     const productId = product(2)
     const order = orders.saveOrder({ manager_id: cashierId, initial_status: 'new', items: [line(productId)] })
-    expect(order.status).toBe('new')
+    // 30.11.2026 (пакет А): усе зі складу й заброньоване — замовлення одразу «до видачі».
+    expect(order.status).toBe('ready')
     expect(reserved(order.id)).toBe(1)
+    // Є деталь під замовлення — «нове», доки її не замовлять і не привезуть.
+    const mixed = orders.saveOrder({ manager_id: cashierId, initial_status: 'new',
+      items: [line(productId), { name: 'Колодки s', qty: 1, sell_price: 900, source_type: 'supplier' }] })
+    expect(mixed.status).toBe('new')
+  })
+
+  it('«Оформити замовлення» of a stock-only draft makes it ready, and the server gets the readiness as a snapshot', () => {
+    const productId = product(3)
+    const draft = orders.saveOrder({ manager_id: cashierId, items: [line(productId)] })
+    expect(draft.status).toBe('lead')
+    expect(orders.updateOrderStatus(draft.id, 'new').status).toBe('ready')
+    const sent = db.prepare(`SELECT operation_type, payload_json FROM sync_outbox WHERE aggregate_id = ? ORDER BY rowid`)
+      .all(draft.id) as Array<{ operation_type: string; payload_json: string }>
+    // Спершу дозволений сервером перехід «чернетка → нове», потім знімок зі станом «до видачі».
+    expect(sent.slice(-2).map(row => row.operation_type)).toEqual(['order.status_updated', 'order.updated'])
+    expect(JSON.parse(sent[sent.length - 2].payload_json).status).toBe('new')
+    expect(JSON.parse(sent[sent.length - 1].payload_json).status).toBe('ready')
   })
 
   it('the initial status list stays closed', () => {

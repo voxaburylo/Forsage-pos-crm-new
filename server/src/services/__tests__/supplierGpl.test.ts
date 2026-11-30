@@ -59,8 +59,9 @@ describe('GPL supplier', () => {
     expect(card).toContain("provider: 'gpl'")
     expect(card).toContain('type="password"')
     expect(card).toContain('data-supplier-gpl')
-    const offers = readFileSync(new URL('../../../../apps/web/src/features/orders/SupplierOfferSuggestions.tsx', import.meta.url), 'utf8')
-    expect(offers).toContain('offer.category_name')
+    // 30.11.2026: зелений блок замінено таблицею «Де є» — категорія й опис показуються там.
+    const offers = readFileSync(new URL('../../../../apps/web/src/features/orders/OrderAvailability.tsx', import.meta.url), 'utf8')
+    expect(offers).toContain('[offer.category_name, offer.description].filter(Boolean)')
     const service = readFileSync(new URL('../supplierApiService.ts', import.meta.url), 'utf8')
     expect(service).toContain("if (row.provider !== 'omega') continue")
   })

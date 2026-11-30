@@ -30,15 +30,24 @@ function enrich(order: any): EnrichedCustomerOrder {
   }
 }
 
-// У чергу збірки — лише ПІДТВЕРДЖЕНІ замовлення («В замовлення» → 'ordered' і далі).
-// Відкриті (lead/new), що чекають відповіді клієнта, сюди не потрапляють.
-export const PICKING_STATUSES = ['ordered', 'in_progress', 'arrived', 'called', 'no_answer', 'ready']
+// У чергу збірки — лише ОФОРМЛЕНІ замовлення. Чернетки (lead / quoted) сюди не потрапляють: вони товар не бронюють.
+// 30.11.2026 (план замовлень, пакет А): додано 'new'. З 28.11.2026 «Нове» — це вже оформлене замовлення з бронню
+// (чернетка стала окремим станом), а черга його не показувала: «Всі (0)», хоча в замовленні був товар зі складу.
+export const PICKING_STATUSES = ['new', 'ordered', 'in_progress', 'arrived', 'called', 'no_answer', 'ready']
+
+/** «Нове» замовлення потрапляє в чергу, лише коли в ньому є що взяти зі складу (самі деталі під замовлення — нічого збирати). */
+export function inPickingQueue(order: { status: string; items?: Array<{ source_type?: string | null; item_status?: string | null }> }): boolean {
+  if (!PICKING_STATUSES.includes(order.status)) return false
+  if (order.status !== 'new') return true
+  return (order.items ?? []).some(item => item.source_type === 'warehouse' && item.item_status !== 'canceled')
+}
+
 async function localOrders(): Promise<EnrichedCustomerOrder[]> {
   const orders = desktopBridge()?.orders
   if (!orders?.list) return []
   const rows = await orders.list({ limit: 500, offset: 0 })
   return (rows ?? [])
-    .filter((order: any) => PICKING_STATUSES.includes(order.status))
+    .filter((order: any) => inPickingQueue(order))
     .map(enrich)
 }
 

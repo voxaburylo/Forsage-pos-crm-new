@@ -21,8 +21,12 @@ describe('supplier offers in the order form', () => {
     expect(isAssistantPath('/api/v1/supplier-offersx')).toBe(false)
     expect(SETTINGS_TABS.some(tab => tab.label === 'API-ключі')).toBe(true)
     const form = readFileSync(new URL('./OrderFormPage.tsx', import.meta.url), 'utf8')
-    expect(form).toContain('<SupplierOfferSuggestions query={search} onPick={addSupplierOffer}')
+    // 30.11.2026: зелений блок замінено таблицею «Де є» — та сама дія «додати під замовлення».
+    expect(form).toContain('<OrderAvailability query={search} local={searchResults} onPickOffer={addSupplierOffer}')
     // Товар постачальника не стає карткою складу: у рядку немає product_id, лише «під замовлення».
-    expect(form).toMatch(/function addSupplierOffer[\s\S]{0,400}source_type: 'supplier'/)
+    expect(form).toMatch(/function addSupplierOffer[\s\S]{0,300}supplierOfferFields\(pick\)/)
+    const model = readFileSync(new URL('./orderAvailabilityModel.ts', import.meta.url), 'utf8')
+    expect(model).toMatch(/export function supplierOfferFields[\s\S]{0,300}source_type: 'supplier' as const/)
+    expect(model.slice(model.indexOf('export function supplierOfferFields'))).not.toContain('product_id')
   })
 })

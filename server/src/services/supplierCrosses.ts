@@ -1,6 +1,7 @@
 import { pool, runTransaction } from '../db/pg.js'
 import { code, omegaCall, takeCall, type OmegaDeps } from './supplierApiService.js'
 import { namesConflict, pickCrossRows } from './partKind.js'
+import { loadWarehouses, stockLines } from './siteCatalogStock.js'
 
 /**
  * Крос-номери (аналоги) товарів постачальника. Слово власника 25.11.2026: «хочу використовувати крос-номери Омеги
@@ -129,10 +130,14 @@ export async function searchCrosses(tenantId: string, query: string, withPurchas
     `SELECT id, name, sku, qty_on_hand, retail_price, regexp_replace(upper(COALESCE(sku, '')), '[^A-ZА-ЯІЇЄҐ0-9]', '', 'g') AS sku_key
        FROM products WHERE tenant_id = $1 AND deleted_at IS NULL
         AND regexp_replace(upper(COALESCE(sku, '')), '[^A-ZА-ЯІЇЄҐ0-9]', '', 'g') = ANY($2::text[])`, [tenantId, keys])).rows
+  // 30.11.2026 (власник: «вбив артикул — і видно, на якому складі є: у нас, в Омеги, у GPL»): у кожного аналога —
+  // чий товар (назва підключення), склади з кількістю й строком, ціна з нашою правкою; прибрані з підказок — не показуємо.
   const supplier = (await pool.query(
-    `SELECT o.number_code, o.external_id, o.number, o.brand, o.name, o.image_url, o.retail_price, o.purchase_price, o.total_qty
+    `SELECT o.number_code, o.connection_id::text AS connection_id, c.name AS supplier_name, c.supplier_id, o.external_id, o.number, o.brand,
+            COALESCE(o.custom_name, o.name) AS name, o.image_url, COALESCE(o.custom_price, o.retail_price) AS retail_price, o.purchase_price, o.total_qty, o.stock
        FROM supplier_offers o JOIN supplier_api_connections c ON c.id = o.connection_id AND c.enabled
-      WHERE o.tenant_id = $1 AND o.number_code = ANY($2::text[]) AND o.total_qty > 0 ORDER BY o.retail_price LIMIT 400`, [tenantId, keys])).rows
+      WHERE o.tenant_id = $1 AND o.number_code = ANY($2::text[]) AND o.total_qty > 0 AND NOT o.hidden ORDER BY o.retail_price LIMIT 400`, [tenantId, keys])).rows
+  const warehouses = await loadWarehouses(supplier.map((o: any) => String(o.connection_id)))
   const crosses = rows.map((row: any) => ({
     code: String(row.code), brand: String(row.brand ?? ''), replacement_type: row.replacement_type ?? null,
     ours: ours.filter((p: any) => p.sku_key === row.code_key && !row.base.some((name: string) => namesConflict(p.name, name)))
@@ -140,7 +145,9 @@ export async function searchCrosses(tenantId: string, query: string, withPurchas
     supplier: supplier.filter((o: any) => o.number_code === row.code_key && (!row.brand || !o.brand || upper(o.brand) === upper(row.brand))
         && !row.base.some((name: string) => namesConflict(o.name, name)))
       .map((o: any) => ({ external_id: String(o.external_id), number: o.number, brand: o.brand, name: o.name, image_url: o.image_url,
-        retail_price: Number(o.retail_price), ...(withPurchase ? { purchase_price: Number(o.purchase_price) } : {}), total_qty: Number(o.total_qty) })),
+        retail_price: Number(o.retail_price), ...(withPurchase ? { purchase_price: Number(o.purchase_price) } : {}), total_qty: Number(o.total_qty),
+        supplier: o.supplier_name ?? null, supplier_id: o.supplier_id ?? null,
+        stock: stockLines(o.stock, warehouses.get(String(o.connection_id))).map(line => ({ warehouse: line.warehouse, city: null, qty: line.qty, days_to_ship: line.days })) })),
   }))
   return { query: needle, crosses: sortCrosses(crosses), pending }
 }

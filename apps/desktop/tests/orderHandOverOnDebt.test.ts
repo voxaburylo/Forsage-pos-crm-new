@@ -104,7 +104,7 @@ describe('order hand-over with the unpaid rest on the customer debt', () => {
 
   it('refuses: unpaid without a customer, items not arrived, ordinary completion without payment, no open shift', () => {
     expect(() => orders.completeOrder(order({ paid: 0, withCustomer: false }).orderId, { user_id: managerId, on_debt: true })).toThrow(/лише клієнту/)
-    expect(() => orders.completeOrder(order({ paid: 0, status: 'ordered' }).orderId, { user_id: managerId, on_debt: true })).toThrow(/отримані/)
+    expect(() => orders.completeOrder(order({ paid: 0, status: 'ordered' }).orderId, { user_id: managerId, on_debt: true })).toThrow(/готові до видачі/)
     expect(() => orders.completeOrder(order({ paid: 1000 }).orderId, { user_id: cashierId, shift_id: shiftId })).toThrow(/Не всі оплати/)
     const pending = order({ paid: 0 }).orderId
     db.prepare("UPDATE shifts SET status = 'closed' WHERE id = ?").run(shiftId)
@@ -173,6 +173,47 @@ describe('order hand-over with the unpaid rest on the customer debt', () => {
     db.prepare('UPDATE customer_orders SET discount_amount = 100 WHERE id = ?').run(pending.orderId)
     expect(() => orders.handOverItems(pending.orderId, { user_id: managerId, item_ids: [pending.firstItem] })).toThrow(/знижку/)
     expect(db.prepare('SELECT COUNT(*) n FROM customer_order_items WHERE order_id = ?').get(pending.orderId)).toEqual({ n: 2 })
+  })
+
+  // 30.11.2026 (план замовлень, пакет А): товар зі складу з бронню у вікні видачі був «ще не прибуло».
+  it('a reserved stock line is handed over like an arrived one, and the order status follows its lines', () => {
+    const stock = product(), part = product()
+    const stockItem = randomUUID(), partItem = randomUUID()
+    const saved = orders.saveOrder({
+      tenant_id: DEFAULT_TENANT_ID, manager_id: managerId, customer_id: customerId, initial_status: 'new',
+      items: [
+        { id: stockItem, name: 'Олива s', sku: 'O-1', product_id: stock, buy_price: 200, sell_price: 1000, qty: 2, source_type: 'warehouse' },
+        { id: partItem, name: 'Колодки s', sku: 'K-1', product_id: part, buy_price: 500, sell_price: 2000, qty: 1, source_type: 'supplier' },
+      ],
+    })
+    const status = () => (db.prepare('SELECT status FROM customer_orders WHERE id = ?').get(saved.id) as { status: string }).status
+    expect(status()).toBe('new')
+    // Єдину деталь під замовлення замовили — «замовлено»; привезли — «до видачі» (раніше знову ставало «Нове»).
+    orders.updateOrderItemStatus(saved.id, partItem, 'ordered')
+    expect(status()).toBe('ordered')
+    // Товар зі складу можна видати, не чекаючи деталі: решта переходить у нове замовлення.
+    const partial = orders.handOverItems(saved.id, { user_id: managerId, item_ids: [stockItem] })
+    expect(partial.data.rest_order_id).toBeTruthy()
+    expect(db.prepare('SELECT item_status FROM customer_order_items WHERE id = ?').get(stockItem)).toEqual({ item_status: 'handed' })
+    expect(db.prepare('SELECT qty_on_hand FROM products WHERE id = ?').get(stock)).toEqual({ qty_on_hand: 8 })
+    const restOrderId = partial.data.rest_order_id!
+    expect(db.prepare('SELECT status FROM customer_orders WHERE id = ?').get(restOrderId)).toEqual({ status: 'ordered' })
+    orders.updateOrderItemStatus(restOrderId, partItem, 'arrived')
+    expect(db.prepare('SELECT status FROM customer_orders WHERE id = ?').get(restOrderId)).toEqual({ status: 'ready' })
+
+    // Замовлення з одних складських товарів: одразу «до видачі» й видається цілком.
+    const only = orders.saveOrder({ tenant_id: DEFAULT_TENANT_ID, manager_id: managerId, customer_id: customerId, initial_status: 'new',
+      items: [{ id: randomUUID(), name: 'Олива s', sku: 'O-1', product_id: stock, buy_price: 200, sell_price: 1000, qty: 1, source_type: 'warehouse' }] })
+    expect(only.status).toBe('ready')
+    const whole = orders.completeOrder(only.id, { user_id: managerId, on_debt: true })
+    expect(whole.data.debt_amount).toBe(1000)
+    expect(db.prepare('SELECT qty_on_hand FROM products WHERE id = ?').get(stock)).toEqual({ qty_on_hand: 7 })
+    expect(db.prepare("SELECT COUNT(*) n FROM stock_reserves WHERE order_id = ? AND released_at IS NULL AND deleted_at IS NULL").get(only.id)).toEqual({ n: 0 })
+
+    // Чернетка броні не тримає — її складський товар видати не можна.
+    const draft = orders.saveOrder({ tenant_id: DEFAULT_TENANT_ID, manager_id: managerId, customer_id: customerId,
+      items: [{ id: randomUUID(), name: 'Олива s', sku: 'O-1', product_id: stock, buy_price: 200, sell_price: 1000, qty: 1, source_type: 'warehouse' }] })
+    expect(() => orders.completeOrder(draft.id, { user_id: managerId, on_debt: true })).toThrow(/готові до видачі/)
   })
 
   it('the manager may hand over without the sale permission; from 27.11.2026 the web may too (through the main PC)', () => {

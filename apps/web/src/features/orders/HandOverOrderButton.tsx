@@ -6,10 +6,11 @@ import { desktopBridge } from '@/lib/desktopBridge'
 import { formatMoney } from '@/lib/utils'
 import { posOrderApi } from '@/features/pos/posOrderApi'
 import { formatOrderNo } from './orderActions'
+import { itemReadyToHandOver } from './orderReadiness'
 
-type HandOverItem = { id: string; name: string; sku?: string | null; qty: number; sell_price: number; core_deposit_amount?: number | null; item_status?: string | null }
+type HandOverItem = { id: string; name: string; sku?: string | null; product_id?: string | null; qty: number; sell_price: number; core_deposit_amount?: number | null; item_status?: string | null; source_type?: string | null }
 type HandOverOrder = {
-  id: string; order_number?: number | null; kp_number?: string | null
+  id: string; status?: string | null; order_number?: number | null; kp_number?: string | null
   total_amount: number; discount_amount?: number | null; total_paid?: number | null; prepayment?: number | null
   customer_id?: string | null; customer?: { id: string; phone: string; full_name: string | null } | null
   items?: HandOverItem[]
@@ -60,31 +61,63 @@ export function canHandOverHere(): boolean {
   return Boolean(desktopBridge()?.orders?.handOver)
 }
 
-/** Показувати, коли є хоч одна прибула відкрита позиція. */
+/**
+ * 30.11.2026 (план замовлень, пакет А): видати можна прибуле І товар зі складу, який замовлення тримає бронню.
+ * Раніше складський товар у цьому вікні був «ще не прибуло» з вимкненою галочкою, а в замовлення з одних складських
+ * товарів кнопки «Видати клієнту» не було зовсім.
+ */
+export function readyToHandOverIds(order: HandOverOrder): string[] {
+  const status = String(order.status ?? 'new')
+  return (order.items ?? []).filter(item => isOpen(item) && itemReadyToHandOver(item, status)).map(item => item.id)
+}
+
+/**
+ * Рядок, набраний вручну, без картки товару: каса такий не видає («Не привʼязано до картки товару») — картку дає прихід.
+ * Перевірка на копії каси 30.11.2026: відмова приходила вже після натискання «Видати». Тепер це видно у вікні заздалегідь:
+ * такий рядок за замовчуванням не відмічений (піде в нове замовлення), а якщо його відмітити — пояснення замість відмови.
+ * Якщо поля product_id у даних немає зовсім (undefined) — не вгадуємо, вважаємо привʼязаним.
+ */
+export function hasNoProductCard(item: HandOverItem): boolean {
+  return item.product_id === null || item.product_id === ''
+}
+
+/** Підпис стану позиції у вікні видачі. */
+export function handOverItemState(item: HandOverItem, orderStatus: string): { ready: boolean; label: string } {
+  if (item.item_status === 'arrived') return { ready: true, label: hasNoProductCard(item) ? 'прибуло · без картки товару' : 'прибуло' }
+  if (itemReadyToHandOver(item, orderStatus)) return { ready: true, label: 'на складі' }
+  return { ready: false, label: item.item_status === 'ordered' ? 'їде від постачальника' : 'ще не замовлено' }
+}
+
+/** Показувати, коли є хоч одна готова до видачі відкрита позиція. */
 export function hasArrivedOpenItems(order: HandOverOrder): boolean {
-  return (order.items ?? []).some(item => isOpen(item) && item.item_status === 'arrived')
+  return readyToHandOverIds(order).length > 0
 }
 
 export function HandOverOrderButton({ order, onDone, size }: { order: HandOverOrder; onDone: () => void; size?: 'sm' }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const openItems = useMemo(() => (order.items ?? []).filter(isOpen), [order.items])
-  const arrivedIds = useMemo(() => openItems.filter(item => item.item_status === 'arrived').map(item => item.id), [openItems])
+  const orderStatus = String(order.status ?? 'new')
+  const arrivedIds = useMemo(() => openItems.filter(item => itemReadyToHandOver(item, orderStatus)).map(item => item.id), [openItems, orderStatus])
   const [selected, setSelected] = useState<Set<string>>(new Set())
   if (!canHandOverHere() || !arrivedIds.length) return null
   const number = formatOrderNo(order)
   const customer = order.customer?.full_name || order.customer?.phone || null
   const hasCustomer = Boolean(order.customer_id || order.customer?.id)
   const plan = handOverPlan(order, selected)
+  const noCard = openItems.filter(item => selected.has(item.id) && hasNoProductCard(item))
   const blocked = !selected.size
     ? 'Виберіть позиції, які клієнт забирає.'
+    : noCard.length
+      ? `«${noCard[0].name}» набрано вручну — у неї ще немає картки товару, каса її не видасть. Зніміть галочку (позиція перейде в нове замовлення) або спершу проведіть її приходом.`
     : !hasCustomer && (plan.debt > 0 || !plan.whole)
       ? 'Неоплачене або частину замовлення видають лише клієнту — виберіть клієнта в замовленні.'
       : !plan.whole && Number(order.discount_amount || 0) > 0
         ? 'Замовлення має знижку на все замовлення — його видають повністю.'
         : null
 
-  function start() { setSelected(new Set(arrivedIds)); setOpen(true) }
+  // За замовчуванням відмічено все готове, крім рядків без картки товару (їх каса не видасть).
+  function start() { setSelected(new Set(openItems.filter(item => arrivedIds.includes(item.id) && !hasNoProductCard(item)).map(item => item.id))); setOpen(true) }
   function toggle(id: string) {
     setSelected(current => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next })
   }
@@ -115,18 +148,18 @@ export function HandOverOrderButton({ order, onDone, size }: { order: HandOverOr
       </Button>
       <Modal open={open} onClose={() => { if (!busy) setOpen(false) }} title={`Видача замовлення ${number}${customer ? ' — ' + customer : ''}`} size="md">
         <div className="space-y-3 text-sm" data-hand-over-dialog>
-          <p className="text-gray-600">Позначте, що клієнт забирає зараз. Неприбуле лишається в новому замовленні.</p>
+          <p className="text-gray-600">Позначте, що клієнт забирає зараз. Те, що ще не приїхало, лишається в новому замовленні.</p>
           <div className="divide-y rounded-lg border">
             {openItems.map(item => {
-              const arrived = item.item_status === 'arrived'
+              const state = handOverItemState(item, orderStatus)
               return (
-                <label key={item.id} className={`flex items-center gap-3 px-3 py-2 ${arrived ? 'cursor-pointer' : 'opacity-60'}`}>
-                  <input type="checkbox" disabled={!arrived || busy} checked={selected.has(item.id)} onChange={() => toggle(item.id)} className="h-4 w-4" />
+                <label key={item.id} className={`flex items-center gap-3 px-3 py-2 ${state.ready ? 'cursor-pointer' : 'opacity-60'}`} data-hand-over-item={state.ready ? 'ready' : 'waiting'}>
+                  <input type="checkbox" disabled={!state.ready || busy} checked={selected.has(item.id)} onChange={() => toggle(item.id)} className="h-4 w-4" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium text-gray-800">{item.name}</span>
                     <span className="text-xs text-gray-500">{item.sku ? item.sku + ' · ' : ''}{item.qty} шт · {formatMoney(lineTotal(item))}</span>
                   </span>
-                  <span className={`text-xs ${arrived ? 'text-green-600' : 'text-orange-600'}`}>{arrived ? 'прибуло' : 'ще не прибуло'}</span>
+                  <span className={`text-xs ${state.ready ? 'text-green-600' : 'text-orange-600'}`}>{state.label}</span>
                 </label>
               )
             })}

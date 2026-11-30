@@ -64,7 +64,7 @@ const server = await createServer({ cacheDir: createSmokeCache(), configFile: fa
 
 const readyOrder = { id: 'order-1', order_number: 77, status: 'ready', total_amount: 30000, discount_amount: 0, prepayment: 10000, total_paid: 10000,
   created_at: '2026-11-25T10:00:00Z', pickup_cell: 'A1', customer: { id: 'client-1', phone: '0670000000', full_name: 'Тест', bonus_balance: 0 },
-  items: [{ id: 'i1', product_id: null, sku: 'X-1', name: 'Фільтр', source_type: 'supplier', sell_price: 30000, qty: 1, item_status: 'arrived' }] }
+  items: [{ id: 'i1', product_id: 'p-filter', sku: 'X-1', name: 'Фільтр', source_type: 'supplier', sell_price: 30000, qty: 1, item_status: 'arrived' }] }
 
 let browser
 try {

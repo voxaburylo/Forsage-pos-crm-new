@@ -19,22 +19,25 @@ const mocks={
   '@/features/suppliers/supplierApi':'export const supplierApi={list:async()=>({data:[]})}',
   '@/features/admin/adminApi':'export const adminApi={getSettings:async()=>({data:{quick_percents:[]}})}',
   '@/features/admin/pricingApi':'export const pricingApi={autoRetail:()=>new Promise(resolve=>fixture.resolvePrice=resolve)}',
-  '@/lib/api':'export const api={get:()=>new Promise((resolve,reject)=>fixture.vinRequests.push({resolve,reject}))}',
+  // 30.11.2026: таблиця «Де є» читає товари постачальників — у сценарії клавіатури вони вигадані, в решті сценаріїв порожні.
+  '@/lib/api':'export const api={get:p=>String(p).includes("/supplier-offers/search")?Promise.resolve({data:fixture.offers??[]}):String(p).includes("/supplier-offers/crosses")?Promise.resolve({data:{query:"",pending:false,crosses:[]}}):new Promise((resolve,reject)=>fixture.vinRequests.push({resolve,reject}))}',
   '@/lib/vehicleOcr':'export const recognizeVehicleImage=()=>new Promise((resolve,reject)=>fixture.photoRequests.push({resolve,reject}))',
   '@/stores/authStore':'export const useAuthStore=select=>select({session:{user:{id:"staff",app_metadata:{tenant_id:"test"}}}})',
   '@/components/ui/Toast':'export const toast={error:m=>fixture.errors.push(m),warning:m=>fixture.warnings.push(m),success:m=>fixture.messages.push(m)};export function ToastContainer(){return null}',
-  '@/components/Layout':'export function Layout({children,title}){return <main><h1>{title}</h1>{children}</main>}',
+  // Як у програмі: сторінку гортає блок <main> (Layout), а не вікно — від цього залежить закріплена нижня панель бланка.
+  '@/components/Layout':'export function Layout({children,title}){return <main id="app-main-scroll" style={{height:"100vh",overflowY:"auto"}}><h1>{title}</h1>{children}</main>}',
 }
 const entry=`import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,useLocation}from'react-router-dom';import Form from '/src/features/orders/OrderFormPage.tsx';import '/src/index.css';function Location(){return <div data-testid="location">{useLocation().pathname}</div>}createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={[fixture.route]}><Location/><Routes><Route path='/orders/new' element={<Form/>}/><Route path='/orders/:id/edit' element={<Form/>}/><Route path='*' element={<p>Saved destination</p>}/></Routes></MemoryRouter>);`
 const bootstrap=`
 window.forsageDesktop={};window.fixture={recognized:[],errors:[],warnings:[],messages:[],writes:[],lookups:[],photoRequests:[],vinRequests:[],mode:window.testMode??'normal',route:window.testRoute??'/orders/new'};
 const a={id:'a',full_name:'Перший клієнт',phone:'111',debt_balance:0},b={id:'b',full_name:'Другий клієнт',phone:'222',debt_balance:0};
 fixture.base={id:'order',status:'lead',updated_at:'r1',customer_id:'a',customer:a,vehicle_info:{make:'Old',model:'Original',vin:'OLDVIN'},total:10000,total_paid:0,items:[{id:'line',name:'Фільтр тестовий',sku:'W67',qty:2,sell_price:5000,buy_price:3000,source_type:'supplier',item_status:'pending',item_type:'product'}]};
-fixture.customers={list:async()=>({data:[a,b]}),get:id=>new Promise(resolve=>fixture.resolveCustomer=()=>resolve({data:id==='a'?a:b}))};
+fixture.customers={list:async params=>({data:params?.search?[a,b].filter(c=>c.phone.includes(params.search)||c.full_name.includes(params.search)):[a,b]}),get:id=>new Promise(resolve=>fixture.resolveCustomer=()=>resolve({data:id==='a'?a:b}))};
 fixture.vehicles={list:id=>id==='a'?new Promise(resolve=>fixture.resolveOldVehicle=()=>resolve({data:[{id:'old',customer_id:'a',brand:'Old',model:'Original',vin:'OLDVIN'}]})):Promise.resolve({data:[{id:'new',customer_id:'b',brand:'New',model:'Current',vin:'NEWVIN'}]})};
 fixture.orders={get:async()=>({data:structuredClone(fixture.base)}),create:body=>fixture.save(undefined,body),update:(id,body)=>fixture.save(id,body),updateStatus:async()=>{throw Error('Unexpected activation')},getSaveResult:async(op,id)=>{fixture.lookups.push({op,id});if(fixture.mode==='offline')throw Error('Hub unavailable');return JSON.parse(localStorage.getItem('test:saved')??'null')}};
 fixture.save=async(id,body)=>{fixture.writes.push({id,body});await new Promise(r=>setTimeout(r,40));if(fixture.mode==='conflict')throw Error('Замовлення змінив інший працівник');if(fixture.mode==='offline')throw Error('Reply unavailable');const saved={...fixture.base,...body,id:id??'created',updated_at:'r2'};localStorage.setItem('test:saved',JSON.stringify(saved));if(fixture.mode==='lost')throw Error('Reply lost');return {data:saved}};
 fixture.key='forsage:order-form:v1:test:staff:'+(fixture.route.includes('/edit')?'order':'new')+':';
+if(window.testMode==='keys'){localStorage.setItem('test:seeded','1');fixture.offers=[{supplier:'Омега',supplier_id:null,external_id:'1',number:'ZZ-900',brand:'TESTBRAND',name:'Сайлентблок тестовий ZZ-900',image_url:null,retail_price:45000,total_qty:7,product_id:null,stock:[{warehouse:'Київ 1',city:'Київ',qty:7,days_to_ship:2}]}]}
 if(!localStorage.getItem('test:seeded')){localStorage.setItem('test:seeded','1');if(window.testCorrupt)localStorage.setItem(fixture.key,'broken');else if(!fixture.route.includes('/edit'))localStorage.setItem(fixture.key,JSON.stringify({version:1,data:{items:[{name:'Фільтр тестовий',sku:'W67',qty:'2',sell_price:'50',buy_price:'30',supplier_id:'',source_type:'supplier'}],step:3}}));}
 if(fixture.mode==='vehicle') {const draft=JSON.parse(localStorage.getItem(fixture.key));Object.assign(draft.data,{step:2,selectedCustomer:a,customerId:'a',showAddVehicle:true,newVehVin:'WVWZZZ1JZXW000001',newVehBrand:'Volkswagen',newVehModel:'Original',newVehYear:'2001',loadedVehicleInfo:{make:'Before',model:'Photo',vin:'BEFOREPHOTO'}});localStorage.setItem(fixture.key,JSON.stringify(draft));}
 `
@@ -195,6 +198,45 @@ try{
   assert.equal(await pasted.evaluate(()=>fixture.recognized[1].instruction),'IMAGE')
   assert.equal(await pasted.getByRole('button',{name:'📋 Вставити з буфера'}).count(),1)
   await pasted.close()
+  // 30.11.2026 (план замовлень, пакет А): новий бланк без миші. Курсор — у пошуку клієнта; Enter вибирає єдиного знайденого;
+  // на складі порожньо — Enter бере перший рядок «Де є»; «Новий рядок» ставить курсор у назву; панель «Оформити» видно одразу.
+  const keys=await browser.newPage({viewport:{width:1400,height:800}})
+  keys.on('pageerror',error=>{errors.push(error.message);console.error(error.message)})
+  await keys.route('**/*',r=>new URL(r.request().url()).origin===new URL(base).origin?r.continue():(blocked.push(r.request().url()),r.abort()))
+  await keys.addInitScript(()=>{window.testMode='keys';window.testRoute='/orders/new'})
+  await keys.goto(base+'order-recovery-test')
+  await keys.locator('[data-order-customer-search]').waitFor()
+  await keys.waitForFunction(()=>document.activeElement?.hasAttribute('data-order-customer-search'))
+  const bar=keys.locator('[data-order-form-actions]')
+  const barInView=()=>keys.evaluate(()=>{const r=document.querySelector('[data-order-form-actions]').getBoundingClientRect();const sc=document.getElementById('app-main-scroll');return{long:sc.scrollHeight>sc.clientHeight+200,top:Math.round(r.top),bottom:Math.round(r.bottom),height:Math.round(r.height),view:Math.round(sc.getBoundingClientRect().bottom),scroll:Math.round(sc.scrollTop)}})
+  const atTop=await barInView()
+  assert.ok(atTop.long,'the form is longer than the screen: '+JSON.stringify(atTop))
+  assert.ok(atTop.scroll<=40&&atTop.top>=0&&atTop.bottom<=atTop.view,'the bar is visible without scrolling: '+JSON.stringify(atTop))
+  assert.ok(atTop.height<=70,'the bar is one row high: '+JSON.stringify(atTop))
+  assert.equal(await bar.getByRole('button',{name:'Оформити замовлення',exact:true}).isVisible(),true)
+  // Телефон клієнта набирається там, де стоїть курсор; один знайдений — Enter вибирає.
+  await keys.keyboard.type('222');await keys.waitForFunction(()=>document.getElementById('root').innerText.includes('Другий клієнт')&&!document.getElementById('root').innerText.includes('Перший клієнт'))
+  await keys.keyboard.press('Enter')
+  await keys.waitForFunction(()=>!document.querySelector('[data-order-customer-search]')&&document.activeElement?.getAttribute('placeholder')?.startsWith('Артикул'))
+  // У власній базі нічого, у постачальника є — Enter кладе рядок «під замовлення» з першого рядка «Де є».
+  await keys.keyboard.type('ZZ-900')
+  await keys.waitForFunction(()=>[...document.querySelectorAll('button[data-avail-pick]')].some(b=>b.offsetParent!==null))
+  await keys.keyboard.press('Enter')
+  await keys.waitForFunction(()=>[...document.querySelectorAll('input[data-order-line-name]')].some(i=>i.value.includes('Сайлентблок тестовий')))
+  assert.equal(await keys.evaluate(()=>document.activeElement?.getAttribute('placeholder')?.startsWith('Артикул')),true,'the cursor stays in the search for the next part')
+  // «Новий рядок» — курсор у назві нового рядка.
+  await keys.getByRole('button',{name:'Новий рядок'}).click()
+  await keys.waitForFunction(()=>{const all=[...document.querySelectorAll('input[data-order-line-name]')];return all.length===2&&document.activeElement===all[1]})
+  await keys.keyboard.type('Втулка стабілізатора')
+  // Панель лишається на місці посеред довгої сторінки й не виходить за екран у її кінці.
+  await keys.evaluate(()=>document.getElementById('app-main-scroll').scrollTo(0,300));const middle=await barInView()
+  assert.ok(middle.scroll>0&&middle.bottom<=middle.view&&middle.bottom>=middle.view-2,'the bar sticks to the bottom while scrolling: '+JSON.stringify(middle))
+  await keys.evaluate(()=>{const sc=document.getElementById('app-main-scroll');sc.scrollTo(0,sc.scrollHeight)});const end=await barInView()
+  assert.ok(end.top>=0&&end.bottom<=end.view,'the bar is inside the screen at the end: '+JSON.stringify(end))
+  // Підказка «вкажіть закупку» стоїть під рядком і не зсуває його кнопки.
+  const rowLayout=await keys.evaluate(()=>{const name=[...document.querySelectorAll('input[data-order-line-name]')][1];const row=name.closest('[class*="lg:grid"]');const warn=row.querySelector('[data-order-line-price]');const trash=row.querySelector('button[aria-label^="Видалити позицію"]');return{warn:!!warn,warnTop:Math.round(warn?.getBoundingClientRect().top??0),nameTop:Math.round(name.getBoundingClientRect().top),trashTop:Math.round(trash.getBoundingClientRect().top)}})
+  assert.ok(rowLayout.warn&&Math.abs(rowLayout.trashTop-rowLayout.nameTop)<=14&&rowLayout.warnTop>rowLayout.trashTop+10,'the warning is below the row, the row buttons stay in the row: '+JSON.stringify(rowLayout))
+  assert.equal(await keys.evaluate(()=>fixture.writes.length),0);await keys.close()
   assert.deepEqual(errors,[]);assert.deepEqual(blocked,[])
-  console.log('PASS: clipboard text/image paste placed by article (stock vs supplier), field paste untouched; durable restart, double click/final quantity, lost reply, pending restart/check-only recovery, absent result retry, corrupt storage, late customer/garage response, stale version retained, manual price protected; vehicle OCR/decode manual corrections, out-of-order photos, stale errors, cancel, client switch, save/unmount, authoritative edited vehicle payload; no live services or DB.')
+  console.log('PASS: new form by keyboard (cursor in the customer search, Enter picks the only customer and the first where-is-it row, new line focuses its name), bottom bar sticks from the first screen in one row; clipboard text/image paste placed by article (stock vs supplier), field paste untouched; durable restart, double click/final quantity, lost reply, pending restart/check-only recovery, absent result retry, corrupt storage, late customer/garage response, stale version retained, manual price protected; vehicle OCR/decode manual corrections, out-of-order photos, stale errors, cancel, client switch, save/unmount, authoritative edited vehicle payload; no live services or DB.')
 }finally{await browser?.close();await server.close()}

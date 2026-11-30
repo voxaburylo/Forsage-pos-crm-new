@@ -26,8 +26,9 @@ import { toast } from '@/components/ui/Toast'
 import { OrderProductResults } from './OrderProductResults'
 import { OrderLinePriceWarning } from './OrderLinePriceWarning'
 import { OrderPartSuggestions, type OrderPartSuggestion } from './OrderPartSuggestions'
-import { SupplierOfferSuggestions, expectedDate, type SupplierOfferPick } from './SupplierOfferSuggestions'
-import { SupplierCrossHints } from './SupplierCrossHints'
+import type { SupplierOfferPick } from './SupplierOfferSuggestions'
+import { OrderAvailability } from './OrderAvailability'
+import { supplierOfferFields, type AvailabilityOurs } from './orderAvailabilityModel'
 import { useStaffRights } from '@/lib/staffRights'
 import { readOrderItemPhotos } from './orderItemPhotos'
 import { availableStock, orderNumber, validateOrderRows, replaceOrderProduct } from './orderUx'
@@ -39,6 +40,8 @@ import { beginOrderSaveAttempt, checkOrderSaveAttempt, clearOrderSaveAttempt, re
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { saveOrderForm } from './orderFormSave'
 import { OrderFormActions } from './OrderFormActions'
+import { focusLastLineName, pickSearchFallback } from './orderFormKeys'
+import { useCustomerSearchKeys } from './useCustomerSearchKeys'
 import { OrderLanNotice } from './OrderLanNotice'
 import { useAuthStore } from '@/stores/authStore'
 import { orderVehicleFromDraft } from './orderVehicleDraft'
@@ -877,6 +880,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   const { search, setSearch, searchResults, setSearchResults, searchLimit, setSearchLimit, searchLoading, searchError, settledQuery } = useOrderProductSearch()
   const [replaceIndex, setReplaceIndex] = useState<number | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  /** «Раніше замовляли» і «Де є» під пошуком — для Enter / ↓, коли на складі порожньо (orderFormKeys.ts). */
+  const searchExtrasRef = useRef<HTMLDivElement>(null)
 
   function startReplacement(index: number) {
     setReplaceIndex(index)
@@ -1130,23 +1135,31 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
   // 24.11.2026: товар постачальника з API (Омега) — рядок «під замовлення»: ціна продажу за сіткою, закупка постачальника,
   // очікувана дата — за «днями до відправки» складу. Картка складу не створюється.
-  function addSupplierOffer({ offer, warehouse }: SupplierOfferPick) {
-    const title = [offer.name, offer.brand, offer.number].filter(Boolean).join(' ').slice(0, 300)
-    setItems((rows) => [...rows.filter((row) => row.name.trim() || row.sku.trim()), {
-      ...EMPTY_ITEM, local_key: crypto.randomUUID(), source_type: 'supplier',
-      name: warehouse ? (title + ' (' + offer.supplier + ', ' + warehouse.warehouse + ')').slice(0, 300) : title,
-      sku: offer.number, supplier_id: offer.supplier_id ?? '',
-      expected_date: expectedDate(warehouse?.days_to_ship),
-      buy_price: offer.purchase_price ? kopecksToHryvnia(offer.purchase_price) : '0',
-      sell_price: kopecksToHryvnia(offer.retail_price),
-    }])
+  function addSupplierOffer(pick: SupplierOfferPick) {
+    setItems((rows) => [...rows.filter((row) => row.name.trim() || row.sku.trim()), { ...EMPTY_ITEM, local_key: crypto.randomUUID(), ...supplierOfferFields(pick) }])
     setSearch('')
     setSearchResults([])
   }
 
+  // 30.11.2026 («Де є»): наш товар з таблиці — картка з каси (точний залишок); аналог, знайдений лише в хмарній копії,
+  // беремо з каси за id; не вдалося — шукаємо його номер, щоб менеджер вибрав зі списку.
+  async function addAvailableOurs(ours: AvailabilityOurs) {
+    if (ours.product) { addProductAsItem(ours.product); return }
+    try { addProductAsItem((await productApi.get(ours.id)).data) }
+    catch { setSearch(ours.sku || ours.name) }
+  }
+
+  // 30.11.2026 (пакет А): після «Новий рядок» курсор — у назві нового рядка, а не на кнопці.
+  const focusNewLine = useRef(false)
   function addManualItemRow(name = '') {
+    focusNewLine.current = true
     setItems((rows) => [...rows, { ...EMPTY_ITEM, local_key: crypto.randomUUID(), source_type: 'supplier', name }])
   }
+  useEffect(() => {
+    if (!focusNewLine.current) return
+    focusNewLine.current = false
+    focusLastLineName(document.querySelector('[data-order-items-table]'))
+  }, [items.length])
 
   // Швидка націнка: рахує ціну продажу від закупки за обраним відсотком,
   // з округленням як у Налаштуваннях (price_rounding_*).
@@ -1345,6 +1358,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   const customerListError = customerSearch.trim().length >= 2 ? searchCustomersError : defaultCustomersError
   const hasValidItems = items.some((item) => item.name.trim().length > 0)
 
+  // 30.11.2026 (пакет А, useCustomerSearchKeys.ts): курсор — у пошуку клієнта (був у пошуку товару нижче екрана: телефон
+  // клієнта набирався туди); Enter вибирає єдиного знайденого. У редагуванні курсор, як і раніше, у пошуку товару.
+  const { inputRef: customerSearchRef, listRef: customerListRef, onKeyDown: onCustomerSearchKey, onType: onCustomerSearchType } = useCustomerSearchKeys({ query: customerSearch, loading: customerListLoading, customers: customerList,
+    onPick: handleCustomerSelect, focusWhen: !loading && !id && isDesktop && step === 1 })
+
   if (initialBackup.error || loadError) return <Layout title="Замовлення" onBack={back}><p role="alert" className="p-4 text-red-700">{initialBackup.error || loadError}</p><Button onClick={onReset}>Повторити завантаження</Button></Layout>
   if (loading) {
     return (
@@ -1441,8 +1459,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
               <div className="relative mb-6">
                 <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
                 <input
+                  ref={customerSearchRef}
+                  data-order-customer-search
                   value={customerSearch}
-                  onChange={(e) => setCustomerSearch(e.target.value)}
+                  onChange={(e) => { onCustomerSearchType(); setCustomerSearch(e.target.value) }}
+                  onKeyDown={onCustomerSearchKey}
                   placeholder="Пошук: Ім'я, Телефон або VIN..."
                   className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
                 />
@@ -1464,7 +1485,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
               ) : customerListError ? (
                 <OrderReadError message={customerListError} onRetry={() => setCustomerReadRevision(value => value + 1)} />
               ) : customerList.length > 0 ? (
-                <div className="divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden mb-6 bg-white shadow-sm">
+                <div ref={customerListRef} className="divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden mb-6 bg-white shadow-sm">
                   {customerList.map((c) => (
                     <button
                       key={c.id}
@@ -1771,7 +1792,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   ref={searchInputRef}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => { keyboardPick.onKeyDown(e) }}
+                  onKeyDown={(e) => {
+                    // 30.11.2026 (пакет А): на складі порожньо — Enter бере «Раніше замовляли» або перший рядок «Де є», ↓ веде туди.
+                    if (!keyboardPick.onKeyDown(e) && searchResults.length === 0 && !searchLoading && pickSearchFallback(e.key, searchExtrasRef.current)) e.preventDefault()
+                  }}
                   placeholder="Артикул, OEM, назва або штрихкод..."
                   autoFocus
                   className="w-full bg-white border border-gray-200 rounded-lg pl-9 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300"
@@ -1797,10 +1821,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                 )}
               </>)}
               {/* Довідник запчастин «під замовлення»: спершу склад (вище), потім те, що вже замовляли. */}
+              <div ref={searchExtrasRef}>
               {replaceIndex === null && <OrderPartSuggestions query={search} onPick={addSuggestedPart} />}
-              {replaceIndex === null && <SupplierOfferSuggestions query={search} onPick={addSupplierOffer} showPurchase={canSeeSupplierPurchase} />}
-              {/* 25.11.2026: аналоги з крос-номерів Омеги — натиск підставляє аналог у пошук. */}
-              {replaceIndex === null && <SupplierCrossHints query={search} onSearch={setSearch} />}
+              {/* 30.11.2026: «Де є» — сам артикул і аналоги за кросами: наш склад, склади Омеги, GPL… (замість двох блоків). */}
+              {replaceIndex === null && <OrderAvailability query={search} local={searchResults} onPickOffer={addSupplierOffer} onPickOurs={(ours) => void addAvailableOurs(ours)} onSearch={setSearch} showPurchase={canSeeSupplierPurchase} />}
+              </div>
 
               {/* Не знайдено → пропонуємо додати під замовлення */}
               {replaceIndex === null && !searchLoading && !searchError && search.trim().length >= 2 && searchResults.length === 0 && (
@@ -1872,7 +1897,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                                     className="absolute -right-1.5 -top-1.5 rounded-full border border-gray-200 bg-white px-1 text-[10px] leading-4 text-gray-500 hover:text-red-600">×</button>
                                 </span>
                               )}
-                              <input value={row.name} onChange={(e) => updateItem(idx, 'name', e.target.value)} placeholder="Назва та бренд запчастини" className={fieldClass} />
+                              <input data-order-line-name value={row.name} onChange={(e) => updateItem(idx, 'name', e.target.value)} placeholder="Назва та бренд запчастини" className={fieldClass} />
                             </span>
                           </label>
                           <label>
@@ -2062,12 +2087,15 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
             </div>
 
-            {/* Документи й збереження — OrderFormActions.tsx (рахунок-фактура й видаткова накладна на виду). */}
-            <OrderFormActions hasValidItems={hasValidItems} saving={saving} isDesktop={isDesktop} totalKop={totalKop} lineCount={items.filter(item => item.name.trim()).length}
-              editing={Boolean(id)} draft={!id || ['lead', 'quoted'].includes(loadedStatus)}
-              onPrint={printDoc} onCopyForClient={() => { void copyMessengerText() }} onDetails={() => setStep(3)} onSave={action => { void handleSave(action) }} />
-
           </div>
+        )}
+
+        {/* Документи й збереження — OrderFormActions.tsx. 30.11.2026 (пакет А): панель — останній елемент УСІЄЇ форми,
+            а не розділу «Завершення оформлення»: так вона закріплена внизу від початку бланка, а не лише в його кінці. */}
+        {(isDesktop || step === 4) && (
+          <OrderFormActions hasValidItems={hasValidItems} saving={saving} isDesktop={isDesktop} totalKop={totalKop} lineCount={items.filter(item => item.name.trim()).length}
+            editing={Boolean(id)} draft={!id || ['lead', 'quoted'].includes(loadedStatus)}
+            onPrint={printDoc} onCopyForClient={() => { void copyMessengerText() }} onDetails={() => setStep(3)} onSave={action => { void handleSave(action) }} />
         )}
 
       </fieldset>
