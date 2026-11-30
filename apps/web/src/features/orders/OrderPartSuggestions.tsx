@@ -36,7 +36,7 @@ export function OrderPartSuggestions({ query, onPick }: { query: string; onPick:
               </p>
             </div>
             <span className="text-sm font-bold">{part.sell_price > 0 ? formatMoney(part.sell_price) : '—'}</span>
-            <button type="button" onClick={() => onPick(part)} className="rounded-lg bg-white px-3 py-2 text-sm font-semibold text-blue-800 ring-1 ring-blue-300 hover:bg-blue-100">Додати</button>
+            <button type="button" data-part-suggestion-pick onClick={() => onPick(part)} className="rounded-lg bg-white px-3 py-2 text-sm font-semibold text-blue-800 ring-1 ring-blue-300 hover:bg-blue-100">Додати</button>
           </li>
         ))}
       </ul>

@@ -10,6 +10,7 @@ import { orderEditPath } from './orderUx'
 import { LoadingCards } from './OrderLoadingCards'
 import { draftAge, draftConvertPath, draftSourceLabel } from './draftAge'
 import { customerName } from './customerLabel'
+import { OrderStatusTabs, type OrderStatusTab } from './OrderStatusTabs'
 
 /**
  * Чернетки замовлень (винесено з OrdersPage.tsx 28.11.2026, пакет 6 плану замовлень).
@@ -38,6 +39,9 @@ interface DraftsGridProps {
   onPage: (page: number) => void
   hasMore: boolean
   writeTimeoutMs: number
+  /** 30.11.2026: вкладки списку замовлень і над чернетками — інакше з «Чернеток» не повернутись у список. */
+  statusTab: string
+  onStatusTab: (tab: OrderStatusTab) => void
 }
 
 function draftCountLabel(count: number) {
@@ -48,7 +52,7 @@ function draftCountLabel(count: number) {
   return 'чернеток'
 }
 
-export function DraftsGrid({ orders, loading, onLoad, offset, onPrevPage, onNextPage, onPage, hasMore, writeTimeoutMs }: DraftsGridProps) {
+export function DraftsGrid({ orders, loading, onLoad, offset, onPrevPage, onNextPage, onPage, hasMore, writeTimeoutMs, statusTab, onStatusTab }: DraftsGridProps) {
   const { open } = useViewNavigation('/orders?tab=drafts')
   const drafts = orders.filter(isDraftOrder)
 
@@ -66,15 +70,12 @@ export function DraftsGrid({ orders, loading, onLoad, offset, onPrevPage, onNext
   return (
     <div className="flex-1 p-4 md:p-6 overflow-y-auto bg-gray-50/50">
       <div className="max-w-7xl mx-auto space-y-6">
-        <div className="flex flex-wrap justify-between items-center gap-2">
-          <div>
-            <h2 className="text-lg md:text-xl font-bold text-gray-900">Чернетки</h2>
-            <p className="text-xs text-gray-500">Ще не оформлені замовлення: товар не бронюється, доки не натиснете «Оформити замовлення».</p>
-          </div>
-          <Button size="sm" icon={<Plus size={14} />} onClick={() => open('/orders/new')}>
-            Нове замовлення
-          </Button>
+        {/* Кнопка «Нове замовлення» — у шапці сторінки; тут її не повторюємо (було три однакові на порожньому екрані). */}
+        <div>
+          <h2 className="text-lg md:text-xl font-bold text-gray-900">Чернетки</h2>
+          <p className="text-xs text-gray-500">Ще не оформлені замовлення: товар не бронюється, доки не натиснете «Оформити замовлення».</p>
         </div>
+        <OrderStatusTabs value={statusTab} onChange={onStatusTab} className="-mt-2" />
 
         {loading && drafts.length === 0 ? (
           <LoadingCards />

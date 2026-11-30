@@ -1,4 +1,5 @@
 import type { CustomerOrderStatus, ItemStatus } from './orderApi'
+import { itemReadyToHandOver } from './orderReadiness'
 
 /** No agreed price yet; a paid/discounted priced order is not an open deposit. */
 export function isUnpricedOrder(order: { status: string; total_amount: number; items: Array<{ item_status: string; sell_price: number; core_deposit_amount?: number }> }): boolean {
@@ -28,8 +29,18 @@ export function canManuallyChangeOrderStatus(from: CustomerOrderStatus, to: Cust
   return from === to || allowedOrderStatusTransitions(from).includes(to)
 }
 
-export function canIssueOrderFromPos(order: { status: string; items?: Array<{ item_status: ItemStatus | string }> }): boolean {
-  if (!['ready', 'called', 'no_answer'].includes(order.status)) return false
+type IssueItem = { item_status: ItemStatus | string; source_type?: string | null }
+
+/**
+ * 30.11.2026 (план замовлень, пакет А): усі активні позиції готові до видачі — прибули або лежать на складі під бронню.
+ * Одне правило з касою (orderReadiness.ts); раніше складський товар із бронню готовим не вважався.
+ */
+export function allItemsReadyToIssue(order: { status: string; items?: IssueItem[] }): boolean {
   const active = (order.items ?? []).filter((item) => !['canceled', 'returned'].includes(item.item_status))
-  return active.length > 0 && active.every((item) => ['arrived', 'handed'].includes(item.item_status))
+  return active.length > 0 && active.every((item) => item.item_status === 'handed' || itemReadyToHandOver(item, order.status))
+}
+
+export function canIssueOrderFromPos(order: { status: string; items?: IssueItem[] }): boolean {
+  if (!['ready', 'called', 'no_answer'].includes(order.status)) return false
+  return allItemsReadyToIssue(order)
 }

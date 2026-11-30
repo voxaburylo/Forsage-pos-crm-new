@@ -6,6 +6,8 @@ import { LocalPosRepository } from './posRepository'
 import { syncOrderReserves } from './orders/orderReserves'
 import { listSupplierOrderLines, type SupplierOrderLine } from './orders/supplierOrderLines'
 import { hasInitialStatus, initialOrderStatus, isNotebookInitialStatus, REGISTERED_INITIAL_STATUS } from './orders/orderInitialStatus'
+import { itemReadyToHandOver, orderStatusAfterSave, orderStatusFromItems, type ReadinessItem } from './orders/orderItemReadiness'
+import { ORDER_VEHICLE_SEARCH_SQL } from './orders/orderListSearch'
 import { LocalStaffRepository } from './staffRepository'
 import { addStockQuantity, stockQuantity, subtractStockQuantity } from './stockQuantity'
 import { reserveHolders, reservedStockProblem } from './pos/reservedStock'
@@ -63,7 +65,7 @@ export interface OrderPartSuggestion { name: string; sku: string; buy_price: num
 export interface InvoiceArrivalOrder { order_id: string; order_number: number; customer_name: string | null; customer_phone: string | null; items: Array<{ name: string; qty: number }>; complete: boolean }
 export interface InvoiceArrivalShortage { order_number: number; name: string; needed: number; available: number }
 export type { SupplierOrderLine } from './orders/supplierOrderLines'
-type LocalOrderItemState = { item_status: string; sell_price: number; qty: number; core_deposit_amount: number }
+type LocalOrderItemState = { item_status: string; source_type: string | null; sell_price: number; qty: number; core_deposit_amount: number }
 
 
 type PaymentMethod = 'cash' | 'card' | 'transfer' | 'account' | 'bonus'
@@ -117,8 +119,9 @@ export class LocalOrderRepository {
           WHERE i.order_id = o.id AND i.tenant_id = o.tenant_id AND i.deleted_at IS NULL
             AND (instr(forsage_lower(i.name), forsage_lower(?)) > 0 OR instr(forsage_lower(i.sku), forsage_lower(?)) > 0)
         )
+        OR ${ORDER_VEHICLE_SEARCH_SQL}
       )`
-      params.push(q, q, q, q, q, q, q)
+      params.push(q, q, q, q, q, q, q, q)
     }
     params.push(limit, offset)
     const rows = this.db.prepare(`
@@ -401,6 +404,17 @@ export class LocalOrderRepository {
         this.db.prepare('INSERT OR IGNORE INTO app_meta(key, value_json, updated_at) VALUES (?, ?, ?)')
           .run(notebookOrderKey(tenantId, id), JSON.stringify({ initial_status: status }), timestamp)
       }
+      // 30.11.2026 (план замовлень, пакет А): стан оформленого замовлення — з позицій. Усе готове (товар зі складу
+      // з бронню, прибулі деталі) → «до видачі»; до готового додали деталь під замовлення → перерахунок.
+      // Сторінку блокнота при створенні не чіпаємо: її стан задала людина в зошиті.
+      if (existing || !isNotebookInitialStatus(input)) {
+        const storedItems = this.db.prepare(`SELECT item_status, source_type FROM customer_order_items
+          WHERE tenant_id = ? AND order_id = ? AND deleted_at IS NULL`).all(tenantId, id) as ReadinessItem[]
+        const derivedStatus = orderStatusAfterSave(status, storedItems, existing?.items ?? [])
+        if (derivedStatus !== status) {
+          this.db.prepare('UPDATE customer_orders SET status = ? WHERE id = ? AND tenant_id = ?').run(derivedStatus, id, tenantId)
+        }
+      }
       const syncPayload = this.getOrder(id, tenantId)
       this.addOutbox(
         tenantId,
@@ -522,13 +536,17 @@ export class LocalOrderRepository {
     if (!canChangeOrderStatus(String(order.status), status)) {
       throw new Error('Цей перехід статусу недоступний. Готовність визначається за позиціями, а видача виконується в касі.')
     }
+    // 30.11.2026 (пакет А): «Оформити замовлення», у якому все зі складу, — одразу «до видачі», а не «Нове».
+    const effective = status === 'new' ? orderStatusAfterSave('new', order.items ?? []) : status
     this.db.prepare(`
       UPDATE customer_orders SET status = ?, dirty_at = ?, updated_at = ?
       WHERE id = ? AND tenant_id = ?
-    `).run(status, timestamp, timestamp, orderId, tenantId)
+    `).run(effective, timestamp, timestamp, orderId, tenantId)
     // Чернетка → оформлене: тепер бронюємо; і навпаки.
     this.syncOrderReserves(orderId, tenantId)
     this.addOutbox(tenantId, 'customer_order', orderId, 'order.status_updated', { id: orderId, status }, timestamp)
+    // Сервер перевіряє перехід стану («чернетка → до видачі» він не знає), тому готовність іде окремим знімком замовлення.
+    if (effective !== status) this.addOutbox(tenantId, 'customer_order', orderId, 'order.updated', this.getOrder(orderId, tenantId), timestamp)
     return this.getOrder(orderId, tenantId)
   }
 
@@ -550,7 +568,7 @@ export class LocalOrderRepository {
     if (Number(result.changes) === 0) throw new Error('Позицію не знайдено')
     this.syncOrderReserves(orderId, tenantId)
     const activeItems = this.db.prepare(`
-      SELECT item_status, sell_price, qty, core_deposit_amount
+      SELECT item_status, source_type, sell_price, qty, core_deposit_amount
       FROM customer_order_items
       WHERE tenant_id = ? AND order_id = ? AND deleted_at IS NULL AND item_status <> 'canceled'
     `).all(tenantId, orderId) as LocalOrderItemState[]
@@ -558,11 +576,9 @@ export class LocalOrderRepository {
       + Math.round(num(item.sell_price) * stockQuantity(item.qty))
       + Math.round(num(item.core_deposit_amount) * stockQuantity(item.qty)), 0)
     assertOrderTotal(totalAmount)
-    const nextStatus = activeItems.length > 0 && activeItems.every((item) => ['arrived', 'handed', 'returned'].includes(item.item_status))
-      ? 'ready'
-      : activeItems.some((item) => item.item_status === 'ordered')
-        ? 'ordered'
-        : 'new'
+    // 30.11.2026 (пакет А): стан замовлення — з позицій, одне правило з видачею (orderItemReadiness.ts).
+    // Було: одна замовлена з двох → усе замовлення «Замовлено»; усе прибуло + товар зі складу → «Нове».
+    const nextStatus = orderStatusFromItems(String(order.status), activeItems)
     this.db.prepare(`
       UPDATE customer_orders SET total_amount = ?, status = ?, dirty_at = ?, updated_at = ?
       WHERE id = ? AND tenant_id = ?
@@ -1206,8 +1222,9 @@ export class LocalOrderRepository {
       const open = order.items.filter((item: any) => !['canceled', 'handed', 'returned'].includes(String(item.item_status)))
       const selected = open.filter((item: any) => wanted.has(String(item.id)))
       if (!selected.length || selected.length !== wanted.size) throw new Error('Виберіть позиції для видачі (вибрану позицію не знайдено або її вже видано)')
-      const notArrived = selected.filter((item: any) => item.item_status !== 'arrived')
-      if (notArrived.length) throw new Error(`Видати можна лише прибулі позиції. Ще не прибуло: ${notArrived.slice(0, 3).map((item: any) => `«${item.name || 'Без назви'}»`).join(', ')}`)
+      // 30.11.2026 (пакет А): товар зі складу з бронню видається разом із прибулим — раніше він «ще не прибув».
+      const notArrived = selected.filter((item: any) => !itemReadyToHandOver(item, String(order.status)))
+      if (notArrived.length) throw new Error(`Видати можна лише прибулі позиції й товар зі складу. Ще не прибуло: ${notArrived.slice(0, 3).map((item: any) => `«${item.name || 'Без назви'}»`).join(', ')}`)
       const rest = open.filter((item: any) => !wanted.has(String(item.id)))
       // Усе, що лишилось, видається — звичайна видача (неоплачене — борг).
       if (!rest.length) return this.completeOrderInTransaction(orderId, { tenant_id: tenantId, user_id: input.user_id, on_debt: true })
@@ -1229,8 +1246,7 @@ export class LocalOrderRepository {
       // Нове замовлення для решти: той самий клієнт, менеджер, авто, коментар; грошей у ньому ще немає.
       const restId = randomUUID()
       const restNumber = this.nextOrderNumber(tenantId, timestamp)
-      const restStatus = rest.every((item: any) => item.item_status === 'arrived') ? 'ready'
-        : rest.some((item: any) => item.item_status === 'ordered' || item.item_status === 'arrived') ? 'ordered' : 'new'
+      const restStatus = orderStatusFromItems('new', rest)
       const sourceNumber = order.order_number ?? orderId.slice(0, 8)
       const restComment = [String(order.comment ?? '').trim(), `Залишок замовлення №${sourceNumber} (частину видано ${timestamp.slice(0, 10)})`].filter(Boolean).join('\n')
       this.db.prepare(`
@@ -1330,8 +1346,8 @@ export class LocalOrderRepository {
     if (activeItems.length === 0) {
       throw new Error('У замовленні немає активних позицій для видачі')
     }
-    if (!activeItems.every((item: any) => ['arrived', 'handed'].includes(item.item_status))) {
-      throw new Error('Спочатку позначте всі активні позиції як отримані. Видача неготового замовлення заблокована.')
+    if (!activeItems.every((item: any) => item.item_status === 'handed' || itemReadyToHandOver(item, String(order.status)))) {
+      throw new Error('Не всі позиції готові до видачі: деталі під замовлення спершу позначте «Приїхало». Видача неготового замовлення заблокована.')
     }
 
     const unlinkedItems = activeItems.filter((item: any) => !item.product_id)

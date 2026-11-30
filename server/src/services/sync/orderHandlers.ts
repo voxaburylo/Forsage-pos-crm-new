@@ -7,6 +7,7 @@ import { runTransaction } from '../../db/pg.js'
 import { AppError } from '../../middleware/errorHandler.js'
 import { addOrderPayment } from '../orderPaymentService.js'
 import { ORDER_STATUS_TRANSITIONS, isUuid, uuidOr } from './syncCore.js'
+import { orderStatusFromItems } from './orderReadiness.js'
 import type { SyncOutboxOperation } from './syncCore.js'
 import { randomUUID } from 'node:crypto'
 
@@ -256,17 +257,15 @@ export async function applyOrderItemStatusUpdated(tenantId: string, userId: stri
     if (!result.rowCount) throw new AppError('SYNC_ORDER_ITEM_IMMUTABLE', 'Позицію не знайдено або замовлення вже закрито', 409)
     const orderId = result.rows[0].order_id
     const state = await client.query(
-      `SELECT item_status, sell_price, qty, COALESCE(core_deposit_amount, 0) AS core_deposit_amount
+      `SELECT item_status, source_type, sell_price, qty, COALESCE(core_deposit_amount, 0) AS core_deposit_amount
        FROM customer_order_items WHERE order_id = $1`,
       [orderId],
     )
     const active = state.rows.filter((item) => item.item_status !== 'canceled')
     const total = active.reduce((sum, item) => sum + Number(item.sell_price) * Number(item.qty) + Number(item.core_deposit_amount) * Number(item.qty), 0)
-    const nextStatus = active.length > 0 && active.every((item) => ['arrived', 'handed', 'returned'].includes(item.item_status))
-      ? 'ready'
-      : active.some((item) => item.item_status === 'ordered')
-        ? 'ordered'
-        : 'new'
+    // 30.11.2026 (план замовлень, пакет А): стан із позицій — те саме правило, що на касі (orderReadiness.ts).
+    const currentStatus = await client.query('SELECT status FROM customer_orders WHERE id = $1 AND tenant_id = $2', [orderId, tenantId])
+    const nextStatus = orderStatusFromItems(String(currentStatus.rows[0]?.status ?? 'new'), active)
     await client.query(
       'UPDATE customer_orders SET total_amount = $3, status = $4, updated_at = $5 WHERE id = $1 AND tenant_id = $2',
       [orderId, tenantId, total, nextStatus, operation.applied_at ?? operation.created_at],

@@ -21,9 +21,11 @@ import type { Product } from '@/types/product'
 import { loadProductLabelSettings, printLabels, printLabelDocument } from '@/features/labels/LabelDesigner'
 import { arrivalLinks, arrivalMessage, buildOrderLabelDocument } from './orderArrivalNotice'
 import { itemPhotoThumbnails, useOrderItemPhotos } from './orderItemPhotos'
-import { printInvoice, printDeliveryNote, orderMessengerText, loadSellerRequisites, hasSellerRequisites, loadOrderThumbnails, printOrderForm } from './orderDocuments'
+import { orderMessengerText, loadSellerRequisites, loadOrderThumbnails, printOrderForm } from './orderDocuments'
 import { isTerminalOrderStatus } from './orderStatus'
-import { allowedOrderStatusTransitions } from './orderWorkflow'
+import { allItemsReadyToIssue, allowedOrderStatusTransitions } from './orderWorkflow'
+import { itemReadyToHandOver } from './orderReadiness'
+import { orderStage } from './orderStage'
 import { canUseOrderCash, orderEditPath } from './orderUx'
 import { useAuthStore } from '@/stores/authStore'
 import { OrderLanBadge, OrderLanNotice } from './OrderLanNotice'
@@ -111,10 +113,11 @@ const ITEM_STATUS_COLOR: Record<ItemStatus, BadgeColor> = {
   returned: 'red',
 }
 
-function itemStatusLabel(item: CustomerOrder['items'][number], localState?: CustomerOrder['lan_sync']): string {
+function itemStatusLabel(item: CustomerOrder['items'][number], localState?: CustomerOrder['lan_sync'], orderStatus = 'new'): string {
   if (localState && item.item_status === 'pending' && item.source_type === 'warehouse') return 'Резерв потребує підтвердження'
   if (item.item_status === 'pending' && item.source_type === 'supplier') return 'Під замовлення'
-  if (item.item_status === 'pending' && item.source_type === 'warehouse') return 'Зарезервовано'
+  // 30.11.2026 (пакет А): складський товар оформленого замовлення заброньований і готовий до видачі; чернетка броні не тримає.
+  if (item.item_status === 'pending' && item.source_type === 'warehouse') return itemReadyToHandOver(item, orderStatus) ? 'На складі · заброньовано' : 'Є на складі'
   return ITEM_STATUS_LABEL[item.item_status]
 }
 
@@ -300,10 +303,12 @@ export default function OrderDetailPage() {
   if (!order) return null
 
   const conf = STATUS_CONFIG[order.status] ?? { label: order.status, color: 'gray' as const }
+  const stage = orderStage(order)
   const totalPaid = order.total_paid ?? order.prepayment
   // Скасоване замовлення не має «залишку до сплати» — обов'язань немає
   const remaining = order.status === 'canceled' ? 0 : order.total_amount - totalPaid
-  const allArrived = order.items.every((i) => ['arrived', 'handed', 'canceled', 'returned'].includes(i.item_status))
+  // 30.11.2026 (пакет А): товар зі складу з бронню готовий до видачі так само, як прибулий.
+  const allArrived = allItemsReadyToIssue(order)
   const allHanded  = order.items.every((i) => ['handed', 'canceled', 'returned'].includes(i.item_status))
   const terminal    = isTerminalOrderStatus(order.status)
   const serverActionsReady = !order.lan_sync
@@ -369,7 +374,7 @@ export default function OrderDetailPage() {
             </button>
 
             {actionsOpen && (
-              <div className="absolute right-0 mt-1.5 w-52 bg-white border border-gray-150 rounded-xl shadow-lg py-1.5 z-30 focus:outline-none animate-in fade-in slide-in-from-top-1 duration-100">
+              <div data-order-actions-menu className="absolute right-0 mt-1.5 w-64 max-w-[calc(100vw-1.5rem)] bg-white border border-gray-150 rounded-xl shadow-lg py-1.5 z-30 focus:outline-none animate-in fade-in slide-in-from-top-1 duration-100">
                 <button
                   onClick={() => startRepeatOrder(order, navigate)}
                   className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2 font-medium"
@@ -418,38 +423,8 @@ export default function OrderDetailPage() {
                 >
                   🖨 Квитанція
                 </button>
-                <button
-                  onClick={() => {
-                    const seller = loadSellerRequisites()
-                    if (!hasSellerRequisites(seller)) toast.warning('Реквізити продавця не заповнені (Налаштування → Реквізити продавця)')
-                    try {
-                      printInvoice(order, seller)
-                    } catch (err) {
-                      console.error(err)
-                      toast.error('Не вдалося сформувати рахунок. Перевірте, чи не заблоковані спливаючі вікна.')
-                    }
-                    setActionsOpen(false)
-                  }}
-                  className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2 font-medium"
-                >
-                  🧾 Рахунок-фактура
-                </button>
-                <button
-                  onClick={() => {
-                    const seller = loadSellerRequisites()
-                    if (!hasSellerRequisites(seller)) toast.warning('Реквізити продавця не заповнені (Налаштування → Реквізити продавця)')
-                    try {
-                      printDeliveryNote(order, seller)
-                    } catch (err) {
-                      console.error(err)
-                      toast.error('Не вдалося сформувати накладну. Перевірте, чи не заблоковані спливаючі вікна.')
-                    }
-                    setActionsOpen(false)
-                  }}
-                  className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2 font-medium"
-                >
-                  📄 Видаткова накладна
-                </button>
+                {/* 30.11.2026 (пакет А): «Рахунок-фактура» і «Видаткова накладна» — лише кнопками в шапці (OrderDocumentButtons);
+                    у меню вони повторювались. */}
                 <button
                   onClick={() => {
                     navigator.clipboard.writeText(orderMessengerText(order))
@@ -546,6 +521,8 @@ export default function OrderDetailPage() {
                     ))}
                   </select>
                 ) : <Badge color={conf.color}>{conf.label}</Badge>}
+                {/* 30.11.2026 (пакет А): що з замовленням зараз — з позицій («Замовлено 1 з 2», «Прибуло — подзвонити»). */}
+                {stage && <span title={stage.hint} data-order-stage><Badge color={stage.color}>{stage.label}</Badge></span>}
                 {order.source === 'messenger' && <MessageSquare size={14} className="text-blue-400" />}
                 {order.source === 'phone' && <Phone size={14} className="text-green-400" />}
                 <span className="text-xs text-gray-400">{formatDate(order.created_at)}</span>
@@ -671,7 +648,7 @@ export default function OrderDetailPage() {
                         {item.sku && <span className="text-gray-400 text-xs font-mono bg-white px-1.5 py-0.5 rounded border border-gray-100">{item.sku}</span>}
                       </div>
                       <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                        <Badge color={ITEM_STATUS_COLOR[item.item_status]}>{itemStatusLabel(item, order.lan_sync)}</Badge>
+                        <Badge color={!order.lan_sync && item.item_status === 'pending' && itemReadyToHandOver(item, order.status) ? 'green' : ITEM_STATUS_COLOR[item.item_status]}>{itemStatusLabel(item, order.lan_sync, order.status)}</Badge>
                         {/* 29.11.2026 (пакет 4): постачальник рядка видно одразу. */}
                         {item.supplier_id && supplierNames.get(item.supplier_id) && <span className="text-xs text-gray-500" data-order-item-supplier>🚚 {supplierNames.get(item.supplier_id)}</span>}
                         {item.expected_date && (

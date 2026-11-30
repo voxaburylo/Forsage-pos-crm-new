@@ -32,6 +32,9 @@ import { createReadPoller } from '@/lib/readPoller'
 import { isDesktopAccessLocked } from '@/lib/desktopAccessState'
 import { isDraftOrder as isDraft } from './orderQueues'
 import { DraftsGrid } from './DraftsGrid'
+import { OrderStatusTabs, orderTabFromUrl } from './OrderStatusTabs'
+import { orderStageOr } from './orderStage'
+import { allItemsReadyToIssue } from './orderWorkflow'
 import { LoadingCards } from './OrderLoadingCards'
 import { orderItemPreview, readOrderList } from './orderConvenience'
 import { OrderReadError } from './OrderReadError'
@@ -836,15 +839,6 @@ interface OrdersTableProps {
 function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, onNextPage, onPage, hasMore, onQuickView, onQuickOrder, onDelete, canDelete, statusTab, onStatusTab }: OrdersTableProps) {
   const navigate = useNavigate()
 
-  const statusFilters: Array<{ id: Tab; label: string; accent?: boolean }> = [
-    { id: 'all',       label: 'Усі активні' },
-    { id: 'drafts',    label: 'Чернетки' },
-    { id: 'active',    label: 'В роботі' },
-    { id: 'ready',     label: 'До видачі', accent: true },
-    { id: 'completed', label: 'Виконані' },
-    { id: 'canceled',  label: 'Скасовані' },
-  ]
-
   return (
     <div className="flex-1 p-4 md:p-6 overflow-y-auto bg-gray-50/50">
       <div className="max-w-7xl mx-auto space-y-6">
@@ -873,18 +867,7 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
         </div>
 
         {/* Фільтр за статусом — доступний прямо у списку (раніше був лише в інбоксі чатів) */}
-        <div className="flex gap-1.5 flex-wrap -mt-2">
-          {statusFilters.map((f) => (
-            <button key={f.id} onClick={() => onStatusTab(f.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                statusTab === f.id
-                  ? f.accent ? 'bg-green-500 text-white' : 'bg-yellow-400 text-black'
-                  : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
-              }`}>
-              {f.label}
-            </button>
-          ))}
-        </div>
+        <OrderStatusTabs value={statusTab} onChange={onStatusTab} className="-mt-2" />
 
         {/* Mobile card layout (ORD-12) */}
         <div className="md:hidden space-y-3">
@@ -899,7 +882,8 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
             const paid = o.total_paid ?? o.prepayment ?? 0
             const preview = orderItemPreview(o.items, search)
             const hasDebt = o.status !== 'canceled' && o.total_amount > paid
-            const conf = STATUS_CONFIG[o.status] ?? { label: o.status, color: 'gray' as BadgeColor }
+            // 30.11.2026 (пакет А): підпис стану — з позицій («Замовлено 1 з 2», «Прибуло — подзвонити»).
+            const conf = orderStageOr(o, STATUS_CONFIG[o.status] ?? { label: o.status, color: 'gray' as BadgeColor })
             return (
               <div key={o.id} onClick={() => onQuickView(o)}
                 className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-2.5 cursor-pointer active:bg-gray-50">
@@ -1109,16 +1093,22 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
                       {/* Статус */}
                       <td className="px-5 py-4">
                         <div className="flex flex-col items-start gap-1.5">
-                        <span title={STATUS_CONFIG[o.status]?.hint} className={`px-2.5 py-1 rounded-full text-xs font-semibold cursor-help ${
-                          STATUS_CONFIG[o.status]?.color === 'green' ? 'bg-green-50 text-green-700' :
-                          STATUS_CONFIG[o.status]?.color === 'red' ? 'bg-red-50 text-red-700' :
-                          STATUS_CONFIG[o.status]?.color === 'yellow' ? 'bg-yellow-50 text-yellow-700' :
-                          STATUS_CONFIG[o.status]?.color === 'orange' ? 'bg-orange-50 text-orange-700' :
-                          STATUS_CONFIG[o.status]?.color === 'blue' ? 'bg-blue-50 text-blue-700' :
-                          'bg-gray-50 text-gray-700'
-                        }`}>
-                          {STATUS_CONFIG[o.status]?.label ?? o.status}
-                        </span>
+                        {(() => {
+                          // 30.11.2026 (пакет А): підпис стану — з позицій, а не лише збережене «Нове» / «Замовлено».
+                          const stage = orderStageOr(o, STATUS_CONFIG[o.status] ?? { label: o.status, color: 'gray' as BadgeColor })
+                          return (
+                            <span title={stage.hint} data-order-stage className={`px-2.5 py-1 rounded-full text-xs font-semibold cursor-help whitespace-nowrap ${
+                              stage.color === 'green' ? 'bg-green-50 text-green-700' :
+                              stage.color === 'red' ? 'bg-red-50 text-red-700' :
+                              stage.color === 'yellow' ? 'bg-yellow-50 text-yellow-700' :
+                              stage.color === 'orange' ? 'bg-orange-50 text-orange-700' :
+                              stage.color === 'blue' ? 'bg-blue-50 text-blue-700' :
+                              'bg-gray-50 text-gray-700'
+                            }`}>
+                              {stage.label}
+                            </span>
+                          )
+                        })()}
                         <OrderLanBadge order={o} />
                         {o.status === 'completed' && hasDebt && (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-700">
@@ -1229,17 +1219,13 @@ export default function OrdersPage() {
 
   useEffect(() => {
     if (chatMode) return   // у режимі чатів вкладка завжди «чати»
-    // 28.11.2026: «Ліди» об'єднано з «Чернетками» — старі посилання ?tab=leads ведуть у чернетки.
-    const rawTab = searchParams.get('tab')
-    const urlTab = (rawTab === 'leads' ? 'drafts' : rawTab) as Tab
+    // 30.11.2026 (пакет А): вкладку задає адреса. Без параметра — «Усі активні»: пункт меню «Замовлення» відкриває список,
+    // а не запам'ятовану вкладку (після «Чернеток» список було не повернути). Сторінка й пошук запам'ятовуються, як і були.
+    // «bots» свідомо НЕ дозволений у блоці /orders — чати живуть лише на /chats (меню «Чат-боти»).
+    const urlTab: Tab = orderTabFromUrl(searchParams.get('tab'))
     const urlSearch = searchParams.get('search')
-    // «bots» свідомо НЕ дозволений у блоці /orders — чати живуть лише на /chats (меню «Чат-боти»)
-    if (urlTab && ['all', 'drafts', 'active', 'ready', 'completed', 'canceled'].includes(urlTab)) {
-      setView(previous => previous.tab === urlTab && (urlSearch === null || previous.search === urlSearch) ? previous
-        : { ...previous, tab: urlTab, search: urlSearch ?? previous.search, offset: 0 })
-    } else if (urlSearch !== null) {
-      setView(previous => previous.search === urlSearch ? previous : { ...previous, search: urlSearch, offset: 0 })
-    }
+    setView(previous => previous.tab === urlTab && (urlSearch === null || previous.search === urlSearch) ? previous
+      : { ...previous, tab: urlTab, search: urlSearch ?? previous.search, offset: 0 })
   }, [searchParams, chatMode, setView])
   const [selection, setSelection] = useState<Selection>(null)
   const [serverSearch, setServerSearch] = useState(search.trim())
@@ -1942,6 +1928,8 @@ export default function OrdersPage() {
             </>
           ) : tab === 'drafts' ? (
             <DraftsGrid
+              statusTab={tab}
+              onStatusTab={setTab}
               orders={orders}
               loading={loadingOrders}
               onLoad={loadOrders}
@@ -2134,7 +2122,8 @@ function OrderInlineView({
   const totalPaid = order.total_paid ?? order.prepayment
   // Скасоване замовлення не має «залишку до сплати» — обов'язань немає
   const remaining = order.status === 'canceled' ? 0 : order.total_amount - totalPaid
-  const allArrived = order.items.every((i) => ['arrived', 'handed', 'canceled'].includes(i.item_status))
+  // 30.11.2026 (пакет А): товар зі складу з бронню готовий до видачі так само, як прибулий.
+  const allArrived = allItemsReadyToIssue(order)
   const allHanded = order.items.every((i) => ['handed', 'canceled'].includes(i.item_status))
   const terminal = isTerminalOrderStatus(order.status)
   const canUseCash = useAuthStore((state) => canUseOrderCash(state.session?.user.app_metadata?.role))

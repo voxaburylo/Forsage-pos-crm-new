@@ -32,9 +32,9 @@ router.get('/orders', async (req, res, next) => {
       .from('customer_orders')
       .select('*, customer:customers(id, full_name, phone), items:customer_order_items(*)')
       .eq('tenant_id', req.user!.tenant_id)
-      // Лише ПІДТВЕРДЖЕНІ замовлення («В замовлення» і далі). Відкриті (lead/new),
-      // що ще чекають відповіді клієнта, у чергу збірки не потрапляють.
-      .in('status', ['ordered', 'in_progress', 'arrived', 'called', 'no_answer', 'ready'])
+      // Лише ОФОРМЛЕНІ замовлення; чернетки (lead / quoted) у чергу збірки не потрапляють.
+      // 30.11.2026 (пакет А): додано 'new' — з 28.11.2026 це оформлене замовлення з бронню, а не «чекає відповіді клієнта».
+      .in('status', ['new', 'ordered', 'in_progress', 'arrived', 'called', 'no_answer', 'ready'])
       .in('id', orderIds)
       .is('pickup_cell', null)
       .order('created_at', { ascending: false })

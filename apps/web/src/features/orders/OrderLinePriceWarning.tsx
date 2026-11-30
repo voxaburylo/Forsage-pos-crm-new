@@ -17,6 +17,8 @@ export function orderLinePriceProblem(input: { name?: string; itemType?: string;
 export function OrderLinePriceWarning(props: { name?: string; itemType?: string; buy?: string; sell?: string }) {
   const problem = orderLinePriceProblem(props)
   if (!problem) return null
+  // 30.11.2026 (пакет А): підказка стоїть ПІД рядком (lg:order-[12]). Раніше вона вклинювалась посеред сітки рядка,
+  // і «Під замовлення», «Замінити товар» та кошик з'їжджали під неї.
   return <p role="note" data-order-line-price={problem.tone}
-    className={`col-span-full text-xs ${problem.tone === 'error' ? 'font-medium text-red-700' : 'text-amber-700'}`}>{problem.text}</p>
+    className={`col-span-full text-xs lg:order-[12] ${problem.tone === 'error' ? 'font-medium text-red-700' : 'text-amber-700'}`}>{problem.text}</p>
 }
