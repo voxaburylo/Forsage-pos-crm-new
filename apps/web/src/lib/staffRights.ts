@@ -9,14 +9,17 @@ import { useAuthStore } from '@/stores/authStore'
  * тут — що екран знає про права того, хто увійшов. Поки головний ПК не відповів (або його немає на звʼязку) —
  * діє те, що дає роль: зайвого екран не покаже.
  */
-export type StaffRight = 'orders' | 'purchase_prices' | 'reports' | 'writeoffs'
+export type StaffRight = 'orders' | 'purchase_prices' | 'reports' | 'writeoffs' | 'inventory_complete' | 'receiving'
 export type StaffRights = Record<StaffRight, boolean>
 
+const RIGHTS: readonly StaffRight[] = ['orders', 'purchase_prices', 'reports', 'writeoffs', 'inventory_complete', 'receiving']
 const BY_ROLE: Record<StaffRight, readonly string[]> = {
   orders: ['owner', 'admin', 'manager'],
   purchase_prices: ['owner', 'admin', 'storekeeper'],
   reports: ['owner', 'admin', 'manager'],
   writeoffs: ['owner', 'admin', 'storekeeper'],
+  inventory_complete: ['owner', 'admin', 'cashier'],
+  receiving: ['owner', 'admin', 'cashier', 'storekeeper'],
 }
 /** Кому власник може ввімкнути право перемикачем (решта має його за роллю або не має взагалі). */
 export const SWITCHABLE_RIGHTS: Record<StaffRight, readonly string[]> = {
@@ -26,10 +29,15 @@ export const SWITCHABLE_RIGHTS: Record<StaffRight, readonly string[]> = {
   // 26.11.2026: «Склад → Списання» менеджеру — перемикачем у картці. 27.11.2026 (власник: «щоб працівники могли списати
   // на потреби магазину з коментарем») — і касиру.
   writeoffs: ['manager', 'cashier'],
+  // 01.12.2026 (власник): «завершує ревізію» й «проводить прихід» — перемикачами в картці менеджера.
+  inventory_complete: ['manager'],
+  receiving: ['manager'],
 }
+/** Прихід менеджер вмів за роллю — перемикач у нього ввімкнений, доки власник не вимкне. */
+const DEFAULT_ON: Partial<Record<StaffRight, readonly string[]>> = { receiving: ['manager'] }
 
 export function defaultStaffRights(role: string): StaffRights {
-  return { orders: BY_ROLE.orders.includes(role), purchase_prices: BY_ROLE.purchase_prices.includes(role), reports: BY_ROLE.reports.includes(role), writeoffs: BY_ROLE.writeoffs.includes(role) }
+  return Object.fromEntries(RIGHTS.map(right => [right, BY_ROLE[right].includes(role) || DEFAULT_ON[right]?.includes(role) === true])) as StaffRights
 }
 
 /** Відповідь головного ПК → права; усе незрозуміле лишається «за роллю». */
@@ -37,12 +45,11 @@ export function mergeStaffRights(role: string, answer: unknown): StaffRights {
   const base = defaultStaffRights(role)
   if (!answer || typeof answer !== 'object') return base
   const record = answer as Record<string, unknown>
-  return {
-    orders: base.orders || (record.orders === true && SWITCHABLE_RIGHTS.orders.includes(role)),
-    purchase_prices: base.purchase_prices || (record.purchase_prices === true && SWITCHABLE_RIGHTS.purchase_prices.includes(role)),
-    reports: base.reports || (record.reports === true && SWITCHABLE_RIGHTS.reports.includes(role)),
-    writeoffs: base.writeoffs || (record.writeoffs === true && SWITCHABLE_RIGHTS.writeoffs.includes(role)),
-  }
+  return Object.fromEntries(RIGHTS.map(right => {
+    if (BY_ROLE[right].includes(role)) return [right, true]
+    if (!SWITCHABLE_RIGHTS[right].includes(role)) return [right, false]
+    return [right, DEFAULT_ON[right]?.includes(role) ? record[right] !== false : record[right] === true]
+  })) as StaffRights
 }
 
 let loaded: { userId: string; rights: StaffRights } | null = null

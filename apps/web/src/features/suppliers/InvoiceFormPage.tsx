@@ -39,6 +39,7 @@ import { prepareInvoiceClipboard, supplyRowsToInvoiceItems } from './invoiceImpo
 import { INVOICE_FILE_ACCEPT, readInvoiceFile, type InvoiceFile } from './invoiceFileRead'
 import { InvoiceImportModal } from './InvoiceImportModal'
 import { scanFitsLine } from './invoiceScanMatch'
+import { useStaffRights } from '@/lib/staffRights'
 import Papa from 'papaparse'
 
 export default function InvoiceFormPage() {
@@ -530,6 +531,7 @@ export default function InvoiceFormPage() {
   const barcodeRefs = useRef<(HTMLInputElement | null)[]>([])
   const barcodeLookupTimers = useRef<Record<string, number>>({})
   const [scanGuide, setScanGuide] = useState(false)
+  const staffRights = useStaffRights()
   // Скан у режимі «Прописати штрихкоди» перевіряється на відповідність рядку (invoiceScanMatch); ref — бо скан
   // приходить і з відкладеного пошуку при введенні, і з Enter.
   const scanGuideRef = useRef(false)
@@ -1237,6 +1239,8 @@ export default function InvoiceFormPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (invoiceSubmitRef.current || resolvingImportedProducts) return
+    // 01.12.2026 (власник): менеджер проводить прихід, доки власник не вимкнув «Проводить прихід товару» в його картці.
+    if (!staffRights.receiving) { toast.error('Проводити прихід вмикає власник: «Працівники» → картка → «Права» → «Проводить прихід товару». Чернетку збережено.'); return }
     if (!canEditDraft || versionConflict) { toast.warning('Спочатку звірте актуальну накладну. Зміни ще не проведено.'); return }
     if (!aiMatching.ready) {
       if (aiMatching.pending) toast.warning('Дочекайтеся перевірки товарів')

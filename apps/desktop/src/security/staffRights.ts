@@ -9,7 +9,12 @@ import type { LocalDatabase } from '../db/localDatabase'
  *  - reports         — «Аналітика → Статистика» (обороти, залишки, борги; прибуток лишається власнику).
  */
 // 26.11.2026 (власник: «зробити доступ до списання в картці менеджера»): writeoffs — «Склад → Списання» (акт списання).
-export const STAFF_RIGHTS = ['orders', 'purchase_prices', 'reports', 'writeoffs'] as const
+// 01.12.2026 (власник: «у картці менеджера — перемикачі „може проводити інвентаризацію“, „може проводити приходну накладну“;
+// власник дає дозвіл один раз, і менеджер працює без підтвердження»):
+//  - inventory_complete — завершити ревізію (залишки за підрахунком); раніше менеджеру кнопки не було зовсім;
+//  - receiving          — провести приходну накладну. Менеджер це вже вмів за роллю, тож перемикач у нього УВІМКНЕНИЙ, доки
+//                         власник сам не вимкне (DEFAULT_ON): оновлення не має забрати в менеджерів прихід посеред роботи.
+export const STAFF_RIGHTS = ['orders', 'purchase_prices', 'reports', 'writeoffs', 'inventory_complete', 'receiving'] as const
 export type StaffRight = typeof STAFF_RIGHTS[number]
 export type StaffRights = Record<StaffRight, boolean>
 
@@ -20,6 +25,8 @@ const BY_ROLE: Record<StaffRight, readonly string[]> = {
   purchase_prices: ['owner', 'admin', 'storekeeper'],
   reports: ['owner', 'admin', 'manager'],
   writeoffs: ['owner', 'admin', 'storekeeper'],
+  inventory_complete: ['owner', 'admin', 'cashier'],
+  receiving: ['owner', 'admin', 'cashier', 'storekeeper'],
 }
 /** Кому перемикач має сенс: роль із входом у програму, якій право не дане роллю. */
 const SWITCHABLE: Record<StaffRight, readonly string[]> = {
@@ -27,6 +34,28 @@ const SWITCHABLE: Record<StaffRight, readonly string[]> = {
   purchase_prices: ['cashier', 'manager'],
   reports: ['cashier'],
   writeoffs: ['manager', 'cashier'],
+  inventory_complete: ['manager'],
+  receiving: ['manager'],
+}
+/** Перемикачі, увімкнені, доки власник явно не вимкнув (зберігається саме «вимкнено»). */
+const DEFAULT_ON: Partial<Record<StaffRight, readonly string[]>> = { receiving: ['manager'] }
+const defaultOn = (right: StaffRight, role: string) => DEFAULT_ON[right]?.includes(role) === true
+
+/** Дії, які роль дає не сама, а перемикач: завершити ревізію, провести прихід. Перевіряє головний ПК. */
+export const RIGHT_CHANNELS: ReadonlyMap<string, StaffRight> = new Map<string, StaffRight>([
+  ['desktop:inventory:complete', 'inventory_complete'],
+  ['desktop:supply:commit-receiving', 'receiving'],
+  ['desktop:supply:post-invoice', 'receiving'],
+])
+const RIGHT_REFUSAL: Partial<Record<StaffRight, string>> = {
+  inventory_complete: 'Завершувати ревізію вмикає власник: «Працівники» → картка → «Права» → «Завершує ревізію»',
+  receiving: 'Проводити прихід вмикає власник: «Працівники» → картка → «Права» → «Проводить прихід товару»',
+}
+/** Причина відмови для дії під перемикачем; порожньо — можна. Ролі, яким дію дає роль чи не дає ніщо, тут не перевіряються. */
+export function rightRefusal(channel: string, role: string, rights: StaffRights): string {
+  const right = RIGHT_CHANNELS.get(channel)
+  if (!right || !SWITCHABLE[right].includes(role) || rights[right]) return ''
+  return RIGHT_REFUSAL[right] ?? 'Недостатньо прав для цієї дії'
 }
 
 /** Дії, що створюють списання: менеджеру й касиру — лише з перемикачем «Списує товар». */
@@ -41,6 +70,7 @@ export function writeoffRefusal(role: string, hasRight: boolean, input: unknown)
   return notes.length < 3 ? 'Напишіть коментар: на що списано товар' : ''
 }
 
+/** true — увімкнено власником; false — вимкнено власником (має сенс лише для DEFAULT_ON). */
 type Stored = Record<string, Partial<Record<StaffRight, boolean>>>
 
 function read(db: LocalDatabase): Stored {
@@ -53,7 +83,11 @@ function read(db: LocalDatabase): Stored {
     for (const [id, value] of Object.entries(parsed.users as Record<string, unknown>)) {
       if (!/^[a-zA-Z0-9-]{1,128}$/.test(id) || !value || typeof value !== 'object') continue
       const rights: Partial<Record<StaffRight, boolean>> = {}
-      for (const right of STAFF_RIGHTS) if ((value as Record<string, unknown>)[right] === true) rights[right] = true
+      for (const right of STAFF_RIGHTS) {
+        const saved = (value as Record<string, unknown>)[right]
+        if (saved === true) rights[right] = true
+        else if (saved === false && DEFAULT_ON[right]) rights[right] = false
+      }
       if (Object.keys(rights).length) result[id] = rights
     }
     return result
@@ -68,7 +102,10 @@ export function isStaffRight(value: unknown): value is StaffRight {
 export function effectiveStaffRights(db: LocalDatabase, userId: string, role: string): StaffRights {
   const own = read(db)[userId] ?? {}
   const result = {} as StaffRights
-  for (const right of STAFF_RIGHTS) result[right] = BY_ROLE[right].includes(role) || (SWITCHABLE[right].includes(role) && own[right] === true)
+  for (const right of STAFF_RIGHTS) {
+    result[right] = BY_ROLE[right].includes(role)
+      || (SWITCHABLE[right].includes(role) && (defaultOn(right, role) ? own[right] !== false : own[right] === true))
+  }
   return result
 }
 
@@ -88,7 +125,8 @@ export function setStaffRight(db: LocalDatabase, userId: unknown, right: unknown
   if (!SWITCHABLE[right].includes(user.role)) throw new Error('Для цієї ролі таке право не вмикається — змініть роль працівника')
   const stored = read(db)
   const own = { ...(stored[userId] ?? {}) }
-  if (enabled) own[right] = true; else delete own[right]
+  if (defaultOn(right, user.role)) { if (enabled) delete own[right]; else own[right] = false }
+  else if (enabled) own[right] = true; else delete own[right]
   if (Object.keys(own).length) stored[userId] = own; else delete stored[userId]
   db.prepare(`INSERT INTO app_meta(key,value_json,updated_at) VALUES(?,?,?)
     ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at`)

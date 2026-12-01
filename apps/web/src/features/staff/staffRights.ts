@@ -11,7 +11,7 @@ const RIGHTS: Record<string, RoleRights> = {
   admin: { can: ['Усе: каса, товари, замовлення, звіти, працівники, налаштування'], cannot: [] },
   manager: {
     can: ['Товари, прихід, ревізія, постачальники, автозакупівля', 'Клієнти й замовлення, збірка замовлень', 'Аналітика', 'Робота через веб (з телефона чи з дому)'],
-    cannot: ['Продаж із каси й зміна — лише з перемикачем нижче', 'Закупівельна ціна в картці товару — лише з перемикачем нижче', 'Списання товару — лише з перемикачем нижче', 'Працівники й налаштування'],
+    cannot: ['Продаж із каси й зміна — лише з перемикачем нижче', 'Завершити ревізію — лише з перемикачем нижче', 'Закупівельна ціна в картці товару — лише з перемикачем нижче', 'Списання товару — лише з перемикачем нижче', 'Працівники й налаштування'],
   },
   cashier: {
     can: ['Каса: продаж, повернення, зміна, видача готових замовлень', 'Товари, прихід товару, ревізія', 'Клієнти', 'Видача зарплати за день', 'Аналітика'],
@@ -30,16 +30,16 @@ export function roleRights(role: string): RoleRights {
 }
 
 /** Які перемикачі показує блок «Права» для цієї ролі. */
-export type RoleSwitch = 'web' | 'sale' | 'deposit' | 'orders' | 'purchase_prices' | 'reports' | 'writeoffs'
+export type RoleSwitch = 'web' | 'sale' | 'deposit' | 'orders' | 'purchase_prices' | 'reports' | 'writeoffs' | 'inventory_complete' | 'receiving'
 export function roleSwitches(role: string): RoleSwitch[] {
   if (role === 'cashier') return ['orders', 'purchase_prices', 'reports', 'writeoffs', 'web']
-  if (role === 'manager') return ['sale', 'deposit', 'purchase_prices', 'writeoffs']
+  if (role === 'manager') return ['sale', 'deposit', 'purchase_prices', 'writeoffs', 'inventory_complete', 'receiving']
   if (role === 'storekeeper') return ['orders']
   return []
 }
 
 /** Підписи перемикачів прав, які зберігає головний ПК (security/staffRights.ts на касі). */
-export const RIGHT_SWITCH_TEXT: Record<'orders' | 'purchase_prices' | 'reports' | 'writeoffs', { title: string; hint: string; on: string; off: string }> = {
+export const RIGHT_SWITCH_TEXT: Record<'orders' | 'purchase_prices' | 'reports' | 'writeoffs' | 'inventory_complete' | 'receiving', { title: string; hint: string; on: string; off: string }> = {
   orders: { title: 'Оформлює замовлення', hint: 'Розділ «Замовлення»: нові замовлення клієнтів, зміни, статуси, прорахунки. Оплату приймає каса.',
     on: 'Працівнику відкрито розділ «Замовлення»', off: 'Розділ «Замовлення» для працівника закрито' },
   purchase_prices: { title: 'Бачить закупівельні ціни', hint: 'Закупівельна ціна в картці товару: бачить і може змінити. У приході товару закупку видно всім, хто його вносить.',
@@ -48,4 +48,9 @@ export const RIGHT_SWITCH_TEXT: Record<'orders' | 'purchase_prices' | 'reports' 
     on: 'Працівнику відкрито «Статистику»', off: '«Статистику» для працівника закрито' },
   writeoffs: { title: 'Списує товар', hint: '«Склад → Списання»: списати товар на потреби магазину, брак, бій, пересорт — обовʼязково з коментарем, на що. Залишок зменшується одразу.',
     on: 'Працівнику відкрито «Списання»', off: '«Списання» для працівника закрито' },
+  // 01.12.2026 (власник): менеджер завершує ревізію й проводить прихід сам, коли власник раз увімкнув — без підтвердження щоразу.
+  inventory_complete: { title: 'Завершує ревізію', hint: '«Інвентаризація»: кнопка «Завершити ревізію» — залишки порахованих товарів стають такими, як порахували.',
+    on: 'Працівник може завершувати ревізію', off: 'Завершувати ревізію працівнику закрито' },
+  receiving: { title: 'Проводить прихід товару', hint: '«Поступлення товарів»: кнопка «Провести» — товар додається на склад, нові картки створюються. Увімкнено, доки власник не вимкне.',
+    on: 'Працівник може проводити прихід', off: 'Проводити прихід працівнику закрито (чернетку зберегти може)' },
 }

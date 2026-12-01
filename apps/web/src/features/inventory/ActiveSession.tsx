@@ -31,6 +31,7 @@ import { inventoryProductFields, normalizeProductDrafts, type InventoryProductDr
 import { findExactProductForQuery } from '@/features/suppliers/invoiceFormModel'
 
 import { InventoryRow, type InventoryItem, type ProductInfo } from './InventoryRow'
+import { useStaffRights } from '@/lib/staffRights'
 
 const EMPTY_INVENTORY_ITEMS: InventoryItem[] = []
 
@@ -188,7 +189,8 @@ export default function ActiveSession() {
   // Завершення ревізії дозволено власнику, адміністратору та касиру.
   // Сервер і локальний IPC мають ті самі права; не залишаємо касира
   // учасником без кнопки завершення.
-  const canComplete = ['owner', 'admin', 'cashier'].includes(role)
+  // 01.12.2026 (власник): менеджер завершує ревізію з перемикачем «Завершує ревізію» в картці (за роллю — власник, адмін, касир).
+  const canComplete = useStaffRights().inventory_complete
   const desktopRuntime = Boolean(desktopBridge())
 
   const [session, setSession] = useState<SessionData | null>(null)
@@ -1734,7 +1736,7 @@ export default function ActiveSession() {
           </div>
         )}
         {isActive && !canComplete && (
-          <p className="text-center text-xs text-gray-500">Завершує ревізію власник, адміністратор або касир.</p>
+          <p className="text-center text-xs text-gray-500">Завершує ревізію власник, адміністратор, касир або менеджер із дозволом «Завершує ревізію» в картці.</p>
         )}
       </div>
 
