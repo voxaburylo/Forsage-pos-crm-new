@@ -11,7 +11,9 @@ export const PHOTO_BUCKET = 'product-photos'
 export const AI_FOLDER = 'ai'
 export const IMAGE_MIN_BYTES = 3_000, IMAGE_MAX_BYTES = 2_500_000, DOWNLOAD_TIMEOUT_MS = 10_000
 export const FULL_SIDE = 1200, THUMB_SIDE = 400
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+// 01.12.2026: перевірка «версії» коду відкидала код магазину 00000000-0000-0000-0000-000000000001 — у другому пошуку ШІ схвалив
+// фото для 26 товарів, а збереження відмовило «Некоректний код товару». Як і zod .guid(): будь-які 32 шістнадцяткові цифри 8-4-4-4-12.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export interface Downloaded { bytes: Buffer; mime: 'image/jpeg' | 'image/png' | 'image/webp' }
 export interface StoreDeps {

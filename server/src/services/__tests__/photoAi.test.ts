@@ -180,6 +180,19 @@ describe('photo storage: our own copy, compressed', () => {
 
   // 01.12.2026: перший пошук на 100 товарів — ШІ схвалив фото у 67, а в сховище не ліг жоден файл: стиснення на сервері
   // не спрацювало, помилку ковтало. Тепер без стиснення лягає саме те фото, яке перевірив ШІ.
+  // 01.12.2026: код справжнього магазину — 00000000-0000-0000-0000-000000000001; сувора перевірка «версії» його відкидала,
+  // і жодне схвалене фото не збереглось («Некоректний код товару»). Тести брали вигаданий код — тому не впіймали.
+  it('stores a photo of the real shop (code 00000000-…-0001) and of a product whose code is not a «version 4» one', async () => {
+    const shop = '00000000-0000-0000-0000-000000000001', productId = 'a8853d3b-c6f1-46d4-8050-7e44fcc00cde', uploads: string[] = []
+    const deps = { compress: async () => ({ full: Buffer.from('full s'), thumb: Buffer.from('thumb'), width: 1200, height: 900 }),
+      upload: async (path: string) => { uploads.push(path); return 'https://x.supabase.co/storage/v1/object/public/product-photos/' + path } }
+    const stored = await storePhoto(shop, productId, Buffer.from('x'), deps)
+    expect(uploads[0]).toMatch(new RegExp('^ai/' + shop + '/' + productId + '/[0-9a-f]{20}[.]webp$'))
+    expect(storedPath(stored.url, shop)).toBe(uploads[0])
+    await expect(storePhoto(shop, '00000000-0000-0000-0000-00000000000z', Buffer.from('x'), deps)).rejects.toThrow('Некоректний')
+    await expect(storePhoto(shop + '/..', productId, Buffer.from('x'), deps)).rejects.toThrow('Некоректний')
+  })
+
   it('without the compressor the checked original photo is stored as it is (jpeg stays jpeg)', async () => {
     const tenant = '22222222-2222-4222-8222-222222222222', uploads: Array<[string, string | undefined]> = []
     const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(4000, 1)])
