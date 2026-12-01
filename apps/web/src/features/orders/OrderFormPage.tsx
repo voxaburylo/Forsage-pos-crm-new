@@ -783,7 +783,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   const { search, setSearch, searchResults, setSearchResults, searchLimit, setSearchLimit, searchLoading, searchError, settledQuery } = useOrderProductSearch()
   const [replaceIndex, setReplaceIndex] = useState<number | null>(null)
   const replacingRef = useRef(false)
-  replacingRef.current = replaceIndex !== null
+  useEffect(() => { replacingRef.current = replaceIndex !== null }, [replaceIndex])
   const searchInputRef = useRef<HTMLInputElement>(null)
   /** «Раніше замовляли» і «Де є» під пошуком — для Enter / ↓, коли на складі порожньо (orderFormKeys.ts). */
   const searchExtrasRef = useRef<HTMLDivElement>(null)
@@ -1015,6 +1015,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   }
   const addCartScreenshotRef = useRef(addCartScreenshot)
   const addClipboardTextRef = useRef(addClipboardText)
+  const addArticleListRef = useRef<(lines: readonly string[]) => Promise<void>>(async () => undefined)
   useEffect(() => { addCartScreenshotRef.current = addCartScreenshot; addClipboardTextRef.current = addClipboardText })
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
@@ -1092,10 +1093,9 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   // 30.11.2026 (слово власника: «вбиваємо артикул — і з бази підтягується назва… копіювати і вставляти артикули»):
   // артикул у назві рядка й вставлений список артикулів (useArticleNames.ts).
   const articleRows = useRef(items)
-  articleRows.current = items
+  useEffect(() => { articleRows.current = items }, [items])
   const articleNames = useArticleNames<ItemRow>({ setItems, rows: () => articleRows.current, addProduct: addProductAsItem, addPlain: addPlainLine, addManual: addManualItemRow })
-  const addArticleListRef = useRef(articleNames.addArticleList)
-  useEffect(() => { addArticleListRef.current = articleNames.addArticleList })
+  const addArticleList = articleNames.addArticleList; useEffect(() => { addArticleListRef.current = addArticleList })
 
   // Швидка націнка: рахує ціну продажу від закупки за обраним відсотком,
   // з округленням як у Налаштуваннях (price_rounding_*).
