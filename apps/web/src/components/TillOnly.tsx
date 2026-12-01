@@ -46,7 +46,7 @@ export function rememberedLink(now = Date.now()): State {
 }
 export function rememberLink(state: Exclude<State, 'checking'>, now = Date.now()): void { lastLink = { state, at: now } }
 
-function useMainPcLink(allowed: boolean): { state: State; ready: boolean } {
+export function useMainPcLink(allowed: boolean): { state: State; ready: boolean } {
   const [state, setState] = useState<State>(() => rememberedLink())
   const [ready, setReady] = useState(false)
 

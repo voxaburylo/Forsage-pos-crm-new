@@ -36,7 +36,9 @@ const modules = {
         if(p.includes('/photo-ai/review'))return{data:{products:window.fx.decided?[]:REVIEW,waiting:3}};throw Error('Unexpected read '+p)},
       post:async(p,body)=>{window.fx.posts.push([p,body]);if(p.endsWith('/jobs')){window.fx.job={id:'j1',mode:body.mode,status:'running',stop_reason:null,stop_text:null,total:body.products.length,done:0,found:0,serper_calls:0,ai_calls:0,ai_usd:0,waiting_until:null,created_at:'2026-11-30T20:00:00Z',finished_at:null};return{data:{job:window.fx.job,skipped:0}}}
         if(p.endsWith('/decide')){if(body.product_id==='p3')window.fx.decided=true;return{data:{approved:body.approve.length,rejected:0}}}throw Error('Unexpected write '+p)}};`,
-  '@/features/photoAi/photoAiApply': `export const hasTillCatalog=()=>true;export const runApplyApproved=async()=>null;
+  '@/components/TillOnly': `export const useMainPcLink=()=>({state:'online',ready:true});`,
+  '@/lib/desktopBridge': `export const isDesktopRuntime=()=>false;export const desktopBridge=()=>null;`,
+  '@/features/photoAi/photoAiApply': `export const canCollectBatch=()=>true;export const hasTillCatalog=()=>false;export const runApplyApproved=async()=>null;
     export const collectTillBatch=async(want,category)=>{window.fx.collected.push([want,category??null]);return Array.from({length:Math.min(want,7)},(_,i)=>({id:'00000000-0000-4000-8000-00000000000'+i,name:'Товар '+i,sku:null,brand:null}))};`,
   '@/features/admin/adminApi': `export const adminApi={listCategories:async()=>({data:[{id:'c2',name:'Фільтри',sort_order:2},{id:'c1',name:'Автохімія',sort_order:1}]})};`,
   '@/features/products/productApi': `export const productApi={search:async q=>{window.fx.searches.push(q);return{data:[{id:'p9',name:'Лампа H7 Osram',sku:'64210',photo_url:null},{id:'p8',name:'Лампа H7 Philips',sku:'12972',photo_url:'https://x/y.webp'}]}}};`,
@@ -90,11 +92,16 @@ try {
       const fx = () => page.evaluate(() => window.fx)
 
       // Лічильники.
-      assert.match((await tab.locator('[data-photo-ai-counters]').innerText()).replace(/\s+/g, ' '), /На перегляд 3 .*Чекають картки 4 .*Поставлено в картки 27 .*≈ \$0\.60/, view.name + ': лічильники')
+      // 01.12.2026 (власник: «у вебі купа всього написано, нічого не зрозуміло, і пошук не працює»): веб без програми на ПК
+      // теж має кнопку «Почати» (через головний ПК); на екрані три кроки, підсумки — одним рядком унизу.
+      assert.equal(await tab.locator('[data-photo-ai-start]').isEnabled(), true, view.name + ': у вебі можна почати')
+      assert.match(await tab.innerText(), /1\. Знайти фото[\s\S]*2\. Перегляньте знайдене \(3\)[\s\S]*3\. Зберегти все \(3\)/, view.name + ': три кроки')
+      assert.equal(await tab.locator('[data-photo-ai-hint]').count(), 0, view.name + ': без попереджень, коли все готово')
+      assert.match((await tab.locator('[data-photo-ai-counters]').innerText()).replace(/\s+/g, ' '), /Поставлено в картки: 27 · чекають картки: 4 · витрачено за 30 днів ≈ \$0\.60/, view.name + ': підсумки')
       // Галерея: три товари, усі пʼять фото відмічені; кнопка рахує товари з фото.
       assert.equal(await tab.locator('[data-photo-ai-product]').count(), 3)
       assert.equal(await tab.locator('[data-photo-ai-gallery] input[type=checkbox]:checked').count(), 5, view.name + ': усі фото вже відмічені')
-      assert.equal(await tab.locator('[data-photo-ai-save-all]').innerText(), 'Зберегти все (3)')
+      assert.equal(await tab.locator('[data-photo-ai-save-all]').innerText(), '3. Зберегти все (3)')
       if (shots) await page.screenshot({ path: path.join(shots, `site-photo-ai-${view.name}.png`), fullPage: true })
 
       // Запуск: категорія й кількість; платний пошук — лише після підтвердження з найбільшою сумою.
@@ -103,7 +110,7 @@ try {
       await tab.locator('[data-photo-ai-start]').click()
       const dialog = page.getByRole('dialog')
       await dialog.waitFor({ timeout: 10000 })
-      assert.match(await dialog.innerText(), /до 500[\s\S]*500 запитів пошуку[\s\S]*3000 перевірок[\s\S]*\$12\.00/, view.name + ': видно найбільшу можливу суму')
+      assert.match(await dialog.innerText(), /До 500 товарів[\s\S]*500 запитів Serper[\s\S]*3000 перевірок[\s\S]*\$12\.00/, view.name + ': видно найбільшу можливу суму')
       assert.deepEqual((await fx()).collected, [], view.name + ': до підтвердження нічого не запущено')
       await dialog.getByRole('button', { name: 'Так, почати' }).click()
       await page.waitForFunction(() => window.fx.posts.some(([path]) => path.endsWith('/jobs')))
@@ -112,13 +119,12 @@ try {
       const startBody = state.posts.find(([path]) => path.endsWith('/jobs'))[1]
       assert.equal(startBody.mode, 'review'); assert.equal(startBody.products.length, 7)
       await page.waitForFunction(() => document.querySelector('[data-photo-ai-launch]')?.textContent?.includes('Шукаю: готово 0 з 7'))
-      assert.equal(await tab.getByRole('button', { name: '⏹ Зупинити' }).isVisible(), true)
+      assert.equal(await tab.getByRole('button', { name: 'Зупинити' }).isVisible(), true)
 
       // Зняли одне фото в другого товару й усі фото третього (дотик до назви) → «Зберегти все (2)».
       await tab.locator('[data-photo-ai-product="p2"] input[type=checkbox]').first().uncheck()
       await tab.locator('[data-photo-ai-product="p3"] button').click()
-      assert.equal(await tab.locator('[data-photo-ai-save-all]').innerText(), 'Зберегти все (2)')
-      assert.match(await tab.locator('[data-photo-ai-gallery]').innerText(), /Без жодного фото лишиться товарів: 1/)
+      assert.equal(await tab.locator('[data-photo-ai-save-all]').innerText(), '3. Зберегти все (2)')
       await tab.locator('[data-photo-ai-save-all]').click()
       await page.waitForFunction(() => window.fx.posts.filter(([path]) => path.endsWith('/decide')).length === 3)
       assert.deepEqual((await fx()).posts.filter(([path]) => path.endsWith('/decide')).map(([, body]) => [body.product_id, body.approve]),
@@ -126,6 +132,7 @@ try {
       await page.waitForFunction(() => document.querySelectorAll('[data-photo-ai-product]').length === 0)
 
       // Ручний пошук одного товару.
+      await tab.getByRole('button', { name: /Знайти фото для одного товару/ }).click()
       await tab.locator('[data-photo-ai-manual] input').fill('лампа h7')
       await tab.getByRole('button', { name: 'Знайти товар' }).click()
       await tab.getByRole('button', { name: 'Шукати фото' }).first().waitFor({ timeout: 10000 })
