@@ -199,3 +199,13 @@ describe('scanning barcodes into lines that came from the file', () => {
     expect(read('./InvoiceFormPage.tsx')).toContain('if (scanGuideRef.current && !scanFitsLine(current, match)) {')
   })
 })
+
+describe('new goods from a file get a sale price', () => {
+  // 01.12.2026, репетиція вечора: новий товар з файла проводився з ціною продажу 0 — програма лише питала «провести?».
+  it('lines without a sale price are priced by the markup grid right after the import (file and clipboard)', () => {
+    const page = read('./InvoiceFormPage.tsx')
+    expect(page).toContain('async function priceImportedByGrid(imported: LineItem[])')
+    expect(page).toContain('if (targets.length) await recalcRetail(targets, true)')
+    expect(page.match(/await priceImportedByGrid\(resolved\.items\)/g)).toHaveLength(2)
+  })
+})

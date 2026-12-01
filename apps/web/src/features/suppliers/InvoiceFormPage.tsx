@@ -880,6 +880,14 @@ export default function InvoiceFormPage() {
     }
   }
 
+  // 01.12.2026 (репетиція вечора з трьома менеджерами): новий товар з файла без ціни продажу проводився з ціною 0 —
+  // програма лише питала «провести?». Тепер такі рядки одразу отримують ціну за сіткою націнок з налаштувань.
+  async function priceImportedByGrid(imported: LineItem[]) {
+    const keys = new Set(imported.filter(item => item.retail_price <= 0).map(item => item.client_key))
+    const targets = itemsRef.current.flatMap((item, index) => keys.has(item.client_key) && item.retail_price <= 0 && item.purchase_price > 0 ? [index] : [])
+    if (targets.length) await recalcRetail(targets, true)
+  }
+
   async function confirmInvoiceImport(importItems: LineItem[], skipped: number) {
     if (invoiceImportBusyRef.current) return
     invoiceImportBusyRef.current = true
@@ -887,6 +895,7 @@ export default function InvoiceFormPage() {
     try {
       const resolved = await resolveExistingProductsForItems(importItems)
       appendLineItems(resolved.items)
+      await priceImportedByGrid(resolved.items)
       toast.success(`Імпортовано ${resolved.items.length} товарів${resolved.matched ? `, знайдено в базі ${resolved.matched}` : ''}${skipped ? `, пропущено ${skipped} зайвих рядків` : ''}`)
     } catch (error) {
       const matchError = error instanceof InvoiceImportMatchError
@@ -920,6 +929,7 @@ export default function InvoiceFormPage() {
       try {
         const resolved = await resolveExistingProductsForItems(newItems)
         appendLineItems(resolved.items)
+        await priceImportedByGrid(resolved.items)
         toast.success(`Імпортовано ${resolved.items.length} товарів з буфера${resolved.matched ? `, знайдено в базі ${resolved.matched}` : ''}`)
       } catch (error) {
         const matchError = error instanceof InvoiceImportMatchError
