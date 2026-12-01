@@ -135,7 +135,7 @@ export function ManagerSaleToggle({ userId }: { userId: string }) {
  * 24.11.2026 (рішення власника): право працівника, яке вмикає власник понад роль — замовлення, закупівельні ціни, звіти.
  * Діє одразу, зберігається в базі головного ПК; у працівника — за хвилину або після повернення до вікна.
  */
-export function StaffRightToggle({ userId, right }: { userId: string; right: 'orders' | 'purchase_prices' | 'reports' | 'writeoffs' }) {
+export function StaffRightToggle({ userId, right }: { userId: string; right: 'orders' | 'purchase_prices' | 'reports' | 'writeoffs' | 'inventory_complete' | 'receiving' }) {
   const staff = desktopBridge()?.staff
   const text = RIGHT_SWITCH_TEXT[right]
   const [allowed, setAllowed] = useState<boolean | null>(null)
@@ -211,7 +211,7 @@ export function StaffRightsBlock({ userId, role, savedRole }: { userId: string; 
             : !online
               ? <p className="text-xs text-amber-800">Перемикачі доступні, коли головний ПК увімкнено й на звʼязку.</p>
               : <>
-                {(['orders', 'purchase_prices', 'reports', 'writeoffs'] as const).filter(right => switches.includes(right)).map(right => <StaffRightToggle key={right} userId={userId} right={right} />)}
+                {(['orders', 'purchase_prices', 'reports', 'writeoffs', 'inventory_complete', 'receiving'] as const).filter(right => switches.includes(right)).map(right => <StaffRightToggle key={right} userId={userId} right={right} />)}
                 {switches.includes('web') && <WebWorkToggle userId={userId} />}
                 {switches.includes('sale') && <ManagerSaleToggle userId={userId} />}
                 {switches.includes('deposit') && <ManagerDepositToggle userId={userId} />}

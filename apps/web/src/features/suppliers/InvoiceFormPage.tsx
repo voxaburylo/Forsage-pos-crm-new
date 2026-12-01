@@ -3,13 +3,12 @@ import { RowPhotoCell } from './RowPhotoCell'
 import { AiInvoiceLineMatch } from './AiInvoiceLineMatch'
 import { useAiInvoiceMatching } from './useAiInvoiceMatching'
 import { bindInvoiceCandidate, invoiceMatchProblems, type InvoiceCandidate } from './aiInvoiceMatching'
-import type { InvoiceFundSource, InvoiceImportField, InvoiceImportMapping, InvoicePaymentMethod, LineItem, SupplierPaymentFundSource, SupplyInvoiceDraftData, SupplyInvoiceLocalDraft } from './invoiceFormModel'
-import { orderedPartToInvoiceItem, EMPTY_INVOICE_IMPORT_MAPPING, InvoiceImportMatchError, INVOICE_IMPORT_FIELDS, supplyInvoiceDraftKey, cleanImportCell, clearSupplyInvoiceDraft, draftFromServerInvoice, duplicateProductMessage, findExactProductForQuery, guessInvoiceImport, hasSupplyInvoiceDraftContent, invoiceItemsToLineItems, isDuplicateProductError, kopecksForForm, loadSupplyInvoiceDraft, makeDraftItem, makeLineKey, newestSupplyInvoiceDraft, normalizeBarcodeValue, normalizeExactInvoiceProductName, normalizeInvoiceUnit, normalizeSkuValue, parseDecimalInput, parseMoneyToKopecks, persistSupplyInvoiceDraft, retailFromLocalGrid } from './invoiceFormModel'
+import type { InvoiceFundSource, InvoicePaymentMethod, LineItem, SupplierPaymentFundSource, SupplyInvoiceDraftData, SupplyInvoiceLocalDraft } from './invoiceFormModel'
+import { orderedPartToInvoiceItem, InvoiceImportMatchError, supplyInvoiceDraftKey, cleanImportCell, clearSupplyInvoiceDraft, draftFromServerInvoice, duplicateProductMessage, findExactProductForQuery, hasSupplyInvoiceDraftContent, invoiceItemsToLineItems, isDuplicateProductError, kopecksForForm, loadSupplyInvoiceDraft, makeDraftItem, makeLineKey, newestSupplyInvoiceDraft, normalizeBarcodeValue, normalizeExactInvoiceProductName, normalizeInvoiceUnit, normalizeSkuValue, parseDecimalInput, parseMoneyToKopecks, persistSupplyInvoiceDraft, retailFromLocalGrid } from './invoiceFormModel'
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
 import { Trash2, Barcode } from 'lucide-react'
-import { read, utils } from 'xlsx'
 import { supplierApi } from './supplierApi'
 import { sourceForPaymentMethod, methodForPaymentSource } from './supplierPaymentSelection'
 import { invoiceProductBase, invoiceLineRetailProblem, invoiceProblemQuestion, invoicePurchaseJump } from './invoiceFormModel'
@@ -36,9 +35,12 @@ import { InvoiceLineProblem } from './InvoiceLineProblem'
 import { captureInvoiceQuantities, nextInvoiceItems } from './invoiceQuantityGuard'
 import { focusInvoiceLine } from './invoiceLineFocus'
 import { OrderPartSuggestions } from '@/features/orders/OrderPartSuggestions'
-import { assertInvoiceSource, buildCheckedInvoiceImport, prepareInvoiceClipboard, rememberInvoiceLayout, restoredInvoiceLayout, supplyRowsForInvoicePreview, supplyRowsToInvoiceItems } from './invoiceImportInput'
-import { readAiSupplyInput } from '@/features/ai/readAiSupplyInput'
-import { isSupplyCoverSheet } from '@/features/ai/aiSupplyImport'
+import { prepareInvoiceClipboard, supplyRowsToInvoiceItems } from './invoiceImportInput'
+import { INVOICE_FILE_ACCEPT, readInvoiceFile, type InvoiceFile } from './invoiceFileRead'
+import { InvoiceImportModal } from './InvoiceImportModal'
+import { scanFitsLine } from './invoiceScanMatch'
+import { useStaffRights } from '@/lib/staffRights'
+import Papa from 'papaparse'
 
 export default function InvoiceFormPage() {
   const navigate = useNavigate()
@@ -101,13 +103,8 @@ export default function InvoiceFormPage() {
   const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([])
   const [importTab, setImportTab] = useState<'manual' | 'file' | 'clipboard'>('manual')
   const [clipboardText, setClipboardText] = useState('')
-  const [invoiceImportModal, setInvoiceImportModal] = useState(false)
-  const [invoiceImportRows, setInvoiceImportRows] = useState<unknown[][]>([])
-  const [invoiceImportNumericRows, setInvoiceImportNumericRows] = useState<unknown[][] | undefined>()
-  const [invoiceImportFileName, setInvoiceImportFileName] = useState('')
-  const [invoiceImportMapping, setInvoiceImportMapping] = useState<InvoiceImportMapping>({ ...EMPTY_INVOICE_IMPORT_MAPPING })
-  const [invoiceImportStartRow, setInvoiceImportStartRow] = useState(1)
-  const [invoiceImportHeaderRow, setInvoiceImportHeaderRow] = useState<number | null>(null)
+  // 01.12.2026: файл накладної (Excel, CSV, PDF) відкривається у вікні зіставлення InvoiceImportModal.
+  const [invoiceImportFile, setInvoiceImportFile] = useState<InvoiceFile | null>(null)
   const [resolvingImportedProducts, setResolvingImportedProducts] = useState(false)
   const invoiceImportBusyRef = useRef(false)
   const [customPctOpen, setCustomPctOpen] = useState(false)
@@ -332,15 +329,6 @@ export default function InvoiceFormPage() {
     }
   }, [invoiceDraftKey])
 
-  const invoiceImportPreview = useMemo(
-    () => buildCheckedInvoiceImport(invoiceImportRows, invoiceImportMapping, invoiceImportStartRow, invoiceImportHeaderRow, invoiceImportNumericRows),
-    [invoiceImportRows, invoiceImportMapping, invoiceImportStartRow, invoiceImportHeaderRow, invoiceImportNumericRows],
-  )
-  const invoiceImportColumnCount = useMemo(
-    () => Math.max(0, ...invoiceImportRows.slice(0, 20).map((row) => row.length)),
-    [invoiceImportRows],
-  )
-
   function moneyKey(index: number, field: 'purchase_price' | 'retail_price') {
     return `${items[index]?.client_key ?? index}:${field}`
   }
@@ -543,6 +531,11 @@ export default function InvoiceFormPage() {
   const barcodeRefs = useRef<(HTMLInputElement | null)[]>([])
   const barcodeLookupTimers = useRef<Record<string, number>>({})
   const [scanGuide, setScanGuide] = useState(false)
+  const staffRights = useStaffRights()
+  // Скан у режимі «Прописати штрихкоди» перевіряється на відповідність рядку (invoiceScanMatch); ref — бо скан
+  // приходить і з відкладеного пошуку при введенні, і з Enter.
+  const scanGuideRef = useRef(false)
+  useEffect(() => { scanGuideRef.current = scanGuide }, [scanGuide])
 
   useEffect(() => () => {
     for (const timer of Object.values(barcodeLookupTimers.current)) window.clearTimeout(timer)
@@ -657,6 +650,13 @@ export default function InvoiceFormPage() {
         return
       }
       if (current.product_id === match.id && !current.is_new && normalizeBarcodeValue(current.barcode) === code) return
+      // Поза режимом сканування вписаний у рядок штрихкод — свідоме виправлення (артикул постачальника міг бути хибним).
+      if (scanGuideRef.current && !scanFitsLine(current, match)) {
+        // У режимі сканування підряд відсканували не той товар: рядок з файла не підміняємо, штрихкод прибираємо.
+        setItems((prev) => prev.map((item) => item.client_key === rowKey && normalizeBarcodeValue(item.barcode) === code ? { ...item, barcode: '' } : item))
+        toast.warning(`Штрихкод ${code} — це «${match.name}», а рядок — «${current.product_name}». Рядок не змінено: відскануйте товар цього рядка.`)
+        return
+      }
       setItems((prev) => prev.map((item) => {
         if (item.client_key !== rowKey) return item
         if (normalizeBarcodeValue(item.barcode) !== code) return item
@@ -855,23 +855,16 @@ export default function InvoiceFormPage() {
     })
   }
 
-  function openInvoiceImportPreview(rawRows: unknown[][], fileName = '', numericRows?: unknown[][]) {
-    const indices = rawRows.map((row, index) => Array.isArray(row) && row.some(cleanImportCell) ? index : -1).filter(index => index >= 0)
-    const rows = indices.map(index => rawRows[index])
-    if (rows.length === 0) {
-      toast.warning('У файлі не знайдено рядків для імпорту')
-      return
-    }
-    const detected = guessInvoiceImport(rows)
-    setInvoiceImportRows(rows)
-    setInvoiceImportNumericRows(numericRows ? indices.map(index => numericRows[index]) : undefined)
-    setInvoiceImportFileName(fileName)
-    setInvoiceImportMapping(restoredInvoiceLayout(rows, detected.headerRow) ?? detected.mapping)
-    setInvoiceImportStartRow(detected.startRow)
-    setInvoiceImportHeaderRow(detected.headerRow)
-    setInvoiceImportModal(true)
+  /** Таблиця з буфера, яку не вдалося розібрати автоматично, — у те саме вікно зіставлення. */
+  function openInvoiceImportRows(rows: unknown[][], name: string) {
+    const used = rows.filter(row => Array.isArray(row) && row.some(cleanImportCell))
+    if (used.length === 0) { toast.warning('Не знайдено рядків для імпорту'); return }
+    setInvoiceImportFile({ fileName: name, sheets: [{ name, rows: used }] })
   }
 
+  // 01.12.2026 (власник: «потрібен хороший інструмент для PDF і Excel»): файл більше не зупиняється на відмові
+  // автоматичного розбору («кілька колонок одного типу», ціни в доларах, кілька аркушів) — він завжди відкривається
+  // у вікні, де колонки вибирає людина. PDF з текстом розбирається так само.
   async function handleFileImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     e.target.value = ''
@@ -880,28 +873,7 @@ export default function InvoiceFormPage() {
     invoiceImportBusyRef.current = true
     setResolvingImportedProducts(true)
     try {
-      if (file.size > 10 * 1024 * 1024) throw new Error('Файл завеликий. Розділіть його на частини до 10 МБ.')
-      if (file.name.toLowerCase().endsWith('.csv')) {
-        const parsed = await prepareInvoiceClipboard(await file.text())
-        openInvoiceImportPreview(parsed.products ? supplyRowsForInvoicePreview(parsed.products) : parsed.rows ?? [], file.name)
-      } else {
-        const buffer = await file.arrayBuffer()
-        const parsed = await readAiSupplyInput({ buffer: buffer.slice(0), excel: true })
-        assertInvoiceSource(parsed)
-        if (parsed.products.length) openInvoiceImportPreview(supplyRowsForInvoicePreview(parsed.products), file.name)
-        else {
-          // Keep the existing manual mapping for a single unfamiliar table, but
-          // never silently discard a second unrecognized sheet.
-          const workbook = read(buffer, { type: 'array', cellText: true, cellNF: true })
-          const sheets = workbook.SheetNames.map(name => ({ name,
-            rows: utils.sheet_to_json<unknown[]>(workbook.Sheets[name], { header: 1, defval: '', raw: false, blankrows: true }),
-            numericRows: utils.sheet_to_json<unknown[]>(workbook.Sheets[name], { header: 1, defval: '', raw: true, blankrows: true }),
-          }))
-            .filter(sheet => sheet.rows.some(row => row.some(cleanImportCell)) && !isSupplyCoverSheet(sheet.name, sheet.rows))
-          if (sheets.length !== 1) throw new Error('У книзі кілька нерозпізнаних аркушів. Перевірте весь файл у наявному ШІ-розборі; жоден аркуш не пропущено.')
-          openInvoiceImportPreview(sheets[0].rows, file.name, sheets[0].numericRows)
-        }
-      }
+      setInvoiceImportFile(await readInvoiceFile(file))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Не вдалося прочитати файл. Жоден товар не додано.')
     } finally {
@@ -910,29 +882,23 @@ export default function InvoiceFormPage() {
     }
   }
 
-  async function confirmInvoiceImport() {
+  // 01.12.2026 (репетиція вечора з трьома менеджерами): новий товар з файла без ціни продажу проводився з ціною 0 —
+  // програма лише питала «провести?». Тепер такі рядки одразу отримують ціну за сіткою націнок з налаштувань.
+  async function priceImportedByGrid(imported: LineItem[]) {
+    const keys = new Set(imported.filter(item => item.retail_price <= 0).map(item => item.client_key))
+    const targets = itemsRef.current.flatMap((item, index) => keys.has(item.client_key) && item.retail_price <= 0 && item.purchase_price > 0 ? [index] : [])
+    if (targets.length) await recalcRetail(targets, true)
+  }
+
+  async function confirmInvoiceImport(importItems: LineItem[], skipped: number) {
     if (invoiceImportBusyRef.current) return
-    if (invoiceImportPreview.error) { toast.error(invoiceImportPreview.error); return }
-    if (invoiceImportMapping.name == null && invoiceImportMapping.sku == null && invoiceImportMapping.barcode == null) {
-      toast.error('Вкажіть хоча б колонку назви, артикула або штрихкоду')
-      return
-    }
-    if (invoiceImportMapping.purchase == null) {
-      toast.error('Вкажіть колонку закупочної ціни — без неї накладна може затягнути зайві рядки')
-      return
-    }
-    if (invoiceImportPreview.items.length === 0) {
-      toast.warning('Після фільтрації не залишилось товарних рядків. Перевірте рядок початку і колонки.')
-      return
-    }
-    const importItems = invoiceImportPreview.items
     invoiceImportBusyRef.current = true
     setResolvingImportedProducts(true)
     try {
       const resolved = await resolveExistingProductsForItems(importItems)
       appendLineItems(resolved.items)
-      rememberInvoiceLayout(invoiceImportRows, invoiceImportHeaderRow, invoiceImportMapping)
-      toast.success(`Імпортовано ${resolved.items.length} товарів${resolved.matched ? `, знайдено в базі ${resolved.matched}` : ''}${invoiceImportPreview.skipped ? `, пропущено ${invoiceImportPreview.skipped} зайвих рядків` : ''}`)
+      await priceImportedByGrid(resolved.items)
+      toast.success(`Імпортовано ${resolved.items.length} товарів${resolved.matched ? `, знайдено в базі ${resolved.matched}` : ''}${skipped ? `, пропущено ${skipped} зайвих рядків` : ''}`)
     } catch (error) {
       const matchError = error instanceof InvoiceImportMatchError
         ? error
@@ -942,9 +908,7 @@ export default function InvoiceFormPage() {
     } finally {
       invoiceImportBusyRef.current = false
       setResolvingImportedProducts(false)
-      setInvoiceImportModal(false)
-      setInvoiceImportRows([])
-      setInvoiceImportFileName('')
+      setInvoiceImportFile(null)
     }
   }
   async function handleClipboardPaste() {
@@ -952,12 +916,22 @@ export default function InvoiceFormPage() {
     invoiceImportBusyRef.current = true
     setResolvingImportedProducts(true)
     try {
-      const parsed = await prepareInvoiceClipboard(clipboardText)
-      if (!parsed.products) { openInvoiceImportPreview(parsed.rows ?? [], 'Буфер'); return }
+      let parsed: Awaited<ReturnType<typeof prepareInvoiceClipboard>>
+      try { parsed = await prepareInvoiceClipboard(clipboardText) }
+      catch (error) {
+        // Автоматичний розбір відмовив (долари, «Код» і «Артикул» разом…) — показуємо таблицю у вікні, колонки вибере людина.
+        const rows = Papa.parse<string[]>(clipboardText, { delimiter: clipboardText.includes('\t') ? '\t' : '', skipEmptyLines: 'greedy' }).data
+        // Лише відмова через будову таблиці; помилку в самих числах («кількість», «сума») показуємо одразу.
+        const structural = error instanceof Error && /кілька колонок|колонк|курс|валют|USD|EUR|PLN/i.test(error.message)
+        if (!structural || rows.length < 2 || rows.every(row => row.length < 3)) throw error
+        openInvoiceImportRows(rows, 'Буфер'); return
+      }
+      if (!parsed.products) { openInvoiceImportRows(parsed.rows ?? [], 'Буфер'); return }
       const newItems = supplyRowsToInvoiceItems(parsed.products)
       try {
         const resolved = await resolveExistingProductsForItems(newItems)
         appendLineItems(resolved.items)
+        await priceImportedByGrid(resolved.items)
         toast.success(`Імпортовано ${resolved.items.length} товарів з буфера${resolved.matched ? `, знайдено в базі ${resolved.matched}` : ''}`)
       } catch (error) {
         const matchError = error instanceof InvoiceImportMatchError
@@ -1265,6 +1239,8 @@ export default function InvoiceFormPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (invoiceSubmitRef.current || resolvingImportedProducts) return
+    // 01.12.2026 (власник): менеджер проводить прихід, доки власник не вимкнув «Проводить прихід товару» в його картці.
+    if (!staffRights.receiving) { toast.error('Проводити прихід вмикає власник: «Працівники» → картка → «Права» → «Проводить прихід товару». Чернетку збережено.'); return }
     if (!canEditDraft || versionConflict) { toast.warning('Спочатку звірте актуальну накладну. Зміни ще не проведено.'); return }
     if (!aiMatching.ready) {
       if (aiMatching.pending) toast.warning('Дочекайтеся перевірки товарів')
@@ -1515,11 +1491,11 @@ export default function InvoiceFormPage() {
 
             {importTab === 'file' && (
               <div className="border border-dashed border-gray-200 rounded-xl p-6 text-center hover:bg-gray-50/50 transition-colors">
-                <input type="file" accept=".xlsx,.xls,.csv" onChange={handleFileImport} id="file-import" className="hidden" />
+                <input type="file" accept={INVOICE_FILE_ACCEPT} onChange={handleFileImport} id="file-import" className="hidden" />
                 <label htmlFor="file-import" className="cursor-pointer flex flex-col items-center justify-center gap-2">
                   <span className="p-3 bg-yellow-100 text-yellow-700 rounded-full">📁</span>
-                  <span className="font-semibold text-sm text-gray-700">Оберіть Excel (.xlsx) або CSV файл</span>
-                  <span className="text-xs text-gray-400">Можна з заголовками або без них: SKU/Артикул, Назва, Кількість, Закупка...</span>
+                  <span className="font-semibold text-sm text-gray-700">Оберіть файл накладної: Excel, CSV або PDF</span>
+                  <span className="text-xs text-gray-400">Далі у вікні виберете, яка колонка — назва, артикул, кількість і ціна. Програма запамʼятає розкладку постачальника.</span>
                 </label>
               </div>
             )}
@@ -2179,132 +2155,7 @@ export default function InvoiceFormPage() {
         </fieldset>
       </form>
 
-      {/* Попередній перегляд Excel перед додаванням у накладну */}
-      <Modal open={invoiceImportModal} onClose={() => setInvoiceImportModal(false)} title="Перевірка Excel перед імпортом" size="xl">
-        <div className="space-y-4 max-h-[78vh] overflow-y-auto pr-1">
-          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            Спочатку перевірте, з якого рядка починаються товари і які колонки за що відповідають. Зайві шапки, підсумки і порожні групи не будуть додані.
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-gray-500 mb-1">Файл</label>
-              <div className="border border-gray-200 rounded-lg px-3 py-2 text-sm bg-gray-50 truncate">{invoiceImportFileName || 'Excel / CSV'}</div>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-500 mb-1">Почати імпорт з рядка</label>
-              <input
-                type="number"
-                min={1}
-                max={Math.max(1, invoiceImportRows.length)}
-                value={invoiceImportStartRow + 1}
-                onChange={(e) => setInvoiceImportStartRow(Math.max(0, (parseInt(e.target.value) || 1) - 1))}
-                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
-              />
-              {invoiceImportHeaderRow != null && <p className="text-[11px] text-gray-400 mt-1">Заголовки схожі на рядок {invoiceImportHeaderRow + 1}</p>}
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-500 mb-1">Результат</label>
-              <div className="border border-gray-200 rounded-lg px-3 py-2 text-sm bg-gray-50">
-                Додасться: <b>{invoiceImportPreview.items.length}</b>, пропущено: <b>{invoiceImportPreview.skipped}</b>
-              </div>
-            </div>
-          </div>
-
-          {invoiceImportPreview.error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{invoiceImportPreview.error}</p>}
-
-          <div className="border border-gray-200 rounded-xl overflow-hidden">
-            <div className="px-3 py-2 bg-gray-50 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
-              <div>
-                <span className="text-sm font-semibold text-gray-700">Сопоставлення колонок</span>
-                <p className="text-xs text-gray-400 mt-0.5">Виберіть тип прямо над потрібним стовпчиком. Натисніть номер рядка зліва, щоб почати імпорт з нього.</p>
-              </div>
-              <span className="text-xs text-gray-400">Сірі рядки вище старту не імпортуються</span>
-            </div>
-            <div className="overflow-auto max-h-[420px]">
-              <table className="min-w-full text-xs">
-                <thead className="sticky top-0 z-10 bg-white shadow-sm">
-                  <tr>
-                    <th className="sticky left-0 z-20 bg-white border-r border-gray-200 px-2 py-2 min-w-[74px] text-left">
-                      <div className="text-[10px] font-bold text-gray-400 uppercase">Рядок</div>
-                      <div className="text-[11px] text-gray-500 mt-1">Старт</div>
-                    </th>
-                    {Array.from({ length: invoiceImportColumnCount }).map((_, cellIndex) => {
-                      const selectedField = INVOICE_IMPORT_FIELDS.find(({ field }) => invoiceImportMapping[field] === cellIndex)?.field ?? ''
-                      const selected = Boolean(selectedField)
-                      return (
-                        <th key={cellIndex} className={'border-r border-gray-100 px-2 py-2 min-w-[150px] max-w-[240px] text-left align-top ' + (selected ? 'bg-yellow-100/80' : 'bg-white')}>
-                          <div className="text-[10px] font-bold text-gray-400 uppercase mb-1">Колонка {cellIndex + 1}</div>
-                          <select
-                            value={selectedField}
-                            onChange={(e) => {
-                              const nextField = e.target.value as InvoiceImportField | ''
-                              setInvoiceImportMapping((prev) => {
-                                const next = { ...prev }
-                                ;(Object.keys(next) as InvoiceImportField[]).forEach((field) => {
-                                  if (next[field] === cellIndex) next[field] = null
-                                })
-                                if (nextField) next[nextField] = cellIndex
-                                return next
-                              })
-                            }}
-                            className={'w-full border rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 ' + (selected ? 'border-yellow-300 bg-yellow-50 font-semibold text-gray-900' : 'border-gray-200 bg-white text-gray-600')}
-                          >
-                            <option value="">Не імпорт.</option>
-                            {INVOICE_IMPORT_FIELDS.map(({ field, label, required }) => (
-                              <option key={field} value={field}>{label}{required ? ' *' : ''}</option>
-                            ))}
-                          </select>
-                        </th>
-                      )
-                    })}
-                  </tr>
-                </thead>
-                <tbody>
-                  {invoiceImportRows.slice(0, 30).map((row, rowIndex) => {
-                    const isBeforeStart = rowIndex < invoiceImportStartRow
-                    const isStart = rowIndex === invoiceImportStartRow
-                    return (
-                      <tr key={rowIndex} className={isBeforeStart ? 'bg-gray-50 text-gray-400' : 'bg-white'}>
-                        <td className="sticky left-0 z-[5] bg-inherit border-r border-gray-200 px-2 py-1 font-mono text-gray-500">
-                          <button
-                            type="button"
-                            onClick={() => setInvoiceImportStartRow(rowIndex)}
-                            title="Почати імпорт з цього рядка"
-                            className={'w-full rounded-md px-2 py-1 text-left text-xs font-semibold hover:bg-yellow-100 ' + (isStart ? 'bg-yellow-400 text-black' : '')}
-                          >
-                            {rowIndex + 1}{isStart ? ' старт' : ''}
-                          </button>
-                        </td>
-                        {Array.from({ length: invoiceImportColumnCount }).map((_, cellIndex) => {
-                          const selectedField = INVOICE_IMPORT_FIELDS.find(({ field }) => invoiceImportMapping[field] === cellIndex)
-                          return (
-                            <td key={cellIndex} className={'border-b border-gray-50 px-2 py-1 min-w-[150px] max-w-[240px] truncate ' + (selectedField ? 'bg-yellow-50 text-gray-900 font-medium' : '')} title={cleanImportCell(row[cellIndex])}>
-                              {cleanImportCell(row[cellIndex])}
-                            </td>
-                          )
-                        })}
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-gray-100">
-            <Button type="button" variant="secondary" onClick={() => setInvoiceImportModal(false)}>Скасувати</Button>
-            <Button
-              type="button"
-              onClick={confirmInvoiceImport}
-              loading={resolvingImportedProducts}
-              disabled={invoiceImportPreview.items.length === 0 || resolvingImportedProducts}
-            >
-              Додати {invoiceImportPreview.items.length} позицій у накладну
-            </Button>
-          </div>
-        </div>
-      </Modal>
+      <InvoiceImportModal file={invoiceImportFile} busy={resolvingImportedProducts} onClose={() => setInvoiceImportFile(null)} onConfirm={confirmInvoiceImport} />
       {/* Швидке створення постачальника */}
       <Modal open={categoryTargets !== null} onClose={() => { if (!creatingCategory) setCategoryTargets(null) }} title="Нова папка товарів" size="sm">
         <div className="space-y-4">

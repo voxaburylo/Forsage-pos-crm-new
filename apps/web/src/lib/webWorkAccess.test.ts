@@ -52,6 +52,16 @@ describe('web work access: the web asks the main PC about a cashier', () => {
     expect(ask).toHaveBeenCalledTimes(2)
   })
 
+  // 01.12.2026 (власник: «в Олексія у вебі немає вкладки „Прихід“»): головний ПК не відповів на перше питання (каса
+  // перезапускалась), а екран більше не питав — касир цілий день був без розділів. Тепер екран перепитує сам.
+  it('the screen asks again by itself while the main PC has not answered, and stops once it has', () => {
+    const hook = read('./webWorkAccess.ts')
+    expect(hook).toContain('const timer = window.setInterval(() => {')
+    expect(hook).toContain("if (document.visibilityState === 'hidden' || known(userId, Date.now())) return")
+    expect(hook).toContain('}, WEB_ACCESS_RETRY_MS)')
+    expect(hook).toContain('return () => window.clearInterval(timer)')
+  })
+
   it('one employee never gets the answer given for another', async () => {
     expect(await askWebWorkAccess('yes', async () => true, () => 1)).toBe(true)
     expect(await askWebWorkAccess('no', async () => false, () => 1)).toBe(false)

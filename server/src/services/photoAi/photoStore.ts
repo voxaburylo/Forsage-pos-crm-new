@@ -17,7 +17,7 @@ export interface Downloaded { bytes: Buffer; mime: 'image/jpeg' | 'image/png' | 
 export interface StoreDeps {
   download?: (url: string, signal?: AbortSignal) => Promise<Downloaded | null>
   compress?: (bytes: Buffer) => Promise<Compressed>
-  upload?: (path: string, bytes: Buffer) => Promise<string>
+  upload?: (path: string, bytes: Buffer, contentType?: string) => Promise<string>
   remove?: (paths: string[]) => Promise<void>
 }
 export interface Compressed { full: Buffer; thumb: Buffer; width: number; height: number }
@@ -65,9 +65,9 @@ export async function compressorWorks(): Promise<boolean> {
   } catch { return false }
 }
 
-async function upload(path: string, bytes: Buffer): Promise<string> {
+async function upload(path: string, bytes: Buffer, contentType = 'image/webp'): Promise<string> {
   const { supabaseAdmin } = await import('../../db/supabaseAdmin.js')
-  const saved = await supabaseAdmin.storage.from(PHOTO_BUCKET).upload(path, bytes, { contentType: 'image/webp', upsert: true, cacheControl: '31536000' })
+  const saved = await supabaseAdmin.storage.from(PHOTO_BUCKET).upload(path, bytes, { contentType, upsert: true, cacheControl: '31536000' })
   if (saved.error) throw new Error('Сховище не прийняло фото: ' + saved.error.message)
   return supabaseAdmin.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl
 }
@@ -79,9 +79,20 @@ export const isAiPhotoUrl = (url: unknown) => typeof url === 'string' && url.inc
 /** Стискає й кладе у сховище. Назва файла — від вмісту: те саме фото вдруге не займає місця. */
 export async function storePhoto(tenantId: string, productId: string, bytes: Buffer, deps: StoreDeps = {}): Promise<{ url: string; thumb_url: string; width: number; height: number }> {
   if (!UUID.test(tenantId) || !UUID.test(productId)) throw new Error('Некоректний код товару')
-  const packed = await (deps.compress ?? compressPhoto)(bytes)
-  const name = createHash('sha256').update(packed.full).digest('hex').slice(0, 20)
   const folder = AI_FOLDER + '/' + tenantId + '/' + productId + '/'
+  let packed: Compressed
+  try { packed = await (deps.compress ?? compressPhoto)(bytes) }
+  catch {
+    // 01.12.2026: перший справжній пошук (100 товарів) — ШІ схвалив фото у 67, а не збереглось жодне: стиснення на сервері
+    // не спрацювало, а помилку ковтало. Тепер без стиснення кладемо саме те фото, яке перевірив ШІ (jpeg/png/webp до 2,5 МБ).
+    const mime = imageMime(bytes)
+    if (!mime) throw new Error('фото не jpeg/png/webp')
+    const extension = mime === 'image/jpeg' ? 'jpg' : mime.slice('image/'.length)
+    const name = createHash('sha256').update(bytes).digest('hex').slice(0, 20)
+    const url = await (deps.upload ?? upload)(folder + name + '.' + extension, bytes, mime)
+    return { url, thumb_url: url, width: 0, height: 0 }
+  }
+  const name = createHash('sha256').update(packed.full).digest('hex').slice(0, 20)
   const url = await (deps.upload ?? upload)(folder + name + '.webp', packed.full)
   const thumb = await (deps.upload ?? upload)(folder + name + '_400.webp', packed.thumb)
   return { url, thumb_url: thumb, width: packed.width, height: packed.height }

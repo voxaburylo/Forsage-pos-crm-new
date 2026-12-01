@@ -111,7 +111,7 @@ import { customerWritePayload } from './security/customerWritePolicy'
 import { BACKGROUND_TASK, clearHandoff, decideStart, handoffRequested, isBackgroundLaunch, releaseOwner, writeOwner } from './background/tillOwner'
 import { spawn } from 'node:child_process'
 import { rehearsalRootFrom, runStartupRehearsal } from './diagnostics/startupRehearsal'
-import { allStaffRights, effectiveStaffRights, setStaffRight, WRITEOFF_CREATE_CHANNELS, writeoffRefusal } from './security/staffRights'
+import { allStaffRights, effectiveStaffRights, RIGHT_CHANNELS, rightRefusal, setStaffRight, WRITEOFF_CREATE_CHANNELS, writeoffRefusal } from './security/staffRights'
 import { visibleTillSettings } from './security/settingsVisibility'
 import { compactOutbox, previewOutboxCompaction } from './repositories/outboxCompaction'
 import { quickCheckInWorker } from './db/verifiedBackup'
@@ -802,6 +802,11 @@ async function executeDesktopCommand(
     // 27.11.2026: те саме касиру («на потреби магазину»), і обовʼязковий коментар — на що списано.
     if (WRITEOFF_CREATE_CHANNELS.has(channel) && localNetwork?.getStatus().mode !== 'client') {
       const refusal = writeoffRefusal(session.role, effectiveStaffRights(requireLocalDatabase(), session.id, session.role).writeoffs, args[0])
+      if (refusal) throw new Error(refusal)
+    }
+    // 01.12.2026 (власник): завершити ревізію й провести прихід менеджер може за перемикачами в своїй картці.
+    if (RIGHT_CHANNELS.has(channel) && localNetwork?.getStatus().mode !== 'client') {
+      const refusal = rightRefusal(channel, session.role, effectiveStaffRights(requireLocalDatabase(), session.id, session.role))
       if (refusal) throw new Error(refusal)
     }
     for (const argument of args) validateTenantArguments(argument, session.tenant_id)

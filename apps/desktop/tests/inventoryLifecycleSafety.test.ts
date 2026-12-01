@@ -228,3 +228,19 @@ it('a revision never leaves a card selling below its purchase price', () => {
   repo.updateProducts(session, { edits: [{ product_id: 'p', values: { purchase_price: 100000 }, base: { purchase_price: 150000 } }] })
   expect(product()).toMatchObject({ purchase_price: 100000, retail_price: 210000 })
 })
+
+// 01.12.2026 (власник: «Олексій не може провести ревізію»): змінений у ревізії артикул, що вже стоїть в іншій картці,
+// давав сиру помилку бази «UNIQUE constraint failed». Тепер — зрозуміле пояснення з назвою тієї картки; нічого не змінено.
+it('an article that another card already has is refused with a plain explanation', () => {
+  const catalog = new LocalCatalogRepository(db)
+  catalog.upsertProduct({ id: 'q', sku: 'BUSY-1', name: 'Інший товар s', qty_on_hand: 1, purchase_price: 100, retail_price: 200 })
+  expect(() => repo.updateProducts(session, { edits: [{ product_id: 'p', values: { sku: 'BUSY-1' }, base: { sku: 'P' } }] }))
+    .toThrow('Артикул «BUSY-1» уже має інший товар: «Інший товар s»')
+  catalog.deleteProduct('q')
+  expect(() => repo.updateProducts(session, { edits: [{ product_id: 'p', values: { sku: 'BUSY-1' }, base: { sku: 'P' } }] }))
+    .toThrow('уже стоїть у видаленій картці «Інший товар s»')
+  expect(product()).toMatchObject({ sku: 'P' })
+  // Вільний артикул і той самий артикул — як і раніше.
+  repo.updateProducts(session, { edits: [{ product_id: 'p', values: { sku: 'FREE-2' }, base: { sku: 'P' } }] })
+  expect(product()).toMatchObject({ sku: 'FREE-2' })
+})

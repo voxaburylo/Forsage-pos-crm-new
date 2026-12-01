@@ -24,6 +24,9 @@ const REQUEST_TIMEOUT_MS = 20_000
 const SKIP_PREFIXES = ['/api/v1/internal', '/api/v1/jobs', '/api/v1/telegram', '/api/v1/sync', '/api/v1/ai', '/api/v1/vin', '/api/v1/auth',
   '/api/v1/public', '/api/v1/price-links', '/api/v1/till-', '/api/v1/import', '/api/v1/backups', '/api/v1/health', '/api/v1/version', '/api/v1/search/hybrid']
 const SKIP_WORDS = /export|generate|download/i
+/** Безплатні перевірки всередині пропущених розділів. 01.12.2026: стиснення фото для «Фото ШІ» ніхто не перевіряв —
+ *  перший пошук знайшов фото й не зберіг жодного. */
+const ALWAYS_CHECK = new Set(['/api/v1/ai/photo-ai/compressor'])
 
 interface Layer { route?: { path: unknown; methods?: Record<string, boolean> }; name?: string; handle?: { stack?: Layer[] }; regexp?: RegExp & { fast_slash?: boolean } }
 
@@ -55,6 +58,7 @@ export function collectGetRoutes(app: unknown): string[] {
 
 /** Адреса, яку можна безпечно відкрити: параметри замінено порожнім номером; null — не перевіряємо. */
 export function checkablePath(route: string): string | null {
+  if (ALWAYS_CHECK.has(route)) return route
   if (!route.startsWith('/api/v1/') || SKIP_PREFIXES.some(prefix => route.startsWith(prefix)) || SKIP_WORDS.test(route)) return null
   if (/[*()+?]/.test(route.replace(/:[A-Za-z0-9_]+\?/g, ''))) return null
   return route.replace(/\/:[A-Za-z0-9_]+\?/g, '').replace(/:[A-Za-z0-9_]+/g, NIL_ID)

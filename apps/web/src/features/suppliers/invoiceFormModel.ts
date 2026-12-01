@@ -10,6 +10,7 @@ import { invoiceIdForDraft, removeInvoiceDrafts } from './invoiceDraftStore'
 import { parseLocaleNumber } from '@/lib/parseDecimal'
 import type { ProductFormData } from '@/types/product'
 import type { SupplyInvoice } from '@/types/supplier'
+import { currencyOfText } from './invoiceImportCurrency'
 export interface LineItem {
   product_id?: string
   product_name: string
@@ -242,7 +243,7 @@ export function persistSupplyInvoiceDraft(key: string, draft: SupplyInvoiceDraft
   saveSupplyInvoiceDraft(key, draft)
 }
 
-export type InvoiceImportField = 'sku' | 'name' | 'barcode' | 'unit' | 'qty' | 'purchase' | 'retail' | 'storage_bin'
+export type InvoiceImportField = 'sku' | 'name' | 'barcode' | 'unit' | 'qty' | 'purchase' | 'retail' | 'storage_bin' | 'total'
 export type InvoiceImportMapping = Record<InvoiceImportField, number | null>
 
 export const EMPTY_INVOICE_IMPORT_MAPPING: InvoiceImportMapping = {
@@ -254,6 +255,7 @@ export const EMPTY_INVOICE_IMPORT_MAPPING: InvoiceImportMapping = {
   purchase: null,
   retail: null,
   storage_bin: null,
+  total: null,
 }
 
 export const INVOICE_IMPORT_FIELDS: Array<{ field: InvoiceImportField; label: string; required?: boolean }> = [
@@ -265,6 +267,8 @@ export const INVOICE_IMPORT_FIELDS: Array<{ field: InvoiceImportField; label: st
   { field: 'purchase', label: 'Закупка', required: true },
   { field: 'retail', label: 'Продаж' },
   { field: 'storage_bin', label: 'Комірка' },
+  // 01.12.2026: сума рядка лише для звірки «кількість × ціна»; постачальник округлює — колонку можна не брати.
+  { field: 'total', label: 'Сума рядка (звірка)' },
 ]
 
 export function normalizeSkuValue(raw: string): string {
@@ -359,18 +363,30 @@ export function guessInvoiceImport(rawRows: unknown[][]): { mapping: InvoiceImpo
   rowsToCheck.forEach((row, rowIndex) => {
     const mapping: InvoiceImportMapping = { ...EMPTY_INVOICE_IMPORT_MAPPING }
     let score = 0
+    let skuIsArticle = false
     row.forEach((cell, index) => {
       const h = cleanImportCell(cell).toLocaleLowerCase('uk-UA')
       if (!h) return
       if (mapping.barcode == null && /штрих.?код|barcode|ean|шк\b/.test(h)) { mapping.barcode = index; score += 3 }
-      else if (mapping.sku == null && /артикул|sku|article|код товар|код$|^код\b|номенклатура.*код/.test(h)) { mapping.sku = index; score += 2 }
+      // 01.12.2026: у накладних часто є і «Код» постачальника, і «Артикул» — артикулом стає саме «Артикул», де б він не стояв.
+      else if (/артикул|sku|article/.test(h) && !skuIsArticle) { if (mapping.sku == null) score += 2; mapping.sku = index; skuIsArticle = true }
+      else if (mapping.sku == null && /код товар|код$|^код\b|номенклатура.*код/.test(h)) { mapping.sku = index; score += 2 }
       else if (mapping.name == null && /назв|наймен|наимен|товар|product|description|номенклатур|модель/.test(h) && !/код|родител|батьк/.test(h)) { mapping.name = index; score += 3 }
       else if (mapping.unit == null && /од.?\s*вим|ед.?\s*изм|единиц|одиниц|unit|шт|штук|кг|компл/.test(h)) { mapping.unit = index; score += 2 }
-      else if (mapping.qty == null && /кільк|к-сть|кол-во|количество|qty|quantity|остаток|залиш/.test(h)) { mapping.qty = index; score += 2 }
+      else if (mapping.qty == null && /кільк|к-сть|кіл-ть|^кіл\.?(\s|$)|^кол\.?(\s|$)|кол-во|количество|qty|quantity|остаток|залиш/.test(h)) { mapping.qty = index; score += 2 }
       else if (mapping.purchase == null && /закуп|вхідн|собіварт|цена закуп|закупоч|purchase|buy|cost/.test(h)) { mapping.purchase = index; score += 3 }
+      // Просто «Ціна», «Цена грн.», «Ціна, $» у накладній постачальника — це закупка (крім цін продажу, РРЦ і «інформаційно»).
+      else if (mapping.purchase == null && /^(ціна|цена|price)(\s|,|$|\.)/.test(h) && !/продаж|роздр|рознич|ррц|retail|sale|інформац|информац|акц/.test(h)) { mapping.purchase = index; score += 3 }
       else if (mapping.retail == null && /роздріб|розница|продаж|ціна продаж|цена продаж|retail|sale/.test(h)) { mapping.retail = index; score += 2 }
       else if (mapping.storage_bin == null && /комір|ячей|ящик|місце|склад|bin|cell|storage/.test(h)) { mapping.storage_bin = index; score += 1 }
     })
+    // Сума рядка для звірки — у тій самій валюті, що й ціна («Ціна, грн» → «Сума, грн», а не «Сума, $»).
+    if (mapping.purchase != null) {
+      const priceCurrency = currencyOfText(row[mapping.purchase])
+      const total = row.findIndex((cell, index) => !Object.values(mapping).includes(index)
+        && /^(сума|сумма|amount|total)(\s|,|$|\.|\()/.test(cleanImportCell(cell).toLocaleLowerCase('uk-UA')) && currencyOfText(cell) === priceCurrency)
+      if (total >= 0) mapping.total = total
+    }
  if (score > bestScore) {
  bestMapping = mapping
  bestRow = rowIndex
@@ -380,7 +396,7 @@ export function guessInvoiceImport(rawRows: unknown[][]): { mapping: InvoiceImpo
 
  if (bestMapping && bestScore >= 4) return { mapping: bestMapping, startRow: bestRow + 1, headerRow: bestRow }
   return {
-    mapping: { sku: 0, name: 1, barcode: null, unit: null, qty: 2, purchase: 3, retail: 4, storage_bin: null },
+    mapping: { sku: 0, name: 1, barcode: null, unit: null, qty: 2, purchase: 3, retail: 4, storage_bin: null, total: null },
     startRow: 0,
     headerRow: null,
   }

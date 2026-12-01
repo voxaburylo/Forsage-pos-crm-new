@@ -74,8 +74,17 @@ export function useWebWorkAccess(): boolean {
   useEffect(() => {
     if (!probing) return
     // 27.11.2026: телефон через Wi-Fi питає головний ПК напряму.
-    void askWebWorkAccess(userId, async () => phoneWorksViaWifi() ? phoneLanCall(WEB_ACCESS_PROBE, []) : (await api.post<{ data?: unknown }>('/api/v1/till-rpc',
+    const ask = () => askWebWorkAccess(userId, async () => phoneWorksViaWifi() ? phoneLanCall(WEB_ACCESS_PROBE, []) : (await api.post<{ data?: unknown }>('/api/v1/till-rpc',
       { channel: WEB_ACCESS_PROBE, args: [] }, undefined, { silent: true, timeoutMs: 60_000 })).data)
+    void ask()
+    // 01.12.2026 (власник: «в Олексія у вебі немає вкладки „Прихід“, і скан не підтягує назву»): питали головний ПК один
+    // раз при відкритті. Не відповів (того ранку каса перезапускалась) — касир лишався без розділів до перезавантаження
+    // сторінки. Тепер, доки немає свіжої відповіді, питаємо знову раз на 30 с (лише коли вкладку видно).
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden' || known(userId, Date.now())) return
+      void ask()
+    }, WEB_ACCESS_RETRY_MS)
+    return () => window.clearInterval(timer)
   }, [probing, userId])
   return byRole || granted
 }

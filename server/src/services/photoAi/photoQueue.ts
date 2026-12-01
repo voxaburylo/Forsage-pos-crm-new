@@ -113,7 +113,7 @@ export async function processItem(job: Pick<JobRow, 'id' | 'tenant_id' | 'mode'>
   try {
     const checked = await findPhotos(product, settings, keys, calls, { top: BULK_TOP, need: settings.photos_per_product }, deps, AbortSignal.timeout(QUEUE_ITEM_MS))
     const good = checked.filter(photo => photo.ok && photo.bytes).slice(0, settings.photos_per_product)
-    let saved = 0
+    let saved = 0, saveError = ''
     for (const photo of good) {
       try {
         const stored = await storePhoto(job.tenant_id, product.id, photo.bytes!, deps)
@@ -123,8 +123,11 @@ export async function processItem(job: Pick<JobRow, 'id' | 'tenant_id' | 'mode'>
           [job.tenant_id, product.id, job.id, saved, stored.url, stored.thumb_url, photo.image_url.slice(0, 1500), photo.page_url.slice(0, 1500) || null, product.name,
             JSON.stringify(photo.verdict), job.mode === 'auto' ? 'approved' : 'pending', job.mode === 'auto' ? new Date() : null])
         saved += 1
-      } catch { /* це фото не збереглось — пробуємо наступне */ }
+      } catch (error) { saveError ||= error instanceof Error ? error.message : String(error) /* пробуємо наступне фото */ }
     }
+    // 01.12.2026: ШІ схвалив, а зберегти не вдалося — це збій програми, а не «фото не знайдено»: причину пишемо,
+    // а товар не позначаємо «вже шукали», щоб наступний пошук узяв його знову.
+    if (good.length && !saved) throw new Error(('ШІ схвалив ' + good.length + ' фото, але зберегти не вдалося: ' + saveError).slice(0, 300))
     await rememberSearch(job.tenant_id, product.id, saved > 0)
     state = saved > 0 ? 'found' : 'none'
     note = saved > 0 ? null : checked.length ? ('ШІ відхилив усі ' + checked.length + ': ' + [...new Set(checked.map(photo => photo.reason))].slice(0, 3).join('; ')).slice(0, 300) : 'пошук не дав підхожих картинок'

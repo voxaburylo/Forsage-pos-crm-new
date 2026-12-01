@@ -197,11 +197,16 @@ scenario('workbook', async () => {
   assert.equal(await page.locator('input[data-invoice-quantity]:visible').count(), 1)
   assert.equal(await page.getByPlaceholder('Назва товару', { exact: true }).filter({ visible: true }).inputValue(), 'Ключ другий аркуш')
   assert.equal(await page.evaluate(() => fixture.writes.length), 0)
+  // 01.12.2026: незнайомий другий аркуш більше не зупиняє файл — у вікні видно всі аркуші вкладками, нічого не зникає мовчки.
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Без шапки', 1, 12]]), 'Інше')
   await upload()
-  await page.waitForFunction(() => fixture.errors.some(error => error.includes('нерозпізнаних аркушів')))
-  assert.equal(await page.locator('input[data-invoice-quantity]:visible').count(), 1, 'Unknown second data sheet cannot disappear silently')
-  assert.equal(await page.getByRole('dialog').count(), 0)
+  await page.getByRole('dialog').waitFor()
+  const tabs = page.getByRole('dialog').getByRole('tab')
+  assert.deepEqual(await tabs.allInnerTexts(), ['Товари · 2', 'Інше · 1'], 'Every data sheet is offered; the cover is not')
+  assert.equal(await tabs.first().getAttribute('aria-selected'), 'true', 'The goods sheet opens first')
+  await page.getByRole('dialog').getByRole('button', { name: 'Скасувати', exact: true }).click()
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('input[data-invoice-quantity]:visible').count(), 1, 'Cancel adds nothing')
 })
 
 scenario('mapping', async () => {
@@ -234,6 +239,58 @@ scenario('mapping', async () => {
   assert.notEqual(await page.getByRole('dialog').locator('thead select').nth(2).inputValue(), 'qty', 'Changed format cannot inherit old quantity column')
   await page.getByRole('dialog').getByRole('alert').waitFor()
   assert.equal(await page.locator('input[data-invoice-quantity]:visible').count(), 2)
+})
+
+// 01.12.2026 (власник: «хороший інструмент для PDF і Excel»): справжні розкладки постачальників — «Код» і «Артикул» разом,
+// ціни в доларах із курсом у шапці, «Разом» і підписи внизу — та текстовий PDF.
+function textPdf(cells) {
+  const content = cells.map(([x, y, text]) => `BT /F1 9 Tf ${x} ${y} Td (${text}) Tj ET`).join('\n')
+  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
+  let body = '%PDF-1.4\n'
+  const offsets = objects.map((object, index) => { const at = body.length; body += `${index + 1} 0 obj\n${object}\nendobj\n`; return at })
+  const xref = body.length
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n` + offsets.map(at => String(at).padStart(10, '0') + ' 00000 n \n').join('')
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  return Buffer.from(body, 'latin1')
+}
+scenario('documents', async () => {
+  await reset()
+  await page.evaluate(() => sessionStorage.setItem('start-route', '/suppliers/invoices/new?fresh=documents'))
+  await page.reload()
+  await page.getByRole('button', { name: 'Excel', exact: true }).click()
+  assert.equal(await page.locator('#file-import').getAttribute('accept'), '.xlsx,.xls,.csv,.pdf')
+  const book = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+    ['Видаткова накладна № 7', '', 'Курс', 46.4], ['№', 'Код', 'Артикул', 'Товар', 'Кількість', 'Од.', 'Ціна, $', 'Сума, $'],
+    [1, '00000069087', 'GCH-065 (2/102)', 'Омивач скла зимовий', 5, 'шт', 3.28, 16.4],
+    [2, '00000062143', 'VWC-5007 (12)', 'Очищувач дисків 500 мл', 1, 'шт', 1.8, 1.8],
+    ['', '', '', '', '', '', 'Разом:', 18.2], ['Відвантажив', '', '', 'Отримав'],
+  ]), 'Накладна')
+  await page.locator('#file-import').setInputFiles({ name: 'vitol.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) })
+  const dialog = page.getByRole('dialog')
+  await dialog.waitFor()
+  assert.equal(await dialog.getByPlaceholder('напр. 46,40').inputValue(), '46.4', 'The rate printed in the file is offered')
+  assert.equal(await dialog.getByRole('alert').count(), 0, 'Код next to Артикул and the footer no longer stop the file')
+  await dialog.getByRole('button', { name: 'Додати 2 позицій у накладну', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual(await page.getByPlaceholder('Артикул', { exact: true }).filter({ visible: true }).evaluateAll(inputs => inputs.map(input => input.value)), ['GCH-065', 'VWC-5007'])
+  assert.equal(await page.locator('input[data-invoice-price=purchase]:visible').first().inputValue(), '152.19', '3.28 $ × 46.4')
+
+  await page.locator('#file-import').setInputFiles({ name: 'rahunok.pdf', mimeType: 'application/pdf', buffer: textPdf([
+    [40, 700, '1'], [70, 700, 'OC 47'], [140, 700, 'Filter MAHLE'], [300, 700, '2'], [350, 700, '150.00'], [420, 700, '300.00'],
+    [40, 680, '2'], [70, 680, 'W 79'], [140, 680, 'Filter MANN'], [300, 680, '1'], [350, 680, '200.00'], [420, 680, '200.00'],
+  ]) })
+  await dialog.waitFor()
+  const selects = dialog.locator('thead select')
+  assert.equal(await selects.count(), 6, 'Six PDF columns')
+  for (const [column, field] of [[1, 'sku'], [2, 'name'], [3, 'qty'], [4, 'purchase'], [5, 'total']]) await selects.nth(column).selectOption(field)
+  assert.equal(await dialog.getByRole('alert').count(), 0)
+  await dialog.getByRole('button', { name: 'Додати 2 позицій у накладну', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual(await page.getByPlaceholder('Артикул', { exact: true }).filter({ visible: true }).evaluateAll(inputs => inputs.map(input => input.value)), ['GCH-065', 'VWC-5007', 'OC 47', 'W 79'])
+  assert.equal(await page.evaluate(() => fixture.writes.length), 0, 'Reading a file writes nothing')
 })
 
 scenario('focus', async () => {

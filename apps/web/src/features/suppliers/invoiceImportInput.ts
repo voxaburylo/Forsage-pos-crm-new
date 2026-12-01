@@ -1,10 +1,11 @@
 import Papa from 'papaparse'
-import { parseSupplyText, type AiSupplyInput, type AiSupplyRow } from '@/features/ai/aiSupplyImport'
+import { convertSupplyPrices, parseSupplyText, type AiSupplyInput, type AiSupplyRow } from '@/features/ai/aiSupplyImport'
+import { columnCurrency, stripCurrency, type InvoiceCurrency } from './invoiceImportCurrency'
 import { assertSupplyPriceHeader, assertSupplyQuantityHeader } from '@/features/ai/aiSupplySourceGuard'
 import { readAiSupplyInput } from '@/features/ai/readAiSupplyInput'
 import { cleanImportCell, guessInvoiceImport, makeDraftItem, type InvoiceImportField, type InvoiceImportMapping, type LineItem } from './invoiceFormModel'
 
-const labels: Record<InvoiceImportField, string> = { sku: 'Артикул', name: 'Назва', barcode: 'Штрихкод', unit: 'Одиниця', qty: 'Кількість', purchase: 'Закупівля', retail: 'Ціна продажу', storage_bin: 'Комірка' }
+const labels: Record<InvoiceImportField, string> = { sku: 'Артикул', name: 'Назва', barcode: 'Штрихкод', unit: 'Одиниця', qty: 'Кількість', purchase: 'Закупівля', retail: 'Ціна продажу', storage_bin: 'Комірка', total: 'Сума' }
 const ordered = Object.keys(labels) as InvoiceImportField[]
 type Reader = (input: { text?: string }) => Promise<AiSupplyInput>
 export function assertInvoiceSource(parsed: AiSupplyInput): void {
@@ -35,8 +36,33 @@ export async function prepareInvoiceClipboard(text: string, read: Reader = readA
 }
 
 /** Manual mapping changes column roles, never the validation of their values. */
-export function buildCheckedInvoiceImport(rows: unknown[][], mapping: InvoiceImportMapping, startRow: number, headerRow: number | null, numericRows?: unknown[][]): { items: LineItem[]; skipped: number; error?: string } {
+export interface CheckedInvoiceImport { items: LineItem[]; skipped: number; error?: string; currency?: InvoiceCurrency | null }
+/** Числова клітинка (кількість, ціна): «2», «1 450,00», «2.50 $». */
+function isAmount(value: unknown): boolean {
+  if (typeof value === 'number') return Number.isFinite(value)
+  const text = cleanImportCell(stripCurrency(value)).replace(/\s/g, '')
+  return /^\d+(?:[.,]\d+)?$/.test(text) || /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(text)
+}
+
+/** Останній рядок товарів: далі йдуть «Разом», суми прописом, підписи — їх у накладну не беремо. */
+export function guessEndRow(rows: unknown[][], mapping: InvoiceImportMapping, startRow: number): number {
+  if (mapping.qty === null || mapping.purchase === null) return rows.length - 1
+  for (let index = rows.length - 1; index >= startRow; index--) {
+    const row = rows[index] ?? []
+    const named = mapping.name === null || cleanImportCell(row[mapping.name])
+    if (named && isAmount(row[mapping.qty]) && isAmount(row[mapping.purchase])) return index
+  }
+  return rows.length - 1
+}
+
+/** «GCH-065 (2/102)», «НП-1894 (144/12)»: у дужках — пакування постачальника, а не частина артикула. */
+export function supplierArticle(value: string): string {
+  return value.replace(/\s*\(+\d+(?:\/\d+)*\)\s*$/, '').trim()
+}
+
+export function buildCheckedInvoiceImport(rows: unknown[][], mapping: InvoiceImportMapping, startRow: number, headerRow: number | null, numericRows?: unknown[][], options: { rate?: number | null; endRow?: number | null } = {}): CheckedInvoiceImport {
   if (!rows.length) return { items: [], skipped: 0 }
+  let currency: InvoiceCurrency | null = null
   try {
     if (mapping.name === null || mapping.qty === null || mapping.purchase === null) throw new Error('Виберіть колонки назви, кількості та закупівельної ціни.')
     const mapped = ordered.filter(key => mapping[key] !== null)
@@ -47,18 +73,48 @@ export function buildCheckedInvoiceImport(rows: unknown[][], mapping: InvoiceImp
       assertSupplyPriceHeader(original[mapping.purchase], 'Колонка закупівлі')
       assertSupplyQuantityHeader(original[mapping.qty], 'Колонка кількості')
     }
-    const headers = Array.from({ length: width }, (_, index) => cleanImportCell(original[index]) || 'Колонка ' + (index + 1))
+    currency = columnCurrency(rows, mapping.purchase, headerRow, startRow)
+    // 01.12.2026: невибрані колонки більше не беруть участі в розборі під своїми назвами — «Код» поруч з «Артикулом»
+    // давав відмову «кілька колонок одного типу». Сума рядка — лише та колонка, яку вибрано для звірки.
+    const headers = Array.from({ length: width }, (_, index) => 'Колонка ' + (index + 1))
     for (const key of mapped) headers[mapping[key]!] = labels[key]
-    const selected = rows.slice(startRow).map((row, offset) => row.map((cell, column) => {
+    const money = new Set([mapping.qty, mapping.purchase, mapping.retail, mapping.total])
+    const end = Math.min(rows.length - 1, options.endRow ?? rows.length - 1)
+    let skipped = 0
+    const source: number[] = []
+    const selected = rows.slice(startRow, end + 1).map((row, offset) => row.map((cell, column) => {
       const raw = numericRows?.[startRow + offset]?.[column]
       // Codes keep formatted leading zeroes; numbers keep actual cell precision.
-      return [mapping.qty, mapping.purchase, mapping.retail].includes(column) && typeof raw === 'number' ? raw : cell
-    })).filter(row => !original.length || JSON.stringify(row.map(cleanImportCell)) !== JSON.stringify(original.map(cleanImportCell)))
-    const parsed = parseSupplyText(Papa.unparse([headers, ...selected], { delimiter: '\t' }))
-    assertInvoiceSource(parsed)
+      if ([mapping.qty, mapping.purchase, mapping.retail].includes(column) && typeof raw === 'number') return raw
+      return money.has(column) ? stripCurrency(cell) : cell
+    })).filter((row, offset) => {
+      if (original.length && JSON.stringify(row.map(cleanImportCell)) === JSON.stringify(original.map(cleanImportCell))) return false
+      // Рядок-група («R14», «Акустика») чи повтор шапки на новій сторінці: ні кількості, ні ціни — це не товар.
+      if (!cleanImportCell(row[mapping.qty!]) && !cleanImportCell(row[mapping.purchase!])) { skipped += 1; return false }
+      source.push(startRow + offset)
+      return true
+    })
+    if (!selected.length) throw new Error('Між вибраними рядками немає товарів. Перевірте рядки «з» і «по».')
+    let parsed: AiSupplyInput
+    try { parsed = parseSupplyText(Papa.unparse([headers, ...selected], { delimiter: '\t' })) }
+    catch (error) {
+      // Номер рядка — такий, як у вікні (розбір рахує свою шапку й пропущені рядки інакше).
+      let message = (error instanceof Error ? error.message : String(error))
+        .replace(/«Буфер \/ текст», рядок (\d+)/, (_, n: string) => `Рядок ${(source[Number(n) - 2] ?? Number(n) - 2) + 1}`)
+      if (/не збігається із сумою/.test(message) && mapping.total !== null) message += ' Якщо постачальник так округлює копійки — над колонкою суми виберіть «— не брати —».'
+      throw new Error(message)
+    }
+    if (parsed.reviewReason) throw new Error(parsed.reviewReason)
+    // Валюту, яку розбір знайшов у підсумку чи примітці, теж не пропускаємо як гривні.
+    currency ??= (parsed.sourceCurrency as InvoiceCurrency | undefined) ?? null
     if (!parsed.products.length) throw new Error('Не вдалося перевірити всі рядки. Перевірте колонки; жоден товар не пропущено.')
-    return { items: supplyRowsToInvoiceItems(parsed.products), skipped: Math.max(0, selected.length - parsed.products.length) }
-  } catch (error) { return { items: [], skipped: 0, error: error instanceof Error ? error.message : 'Не вдалося перевірити таблицю.' } }
+    let products = parsed.products.map(product => product.sku ? { ...product, sku: supplierArticle(product.sku) } : product)
+    if (currency) {
+      if (!options.rate) throw new Error(`Ціни у файлі в ${currency}. Вкажіть курс угорі — скільки гривень за 1 ${currency}.`)
+      products = convertSupplyPrices(products, options.rate)
+    }
+    return { items: supplyRowsToInvoiceItems(products), skipped: skipped + Math.max(0, selected.length - parsed.products.length), currency }
+  } catch (error) { return { items: [], skipped: 0, error: error instanceof Error ? error.message : 'Не вдалося перевірити таблицю.', currency } }
 }
 
 type LayoutStorage = Pick<Storage, 'getItem' | 'setItem'>

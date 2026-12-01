@@ -344,6 +344,17 @@ export class LocalCatalogRepository {
       }
     }
 
+    // 01.12.2026 (власник: «Олексій не може провести ревізію»): у ревізії й картці змінений артикул, що вже стоїть в іншій
+    // картці, давав сиру помилку бази «UNIQUE constraint failed» (сьогодні 5 разів). Тепер — зрозуміле пояснення.
+    if (storedById && String(input.sku ?? '').trim() && input.sku !== storedById.sku) {
+      const other = this.findStoredProductBySku(input.sku, tenantId, true)
+      if (other && other.id !== storedById.id) {
+        throw new Error(other.deleted_at
+          ? `Артикул «${input.sku}» уже стоїть у видаленій картці «${other.name}». Залиште старий артикул або відновіть ту картку в «Товарах».`
+          : `Артикул «${input.sku}» уже має інший товар: «${other.name}». Це, імовірно, дубль — залиште старий артикул або обʼєднайте картки.`)
+      }
+    }
+
     // Product details must not overwrite stock changed by sales, supply or inventory.
     const safeInput = storedById && input.stock_correction !== true
       ? { ...input, qty_on_hand: Number(storedById.qty_on_hand ?? 0) }
