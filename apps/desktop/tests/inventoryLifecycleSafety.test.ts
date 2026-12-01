@@ -205,3 +205,26 @@ it('requires revisions at public delete/complete handlers and restricts product 
   expect(isDesktopChannelAllowed('desktop:inventory:update-products', 'cashier')).toBe(true)
   expect(isDesktopChannelAllowed('desktop:inventory:update-products', 'sto_viewer')).toBe(false)
 })
+
+// 01.12.2026 (власник: «звідки в пилососа ціна продажу нижча за закупівельну?»): у ревізії касир підняв закупку вище
+// ціни продажу, і картка дві секунди продавала нижче закупки. Правило власника — ніколи нижче закупки.
+it('a revision never leaves a card selling below its purchase price', () => {
+  // Ціну продажу нижче закупки ввести не можна — нічого не змінюється.
+  expect(() => repo.updateProducts(session, { edits: [{ product_id: 'p', values: { retail_price: 900 }, base: { retail_price: 1500 } }] })).toThrow('нижча за закупівельну')
+  expect(product()).toMatchObject({ purchase_price: 1000, retail_price: 1500 })
+  // Підняли лише закупку вище ціни: продаж піднімається сам (сітки в налаштуваннях немає — закупка, округлена вгору до 5 грн).
+  repo.updateProducts(session, { edits: [{ product_id: 'p', values: { purchase_price: 135030 }, base: { purchase_price: 1000 } }] })
+  expect(product()).toMatchObject({ purchase_price: 135030, retail_price: 135500 })
+  // Є рядок сітки — за сіткою (30% і вгору до 5 грн): 1 350 → 1 755.
+  db.prepare("INSERT INTO app_meta(key, value_json, updated_at) VALUES ('shop_settings', ?, '2026-12-01') ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json")
+    .run(JSON.stringify({ markup_rules: [{ minPrice: 0, maxPrice: 100000000, markupPct: 30 }], price_rounding_enabled: true, price_rounding_step: 500, price_rounding_dir: 'up' }))
+  repo.updateProducts(session, { edits: [{ product_id: 'p', values: { purchase_price: 135000 }, base: { purchase_price: 135030 } }] })
+  expect(product()).toMatchObject({ purchase_price: 135000, retail_price: 135500 })
+  repo.updateProducts(session, { edits: [{ product_id: 'p', values: { purchase_price: 140000 }, base: { purchase_price: 135000 } }] })
+  expect(product()).toMatchObject({ purchase_price: 140000, retail_price: 182000 })
+  // Обидва поля разом і вище закупки — як ввели; закупку знизили — ціна продажу лишається.
+  repo.updateProducts(session, { edits: [{ product_id: 'p', values: { purchase_price: 150000, retail_price: 210000 }, base: { purchase_price: 140000, retail_price: 182000 } }] })
+  expect(product()).toMatchObject({ purchase_price: 150000, retail_price: 210000 })
+  repo.updateProducts(session, { edits: [{ product_id: 'p', values: { purchase_price: 100000 }, base: { purchase_price: 150000 } }] })
+  expect(product()).toMatchObject({ purchase_price: 100000, retail_price: 210000 })
+})

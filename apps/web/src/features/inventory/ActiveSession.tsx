@@ -748,6 +748,9 @@ export default function ActiveSession() {
         const saved = await inventoryApi.updateProducts(id, [{ product_id: item.product!.id, values: { [field]: value }, base: { [field]: draft.base } }])
         changeProductDraft(item.id, field)
         setSelected(current => current?.id === item.product!.id ? { ...current, ...saved[0] } : current)
+        // 01.12.2026: закупку підняли вище ціни продажу — каса сама підняла ціну за сіткою; кажемо про це вголос.
+        const before = item.product!.retail_price ?? 0, after = saved[0]?.retail_price ?? before
+        if (field === 'purchase_price' && after > before) toast.warning(`Закупка вища за ціну продажу — ціну продажу піднято за сіткою націнок: ${(after / 100).toFixed(2)} грн. Перевірте й передрукуйте етикетку.`)
         return saved
       })
       void load(true)
