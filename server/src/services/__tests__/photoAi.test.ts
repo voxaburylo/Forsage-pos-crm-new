@@ -177,6 +177,21 @@ describe('photo storage: our own copy, compressed', () => {
     expect(storedPath('https://x.supabase.co/storage/v1/object/public/product-photos/ai/' + tenant + '/../secret.webp', tenant)).toBeNull()
     await expect(storePhoto('not-a-uuid', product.id, Buffer.from('x'), deps)).rejects.toThrow()
   })
+
+  // 01.12.2026: перший пошук на 100 товарів — ШІ схвалив фото у 67, а в сховище не ліг жоден файл: стиснення на сервері
+  // не спрацювало, помилку ковтало. Тепер без стиснення лягає саме те фото, яке перевірив ШІ.
+  it('without the compressor the checked original photo is stored as it is (jpeg stays jpeg)', async () => {
+    const tenant = '22222222-2222-4222-8222-222222222222', uploads: Array<[string, string | undefined]> = []
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(4000, 1)])
+    const deps = { compress: async () => { throw new Error('Could not load the "sharp" module') },
+      upload: async (path: string, _bytes: Buffer, type?: string) => { uploads.push([path, type]); return 'https://x.supabase.co/storage/v1/object/public/product-photos/' + path } }
+    const stored = await storePhoto(tenant, product.id, jpeg, deps)
+    expect(uploads).toHaveLength(1)
+    expect(uploads[0][0]).toMatch(new RegExp('^ai/' + tenant + '/' + product.id + '/[0-9a-f]{20}[.]jpg$'))
+    expect(uploads[0][1]).toBe('image/jpeg')
+    expect(stored.thumb_url).toBe(stored.url)
+    await expect(storePhoto(tenant, product.id, Buffer.from('not a picture s'), deps)).rejects.toThrow('jpeg')
+  })
 })
 
 describe('one product from the query to checked photos', () => {
@@ -188,6 +203,24 @@ describe('one product from the query to checked photos', () => {
       shrink: vi.fn(async (picture: { bytes: Buffer; mime: 'image/jpeg' | 'image/png' | 'image/webp' }) => picture),
       ask: vi.fn(async () => { const next = verdicts[Math.min(turn++, verdicts.length - 1)]; if (next instanceof Error) throw next; return { text: next ? JSON.stringify(next) : 'не знаю', usd: 0.002 } }) }
   }
+
+  // 01.12.2026: у пробному пошуку збій збереження виглядав як «ШІ відхилив усі: підходить…» і товар позначався «вже шукали».
+  it('an approved photo that could not be stored is a failure with its reason, not «nothing found», and the product is not marked searched', async () => {
+    const { pool } = await import('../../db/pg.js')
+    const query = vi.mocked(pool.query)
+    query.mockReset()
+    query.mockResolvedValue({ rows: [], rowCount: 0 } as never)
+    const { processItem } = await import('../photoAi/photoQueue.js')
+    const job = { id: '44444444-4444-4444-8444-444444444444', tenant_id: '22222222-2222-4222-8222-222222222222', mode: 'review' as const }
+    const item = { job_id: job.id, product_id: product.id, name: product.name, sku: product.sku, brand: product.brand }
+    const failing = { ...deps([good]), compress: async () => { throw new Error('no compressor') }, upload: async () => { throw new Error('Сховище не прийняло фото: bucket') } }
+    const outcome = await processItem(job, item, { ...DEFAULT_SETTINGS, photos_per_product: 1 }, keys, failing)
+    expect(outcome).toEqual({ kind: 'done', found: 0 })
+    const sql = query.mock.calls.map(call => String(call[0]))
+    expect(sql.some(text => text.includes('photo_ai_searches'))).toBe(false)
+    const itemUpdate = query.mock.calls.find(call => String(call[0]).startsWith('UPDATE photo_ai_items SET state'))!
+    expect(itemUpdate[1]).toEqual([job.id, product.id, 'failed', expect.stringContaining('ШІ схвалив 1 фото, але зберегти не вдалося: ')])
+  })
 
   it('the bulk mode stops paying once enough photos are found; the card mode checks all eight', async () => {
     const calls = { serper: 0, ai: 0, usd: 0 }, bulk = deps([good])

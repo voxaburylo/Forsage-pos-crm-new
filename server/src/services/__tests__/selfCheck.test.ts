@@ -53,6 +53,9 @@ describe('the server checks its own read pages', () => {
       '/api/v1/vin/decode', '/api/v1/auth/me', '/api/v1/public/price-list/:token', '/api/v1/till-commands/status', '/api/v1/till-rpc/:id', '/api/v1/backups',
       '/api/v1/health', '/api/v1/products/export', '/api/v1/products/generate-barcode-only', '/api/v1/search/hybrid', '/other', '/api/v1/files/*'])
       expect(checkablePath(route), route).toBeNull()
+    // 01.12.2026: безплатна перевірка стиснення фото — єдина, яку відкриваємо в розділі ШІ (фото не зберігались непомітно).
+    expect(checkablePath('/api/v1/ai/photo-ai/compressor')).toBe('/api/v1/ai/photo-ai/compressor')
+    expect(checkablePath('/api/v1/ai/photo-ai/status')).toBeNull()
   })
 
   it('reports exactly the pages that answer with an internal error, as the owner of the shop', async () => {

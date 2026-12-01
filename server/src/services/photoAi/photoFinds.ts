@@ -64,12 +64,16 @@ async function dropOpenFinds(tenantId: string, productId: string, keepUrls: stri
  */
 export async function saveChosen(tenantId: string, product: PhotoProduct, urls: string[], deps: FindDeps = {}) {
   const stored: Array<{ url: string; thumb_url: string; source: string }> = []
+  let saveError = ''
   for (const source of [...new Set(urls)]) {
     const image = await (deps.download ?? downloadImage)(source)
     if (!image) continue
-    try { stored.push({ ...(await storePhoto(tenantId, product.id, image.bytes, deps)), source }) } catch { /* це фото пропускаємо, решту зберігаємо */ }
+    try { stored.push({ ...(await storePhoto(tenantId, product.id, image.bytes, deps)), source }) }
+    catch (error) { saveError ||= error instanceof Error ? error.message : String(error) /* це фото пропускаємо, решту зберігаємо */ }
   }
-  if (!stored.length) throw new AppError('PHOTO_AI_SAVE_FAILED', 'Жодне з вибраних фото не вдалося зберегти: сайт-джерело не віддав картинку. Виберіть інші.', 502)
+  if (!stored.length) throw new AppError('PHOTO_AI_SAVE_FAILED', saveError
+    ? 'Жодне з вибраних фото не вдалося зберегти: ' + saveError.slice(0, 200)
+    : 'Жодне з вибраних фото не вдалося зберегти: сайт-джерело не віддав картинку. Виберіть інші.', 502)
   await dropOpenFinds(tenantId, product.id, stored.map(photo => photo.url), deps)
   for (const [position, photo] of stored.entries()) {
     await pool.query(
