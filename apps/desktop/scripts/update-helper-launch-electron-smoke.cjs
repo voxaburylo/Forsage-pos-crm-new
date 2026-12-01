@@ -26,8 +26,8 @@ async function waitFor(check, ms, what) {
   throw new Error('не дочекались: ' + what)
 }
 /** Окремий процес програми виконує код і виходить — як каса після запуску помічника. */
-function runAndExit(code, env, cwd) {
-  const run = spawnSync(process.execPath, ['-e', code], { cwd, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', ...env }, encoding: 'utf8', timeout: 60_000 })
+function runAndExit(code, env) {
+  const run = spawnSync(process.execPath, ['-e', code], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', ...env }, encoding: 'utf8', timeout: 60_000 })
   assert.equal(run.status, 0, 'процес-запускач завершився з помилкою: ' + (run.stderr || run.stdout || run.error))
   return run
 }
@@ -48,7 +48,7 @@ function runAndExit(code, env, cwd) {
       const { launchMainTillFinisher } = require(${JSON.stringify(path.join(dist, 'mainTillUpdate.js'))})
       launchMainTillFinisher({ localAppData: ${JSON.stringify(root)}, lock: ${JSON.stringify(lock)}, parentPid: process.pid, background: false,
         systemRoot: process.env.SystemRoot, relaunch: 'none' }).then(() => process.exit(0), error => { console.error(error); process.exit(1) })
-    `, undefined, p.appDir) // 01.12.2026: як на касі — робоча тека = тека програми, яку помічник міняє
+    `)
     // Запускач уже завершився (spawnSync повернувся) — тепер має відпрацювати помічник.
     assert.equal(fs.existsSync(p.dispatched), true, 'слід «помічника запущено» записано до запуску')
     await waitFor(() => fs.existsSync(p.result), 45_000, 'result.json від помічника')

@@ -75,10 +75,7 @@ delete env.ELECTRON_RUN_AS_NODE
 /** Запустити програму й дочекатись її виходу; не вийшла за відведений час — закрити її дерево й повернути 'timeout'. */
 function runApp(limitMs) {
   return new Promise(resolve => {
-    // 01.12.2026: як на касі — ярлик і фонове завдання запускають програму з робочою текою = тека програми (app).
-    // Перша жива установка впала саме через це: помічник успадкував цю теку як робочу й сам тримав її зайнятою.
-    // Тому й тут робоча тека — app, а програма — за повним шляхом.
-    const child = spawn(electron, [desktopRoot, '--proxy-server=http://127.0.0.1:9'], { cwd: appDir, env, stdio: 'ignore', windowsHide: false })
+    const child = spawn(electron, ['.', '--proxy-server=http://127.0.0.1:9'], { cwd: desktopRoot, env, stdio: 'ignore', windowsHide: false })
     const started = Date.now()
     const timer = setTimeout(() => { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); resolve({ outcome: 'timeout', ms: Date.now() - started }) }, limitMs)
     child.once('exit', code => { clearTimeout(timer); resolve({ outcome: 'exit', code, ms: Date.now() - started }) })

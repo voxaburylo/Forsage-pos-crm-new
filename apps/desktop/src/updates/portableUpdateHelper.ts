@@ -16,7 +16,6 @@
 const compact = (script: string) => script.split('\n').map(line => line.trimStart()).filter(Boolean).join('\n') + '\n'
 export const PORTABLE_UPDATE_POWERSHELL = compact(String.raw`
 $ErrorActionPreference = 'Stop'
-Set-Location -LiteralPath $env:SystemRoot
 $ProgressPreference = 'SilentlyContinue'
 Set-StrictMode -Version Latest
 Add-Type -TypeDefinition @'

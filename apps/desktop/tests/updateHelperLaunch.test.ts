@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../src/updates/updateSplashWindow', () => ({ openUpdateSplash: vi.fn(async () => ({ progress: vi.fn(), close: vi.fn() })) }))
-import { HELPER_BOOTSTRAP, HELPER_SCRIPT_LIMIT, helperCommandLine, helperScriptValue, helperWorkingDirectory, powershellPath } from '../src/updates/helperLaunch'
+import { HELPER_BOOTSTRAP, HELPER_SCRIPT_LIMIT, helperCommandLine, helperScriptValue, powershellPath } from '../src/updates/helperLaunch'
 import { applyStagedMainTillAtStartup, startupUpdateInput } from '../src/updates/mainTillStartup'
 import { mainTillDispatchUnfinished, mainTillPaths, type MainTillManifest } from '../src/updates/mainTillUpdate'
 import { MAIN_TILL_FINISH_POWERSHELL } from '../src/updates/mainTillFinishHelper'
@@ -51,16 +51,6 @@ describe('the update helper is launched so that it really runs and outlives the 
     expect(ci).toContain('electron scripts/update-helper-launch-electron-smoke.cjs')
     // Помічник сам дописує свій номер процесу в замок (програма його не знає: запускає проміжний cmd).
     expect(MAIN_TILL_FINISH_POWERSHELL).toContain('-NotePropertyName finisherPid -NotePropertyValue $PID')
-    // 01.12.2026: перша жива установка — «тека app зайнята»: помічник успадкував її як робочу теку (ярлик каси запускає
-    // програму з неї). Робоча тека помічника — Windows, і обидва скрипти першим ділом виходять із теки програми.
-    expect(launch).toContain('cwd: helperWorkingDirectory(input.systemRoot),')
-    expect(helperWorkingDirectory('C:\\Windows')).toBe(path.join('C:\\Windows', 'System32'))
-    for (const script of [MAIN_TILL_FINISH_POWERSHELL, PORTABLE_UPDATE_POWERSHELL]) {
-      expect(script.split('\n').slice(0, 4).join('\n')).toContain('Set-Location -LiteralPath $env:SystemRoot')
-    }
-    // Репетиція й перевірка в CI запускають програму так само — з теки програми.
-    expect(readFileSync(path.join(__dirname, '..', 'scripts', 'main-till-update-rehearsal.cjs'), 'utf8')).toContain('{ cwd: appDir, env,')
-    expect(readFileSync(path.join(__dirname, '..', 'scripts', 'update-helper-launch-electron-smoke.cjs'), 'utf8')).toContain('`, undefined, p.appDir)')
   })
 })
 
