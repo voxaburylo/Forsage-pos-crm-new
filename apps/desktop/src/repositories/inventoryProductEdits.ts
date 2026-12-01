@@ -1,6 +1,7 @@
 import type { LocalDatabase } from '../db/localDatabase'
 import type { LocalProductUpsert } from '../db/localTypes'
 import { LocalCatalogRepository } from './catalogRepository'
+import { gridAgentPrice } from './catalogAgentRepository'
 
 export type InventoryProductField = 'name' | 'sku' | 'retail_price' | 'purchase_price'
 export interface InventoryProductEdit {
@@ -9,6 +10,23 @@ export interface InventoryProductEdit {
   base: Partial<Record<InventoryProductField, string | number>>
 }
 const allowed = new Set(['name', 'sku', 'retail_price', 'purchase_price'])
+
+const money = (kopecks: number) => (kopecks / 100).toFixed(2).replace('.', ',') + ' грн'
+function readShopSettings(db: LocalDatabase): Record<string, unknown> {
+  try {
+    const row = db.prepare("SELECT value_json FROM app_meta WHERE key = 'shop_settings'").get() as { value_json?: string } | undefined
+    return row?.value_json ? JSON.parse(row.value_json) : {}
+  } catch { return {} }
+}
+/**
+ * Нова ціна продажу, коли закупка стала вищою за неї: за сіткою націнок із налаштувань (gridAgentPrice — те саме
+ * правило, що в помічника); немає підхожого рядка сітки — сама закупка, округлена вгору до 5 грн. Завжди ≥ закупки.
+ */
+export function raisedRetail(purchase: number, settings: Record<string, unknown>): number {
+  const grid = gridAgentPrice(purchase, settings)
+  const floor = Math.ceil(purchase / 500) * 500
+  return grid !== null && grid >= purchase ? grid : floor
+}
 
 /** Called within the inventory transaction. Only explicit fields can change. */
 export function applyInventoryProductEdits(db: LocalDatabase, tenantId: string, edits: InventoryProductEdit[]): any[] {
@@ -40,7 +58,19 @@ export function applyInventoryProductEdits(db: LocalDatabase, tenantId: string, 
         throw new Error(`DOCUMENT_CONFLICT: Товар «${row.name}» уже змінено. Введене залишилось у полі; звірте актуальні дані.`)
       }
     }
-    if (keys.some(key => row[key] !== values[key])) {
+    // 01.12.2026 (власник: «звідки в пилососа ціна продажу нижча за закупівельну?»): правило власника «товар не
+    // відпускається нижче закупки» в ревізії не перевірялось — касир підняв закупку до 1 350 при ціні 885, і дві секунди
+    // картка так і стояла. Тепер: ціну продажу нижче закупки ввести не можна; а якщо підняли лише закупку вище ціни
+    // продажу — ціна продажу піднімається сама за сіткою націнок (як «переоцінка» при новій закупці).
+    const purchase = Number(values.purchase_price ?? row.purchase_price) || 0
+    const retail = Number(values.retail_price ?? row.retail_price) || 0
+    if (purchase > 0 && retail > 0 && retail < purchase) {
+      if (Object.hasOwn(values, 'retail_price')) {
+        throw new Error(`Ціна продажу ${money(retail)} нижча за закупівельну ${money(purchase)} («${row.name}»). Товар не можна продавати нижче закупки.`)
+      }
+      values.retail_price = raisedRetail(purchase, readShopSettings(db))
+    }
+    if (keys.some(key => row[key] !== values[key]) || values.retail_price !== undefined && values.retail_price !== row.retail_price) {
       const payload: LocalProductUpsert = {
         id: row.id, tenant_id: tenantId, sku: row.sku, name: row.name, barcode: row.barcode,
         brand_id: row.brand_id, category_id: row.category_id, unit: row.unit,
