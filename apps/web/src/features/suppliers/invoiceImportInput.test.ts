@@ -40,7 +40,8 @@ describe('ordinary invoice shares the checked supply reader', () => {
   })
   it('manual mapping still validates raw quantities, totals, tax and actual product names', () => {
     const rows = [['Артикул', 'Модель', 'Отримано', 'Собівартість', 'Сума'], ['A', 'Total Quartz', '1', '120', '120']]
-    const mapping = { ...EMPTY_INVOICE_IMPORT_MAPPING, sku: 0, name: 1, qty: 2, purchase: 3 }
+    // 01.12.2026: колонку суми для звірки вибирають у вікні (вгадується сама); тут вибрана.
+    const mapping = { ...EMPTY_INVOICE_IMPORT_MAPPING, sku: 0, name: 1, qty: 2, purchase: 3, total: 4 }
     expect(buildCheckedInvoiceImport(rows, mapping, 1, 0).items[0].product_name).toBe('Total Quartz')
     expect(buildCheckedInvoiceImport([rows[0], ['A', 'Ключ', '??', '120', '120']], mapping, 1, 0).error).toContain('кількість')
     expect(buildCheckedInvoiceImport([rows[0], ['A', 'Ключ', '2', '120', '120']], mapping, 1, 0).error).toContain('не збігається')
