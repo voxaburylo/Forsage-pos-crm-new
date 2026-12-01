@@ -30,6 +30,28 @@ if (!localAppData) { console.error('Немає LOCALAPPDATA'); process.exit(2) }
 const ownerRoot = path.join(localAppData, 'Forsage')
 const stage = path.join(ownerRoot, 'updates', 'main-till')
 
+// 30.11.2026: оновлення при перезапуску зупинило касу на 17 хвилин — збірка на касі не вміла його ставити (помічник
+// не виконувався), і після підготовки каса не запускалась узагалі. Тому готуємо версію ЛИШЕ касі, яка при останньому
+// запуску сама записала позначку «вмію» (протокол 2, mainTillUpdate.ts) з тим самим випуском, що зараз працює.
+// Старішій збірці — тільки install-main-till.cjs при закритій касі.
+function readJsonFile(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null } }
+function runningRelease() {
+  try {
+    const dir = path.join(ownerRoot, 'logs', 'blackbox')
+    const newest = fs.readdirSync(dir).filter(name => name.endsWith('.jsonl')).map(name => ({ name, at: fs.statSync(path.join(dir, name)).mtimeMs })).sort((a, b) => b.at - a.at)[0]
+    const build = newest && fs.readFileSync(path.join(dir, newest.name), 'utf8').split('\n').map(line => { try { return JSON.parse(line) } catch { return null } }).find(event => event && event.event === 'build')
+    return build && build.details && typeof build.details.release === 'string' ? build.details.release : null
+  } catch { return null }
+}
+const ready = readJsonFile(path.join(ownerRoot, 'updates', 'main-till-ready.json'))
+const running = runningRelease()
+if (!ready || !(Number(ready.protocol) >= 2) || !running || ready.releaseId !== running) {
+  console.error('Не підготовлено: збірка на касі (' + (running ?? 'невідома') + ') не підтвердила, що вміє ставити оновлення при перезапуску'
+    + ' (позначка: ' + (ready ? 'протокол ' + ready.protocol + ', випуск ' + ready.releaseId : 'немає') + ').')
+  console.error('Поставте цю версію звичайним способом при закритій касі: node apps/desktop/scripts/install-main-till.cjs <sha256> <шлях до EXE>.')
+  process.exit(3)
+}
+
 if (sha256(source) !== expectedHash) { console.error('Хеш зібраного EXE не збігається з очікуваним — нічого не підготовлено.'); process.exit(1) }
 const buildInfo = JSON.parse(fs.readFileSync(path.join(desktopRoot, 'dist', 'build-info.json'), 'utf8'))
 if (!/^\d{8}T\d{6}-[a-f0-9]{12}$/.test(buildInfo.releaseId ?? '') || buildInfo.sourceDirty !== false) {
@@ -37,6 +59,14 @@ if (!/^\d{8}T\d{6}-[a-f0-9]{12}$/.test(buildInfo.releaseId ?? '') || buildInfo.s
 }
 for (const required of ['Forsage.exe', path.join('resources', 'app.asar')]) {
   if (!fs.existsSync(path.join(unpacked, required))) { console.error('Неповна тека win-unpacked: ' + required); process.exit(1) }
+}
+
+// Повна репетиція самого оновлення справжньою програмою в тимчасовій теці (main-till-update-rehearsal.cjs).
+const selfUpdate = require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, 'main-till-update-rehearsal.cjs')], { encoding: 'utf8', timeout: 240_000 })
+console.log('update-rehearsal', selfUpdate.status === 0 ? 'passed' : 'failed', String(selfUpdate.stdout ?? '').trim().split(/\r?\n/).pop() ?? '')
+if (selfUpdate.status !== 0) {
+  console.error(String(selfUpdate.stderr ?? '').trim().split(/\r?\n/).slice(-5).join('\n'))
+  console.error('Не підготовлено: репетиція оновлення при перезапуску не пройшла.'); process.exit(4)
 }
 
 // Репетиції — ті самі, що в install-main-till.cjs (на копії бази; робоча база лише читається).

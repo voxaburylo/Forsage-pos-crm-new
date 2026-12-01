@@ -138,12 +138,23 @@ export class LocalOrderRepository {
     return this.decorateOrders(rows, tenantId)
   }
 
-  countOrders(input: { tenant_id?: string; statuses?: string[] } = {}): number {
+  /**
+   * `picking: true` — лічильник «Збірка замовлень» у меню: те саме правило, що й список збірки (inPickingQueue у вебі):
+   * «нове» замовлення рахується, лише коли в ньому є що взяти зі складу; зібране замовлення з коміркою видачі — не рахується.
+   * 30.11.2026: меню рахувало за самим статусом і показувало 5, коли в списку було 1.
+   */
+  countOrders(input: { tenant_id?: string; statuses?: string[]; picking?: boolean } = {}): number {
     const statuses = [...new Set(input.statuses ?? [])]
     if (!statuses.length) return 0
     if (statuses.length > 16 || statuses.some(status => !ACTIVE_STATUSES.includes(status) && !TERMINAL_STATUSES.has(status))) throw new Error('Некоректні статуси замовлень')
-    const row = this.db.prepare(`SELECT COUNT(*) AS total FROM customer_orders
-      WHERE tenant_id = ? AND deleted_at IS NULL AND status IN (${statuses.map(() => '?').join(',')})`)
+    const live = "i.order_id = o.id AND i.deleted_at IS NULL AND COALESCE(i.item_status, 'pending') <> 'canceled'"
+    const picking = input.picking !== true ? '' : `
+        AND (o.status <> 'new' OR EXISTS (SELECT 1 FROM customer_order_items i WHERE ${live} AND i.source_type = 'warehouse'))
+        AND NOT (TRIM(COALESCE(o.pickup_cell, '')) <> ''
+          AND EXISTS (SELECT 1 FROM customer_order_items i WHERE ${live})
+          AND NOT EXISTS (SELECT 1 FROM customer_order_items i WHERE ${live} AND COALESCE(i.item_status, 'pending') NOT IN ('arrived', 'handed')))`
+    const row = this.db.prepare(`SELECT COUNT(*) AS total FROM customer_orders o
+      WHERE o.tenant_id = ? AND o.deleted_at IS NULL AND o.status IN (${statuses.map(() => '?').join(',')})${picking}`)
       .get(input.tenant_id ?? DEFAULT_TENANT_ID, ...statuses) as { total: number }
     return Number(row.total)
   }

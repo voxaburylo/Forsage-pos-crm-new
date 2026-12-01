@@ -1,7 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PickingScanPanel } from './PickingScanPanel'
+import { PickingWarehouseItems, usePickingPhotos } from './PickingWarehouseItems'
+import { countAfterScan, findPickLine } from './pickingCount'
+import { exactScanProducts } from './pickingScan'
+import { productApi } from '@/features/products/productApi'
+import { LiveCameraButton } from '@/components/LiveCameraButton'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { useSearchParams } from 'react-router-dom'
-import { ClipboardList, Printer, CheckCircle, Clock, CheckSquare, Barcode, Search } from 'lucide-react'
+import { Printer, CheckCircle, Clock, CheckSquare, Barcode, Search } from 'lucide-react'
 import { Layout } from '@/components/Layout'
 import { Button, Card, Badge, Modal, Input } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
@@ -52,7 +58,11 @@ export default function WarehousePicking() {
   const [orders, setOrders] = useState<EnrichedCustomerOrder[]>([])
   const [loadingOrders, setLoadingOrders] = useState(false)
 
-  const [currentOrder, setCurrentOrder] = useState<EnrichedCustomerOrder | null>(null)
+  const [currentOrder, setCurrentOrderState] = useState<EnrichedCustomerOrder | null>(null)
+  // 30.11.2026: сканер шле коди швидше, ніж екран перемальовується — обробники читають замовлення й рахунок з «живих» посилань,
+  // а не зі знімка минулого кадру (інакше другий скан затирав би результат першого).
+  const orderRef = useRef<EnrichedCustomerOrder | null>(null)
+  function setCurrentOrder(order: EnrichedCustomerOrder | null) { orderRef.current = order; setCurrentOrderState(order) }
   const [loadingDetail, setLoadingDetail] = useState(false)
 
   // Поля для завершення збірки (введення ячейки)
@@ -64,6 +74,14 @@ export default function WarehousePicking() {
   const [filterTab, setFilterTab] = useState<'all' | 'ready' | 'pending_supplier'>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [barcodeInput, setBarcodeInput] = useState('')
+  // 30.11.2026: скільки штук кожної позиції вже відскановано (лише на цьому екрані; у базу йде «зібрано» цілою позицією),
+  // фото карток для рядків і вікно підтвердження «зібрати все».
+  const [counted, setCountedState] = useState<Record<string, number>>({})
+  const countedRef = useRef<Record<string, number>>({})
+  function setCounted(update: (current: Record<string, number>) => Record<string, number>) { countedRef.current = update(countedRef.current); setCountedState(countedRef.current) }
+  const [pickAllOpen, setPickAllOpen] = useState(false)
+  const photos = usePickingPhotos(currentOrder?.items ?? [])
+  useEffect(() => { setCounted(() => ({})) }, [orderId])
   // Не рендеримо весь список одразу — лише перші N, решту за «показати всі».
   const [showAllPickOrders, setShowAllPickOrders] = useState(false)
   const PICK_RENDER_CAP = 80
@@ -110,17 +128,19 @@ export default function WarehousePicking() {
     if (!currentOrder) return
     const newStatus: EnrichedOrderItem['item_status'] = isPicked ? 'arrived' : 'pending'
     try {
-      await pickingApi.pickItem(item.id, newStatus)
+      await pickingApi.pickItem(item.id, newStatus, currentOrder.id)
       if (isPicked) {
         playSuccessBeep()
         toast.success('Товар зібрано')
       } else {
         playWarning()
         toast.success('Статус товару скинуто')
+        // Скасували «зібрано» — рахунок штук починається заново.
+        setCounted(current => { const next = { ...current }; delete next[item.id]; return next })
       }
       
       // Локально оновлюємо статус, щоб користувач бачив миттєвий результат
-      const updatedItems = currentOrder.items.map(i => 
+      const updatedItems = (orderRef.current ?? currentOrder).items.map(i => 
         i.id === item.id ? { ...i, item_status: newStatus } : i
       )
       
@@ -133,7 +153,7 @@ export default function WarehousePicking() {
         .filter(i => i.source_type === 'supplier')
         .every(i => i.item_status === 'arrived' || i.item_status === 'handed' || i.item_status === 'canceled')
 
-      setCurrentOrder({ ...currentOrder, items: updatedItems })
+      setCurrentOrder({ ...(orderRef.current ?? currentOrder), items: updatedItems })
 
       if (allWarehousePicked && isPicked) {
         if (allSupplierItemsReady) {
@@ -155,12 +175,12 @@ export default function WarehousePicking() {
     if (!currentOrder) return
     const newStatus: EnrichedOrderItem['item_status'] = arrived ? 'arrived' : 'pending'
     try {
-      await pickingApi.pickItem(item.id, newStatus)
+      await pickingApi.pickItem(item.id, newStatus, currentOrder.id)
       if (arrived) { playSuccessBeep(); toast.success('Позицію позначено як «Надійшло»') }
       else { playWarning(); toast.success('Статус позиції скинуто') }
 
-      const updatedItems = currentOrder.items.map((i) => i.id === item.id ? { ...i, item_status: newStatus } : i)
-      setCurrentOrder({ ...currentOrder, items: updatedItems })
+      const updatedItems = (orderRef.current ?? currentOrder).items.map((i) => i.id === item.id ? { ...i, item_status: newStatus } : i)
+      setCurrentOrder({ ...(orderRef.current ?? currentOrder), items: updatedItems })
 
       const allWarehousePicked = updatedItems
         .filter((i) => i.source_type === 'warehouse')
@@ -180,12 +200,11 @@ export default function WarehousePicking() {
     if (!currentOrder) return
     const pendingItems = currentOrder.items.filter(i => i.source_type === 'warehouse' && i.item_status === 'pending')
     if (pendingItems.length === 0) return
-    if (!window.confirm(`Позначити як зібрані всі складські позиції (${pendingItems.length})?`)) return
-
+    // 30.11.2026: підтвердження — вікном програми (ConfirmDialog нижче), а не системним вікном браузера.
     setLoadingDetail(true)
     try {
       for (const item of pendingItems) {
-        await pickingApi.pickItem(item.id, 'arrived')
+        await pickingApi.pickItem(item.id, 'arrived', currentOrder.id)
       }
       playSuccessBeep()
       toast.success('Усі складські позиції позначено як зібрані')
@@ -209,27 +228,40 @@ export default function WarehousePicking() {
     }
   }
 
-  // Обробка сканування штрих-коду
-  async function handleBarcodeScan(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Enter') {
-      e.preventDefault()
-      const code = barcodeInput.trim().toUpperCase()
-      if (!code || !currentOrder) return
-
-      const target = currentOrder.items.find(i => 
-        i.source_type === 'warehouse' && 
-        i.item_status === 'pending' && 
-        (i.sku?.toUpperCase() === code || i.sku?.toUpperCase().replace(/\W/g, '') === code.replace(/\W/g, ''))
-      )
-
-      if (target) {
-        await handlePickItem(target, true)
-        setBarcodeInput('')
-      } else {
-        playErrorTone()
-        toast.error(`Товар з артикулом "${code}" не знайдено серед незібраних позицій складу`)
-      }
+  // Сканування в збірці (30.11.2026): код звіряється зі штрихкодами картки й з артикулом; кожен скан — одна штука;
+  // позиція «зібрана», коли нараховано всю кількість (pickingCount.ts). Раніше — лише артикул і вся позиція за раз.
+  // Сканер шле коди один за одним, не чекаючи відповіді: поле звільняється одразу, а коди стають у чергу й обробляються
+  // по одному — жоден скан не губиться і не «злипається» з наступним.
+  const scanQueue = useRef<Promise<void>>(Promise.resolve())
+  function handleBarcodeScan(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    const scanned = e.currentTarget.value.trim()
+    setBarcodeInput('')
+    if (!scanned) return
+    scanQueue.current = scanQueue.current.then(() => processScan(scanned)).catch(() => undefined)
+  }
+  async function processScan(scanned: string) {
+    if (!orderRef.current) return
+    const found = await productApi.search(scanned, 10).then(answer => answer.data as Array<{ id: string; sku?: string | null; barcode?: string | null; additional_barcodes?: unknown }>, () => [])
+    // Замовлення читаємо ПІСЛЯ пошуку: попередній скан із черги міг уже відмітити позицію.
+    const order = orderRef.current
+    if (!order) return
+    const result = findPickLine(order.items, scanned, exactScanProducts(scanned, found))
+    if (result.kind === 'unknown') {
+      playErrorTone()
+      toast.error(`«${scanned}»: такого товару немає серед складських позицій цього замовлення`)
+      return
     }
+    if (result.kind === 'already') {
+      playWarning()
+      toast.warning(`Уже зібрано: ${result.item.name}`)
+      return
+    }
+    const progress = countAfterScan(result.item, countedRef.current)
+    setCounted(current => ({ ...current, [result.item.id]: progress.count }))
+    if (progress.complete) await handlePickItem(result.item, true)
+    else { playSuccessBeep(); toast.success(`${result.item.name}: ${progress.count} з ${progress.need}`) }
   }
 
   // Розрахунок статусу готовності деталей постачальника
@@ -406,22 +438,26 @@ export default function WarehousePicking() {
             )}
           </Card>
 
-          {/* Панель сканування штрих-кодів */}
-          <Card className="shadow-sm border border-gray-100 bg-[#1A1A1A] p-4 flex flex-col sm:flex-row gap-3 items-center">
-            <div className="flex items-center gap-2 text-yellow-400 shrink-0">
+          {/* Панель сканування: штрихкод з упаковки або артикул; кожен скан — одна штука. У вебі й на телефоні — значок камери. */}
+          <Card className="shadow-sm border border-gray-200 p-4 flex flex-col sm:flex-row gap-3 items-center">
+            <div className="flex items-center gap-2 text-yellow-600 shrink-0">
               <Barcode size={22} />
-              <span className="text-xs font-bold text-gray-300 uppercase tracking-wider">Штрих-код / Артикул:</span>
+              <span className="text-xs font-bold text-gray-700 uppercase tracking-wider">Штрихкод / Артикул:</span>
             </div>
             <div className="relative flex-1 w-full">
               <input
                 type="text"
-                placeholder="Введіть або відскануйте артикул (натисніть Enter)..."
+                data-scan-field
+                data-picking-scan
+                placeholder="Відскануйте штрихкод або введіть артикул і натисніть Enter…"
                 value={barcodeInput}
                 onChange={(e) => setBarcodeInput(e.target.value)}
                 onKeyDown={handleBarcodeScan}
-                className="w-full bg-[#242424] border border-gray-800 focus:border-yellow-400 focus:outline-none focus:ring-1 focus:ring-yellow-400 text-white rounded-lg px-3 py-2 text-sm font-semibold transition"
+                className="w-full bg-white border-2 border-gray-300 focus:border-yellow-500 focus:outline-none focus:ring-2 focus:ring-yellow-300 text-gray-900 rounded-lg pl-3 pr-12 py-3 text-base font-semibold tracking-wider placeholder:text-gray-400 placeholder:text-sm placeholder:font-normal placeholder:tracking-normal"
                 autoFocus
               />
+              <LiveCameraButton size={22} label="Сканувати штрихкод камерою"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-800" />
             </div>
             {barcodeInput && (
               <Button size="sm" variant="secondary" onClick={() => setBarcodeInput('')} className="shrink-0">
@@ -430,87 +466,11 @@ export default function WarehousePicking() {
             )}
           </Card>
 
-          {/* Список товарів для збірки */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h4 className="font-semibold text-gray-800 text-sm uppercase tracking-wider flex items-center gap-2">
-                <ClipboardList size={16} /> Позиції зі складу
-              </h4>
-              {warehouseItems.filter(i => i.item_status === 'pending').length > 0 && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={handlePickAll}
-                  className="font-semibold text-xs py-1.5 px-3 rounded-lg flex items-center gap-1"
-                >
-                  Позначити всі як зібрані
-                </Button>
-              )}
-            </div>
-
-            {warehouseItems.length === 0 ? (
-              <Card>
-                <p className="text-gray-400 text-center py-6 text-sm">У цьому замовленні немає товарів зі складу</p>
-              </Card>
-            ) : (
-              <div className="space-y-2">
-                {warehouseItems.map(item => {
-                  const isPicked = item.item_status === 'arrived' || item.item_status === 'handed'
-                  return (
-                    <div 
-                      key={item.id} 
-                      className={`flex items-center justify-between border rounded-xl p-4 transition-all ${
-                        isPicked 
-                          ? 'bg-green-50/50 border-green-200' 
-                          : 'bg-white border-gray-200 hover:border-gray-300'
-                      }`}
-                    >
-                      <div className="flex-1 min-w-0 pr-4">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-semibold text-gray-900 text-sm md:text-base leading-snug">
-                            {item.name}
-                          </span>
-                          {item.storage_bin ? (
-                            <span className="px-2 py-0.5 rounded bg-yellow-100 text-yellow-800 font-bold text-xs">
-                              Комірка: {item.storage_bin}
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded bg-red-50 text-red-700 text-xs italic">
-                              Комірка не вказана
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex gap-4 mt-1.5 text-xs text-gray-500">
-                          {item.sku && (
-                            <span>Артикул: <strong className="font-mono text-gray-700">{item.sku}</strong></span>
-                          )}
-                          <span>Кількість: <strong className="text-gray-700 text-sm">{item.qty} шт</strong></span>
-                        </div>
-                      </div>
-                      <div className="shrink-0">
-                        {isPicked ? (
-                          <Button 
-                            variant="secondary" 
-                            className="bg-green-100 hover:bg-green-200 text-green-800 border-none flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
-                            onClick={() => handlePickItem(item, false)}
-                          >
-                            <CheckCircle size={14} /> Зібрано · скасувати
-                          </Button>
-                        ) : (
-                          <Button 
-                            onClick={() => handlePickItem(item, true)}
-                            className="bg-yellow-500 hover:bg-yellow-600 text-black font-semibold px-4 py-2 text-xs flex items-center gap-1"
-                          >
-                            <CheckSquare size={14} /> Взято зі складу
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
+          <PickingWarehouseItems items={warehouseItems} counted={counted} photos={photos}
+            onPick={(item, isPicked) => { void handlePickItem(item, isPicked) }} onPickAll={() => setPickAllOpen(true)} />
+          <ConfirmDialog open={pickAllOpen} onClose={() => setPickAllOpen(false)} onConfirm={handlePickAll}
+            title="Позначити всі як зібрані?" confirmLabel="Так, усе зібрано"
+            message={`Усі складські позиції цього замовлення (${warehouseItems.filter(i => i.item_status === 'pending').length}) стануть «зібрано» без сканування.`} />
 
           {/* Товари під замовлення (Supplier) */}
           {supplierItems.length > 0 && (

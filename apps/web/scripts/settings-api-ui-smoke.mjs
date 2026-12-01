@@ -27,7 +27,7 @@ const modules = {
   '@/lib/auth': `export async function signOut(){}`,
   '@/lib/api': `const rows=${JSON.stringify(connections)};export const api={get:async(url)=>({data:url.includes('supplier-api')?rows:{}}),post:async()=>({data:rows}),put:async()=>({data:rows}),delete:async()=>({data:rows})};export const isWebReadOnlyRequest=()=>false;`,
   '@/lib/desktopBridge': `export const isDesktopRuntime=()=>false;export const desktopBridge=()=>null;`,
-  '@/features/inventory/pickingApi': `export const PICKING_STATUSES=[];`,
+  '@/features/inventory/pickingApi': `export const PICKING_STATUSES=[];export const inPickingQueue=()=>false;`,
   '@/components/ui/Toast': `export const toast={error(){},success(){},warning(){}};export function ToastContainer(){return null}`,
   '@/components/DataFreshness': `export function DataFreshness(){return null}`,
   '@/components/BuildBadge': `export function BuildBadge(){return null}`,

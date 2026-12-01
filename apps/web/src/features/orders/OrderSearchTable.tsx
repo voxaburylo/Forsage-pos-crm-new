@@ -1,3 +1,4 @@
+import { OrderSearchCompact, type PlainLine } from './OrderSearchCompact'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Product } from '@/types/product'
 import { productApi } from '@/features/products/productApi'
@@ -31,6 +32,8 @@ interface Props {
   onPickOurs: (ours: AvailabilityOurs) => void
   onPickProduct: (product: Product) => void
   onPickOffer: (pick: SupplierOfferPick) => void
+  /** Телефон: позиція «під замовлення» лише з назвою й номером — постачальника менеджер вибере сам. */
+  onPickPlain: (line: PlainLine) => void
   onSearch: (code: string) => void
 }
 
@@ -96,7 +99,7 @@ function OurAnalogs({ product, detail, replacing, onPick }: { product: Product; 
   )
 }
 
-export function OrderSearchTable({ query, rows, columns, activeIndex, replacing, showPurchase, status, onPickOurs, onPickProduct, onPickOffer, onSearch }: Props) {
+export function OrderSearchTable({ query, rows, columns, activeIndex, replacing, showPurchase, status, onPickOurs, onPickProduct, onPickOffer, onPickPlain, onSearch }: Props) {
   const needle = query.trim()
   const [all, setAll] = useState(false)
   const [open, setOpen] = useState<Set<string>>(new Set())
@@ -183,10 +186,10 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
   return (
     <section className="mt-3 rounded-xl border border-gray-200 bg-white" data-order-search-table onKeyDown={moveFocus} aria-label="Результати пошуку товару">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-b border-gray-100 px-3 py-1.5">
-        <p className="text-xs font-semibold text-gray-800">Знайдено: {list.length}{suppliers.length ? ' · наш склад, ' + suppliers.join(', ') : ''}</p>
+        <p className="text-xs font-semibold text-gray-800">Знайдено: {list.length}<span className="hidden md:inline">{suppliers.length ? ' · наш склад, ' + suppliers.join(', ') : ''}</span></p>
         <p className="text-[11px] text-gray-500">
           {!replacing && status.loading ? 'ще шукаю в постачальників… ' : ''}{!replacing && status.offline ? 'постачальників зараз не видно. ' : ''}{!replacing && status.pending ? 'частина кросів ще завантажується з Омеги. ' : ''}
-          Enter — {replacing ? 'замінити' : 'додати'} вибраний рядок · ↓↑ — вибір
+          <span className="hidden md:inline">Enter — {replacing ? 'замінити' : 'додати'} вибраний рядок · ↓↑ — вибір</span>
         </p>
       </div>
 
@@ -212,23 +215,11 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
         </tbody>
       </table>
 
-      {/* Телефон: картка на рядок — наш склад і кожен постачальник окремим рядком під назвою. */}
-      <ul className="divide-y divide-gray-100 md:hidden" data-search-cards>
-        {visible.map((row, index) => (
-          <li key={row.key} className={'space-y-1.5 px-3 py-2 ' + rowClass(row, index)} data-search-row={row.kind} data-search-active={index === activeIndex ? 'true' : undefined}>
-            <div className="flex items-start justify-between gap-2">{title(row)}
-              <span className="shrink-0 text-sm font-semibold tabular-nums">{row.price != null ? formatMoney(row.price) : ''}</span>
-            </div>
-            <div className="flex items-center gap-2 text-xs"><span className="w-16 shrink-0 text-gray-500">Наш склад</span>{oursCell(row)}</div>
-            {suppliers.filter(supplier => row.offers.some(offer => offer.supplier === supplier && offer.total_qty > 0)).map(supplier => (
-              <div key={supplier} className="flex items-start gap-2 text-xs"><span className="w-16 shrink-0 pt-1 text-gray-500">{supplier}</span>{supplierCell(row, supplier)}</div>
-            ))}
-          </li>
-        ))}
-      </ul>
+      {/* Телефон: короткий перелік «назва · виробник і номер» без складів (OrderSearchCompact.tsx). Під час заміни товару — лише наші картки. */}
+      <OrderSearchCompact rows={list} all={all} onAll={() => setAll(true)} onPickOurs={row => { if (row.ours) onPickOurs(row.ours) }} onPickPlain={onPickPlain} />
 
       {hidden > 0 && (
-        <button type="button" onClick={() => setAll(true)} className="w-full border-t border-gray-100 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50" data-search-more>
+        <button type="button" onClick={() => setAll(true)} className="hidden w-full border-t border-gray-100 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50 md:block" data-search-more>
           Показати ще {hidden}
         </button>
       )}

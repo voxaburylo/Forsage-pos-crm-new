@@ -48,13 +48,15 @@ interface Props {
   onMarkupTable: () => void
   /** Закупку ввели (курсор вийшов з поля) — можна порахувати ціну продажу за сіткою. */
   onBuyCommitted: () => void
+  /** Назву ввели (Enter або курсор вийшов з поля): якщо там артикул — програма підставить назву з бази. */
+  onNameCommitted?: () => void
   onCreateSupplier: (name: string) => Promise<Supplier | null>
 }
 
 const field = 'w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300'
 const caption = 'mb-0.5 block text-[11px] text-gray-500'
 
-export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, onRemove, onReplace, onMarkup, onMarkupTable, onBuyCommitted, onCreateSupplier }: Props) {
+export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, onRemove, onReplace, onMarkup, onMarkupTable, onBuyCommitted, onNameCommitted, onCreateSupplier }: Props) {
   // Телефон: другорядні поля згорнуті; рядок без закупки чи постачальника відкритий одразу — там є що заповнити.
   const backorder = row.source_type === 'supplier'
   const [more, setMore] = useState(backorder && !(orderNumber(row.buy_price ?? '0') > 0))
@@ -90,7 +92,9 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
         )}
         <label className="min-w-0 flex-1">
           <span className="sr-only">Назва запчастини, бренд *</span>
-          <input data-order-line-name value={row.name} onChange={(event) => onPatch({ name: event.target.value })} placeholder="Назва та бренд запчастини" title={row.name} className={field + ' font-medium'} />
+          <input data-order-line-name value={row.name} onChange={(event) => onPatch({ name: event.target.value })}
+            onBlur={() => onNameCommitted?.()} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onNameCommitted?.() } }}
+            placeholder="Назва або артикул запчастини" title={row.name} className={field + ' font-medium'} />
         </label>
         <div className="hidden shrink-0 items-center gap-2 lg:flex">{source}{stock}{replace}</div>
         <button type="button" onClick={onRemove} title="Видалити рядок" aria-label={`Видалити позицію ${index + 1}`} className="shrink-0 rounded p-1.5 text-red-600 hover:bg-red-50"><Trash2 size={16} /></button>

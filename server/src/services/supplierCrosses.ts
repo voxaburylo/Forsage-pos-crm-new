@@ -1,6 +1,7 @@
 import { pool, runTransaction } from '../db/pg.js'
 import { code, omegaCall, takeCall, type OmegaDeps } from './supplierApiService.js'
 import { namesConflict, pickCrossRows } from './partKind.js'
+import { articleQuery } from './supplierArticleQuery.js'
 import { loadWarehouses, stockLines } from './siteCatalogStock.js'
 
 /**
@@ -87,8 +88,16 @@ const upper = (value: unknown) => String(value ?? '').toLocaleUpperCase('uk-UA')
  * артикулом і товари постачальника в наявності. Закупка — лише withPurchase.
  */
 export async function searchCrosses(tenantId: string, query: string, withPurchase: boolean, deps: OmegaDeps = {}) {
-  const needle = code(query)
-  if (needle.length < 3) return { query: needle, crosses: [], pending: false }
+  // 30.11.2026: запит зі словом-виробником («MANN W 79») — беремо той варіант номера, який є в базі постачальників.
+  const { needles } = articleQuery(query)
+  if (!needles.length) return { query: code(query), crosses: [], pending: false }
+  let needle = needles[0]
+  if (needles.length > 1) {
+    for (const candidate of needles) {
+      const known = await pool.query('SELECT 1 FROM supplier_offers WHERE tenant_id = $1 AND number_code = $2 LIMIT 1', [tenantId, candidate])
+      if (known.rows.length) { needle = candidate; break }
+    }
+  }
   const offers = (await pool.query(
     `SELECT o.connection_id, o.external_id, o.crosses_checked_at, c.tenant_id, c.api_key
        FROM supplier_offers o JOIN supplier_api_connections c ON c.id = o.connection_id AND c.enabled

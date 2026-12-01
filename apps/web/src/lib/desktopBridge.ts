@@ -536,6 +536,10 @@ export interface TillLinkStatus {
 }
 
 export interface ForsageDesktopBridge {
+  /** 30.11.2026: товари постачальників (лише читання) — і з ПК менеджера, через головний ПК. null — цим шляхом не можна. */
+  supplierOffers?: {
+    get: (input: { kind: 'search' | 'crosses' | 'details'; q: string }) => Promise<{ status: number; content_type: string; text: string } | null>
+  }
   link?: {
     status: () => Promise<TillLinkStatus>
     wake: () => Promise<TillLinkStatus>
@@ -789,7 +793,7 @@ export interface ForsageDesktopBridge {
     complete: (sessionId: string, input?: { tenant_id?: string; user_id?: string | null; expected_revision?: string }) => Promise<any>
   }
   orders?: {
-    count?: (input: { statuses: string[] }) => Promise<number>
+    count?: (input: { statuses: string[]; picking?: boolean }) => Promise<number>
     offlineStatus?: () => Promise<{ client: boolean; connected: boolean; pending: number; blocked: number; lastError: string | null }>
     discardOffline?: (id: string) => Promise<{ success: true }>
     retryOffline?: (id: string) => Promise<void>

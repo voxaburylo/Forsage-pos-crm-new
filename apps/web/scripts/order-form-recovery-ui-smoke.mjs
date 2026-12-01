@@ -20,7 +20,7 @@ const mocks={
   '@/features/admin/adminApi':'export const adminApi={getSettings:async()=>({data:{quick_percents:[]}})}',
   '@/features/admin/pricingApi':'export const pricingApi={autoRetail:()=>new Promise(resolve=>fixture.resolvePrice=resolve)}',
   // 30.11.2026: таблиця «Де є» читає товари постачальників — у сценарії клавіатури вони вигадані, в решті сценаріїв порожні.
-  '@/lib/api':'export const api={get:p=>String(p).includes("/supplier-offers/search")?Promise.resolve({data:fixture.offers??[]}):String(p).includes("/supplier-offers/crosses")?Promise.resolve({data:{query:"",pending:false,crosses:[]}}):new Promise((resolve,reject)=>fixture.vinRequests.push({resolve,reject}))}',
+  '@/lib/api':'export const api={get:p=>String(p).includes("/supplier-offers/search")?Promise.resolve({data:(fixture.offersFor?fixture.offersFor(decodeURIComponent(String(p).split("q=")[1]||"")):null)??fixture.offers??[]}):String(p).includes("/supplier-offers/crosses")?Promise.resolve({data:{query:"",pending:false,crosses:[]}}):new Promise((resolve,reject)=>fixture.vinRequests.push({resolve,reject}))}',
   '@/lib/vehicleOcr':'export const recognizeVehicleImage=()=>new Promise((resolve,reject)=>fixture.photoRequests.push({resolve,reject}))',
   '@/stores/authStore':'export const useAuthStore=select=>select({session:{user:{id:"staff",app_metadata:{tenant_id:"test"}}}})',
   '@/components/ui/Toast':'export const toast={error:m=>fixture.errors.push(m),warning:m=>fixture.warnings.push(m),success:m=>fixture.messages.push(m)};export function ToastContainer(){return null}',
@@ -253,6 +253,27 @@ try{
   await keys.waitForFunction(()=>document.querySelectorAll('input[data-order-line-name]').length===3)
   const rowLayout=await keys.evaluate(()=>{const name=[...document.querySelectorAll('input[data-order-line-name]')][2];const row=name.closest('[data-order-line]');const warn=row.querySelector('[data-order-line-price]');const trash=row.querySelector('button[aria-label^="Видалити позицію"]');return{warn:!!warn,warnTop:Math.round(warn?.getBoundingClientRect().top??0),nameTop:Math.round(name.getBoundingClientRect().top),trashTop:Math.round(trash.getBoundingClientRect().top)}})
   assert.ok(rowLayout.warn&&Math.abs(rowLayout.trashTop-rowLayout.nameTop)<=14&&rowLayout.warnTop>rowLayout.trashTop+10,'the warning is below the row, the row buttons stay in the row: '+JSON.stringify(rowLayout))
+  // 30.11.2026 (власник: «вбиваємо артикул — і з бази підтягується назва… копіювати і вставляти артикули»).
+  // Артикул зі словом-виробника в назві рядка → назва, виробник, постачальник і ціни з бази постачальників.
+  await keys.evaluate(()=>{const w79={supplier:'Омега',supplier_id:null,external_id:'w79',number:'W79',brand:'MANN-FILTER',name:'Фільтр оливний двигуна RENAULT LOGAN',image_url:null,retail_price:31500,purchase_price:22000,total_qty:20,product_id:null,stock:[{warehouse:'Київ 6',city:'Київ',qty:5,days_to_ship:2}]};fixture.offerQueries=[];fixture.offersFor=q=>{fixture.offerQueries.push(q);return /w79/i.test(q)?[w79]:/QQ-404/.test(q)?[]:null}})
+  await keys.getByRole('button',{name:'Новий рядок'}).click();await keys.keyboard.type('ман W79');await keys.keyboard.press('Enter')
+  await keys.waitForFunction(()=>[...document.querySelectorAll('input[data-order-line-name]')].some(i=>i.value==='Фільтр оливний двигуна RENAULT LOGAN MANN-FILTER W79'))
+  const named=keys.locator('[data-order-line]').last()
+  assert.equal(await named.getByLabel(/^Продаж, грн/).inputValue(),'315.00')
+  assert.ok(await keys.evaluate(()=>fixture.messages.some(m=>m.includes('Назву підставлено'))))
+  // Звичайна назва словами нічого не шукає (рядок «Пильник s» вище лишився як був).
+  assert.equal(await keys.evaluate(()=>fixture.offerQueries.some(q=>q.includes('Пильник'))),false)
+  // Список артикулів, вставлений у поле пошуку: наш склад, постачальник і не знайдений — три позиції, без платного розпізнавання.
+  const recognizedBefore=await keys.evaluate(()=>fixture.recognized.length)
+  await keys.locator('input[placeholder^="Артикул"]').evaluate(input=>{const dt=new DataTransfer();dt.setData('text/plain','oc-90\nmann W79\nQQ-404');input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}))})
+  await keys.waitForFunction(()=>fixture.warnings.some(m=>m.includes('Додано позицій: 3')))
+  const lineNames=await keys.locator('input[data-order-line-name]').evaluateAll(nodes=>nodes.map(n=>n.value))
+  assert.ok(lineNames.includes('Фільтр оливи KNECHT OC90'),'our own card from the list: '+JSON.stringify(lineNames))
+  assert.equal(lineNames.filter(n=>n==='Фільтр оливний двигуна RENAULT LOGAN MANN-FILTER W79').length,2,'the supplier row from the list: '+JSON.stringify(lineNames))
+  assert.equal(lineNames.filter(n=>n==='QQ-404').length,1,'an unknown article stays as typed: '+JSON.stringify(lineNames))
+  assert.ok(await keys.evaluate(()=>fixture.warnings.some(m=>m.includes('з нашого складу — 1')&&m.includes('від постачальників — 1')&&m.includes('не знайдено — 1'))))
+  assert.equal(await keys.evaluate(()=>fixture.recognized.length),recognizedBefore,'a list of articles is not sent to the paid recognition')
+  assert.equal(await keys.locator('input[placeholder^="Артикул"]').inputValue(),'','the pasted list does not stay in the search field')
   assert.equal(await keys.evaluate(()=>fixture.writes.length),0);await keys.close()
   assert.deepEqual(errors,[]);assert.deepEqual(blocked,[])
   console.log('PASS: new form by keyboard (cursor in the customer search, Enter picks the only customer and the first where-is-it row, new line focuses its name), bottom bar sticks from the first screen in one row; clipboard text/image paste placed by article (stock vs supplier), field paste untouched; durable restart, double click/final quantity, lost reply, pending restart/check-only recovery, absent result retry, corrupt storage, late customer/garage response, stale version retained, manual price protected; vehicle OCR/decode manual corrections, out-of-order photos, stale errors, cancel, client switch, save/unmount, authoritative edited vehicle payload; no live services or DB.')

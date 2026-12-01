@@ -1,6 +1,7 @@
 import type { Product } from '@/types/product'
 import type { SupplierCrossAnswer } from '@/features/products/SupplierCrossAnalogs'
 import { looksLikeArticle, type SupplierOffer, type SupplierOfferPick } from './SupplierOfferSuggestions'
+import { isArticleQuery } from './orderArticleLookup'
 import { buildAvailability, codeKey, sortedStock, type AvailabilityOurs } from './orderAvailabilityModel'
 import { availableStock } from './orderUx'
 
@@ -83,7 +84,7 @@ function withOffers(row: OrderSearchRow, offers: SupplierOffer[]): OrderSearchRo
 
 export function buildOrderSearchRows(input: { query: string; local: readonly Product[]; direct: readonly SupplierOffer[]; crosses: SupplierCrossAnswer | null }): OrderSearchRow[] {
   const needle = codeKey(input.query)
-  const article = looksLikeArticle(input.query.trim())
+  const article = isArticleQuery(input.query, looksLikeArticle)
   const rows = input.local.map(product => oursRow(product, needle, article))
   if (!article) return rows
 

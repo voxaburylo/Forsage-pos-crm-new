@@ -14,7 +14,8 @@ import { productSchema, rememberSearch, SEARCH_AGAIN_DAYS, type FindDeps } from 
  * Навантаження: будильник бази стукає щохвилини; за одне пробудження — кілька товарів, кожен запис у базу — окремий
  * короткий запит, без довгих блокувань. Коли база зайнята, крок пропускається (routes/internalAi.ts).
  */
-export const BATCH_MAX = 50
+// 30.11.2026 (власник: «100 фотографій, 500, 1000»): запуск зі сторінки «Сайт → Фото ШІ» — до 1000 товарів за раз.
+export const BATCH_MAX = 1000
 export const ELIGIBLE_MAX = 500
 /** Скільки товарів одночасно й скільки часу на одне пробудження. Новий товар не починаємо, якщо лишилось мало часу. */
 export const QUEUE_PARALLEL = 2, QUEUE_RUN_MS = 45_000, QUEUE_ITEM_MS = 30_000, QUEUE_STALE_CLAIM = '5 minutes'

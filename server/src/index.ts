@@ -122,6 +122,8 @@ app.use('/api/v1/till-rpc', express.json({ limit: '4mb' }))
 // 24.11.2026: помічник на головному ПК ключем ПК — ті самі обсяги, що й у звичайних адрес помічника.
 // 26.11.2026: спільний чат помічника — стан чату до 2 МБ.
 app.use('/api/v1/ai/chat-state', express.json({ limit: '3mb' }))
+// 30.11.2026: запуск пошуку фото до 1000 товарів — перелік (назва, артикул, бренд) більший за стандартні 100 кБ.
+app.use('/api/v1/ai/photo-ai/jobs', express.json({ limit: '1mb' }))
 app.use('/api/v1/till-device/ai/chat-state', express.json({ limit: '3mb' }))
 app.use('/api/v1/till-device/ai/chat', express.json({ limit: '25mb' }))
 app.use('/api/v1/till-device/assistant-upload', express.json({ limit: '18mb' }))

@@ -2,12 +2,29 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ProductPhotoUpload, compressToJpeg, readClipboardImage, uploadToStorage } from './ProductPhotoUpload'
 
-const { savePhoto } = vi.hoisted(() => ({ savePhoto: vi.fn() }))
-vi.mock('@/lib/desktopBridge', () => ({ desktopBridge: () => ({ catalog: { savePhoto } }) }))
+const { savePhoto, runtime, upload } = vi.hoisted(() => ({ savePhoto: vi.fn(), runtime: { desktop: true }, upload: vi.fn() }))
+vi.mock('@/lib/desktopBridge', () => ({ desktopBridge: () => ({ catalog: { savePhoto } }), isDesktopRuntime: () => runtime.desktop }))
+vi.mock('@/lib/supabase', () => ({ supabase: { storage: { from: (bucket: string) => ({
+  upload: (path: string, blob: Blob, options: unknown) => upload(bucket, path, blob, options),
+  getPublicUrl: (path: string) => ({ data: { publicUrl: 'https://cloud.example/' + bucket + '/' + path } }),
+}) } } }))
 
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); savePhoto.mockReset() })
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); savePhoto.mockReset(); upload.mockReset(); runtime.desktop = true })
 
 describe('product photo uploads', () => {
+  // 30.11.2026 (власник: «у веб-версії не можу завантажити фото ні з файлу, ні з буфера»): веб, відкритий через головний
+  // ПК, теж має savePhoto — фото їхало на диск ПК і поверталось адресою file:///C:/…, якої браузер не покаже.
+  it('in the web the photo goes to cloud storage and the card gets an https address, never a file on the main PC', async () => {
+    runtime.desktop = false
+    upload.mockResolvedValue({ error: null })
+    const url = await uploadToStorage(new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }), 'product-1')
+    expect(savePhoto).not.toHaveBeenCalled()
+    expect(upload.mock.calls[0][0]).toBe('product-photos')
+    expect(upload.mock.calls[0][1]).toMatch(/^product-1\/\d+_[a-z0-9]+\.png$/)
+    expect(url.startsWith('https://cloud.example/product-photos/product-1/')).toBe(true)
+    upload.mockResolvedValue({ error: { message: 'Bucket not found' } })
+    await expect(uploadToStorage(new Blob(['x'], { type: 'image/jpeg' }), 'p')).rejects.toThrow('Bucket not found')
+  })
   it('uses local storage and transfers the actual bytes', async () => {
     savePhoto.mockResolvedValue('file:///C:/photos/image.jpg')
     const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' })

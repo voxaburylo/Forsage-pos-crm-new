@@ -100,6 +100,8 @@ jobs:
       - run: node apps/desktop/scripts/verify-build.cjs
       # 30.11.2026: оновлення каси при перезапуску не встановилось — fs у Electron не читає файл app.asar; перевіряємо під Electron.
       - run: pnpm --filter desktop exec cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/main-till-update-electron-smoke.cjs
+      # 30.11.2026: помічник оновлення має виконатись після виходу програми, що його запустила (каса стояла 17 хв).
+      - run: pnpm --filter desktop exec cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/update-helper-launch-electron-smoke.cjs
       - run: pnpm --filter desktop exec cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/backup-worker-smoke.cjs
       - run: pnpm --filter desktop exec cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/lan-first-run-smoke.cjs
       - run: pnpm --filter desktop exec cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/catalog-cleanup-worker-smoke.cjs
@@ -163,6 +165,10 @@ jobs:
       - run: node apps/web/scripts/product-reference-ui-smoke.mjs
       - run: node apps/web/scripts/order-usability-ui-smoke.mjs
       - run: node apps/web/scripts/order-search-table-ui-smoke.mjs
+      # 30.11.2026: збірка замовлення сканером — штрихкод, рахунок штук, фото, кнопки під палець.
+      - run: node apps/web/scripts/picking-scan-ui-smoke.mjs
+      # 30.11.2026: «Сайт → Фото ШІ» — запуск за категорією, галерея з галочками, «Зберегти все» (без платних запитів).
+      - run: node apps/web/scripts/site-photo-ai-ui-smoke.mjs
       - run: node apps/web/scripts/web-order-form-ui-smoke.mjs
       - run: node apps/web/scripts/web-invoice-photo-ui-smoke.mjs
       - run: node apps/web/scripts/responsive-shell-ui-smoke.mjs

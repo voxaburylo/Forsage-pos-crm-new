@@ -10,7 +10,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const require = createRequire(path.join(root, 'apps/web/package.json'))
 const { createServer, transformWithEsbuild } = await import(pathToFileURL(require.resolve('vite')).href)
 const mocks = {
-  '@/lib/desktopBridge': 'export const desktopBridge=()=>window.fixture.bridge',
+  '@/lib/desktopBridge': 'export const desktopBridge=()=>window.fixture.bridge;export const isDesktopRuntime=()=>true',
   '@/components/ui/Toast': 'export const toast={error:m=>fixture.errors.push(m),success:m=>fixture.success.push(m),warning:m=>fixture.errors.push(m)}',
 }
 const entry = `

@@ -133,14 +133,14 @@ describe('one search table on screen', () => {
   it('our stock and every supplier are columns of one table; the selected row is marked', () => {
     const rows = buildOrderSearchRows({ query: 'ZZ-900', local: [product('a', 'AUTO-1', 'Сайлентблок наш s', 3), product('b', '89834', 'Сайлентблок без залишку', 0)], direct: [offer], crosses: null })
     const html = table(rows)
-    expect(html).toContain('Знайдено: 3 · наш склад, Омега')
+    expect(html).toContain('Знайдено: 3<span class="hidden md:inline"> · наш склад, Омега</span>')
     expect(html).toContain('3 шт · 250,00')
     expect(html).toContain('немає · під замовлення')
     expect(html).toContain('Київ 1 — 7 · 2 дн.')
     expect(html).toContain('код 89834')
     expect(html).not.toContain('AUTO-1')
     expect(html).not.toContain('Аналоги (')
-    expect(html.match(/data-search-active="true"/g)).toHaveLength(2)   // таблиця ПК і картки телефона
+    expect(html.match(/data-search-active="true"/g)).toHaveLength(1)   // лише таблиця ПК: на телефоні — короткий перелік без клавіатурного вибору (30.11.2026)
     expect(html).toContain('Enter — додати вибраний рядок')
   })
   it('while replacing a line only our cards are offered', () => {

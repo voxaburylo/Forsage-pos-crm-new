@@ -45,6 +45,9 @@ import { OrderFormHeader, orderVehicleText } from './OrderFormHeader'
 import { CustomerOpenOrders } from './CustomerOpenOrders'
 import { OrderLineRow, shouldAutoPrice, type OrderLine } from './OrderLineRow'
 import { focusLastLineName, pickSearchFallback } from './orderFormKeys'
+import { articleLines, isArticleQuery } from './orderArticleLookup'
+import { useArticleNames } from './useArticleNames'
+import type { PlainLine } from './OrderSearchCompact'
 import { useCustomerSearchKeys } from './useCustomerSearchKeys'
 import { OrderLanNotice } from './OrderLanNotice'
 import { useAuthStore } from '@/stores/authStore'
@@ -779,6 +782,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   // Єдине поле пошуку товару в замовленні: шукаємо ЛИШЕ у власній базі.
   const { search, setSearch, searchResults, setSearchResults, searchLimit, setSearchLimit, searchLoading, searchError, settledQuery } = useOrderProductSearch()
   const [replaceIndex, setReplaceIndex] = useState<number | null>(null)
+  const replacingRef = useRef(false)
+  useEffect(() => { replacingRef.current = replaceIndex !== null }, [replaceIndex])
   const searchInputRef = useRef<HTMLInputElement>(null)
   /** «Раніше замовляли» і «Де є» під пошуком — для Enter / ↓, коли на складі порожньо (orderFormKeys.ts). */
   const searchExtrasRef = useRef<HTMLDivElement>(null)
@@ -1001,6 +1006,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     try {
       const content = await readClipboard()
       if (content.kind === 'images') await addCartScreenshot(content.files)
+      else if (content.kind === 'text' && articleLines(content.text)) await articleNames.addArticleList(articleLines(content.text) ?? [])
       else if (content.kind === 'text') await addClipboardText(content.text)
       else toast.error('У буфері немає ні картинки, ні тексту з позиціями. Скопіюйте скриншот або текст кошика.')
     } catch (error) {
@@ -1009,6 +1015,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   }
   const addCartScreenshotRef = useRef(addCartScreenshot)
   const addClipboardTextRef = useRef(addClipboardText)
+  const addArticleListRef = useRef<(lines: readonly string[]) => Promise<void>>(async () => undefined)
   useEffect(() => { addCartScreenshotRef.current = addCartScreenshot; addClipboardTextRef.current = addClipboardText })
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
@@ -1020,6 +1027,14 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       }
       // Текст у поле вводу вставляється як завжди; поза полями (просто Ctrl+V у вікні замовлення) — розпізнаємо.
       const text = event.clipboardData?.getData('text/plain') ?? ''
+      // 30.11.2026: список артикулів (по одному в рядку) — у поле пошуку або просто у вікно замовлення: кожен стає
+      // позицією з назвою з бази, без платного розпізнавання. В інші поля (коментар) текст вставляється як завжди.
+      const list = articleLines(text)
+      if (list && !replacingRef.current && (!isEditableTarget(event.target) || event.target === searchInputRef.current)) {
+        event.preventDefault()
+        void addArticleListRef.current(list)
+        return
+      }
       if (isEditableTarget(event.target) || !isRecognizableText(text)) return
       event.preventDefault()
       void addClipboardTextRef.current(text)
@@ -1048,6 +1063,13 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     setSearchResults([])
   }
 
+  // 30.11.2026 (власник: «не треба складів… замовляти можемо де завгодно»): позиція лише з назвою, номером і орієнтовною ціною.
+  function addPlainLine(line: PlainLine) {
+    setItems((rows) => [...rows.filter((row) => row.name.trim() || row.sku.trim()), { ...EMPTY_ITEM, local_key: crypto.randomUUID(), source_type: 'supplier',
+      name: line.name, sku: line.sku, sell_price: line.price ? kopecksToHryvnia(line.price) : '0' }])
+    setSearch(''); setSearchResults([]); toast.success('Додано: ' + line.name); searchInputRef.current?.focus()
+  }
+
   // 30.11.2026 («Де є»): наш товар з таблиці — картка з каси (точний залишок); аналог, знайдений лише в хмарній копії,
   // беремо з каси за id; не вдалося — шукаємо його номер, щоб менеджер вибрав зі списку.
   async function addAvailableOurs(ours: AvailabilityOurs) {
@@ -1067,6 +1089,13 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     focusNewLine.current = false
     focusLastLineName(document.querySelector('[data-order-items-table]'))
   }, [items.length])
+
+  // 30.11.2026 (слово власника: «вбиваємо артикул — і з бази підтягується назва… копіювати і вставляти артикули»):
+  // артикул у назві рядка й вставлений список артикулів (useArticleNames.ts).
+  const articleRows = useRef(items)
+  useEffect(() => { articleRows.current = items }, [items])
+  const articleNames = useArticleNames<ItemRow>({ setItems, rows: () => articleRows.current, addProduct: addProductAsItem, addPlain: addPlainLine, addManual: addManualItemRow })
+  const addArticleList = articleNames.addArticleList; useEffect(() => { addArticleListRef.current = addArticleList })
 
   // Швидка націнка: рахує ціну продажу від закупки за обраним відсотком,
   // з округленням як у Налаштуваннях (price_rounding_*).
@@ -1701,8 +1730,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
               {/* 30.11.2026 (пакет Б): одна таблиця — наші картки, товари постачальників і аналоги (OrderSearchTable.tsx). */}
               {!searchLoading && (<>
                 <OrderSearchTable query={search} rows={searchRows} columns={searchColumns} activeIndex={keyboardPick.active} replacing={replaceIndex !== null}
-                  showPurchase={canSeeSupplierPurchase} status={{ loading: supplierAnswers.loading, offline: supplierAnswers.offline, pending: supplierAnswers.pending, article: looksLikeArticle(search.trim()) }}
-                  onPickOurs={ours => { void addAvailableOurs(ours) }} onPickProduct={addProductAsItem} onPickOffer={addSupplierOffer} onSearch={setSearch} />
+                  showPurchase={canSeeSupplierPurchase} status={{ loading: supplierAnswers.loading, offline: supplierAnswers.offline, pending: supplierAnswers.pending, article: isArticleQuery(search, looksLikeArticle) }}
+                  onPickOurs={ours => { void addAvailableOurs(ours) }} onPickProduct={addProductAsItem} onPickOffer={addSupplierOffer} onPickPlain={addPlainLine} onSearch={setSearch} />
                 {/* 27.11.2026: пошук віддавав рівно 50 товарів і мовчав, що їх більше. */}
                 {searchResults.length >= searchLimit && searchLimit < ORDER_SEARCH_MAX && (
                   <button type="button" data-order-search-more disabled={searchLoading} onClick={() => setSearchLimit(limit => Math.min(limit + ORDER_SEARCH_PAGE, ORDER_SEARCH_MAX))}
@@ -1749,6 +1778,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                       onRemove={() => removeItem(idx)} onReplace={() => startReplacement(idx)}
                       onMarkup={percent => applyMarkup(idx, percent)} onMarkupTable={() => { void applyMarkupTable(idx) }}
                       onBuyCommitted={() => { if (shouldAutoPrice(items[idx])) void applyMarkupTable(idx, true) }}
+                      onNameCommitted={() => { void articleNames.fillLineName(items[idx]) }}
                       onCreateSupplier={createSupplierFromName} />
                   ))}
                 </div>

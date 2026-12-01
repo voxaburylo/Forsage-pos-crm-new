@@ -13,6 +13,10 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       pushOutbox: () => ipcRenderer.invoke('desktop:link:push-outbox'),
       assistant: (input: { method: string; path: string; body?: string }) => ipcRenderer.invoke('desktop:link:assistant', input),
     },
+    // 30.11.2026: товари постачальників для бланка замовлення — і з ПК менеджера (через головний ПК).
+    supplierOffers: {
+      get: (input: { kind: 'search' | 'crosses' | 'details'; q: string }) => ipcRenderer.invoke('desktop:supplier-offers:get', input),
+    },
     auth: {
       login: (phone: string, password: string) => ipcRenderer.invoke('desktop:auth:login', phone, password),
       loginByPassword: (password: string) => ipcRenderer.invoke('desktop:auth:login-password', password),
@@ -245,7 +249,7 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       retryOffline: (id: string) => ipcRenderer.invoke('desktop:orders:retry-offline', id),
       listReady: (input?: unknown) => ipcRenderer.invoke('desktop:orders:list-ready', input),
       list: (input?: unknown) => ipcRenderer.invoke('desktop:orders:list', input),
-      count: (input: { statuses: string[] }) => ipcRenderer.invoke('desktop:orders:count', input),
+      count: (input: { statuses: string[]; picking?: boolean }) => ipcRenderer.invoke('desktop:orders:count', input),
       save: (input: unknown, id?: string) => ipcRenderer.invoke('desktop:orders:save', input, id),
       getSaveResult: (operationId: string, id?: string) => ipcRenderer.invoke('desktop:orders:get-save-result', operationId, id),
       delete: (id: string, tenantId?: string) => ipcRenderer.invoke('desktop:orders:delete', id, tenantId),

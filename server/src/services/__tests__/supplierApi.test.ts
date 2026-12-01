@@ -53,7 +53,7 @@ describe('Omega supplier', () => {
     expect(await searchOffers('t', 'ab', true)).toEqual([])
     const row = { connection_id: 'c', supplier: 'Омега', supplier_id: null, external_id: '1', number: '36489', brand: 'ABS', name: 'Колодка', image_url: null,
       purchase_price: 36702, retail_price: 47713, stock: [{ w: 'Львів 1', q: 2 }, { w: 'Київ 6', q: 5 }], total_qty: 7, product_id: null, updated_at: '2026-11-24T10:00:00Z' }
-    query.mockResolvedValueOnce({ rows: [row] }).mockResolvedValueOnce({ rows: [{ connection_id: 'c', code: 'Львів 1', name: 'Львів 1', city: 'Львів', days_to_ship: 3, is_active: true },
+    query.mockResolvedValueOnce({ rows: [row] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ connection_id: 'c', code: 'Львів 1', name: 'Львів 1', city: 'Львів', days_to_ship: 3, is_active: true },
       { connection_id: 'c', code: 'Київ 6', name: 'Київ 6', city: 'Київ', days_to_ship: 5, is_active: false }] })
     const [found] = await searchOffers('t', '36-489', false)
     expect(found).not.toHaveProperty('purchase_price')

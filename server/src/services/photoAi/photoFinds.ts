@@ -81,7 +81,8 @@ export async function saveChosen(tenantId: string, product: PhotoProduct, urls: 
 }
 
 /** Масовий режим «на перевірку»: товари зі знайденими фото, що чекають людини. */
-export async function listReview(tenantId: string, limit = 30) {
+// 30.11.2026: галерея «Сайт → Фото ШІ» — до 200 товарів за раз (було 30).
+export async function listReview(tenantId: string, limit = 200) {
   const { rows } = await pool.query(
     `SELECT f.id, f.product_id, f.position, f.url, f.thumb_url, f.source_page, f.product_name, f.created_at,
             count(*) OVER (PARTITION BY f.product_id) AS photos

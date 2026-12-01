@@ -3,6 +3,7 @@ import { pool } from '../db/pg.js'
 import { applyMarkup, roundingFromSettings, type MarkupRule } from '../lib/markup.js'
 import { AppError } from '../middleware/errorHandler.js'
 import { guessCategory, learnCategories } from './supplierCategories.js'
+import { articleQuery, brandMatches } from './supplierArticleQuery.js'
 
 /**
  * Постачальники з API (рішення власника 24.11.2026). Перший — Омега (public.omega.page).
@@ -640,13 +641,42 @@ export async function requestSyncNow(tenantId: string, id: string) {
  * роздрібну ціну; закупку — лише якщо withPurchase.
  */
 export async function searchOffers(tenantId: string, query: string, withPurchase: boolean) {
-  const needle = code(query)
-  if (needle.length < 3) return []
-  const { rows } = await pool.query(
-    `SELECT o.connection_id, c.name AS supplier, c.supplier_id, o.external_id, o.number, o.brand, COALESCE(o.custom_name, o.name) AS name, o.image_url, o.purchase_price, COALESCE(o.custom_price, o.retail_price) AS retail_price, o.stock, o.total_qty, o.product_id, o.updated_at, o.description, o.category_name
+  // 30.11.2026: «MANN W 79», «фільтр ман W79», «CTR CBKK-10» — номер шукаємо і без слів-виробників (supplierArticleQuery.ts).
+  const { needles, brands } = articleQuery(query)
+  let rows: any[] = []
+  for (const needle of needles) {
+    rows = await offersByNumber(tenantId, needle)
+    if (rows.length) break
+  }
+  if (brands.length) rows = [...rows.filter(row => brandMatches(row.brand, brands)), ...rows.filter(row => !brandMatches(row.brand, brands))]
+  return offersWithWarehouses(tenantId, rows, withPurchase)
+}
+
+const OFFER_COLUMNS = `o.connection_id, c.name AS supplier, c.supplier_id, o.external_id, o.number, o.brand, COALESCE(o.custom_name, o.name) AS name, o.image_url, o.purchase_price, COALESCE(o.custom_price, o.retail_price) AS retail_price, o.stock, o.total_qty, o.product_id, o.updated_at, o.description, o.category_name`
+const OFFER_LIMIT = 30
+
+/**
+ * Товари за ключем номера: точний збіг, далі (для ключа від 5 знаків) — ті, що з нього починаються.
+ * 30.11.2026 (замір на справжніх даних): один запит «точно АБО починається з» перебирав усю таблицю — 60 мс на 130 тис.
+ * товарів (а прайс GPL — 838 тис.); окремо точний збіг іде за індексом (tenant_id, number_code) за 0,1 мс, а «починається
+ * з» — тим самим індексом через межі діапазону (LIKE лишається перевіркою, щоб діапазон не дав зайвого).
+ */
+async function offersByNumber(tenantId: string, needle: string): Promise<any[]> {
+  const exact = (await pool.query(
+    `SELECT ${OFFER_COLUMNS}
        FROM supplier_offers o JOIN supplier_api_connections c ON c.id = o.connection_id AND c.enabled
-      WHERE o.tenant_id = $1 AND NOT o.hidden AND (o.number_code = $2 OR (length($2) >= 5 AND o.number_code LIKE $2 || '%'))
-      ORDER BY (o.number_code = $2) DESC, o.total_qty > 0 DESC, o.retail_price LIMIT 30`, [tenantId, needle])
+      WHERE o.tenant_id = $1 AND NOT o.hidden AND o.number_code = $2
+      ORDER BY o.total_qty > 0 DESC, o.retail_price LIMIT ${OFFER_LIMIT}`, [tenantId, needle])).rows
+  if (needle.length < 5 || exact.length >= OFFER_LIMIT) return exact
+  const starts = (await pool.query(
+    `SELECT ${OFFER_COLUMNS}
+       FROM supplier_offers o JOIN supplier_api_connections c ON c.id = o.connection_id AND c.enabled
+      WHERE o.tenant_id = $1 AND NOT o.hidden AND o.number_code > $2 AND o.number_code < $2 || chr(1114111) AND o.number_code LIKE $2 || '%'
+      ORDER BY o.total_qty > 0 DESC, o.retail_price LIMIT ${OFFER_LIMIT}`, [tenantId, needle])).rows
+  return [...exact, ...starts].slice(0, OFFER_LIMIT)
+}
+
+async function offersWithWarehouses(tenantId: string, rows: any[], withPurchase: boolean) {
   if (!rows.length) return []
   const warehouses = (await pool.query('SELECT connection_id, code, name, city, days_to_ship, is_active FROM supplier_warehouses WHERE tenant_id = $1', [tenantId])).rows
   const byKey = new Map(warehouses.map((w: any) => [w.connection_id + '|' + w.code, w]))

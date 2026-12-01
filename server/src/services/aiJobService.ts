@@ -171,8 +171,11 @@ export async function createJob(tenantId: string, userId: string, input: z.infer
   }
   // 29.11.2026, власник (скрин: «висять дві задачі, хоча по факту одна»): задача на перегляді (review) теж незавершена —
   // друга така сама створювалась поруч, і «Застосувати» в старій переписало б уже виправлені назви її старими варіантами.
-  const running = await pool.query("SELECT 1 FROM ai_jobs WHERE tenant_id = $1 AND status IN ('ready', 'running', 'paused', 'review') AND target = $2 AND COALESCE(connection_id::text, '') = COALESCE($3, '') LIMIT 1",
-    [tenantId, input.target, input.connection_id ?? null])
+  // 30.11.2026, власник (скрин: «не виходить зробити опис і характеристики, бо висять фонові задачі»): задача про НАЗВИ
+  // на перегляді блокувала й задачу про ОПИС. Це різні поля картки — одна одній не заважають. Блокуємо лише задачу того
+  // самого роду: назви (порядок, переклад) — між собою, опис і характеристики — між собою.
+  const running = await pool.query("SELECT 1 FROM ai_jobs WHERE tenant_id = $1 AND status IN ('ready', 'running', 'paused', 'review') AND target = $2 AND COALESCE(connection_id::text, '') = COALESCE($3, '') AND (task = 'describe') = ($4 = 'describe') LIMIT 1",
+    [tenantId, input.target, input.connection_id ?? null, input.task])
   if (running.rows.length) throw new AppError('CONFLICT', 'Для цих товарів уже є незавершена задача (у «Фонових задачах» над чатом). Застосуйте її результат або скасуйте її — тоді можна запустити нову.', 409)
   let category = ''
   if (input.category_id) {

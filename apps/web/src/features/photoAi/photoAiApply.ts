@@ -24,10 +24,10 @@ export async function runApplyApproved(): Promise<{ applied: number; skipped: nu
 }
 
 /** Партія для масового пошуку: товари каси без фото, спершу ті, що є на складі. */
-export function collectTillBatch(want: number): Promise<PhotoAiProduct[]> {
+export function collectTillBatch(want: number, categoryId?: string): Promise<PhotoAiProduct[]> {
   if (!hasTillCatalog()) return Promise.resolve([])
   return collectBatch(want, {
-    listPage: page => productApi.list({ page, per_page: 200, sort_field: 'qty_on_hand', sort_dir: 'desc' })
+    listPage: page => productApi.list({ page, per_page: 200, sort_field: 'qty_on_hand', sort_dir: 'desc', ...(categoryId ? { category_id: categoryId } : {}) })
       .then(result => ({ data: result.data, total_pages: result.pagination.total_pages })),
     eligible: ids => photoAiApi.eligible(ids),
   })

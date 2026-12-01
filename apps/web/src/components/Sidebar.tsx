@@ -18,7 +18,7 @@ import { signOut } from '@/lib/auth'
 import { useAuthStore } from '@/stores/authStore'
 import { api } from '@/lib/api'
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
-import { PICKING_STATUSES } from '@/features/inventory/pickingApi'
+import { PICKING_STATUSES, inPickingQueue } from '@/features/inventory/pickingApi'
 import { createReadPoller } from '@/lib/readPoller'
 import { AI_ASSISTANT_ROLES } from '@/features/ai/aiAccess'
 import { confirmUnsavedDeparture } from '@/hooks/useUnsavedChanges'
@@ -271,13 +271,17 @@ export function Sidebar({ isOpen = false, onClose = () => {} }: SidebarProps) {
       canRead: () => !isDesktopAccessLocked() && document.visibilityState !== 'hidden',
       read: async () => {
         const local = desktopBridge()?.orders
-        if (local?.count) return local.count({ statuses: PICKING_STATUSES })
+        // 30.11.2026: число в меню рахується тим самим правилом, що й список «Збірки» (inPickingQueue): раніше меню рахувало
+        // за самим статусом і показувало 5, коли в списку було 1 («нові» замовлення без складських товарів збирати нічого).
+        // Каса рахує сама, дешево й тим самим правилом (countOrders з picking: true); стара збірка каси цього не знає і
+        // рахує за статусом, як раніше.
+        if (local?.count) return local.count({ statuses: PICKING_STATUSES, picking: true })
         if (local?.list) {
           // Compatibility with older desktop bridges: filter before loading, and stop on unmount.
           let count = 0
           for (let offset = 0; active; offset += 500) {
             const rows = await local.list({ status: PICKING_STATUSES.join(','), limit: 500, offset })
-            count += (rows ?? []).filter((order: any) => PICKING_STATUSES.includes(order.status)).length
+            count += (rows ?? []).filter((order: any) => inPickingQueue(order)).length
             if (!rows || rows.length < 500) break
           }
           return count

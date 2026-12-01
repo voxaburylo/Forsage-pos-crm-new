@@ -51,7 +51,7 @@ const modules = {
   // дозволене й порожнє; запис — заборонений.
   '@/lib/api': `const no=()=>{fixture.apiCalls++;throw Error('Unexpected application API write')};export const api={get:async()=>({data:[]}),post:async(url)=>String(url).includes('/site-admin/gateway')?{data:{count:0}}:String(url).includes('/till-rpc')?Promise.reject(Error('Головний ПК недоступний')):no(),put:no,patch:no,delete:no};export const isWebReadOnlyRequest=()=>false;`,
   '@/lib/desktopBridge': `export const isDesktopRuntime=()=>fixture.mode==='hash';export const desktopBridge=()=>null;`,
-  '@/features/inventory/pickingApi': `export const PICKING_STATUSES=[];`,
+  '@/features/inventory/pickingApi': `export const PICKING_STATUSES=[];export const inPickingQueue=()=>false;`,
   '@/components/ui/Toast': `export const toast={error:message=>{fixture.toasts.push(message)},success(){},warning(){},info(){}};export function ToastContainer(){return null}`,
 }
 const server = await createServer({

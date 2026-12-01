@@ -187,6 +187,8 @@ const PREFIX_RULES: Array<[string, readonly DesktopRole[]]> = [
   ['desktop:staff:apply-remote-secret', ['owner', 'admin', 'manager', 'cashier']],
   ['desktop:purchases:', ['owner', 'admin', 'manager']],
   ['desktop:staff:', OWNER_ROLES],
+  // 30.11.2026: товари постачальників для бланка замовлення через головний ПК (link/supplierOffersRelay.ts) — лише читання.
+  ['desktop:supplier-offers:', ['owner', 'admin', 'manager', 'cashier']],
   ['desktop:supplier-catalog:', STOCK_ROLES],
   ['desktop:supply:', STOCK_ROLES],
   ['desktop:warehouse:', STOCK_ROLES],

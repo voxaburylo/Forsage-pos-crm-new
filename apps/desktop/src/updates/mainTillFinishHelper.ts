@@ -9,7 +9,9 @@
  * установку веде інший помічник або її скасовано: тоді цей скрипт нічого не чіпає й нічого не запускає.
  * Наприкінці сам прибирає замок. Якщо вікно каси просило відкритись після установки (open-window.request) —
  * відкриває вікно, навіть коли установку починав фон.
- * Пояснення тут, а не в скрипті: скрипт іде в командний рядок (межа Windows — 30 000 символів).
+ * 30.11.2026: помічника запускає проміжний cmd.exe (helperLaunch.ts), тож програма не знає його номера процесу —
+ * помічник сам дописує свій номер у замок (finisherPid): поки він живий, другий запуск каси установку не почне.
+ * Пояснення тут, а не в скрипті: скрипт іде в командний рядок cmd.exe (межа — 8 191 символ, див. helperLaunch.ts).
  */
 export const MAIN_TILL_FINISH_POWERSHELL = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -19,6 +21,11 @@ function OwnLock {
   try { return ((Get-Content -LiteralPath $job.lock -Raw -Encoding UTF8 | ConvertFrom-Json).jobId -eq $job.jobId) } catch { return $false }
 }
 if (-not (OwnLock)) { exit 0 }
+try {
+  $mine = Get-Content -LiteralPath $job.lock -Raw -Encoding UTF8 | ConvertFrom-Json
+  $mine | Add-Member -NotePropertyName finisherPid -NotePropertyValue $PID -Force
+  [IO.File]::WriteAllText($job.lock, ($mine | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding($false)))
+} catch { }
 $state = 'installed'; $message = ''
 function Busy {
   $prefix = $job.appDir.TrimEnd('\') + '\'
