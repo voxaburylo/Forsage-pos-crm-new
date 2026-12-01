@@ -34,12 +34,15 @@ export default function ProductFormPage() {
   return <ProductEditor key={JSON.stringify([id, searchParams.get('clone')])} />
 }
 
-export function ProductEditor({ embedded = false, disabled = false, onSaved, onBusyChange }: {
+export function ProductEditor({ embedded = false, disabled = false, onSaved, onBusyChange, productId }: {
   embedded?: boolean; disabled?: boolean; onSaved?: (product: Product) => void; onBusyChange?: (busy: boolean) => void
+  /** 01.12.2026: картка в ревізії — товар задає екран, а не адреса сторінки. */
+  productId?: string
 }) {
   const navigate = useNavigate()
   const { back } = useViewNavigation('/products')
-  const { id } = useParams<{ id: string }>()
+  const routeId = useParams<{ id: string }>().id
+  const id = productId ?? routeId
   const [searchParams] = useSearchParams()
   const cloneId = searchParams.get('clone')
   const isEdit = !!id && id !== 'new'

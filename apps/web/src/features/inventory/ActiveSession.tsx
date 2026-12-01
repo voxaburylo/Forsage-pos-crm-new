@@ -18,6 +18,7 @@ import { ClearFieldButton } from '@/components/ClearFieldButton'
 import { usePOSBarcodeScanner } from '@/features/pos/usePOSBarcodeScanner'
 import { useAuthStore } from '@/stores/authStore'
 import { formatMoney } from '@/lib/utils'
+import { InventorySelectedHead } from './InventorySelectedHead'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { hasSuspiciousInventorySku, inventoryQuickCreateSeed } from './inventoryQuickCreate'
 import { InventoryPager } from './InventoryPager'
@@ -1439,45 +1440,8 @@ export default function ActiveSession() {
 
         {selected && isActive && (
           <Card>
-            <div className="border-b border-gray-100 pb-3">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-bold text-gray-900">{selected.name}</h2>
-                  <p className="mt-1 font-mono text-xs text-gray-500">
-                    {selected.sku}{selected.barcode ? ` · ${selected.barcode}` : ''}
-                  </p>
-                  {selected.storage_bin && <p className="mt-1 text-xs text-blue-600">Комірка: {selected.storage_bin}</p>}
-                </div>
-                <button onClick={() => setSelected(null)} className="text-sm text-gray-400 hover:text-gray-700">Закрити</button>
-              </div>
-            </div>
-
-            <div className="mt-3 grid gap-2 sm:grid-cols-5">
-              <div className="rounded-xl bg-gray-50 p-3 sm:col-span-2">
-                <p className="text-xs text-gray-500">Штрихкод</p>
-                <p className="mt-1 truncate font-mono text-base font-bold text-gray-900 select-all">
-                  {selected.barcode || 'не задано'}
-                </p>
-              </div>
-              <div className="rounded-xl bg-gray-50 p-3">
-                <p className="text-xs text-gray-500">У програмі на старті</p>
-                <p className="mt-1 text-lg font-bold">{selected.inventory_item?.expected_stock ?? selected.qty_on_hand ?? 0} {selected.unit}</p>
-              </div>
-              <div className="rounded-xl bg-blue-50 p-3">
-                <p className="text-xs text-blue-600">Вже пораховано всіма</p>
-                <p className="mt-1 text-lg font-bold text-blue-800">{selected.inventory_item?.counted_stock ?? 0} {selected.unit}</p>
-              </div>
-              <div className="rounded-xl bg-yellow-50 p-3">
-                <p className="text-xs text-yellow-700">Закупка / продаж</p>
-                <p className="mt-1 text-sm font-semibold text-yellow-900">{formatMoney(selected.purchase_price ?? 0)}</p>
-                <p className="text-lg font-bold text-yellow-950">{formatMoney(selected.retail_price)}</p>
-              </div>
-            </div>
-            {(selected.inventory_item?.counted_stock ?? 0) > 0 && (
-              <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                Цей товар уже рахували. Додавайте кількість лише якщо це інша коробка, полиця або залишок, який ще не врахували.
-              </div>
-            )}
+            <InventorySelectedHead selected={selected} onClose={() => setSelected(null)}
+              onCardSaved={product => { setSelected(current => current?.id === product.id ? { ...current, ...product } : current); void load(true) }} />
 
             <div className="mt-4">
               <label className="mb-1 block text-sm font-semibold text-gray-800">
