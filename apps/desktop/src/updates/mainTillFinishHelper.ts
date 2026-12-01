@@ -15,6 +15,7 @@
  */
 export const MAIN_TILL_FINISH_POWERSHELL = String.raw`
 $ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath $env:SystemRoot
 $ProgressPreference = 'SilentlyContinue'
 $job = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:FORSAGE_MAIN_TILL_JOB)) | ConvertFrom-Json
 function OwnLock {
