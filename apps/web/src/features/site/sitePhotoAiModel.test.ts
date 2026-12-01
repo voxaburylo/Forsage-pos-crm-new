@@ -41,7 +41,10 @@ describe('Site → Photo AI gallery', () => {
     const tab = read('./SitePhotoAiTab.tsx')
     expect(tab).toContain('collectTillBatch(size, category || undefined)')
     expect(tab).toContain('<ConfirmDialog open={confirming}')
-    expect(tab).toContain('ready && job?.status !== \'running\' && (!onTill ?')
+    // 01.12.2026: у вебі запуск через головний ПК (раніше кнопки у вебі не було).
+    expect(tab).toContain('const link = useMainPcLink(!desktop)')
+    expect(tab).toContain('disabled={!keysReady || !canStart}')
+    expect(read('../photoAi/photoAiApply.ts')).toContain('if (!canCollectBatch()) return Promise.resolve([])')
     // Нове фото одразу відмічене; зняту галочку оновлення не повертає.
     expect(tab).toContain('if (!(photo.id in next)) next[photo.id] = true')
     expect(read('../photoAi/photoAiApply.ts')).toContain("...(categoryId ? { category_id: categoryId } : {})")
