@@ -9,6 +9,7 @@ import { devicePushSchema, pushFromMainPc } from '../services/tillDevicePush.js'
 import { saveStatusReport } from '../services/systemStatusService.js'
 import { storeProcessingUpload } from '../services/processingUploadService.js'
 import { assistantActor, DEVICE_AI_DENIED } from '../services/tillAssistantActor.js'
+import { savePhotoFor } from '../services/productPhotoUpload.js'
 import { siteAdminRouter } from './site.js'
 import { supplierApiRouter, supplierOffersRouter } from './supplierApi.js'
 import { callSiteGateway } from '../services/siteGatewayService.js'
@@ -112,6 +113,14 @@ tillDeviceRouter.post('/assistant-upload', requireTillDevice, actAsTillStaff, as
     const encoded = typeof req.body?.data_base64 === 'string' ? req.body.data_base64 : ''
     if (!purpose || !encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw new AppError('VALIDATION_ERROR', 'Некоректне вкладення', 422)
     res.json({ data: await storeProcessingUpload({ userId: req.tillDeviceActor!.id, purpose, mimeType: String(req.body?.mime_type ?? '').toLowerCase(), buffer: Buffer.from(encoded, 'base64') }) })
+  } catch (err) { next(err) }
+})
+
+// 02.12.2026: фото картки товару з головного ПК (і з ПК менеджера через нього) — у хмарне сховище, адреса https.
+tillDeviceRouter.post('/product-photo', requireTillDevice, actAsTillStaff, async (req: DeviceRequest, res, next) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store')
+    res.json({ data: await savePhotoFor(req.tillDevice!.tenant_id, req.body) })
   } catch (err) { next(err) }
 })
 

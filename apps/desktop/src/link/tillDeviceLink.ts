@@ -270,6 +270,8 @@ export function isAssistantRequest(method: string, path: string): boolean {
   if (method === 'GET' && /^\/supplier-crosses(?:\?since=[A-Za-z0-9%._:-]{1,60})?$/.test(path)) return true
   if (!['GET', 'POST', 'DELETE'].includes(method)) return false
   if (path === '/assistant-upload') return method === 'POST'
+  // 02.12.2026: фото картки товару — у хмарне сховище (link/cardPhotoUpload.ts).
+  if (path === '/product-photo') return method === 'POST'
   if (/^\/ai\/(config|test)(?:[/?]|$)/.test(path)) return false
   return /^\/(?:ai|vin)\/[a-z0-9][a-z0-9\/_-]{0,120}(?:\?[a-zA-Z0-9=&%._-]{0,300})?$/.test(path)
 }

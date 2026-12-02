@@ -7,6 +7,7 @@ import { logger } from './lib/logger.js'
 import { errorHandler } from './middleware/errorHandler.js'
 import authRouter from './routes/auth.js'
 import productsRouter from './routes/products.js'
+import { productPhotoRouter } from './routes/productPhoto.js'
 import customersRouter from './routes/customers.js'
 import shiftsRouter from './routes/shifts.js'
 import salesRouter from './routes/sales.js'
@@ -127,6 +128,9 @@ app.use('/api/v1/ai/photo-ai/jobs', express.json({ limit: '1mb' }))
 app.use('/api/v1/till-device/ai/chat-state', express.json({ limit: '3mb' }))
 app.use('/api/v1/till-device/ai/chat', express.json({ limit: '25mb' }))
 app.use('/api/v1/till-device/assistant-upload', express.json({ limit: '18mb' }))
+// 02.12.2026: фото картки товару через сервер (веб і головний ПК своїм ключем; екран стискає до 1200 px).
+app.use('/api/v1/product-photo', express.json({ limit: '6mb' }))
+app.use('/api/v1/till-device/product-photo', express.json({ limit: '6mb' }))
 app.use('/api/v1/till-device/vin/ocr', express.json({ limit: '10mb' }))
 app.use('/api/v1/till-device', express.json({ limit: '4mb' }))
 // 24.11.2026: розділ «Сайт» — тексти статей і сторінок довші за типові 100 КБ.
@@ -182,6 +186,7 @@ app.use(localFirstWriteGuard)
 app.use('/api/v1/internal', internalAiRouter)
 app.use('/api/v1/auth', authRouter)
 app.use('/api/v1/products', productsRouter)
+app.use('/api/v1/product-photo', productPhotoRouter)
 app.use('/api/v1/customers', customersRouter)
 app.use('/api/v1/shifts', shiftsRouter)
 app.use('/api/v1/sales', salesRouter)

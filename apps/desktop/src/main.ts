@@ -111,6 +111,7 @@ import { customerWritePayload } from './security/customerWritePolicy'
 import { BACKGROUND_TASK, clearHandoff, decideStart, handoffRequested, isBackgroundLaunch, releaseOwner, writeOwner } from './background/tillOwner'
 import { spawn } from 'node:child_process'
 import { rehearsalRootFrom, runStartupRehearsal } from './diagnostics/startupRehearsal'
+import { uploadCardPhoto } from './link/cardPhotoUpload'
 import { allStaffRights, effectiveStaffRights, RIGHT_CHANNELS, rightRefusal, setStaffRight, WRITEOFF_CREATE_CHANNELS, writeoffRefusal } from './security/staffRights'
 import { visibleTillSettings } from './security/settingsVisibility'
 import { compactOutbox, previewOutboxCompaction } from './repositories/outboxCompaction'
@@ -1808,6 +1809,11 @@ app.whenReady().then(async () => {
     const safeFolder = String(folder || 'product').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100) || 'product'
     const bytes = Buffer.from(rawBytes instanceof ArrayBuffer ? new Uint8Array(rawBytes) : rawBytes)
     if (bytes.length === 0 || bytes.length > 10 * 1024 * 1024) throw new Error('Неприпустимий розмір фото')
+    // 02.12.2026: спершу — у хмарне сховище ключем головного ПК (адресу бачать ПК менеджера, веб і сайт); без мережі — на диск.
+    if (isMainTill()) {
+      const cloud = await uploadCardPhoto(getTillDeviceLink(), requireDesktopSession(), safeFolder, bytes)
+      if (cloud) return cloud
+    }
     const photoDir = path.join(desktopDataRoot, 'photos', safeFolder)
     await mkdir(photoDir, { recursive: true })
     // Розширення за вмістом: картинки без фону зберігаються як PNG/WebP з прозорістю.

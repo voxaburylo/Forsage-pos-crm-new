@@ -1,6 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ProductPhotoUpload, compressToJpeg, readClipboardImage, uploadToStorage } from './ProductPhotoUpload'
+import { readFileSync } from 'node:fs'
+import { ProductPhotoUpload, compressToJpeg, readClipboardImage, uploadToStorage, uploadViaServer } from './ProductPhotoUpload'
+
+const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8')
 
 const { savePhoto, runtime, upload } = vi.hoisted(() => ({ savePhoto: vi.fn(), runtime: { desktop: true }, upload: vi.fn() }))
 vi.mock('@/lib/desktopBridge', () => ({ desktopBridge: () => ({ catalog: { savePhoto } }), isDesktopRuntime: () => runtime.desktop }))
@@ -14,16 +17,21 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(
 describe('product photo uploads', () => {
   // 30.11.2026 (власник: «у веб-версії не можу завантажити фото ні з файлу, ні з буфера»): веб, відкритий через головний
   // ПК, теж має savePhoto — фото їхало на диск ПК і поверталось адресою file:///C:/…, якої браузер не покаже.
-  it('in the web the photo goes to cloud storage and the card gets an https address, never a file on the main PC', async () => {
+  // 02.12.2026 (власник: «з вебу не прикріплюються фото»): з браузера в сховище за добу не дійшло жодного запиту — тепер фото
+  // кладе сервер (POST /api/v1/product-photo), а в картку йде https-адреса; диск головного ПК у вебі не використовується.
+  it('in the web the photo goes through the server and the card gets an https address, never a file on the main PC', async () => {
     runtime.desktop = false
-    upload.mockResolvedValue({ error: null })
-    const url = await uploadToStorage(new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }), 'product-1')
+    const post = vi.fn(async (_path: string, _body: unknown) => ({ data: { url: 'https://cloud.example/product-photos/cards/t/product-1/abc.webp' } }))
+    const url = await uploadViaServer(new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }), 'product-1', post)
     expect(savePhoto).not.toHaveBeenCalled()
-    expect(upload.mock.calls[0][0]).toBe('product-photos')
-    expect(upload.mock.calls[0][1]).toMatch(/^product-1\/\d+_[a-z0-9]+\.png$/)
-    expect(url.startsWith('https://cloud.example/product-photos/product-1/')).toBe(true)
-    upload.mockResolvedValue({ error: { message: 'Bucket not found' } })
-    await expect(uploadToStorage(new Blob(['x'], { type: 'image/jpeg' }), 'p')).rejects.toThrow('Bucket not found')
+    expect(upload).not.toHaveBeenCalled()
+    expect(post).toHaveBeenCalledWith('/api/v1/product-photo', { folder: 'product-1', data_base64: 'AQID' })
+    expect(url).toBe('https://cloud.example/product-photos/cards/t/product-1/abc.webp')
+    // Тека — лише безпечні знаки; відповідь без https-адреси — помилка, а не порожнє фото.
+    await uploadViaServer(new Blob(['s']), 'tmp_a/../b c', post)
+    expect((post.mock.calls[1][1] as { folder: string }).folder).toBe('tmp_a____b_c')
+    await expect(uploadViaServer(new Blob(['s']), 'p', async () => ({ data: { url: 'file:///C:/x.jpg' } }))).rejects.toThrow('адресу фото')
+    expect(read('./ProductPhotoUpload.tsx')).toContain('return uploadViaServer(blob, folder)')
   })
   it('uses local storage and transfers the actual bytes', async () => {
     savePhoto.mockResolvedValue('file:///C:/photos/image.jpg')

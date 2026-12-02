@@ -193,6 +193,28 @@ describe('photo storage: our own copy, compressed', () => {
     await expect(storePhoto(shop + '/..', productId, Buffer.from('x'), deps)).rejects.toThrow('Некоректний')
   })
 
+  // 02.12.2026 (власник: «з вебу й ПК менеджера не прикріплюються фото»): фото картки кладе сервер — у теку cards/.
+  it('a card photo from the web or the main PC goes to cards/<shop>/<product>/, compressed or as the original', async () => {
+    const { storeCardPhoto } = await import('../photoAi/photoStore.js')
+    const { readPhotoBody } = await import('../productPhotoUpload.js')
+    const shop = '00000000-0000-0000-0000-000000000001', uploads: Array<[string, string | undefined]> = []
+    const upload = async (path: string, _bytes: Buffer, type?: string) => { uploads.push([path, type]); return 'https://x.supabase.co/storage/v1/object/public/product-photos/' + path }
+    const packed = await storeCardPhoto(shop, 'a8853d3b-c6f1-46d4-8050-7e44fcc00cde', Buffer.from('photo s'),
+      { compress: async () => ({ full: Buffer.from('full s'), thumb: Buffer.from('t'), width: 10, height: 10 }), upload })
+    expect(uploads[0][0]).toMatch(new RegExp('^cards/' + shop + '/a8853d3b-c6f1-46d4-8050-7e44fcc00cde/[0-9a-f]{20}[.]webp$'))
+    expect(packed.url.startsWith('https://')).toBe(true)
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(4000, 1)])
+    await storeCardPhoto(shop, 'tmp_new-card', jpeg, { compress: async () => { throw new Error('no sharp') }, upload })
+    expect(uploads[1]).toEqual([expect.stringMatching(/^cards\/.+\/tmp_new-card\/[0-9a-f]{20}[.]jpg$/), 'image/jpeg'])
+    // Сховище відмовило — причина назовні, без підміни.
+    await expect(storeCardPhoto(shop, 'p', jpeg, { compress: async () => ({ full: jpeg, thumb: jpeg, width: 1, height: 1 }),
+      upload: async () => { throw new Error('Сховище не прийняло фото: quota') } })).rejects.toThrow('quota')
+    for (const folder of ['../x', 'a/b', '', 'x'.repeat(101)]) await expect(storeCardPhoto(shop, folder, jpeg, { upload })).rejects.toThrow('Некоректна тека')
+    await expect(storeCardPhoto(shop, 'p', Buffer.from('not a picture s'), { compress: async () => { throw new Error('no sharp') }, upload })).rejects.toThrow('JPG')
+    expect(readPhotoBody({ folder: 'p1', data_base64: 'AQID' }).bytes).toEqual(Buffer.from([1, 2, 3]))
+    for (const body of [null, {}, { folder: 'p', data_base64: 'не base64' }, { folder: 1, data_base64: 'AQID' }]) expect(() => readPhotoBody(body)).toThrow('Некоректне фото')
+  })
+
   it('without the compressor the checked original photo is stored as it is (jpeg stays jpeg)', async () => {
     const tenant = '22222222-2222-4222-8222-222222222222', uploads: Array<[string, string | undefined]> = []
     const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(4000, 1)])

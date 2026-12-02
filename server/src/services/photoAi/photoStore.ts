@@ -100,6 +100,33 @@ export async function storePhoto(tenantId: string, productId: string, bytes: Buf
   return { url, thumb_url: thumb, width: packed.width, height: packed.height }
 }
 
+/**
+ * 02.12.2026 (власник: «з вебу й ПК менеджера не прикріплюються фото до товару»): фото, яке людина ставить у картку,
+ * теж кладе сервер — своїм ключем сховища, як знайдені «Фото ШІ». Веб більше не залежить від прав сховища для браузера,
+ * а ПК менеджера — від диска головного ПК (адреса file:///C:/… на іншому комп'ютері не відкривається).
+ * Тека: cards/<магазин>/<товар або тимчасова тека нової картки>/<відбиток>.webp.
+ */
+export const CARD_FOLDER = 'cards'
+const CARD_SUBFOLDER = /^[A-Za-z0-9_-]{1,100}$/
+export async function storeCardPhoto(tenantId: string, folder: string, bytes: Buffer, deps: StoreDeps = {}): Promise<{ url: string }> {
+  if (!UUID.test(tenantId) || !CARD_SUBFOLDER.test(folder)) throw new Error('Некоректна тека фото')
+  if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('Фото має бути не порожнім і не більше 10 МБ')
+  const base = CARD_FOLDER + '/' + tenantId + '/' + folder + '/'
+  try {
+    const packed = await (deps.compress ?? compressPhoto)(bytes)
+    const name = createHash('sha256').update(packed.full).digest('hex').slice(0, 20)
+    return { url: await (deps.upload ?? upload)(base + name + '.webp', packed.full) }
+  } catch (error) {
+    // Без стиснення — те саме фото, якщо це jpeg/png/webp; помилка сховища — назовні з причиною.
+    if (error instanceof Error && error.message.startsWith('Сховище')) throw error
+    const mime = imageMime(bytes)
+    if (!mime) throw new Error('Оберіть зображення: JPG, PNG або WebP')
+    const extension = mime === 'image/jpeg' ? 'jpg' : mime.slice('image/'.length)
+    const name = createHash('sha256').update(bytes).digest('hex').slice(0, 20)
+    return { url: await (deps.upload ?? upload)(base + name + '.' + extension, bytes, mime) }
+  }
+}
+
 /** Шлях у сховищі за відкритою адресою (лише наша тека «ai» цього магазину); інше — null. */
 export function storedPath(url: string, tenantId: string): string | null {
   const marker = '/' + PHOTO_BUCKET + '/'
