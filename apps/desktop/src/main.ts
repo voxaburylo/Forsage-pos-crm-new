@@ -112,6 +112,7 @@ import { BACKGROUND_TASK, clearHandoff, decideStart, handoffRequested, isBackgro
 import { spawn } from 'node:child_process'
 import { rehearsalRootFrom, runStartupRehearsal } from './diagnostics/startupRehearsal'
 import { uploadCardPhoto } from './link/cardPhotoUpload'
+import { PC_PAIRING_CHANNEL, pcPairingAnswer } from './lan/pcPairing'
 import { allStaffRights, effectiveStaffRights, RIGHT_CHANNELS, rightRefusal, setStaffRight, WRITEOFF_CREATE_CHANNELS, writeoffRefusal } from './security/staffRights'
 import { visibleTillSettings } from './security/settingsVisibility'
 import { compactOutbox, previewOutboxCompaction } from './repositories/outboxCompaction'
@@ -1547,6 +1548,8 @@ app.whenReady().then(async () => {
   handleDesktopIpc('desktop:lan:phone-access', () => phoneAccessStatus(phoneAccess, localNetwork?.getStatus()))
   handleDesktopIpc('desktop:lan:phone-access-set', (_event, action) => { changePhoneAccess(phoneAccess, action); return phoneAccessStatus(phoneAccess, localNetwork?.getStatus()) })
   // Автоматично, поки є інтернет: працівник, що вже увійшов на телефоні, отримує адресу, код і свій сеанс Wi-Fi.
+  // 02.12.2026: новий ПК (каса, ПК менеджера) підключається через інтернет — адреса й код від головного ПК (lan/pcPairing.ts).
+  handleDesktopIpc(PC_PAIRING_CHANNEL, () => { requireDesktopSession(); return pcPairingAnswer(localNetwork?.getStatus()) })
   handleDesktopIpc('desktop:phone:wifi-pairing', () => {
     const session = requireDesktopSession()
     const profile = requireLocalStaff().listUsers(session.tenant_id).find((user: { id: string }) => user.id === session.id) ?? null
