@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
-import { buildLabel, type BuildLabel } from './buildLabel'
+import { buildLabel, managerUpdateTone, type BuildLabel } from './buildLabel'
 import type { LanUpdateReport } from '@/lib/desktopBridge'
 import { lanUpdateLines, UpdateNowButton } from '@/features/settings/LanUpdateStatus'
 
@@ -29,15 +29,17 @@ export function BuildBadge({ className = '' }: { className?: string }) {
     return () => { stopped = true; window.clearInterval(timer) }
   }, [])
   if (!label) return null
-  const problem = lanUpdate ? lanUpdateLines(lanUpdate).find(line => line.tone === 'bad')?.text ?? null : null
+  // 02.12.2026 (власник): на ПК менеджера — лише номер збірки зеленим (оновлено) чи червоним (ні); пояснення — при наведенні
+  // й у «Налаштування → Мережа» (LanUpdateStatus), а не червоним абзацом у меню.
+  const tone = lanUpdate ? managerUpdateTone(lanUpdate, label.updateWaiting) : 'unknown'
+  const details = lanUpdate ? lanUpdateLines(lanUpdate).map(line => line.text).join('\n') : ''
+  const color = tone === 'current' ? 'font-semibold text-emerald-600' : tone === 'behind' ? 'font-semibold text-red-600' : 'text-gray-400'
   return (
-    <div className={`text-[11px] leading-tight text-gray-400 ${className}`} title={label.title} data-build-label>
+    <div className={`text-[11px] leading-tight ${color} ${className}`} title={[label.title, details].filter(Boolean).join('\n')}
+      data-build-label data-update-tone={tone}>
       {label.text}
-      {label.updateWaiting && <span className="ml-1 text-amber-600">· нова версія готова</span>}
       {/* 28.11.2026: одна кнопка замість флешки — закрити, оновити, відкрити знову. */}
       {label.updateWaiting && <UpdateNowButton className="ml-1 mt-0.5" />}
-      {/* 25.11.2026: ПК менеджера не оновлюється — причина прямо під номером збірки (для фото власнику). */}
-      {problem && <span className="mt-0.5 block text-red-500" data-lan-update-problem>{problem}</span>}
     </div>
   )
 }
