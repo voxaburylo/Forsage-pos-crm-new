@@ -21,6 +21,20 @@ export interface BuildLabel {
   updateWaiting: boolean
 }
 
+/**
+ * 02.12.2026 (власник: «не треба писати червоним цілу петицію, що установка не вдалась — просто версію збірки червоним або
+ * зеленим: зелена — програма оновлена, червона — ні»). Лише для ПК менеджера:
+ *  - 'current' — головний ПК відповів, що новішої версії немає (зелений);
+ *  - 'behind'  — новіша версія вже завантажена й чекає «Оновити зараз», або її не вдалося завантажити (червоний);
+ *  - 'unknown' — ще не перевіряли (сірий). Стара невдала спроба, після якої версія вже свіжа, червоним не світиться.
+ */
+export type UpdateTone = 'current' | 'behind' | 'unknown'
+export function managerUpdateTone(report: { checkedAt: string | null; error: string | null; staged: string | null } | null, updateWaiting: boolean): UpdateTone {
+  if (!report) return 'unknown'
+  if (updateWaiting || report.staged || report.error) return 'behind'
+  return report.checkedAt ? 'current' : 'unknown'
+}
+
 export function buildLabel(input: {
   desktop: boolean
   build?: { releaseId?: string | null; builtAt?: string | null } | null

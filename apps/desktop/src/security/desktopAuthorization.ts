@@ -115,6 +115,8 @@ const EXACT_RULES = new Map<string, readonly DesktopRole[]>([
   ['desktop:lan:phone-access-set', OWNER_ROLES],
   // Телефон сам отримує доступ через Wi-Fi для того, хто вже увійшов (ті самі ролі, що працюють через веб).
   ['desktop:phone:wifi-pairing', TILL_ROLES],
+  // 02.12.2026: адреса й код головного ПК для нового компʼютера через інтернет — лише власник і адміністратор.
+  ['desktop:pc:pairing', OWNER_ROLES],
   ['desktop:bootstrap:import-snapshot', OWNER_ROLES],
   ['desktop:catalog:update-settings', OWNER_ROLES],
   ['desktop:catalog:create-category', RECEIVING_ROLES],

@@ -12,6 +12,7 @@ import type { Product, ProductFormData } from '@/types/product'
 import { kopecksToHryvnia } from '@/types/product'
 import { getSpecTemplate } from './productSpecs'
 import { ProductPhotoUpload } from './ProductPhotoUpload'
+import { ProductDetailsFold } from './ProductDetailsFold'
 import { Layout } from '@/components/Layout'
 import { Button, Input, Card } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
@@ -34,10 +35,12 @@ export default function ProductFormPage() {
   return <ProductEditor key={JSON.stringify([id, searchParams.get('clone')])} />
 }
 
-export function ProductEditor({ embedded = false, disabled = false, onSaved, onBusyChange, productId }: {
+export function ProductEditor({ embedded = false, disabled = false, onSaved, onBusyChange, productId, wide = !embedded }: {
   embedded?: boolean; disabled?: boolean; onSaved?: (product: Product) => void; onBusyChange?: (busy: boolean) => void
   /** 01.12.2026: картка в ревізії — товар задає екран, а не адреса сторінки. */
   productId?: string
+  /** 02.12.2026: на ПК фото ліворуч, поля праворуч (окрема сторінка й картка товару; у ревізії — вузько). */
+  wide?: boolean
 }) {
   const navigate = useNavigate()
   const { back } = useViewNavigation('/products')
@@ -83,9 +86,9 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
   const selectedCatName = categories.find((c) => c.id === form.category_id)?.name ?? ''
   const specTemplate = getSpecTemplate(selectedCatName)
 
-  function setSpec(key: string, value: string) {
-    setForm((f) => ({ ...f, specs: { ...f.specs, [key]: value } }))
-  }
+  // Крос-номери, з якими картку відкрили: у ревізії незмінений список не надсилаємо.
+  const loadedCrossesRef = useRef('')
+  const [crossesFailed, setCrossesFailed] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -141,9 +144,12 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
     setLoading(true)
     Promise.all([
       productApi.get(id),
-      embedded ? Promise.resolve({ data: [] }) : productApi.getCrossNumbers(id),
+      // 02.12.2026: крос-номери видно й у повній картці з ревізії (блок «Опис, характеристики, крос-номери»).
+      // У картці товару збій читання кросів не закриває картку (як було до 02.12): поле кросів лише ховається.
+      embedded ? Promise.resolve().then(() => productApi.getCrossNumbers(id)).catch(() => null) : productApi.getCrossNumbers(id),
     ]).then(([{ data }, crossRes]) => {
       if (!active) return
+      setCrossesFailed(crossRes === null)
       const next: ProductFormData = {
         sku: data.sku,
         name: data.name,
@@ -164,7 +170,7 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
         specs: (data.specs as Record<string, string>) ?? {},
         requires_core_return: data.requires_core_return ?? false,
         core_deposit_amount: data.core_deposit_amount ? kopecksToHryvnia(data.core_deposit_amount) : '',
-        cross_numbers: (crossRes.data ?? []).map((c) => c.number).join(', '),
+        cross_numbers: (loadedCrossesRef.current = (crossRes?.data ?? []).map((c) => c.number).join(', ')),
       }
       setForm(next)
       setBaseline(JSON.stringify(next))
@@ -274,7 +280,8 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
       })
       const submittedForm = { ...form, category_id: payload.category_id ?? '', brand_id: payload.brand_id ?? '' }
       // The existing typed/source-aware cross-number tools below the card own this field.
-      if (embedded) delete payload.cross_numbers
+      // 02.12.2026: у ревізії список кросів надсилаємо лише тоді, коли його справді змінили (інакше картка лишає свої).
+      if (embedded && (crossesFailed || form.cross_numbers === loadedCrossesRef.current)) delete payload.cross_numbers
 
       if (isEdit) {
         const { data } = await productApi.update(id, payload)
@@ -312,17 +319,19 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
   }
 
   const content = (
-      <div className={embedded ? '' : 'max-w-2xl'}>
+      // 02.12.2026 (власник: «адаптуй вікно товару під комп'ютерні екрани»): на широкому екрані фото — ліворуч,
+      // поля — праворуч, замість вузької колонки з порожнім місцем праворуч. Телефон і вбудована картка — як були.
+      <div className={embedded ? '' : 'max-w-2xl lg:max-w-5xl'}>
         {!referencesReady && <div role={referencesError ? 'alert' : 'status'} className="mb-3 rounded-lg border p-3 text-sm">
           {referencesError ?? 'Завантаження категорій і брендів...'}
           {referencesError && <Button type="button" variant="secondary" onClick={() => setReferenceReload((value) => value + 1)}>Повторити завантаження</Button>}
         </div>}
         <form onSubmit={handleSubmit}>
           <fieldset disabled={disabled || saving || !referencesReady} className="min-w-0" aria-busy={saving}>
-          <Card className="space-y-5">
+          <Card className={!wide ? 'space-y-5' : 'space-y-5 lg:grid lg:grid-cols-[17rem_minmax(0,1fr)] lg:items-start lg:gap-6 lg:space-y-0'} data-product-form-wide={wide ? '' : undefined}>
 
             {/* Фото товару */}
-            <div>
+            <div className={wide ? 'lg:sticky lg:top-4' : ''}>
               <label className="block text-sm font-medium text-gray-700 mb-2">Фото товару</label>
               <ProductPhotoUpload
                 key={id ?? cloneId ?? 'new'}
@@ -343,6 +352,7 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
               )}
             </div>
 
+            <div className="min-w-0 space-y-5">
             <Input
               label="Артикул (SKU) *"
               value={form.sku}
@@ -453,10 +463,6 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
                 onChange={(e) => set('reorder_point', e.target.value)}
                 hint="При залишку ≤ цього значення — попередження"
               />
-              <div></div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
               <Input
                 label="Місце зберігання"
                 value={form.storage_bin}
@@ -464,81 +470,20 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
                 placeholder="Стелаж A1 / Полиця 3"
                 hint="Адреса на складі для пошуку"
               />
-              <div></div>
             </div>
 
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Примітки</label>
-              <textarea
-                value={form.notes}
-                onChange={(e) => set('notes', e.target.value)}
-                rows={3}
-                placeholder="Додаткова інформація..."
-                className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent resize-none"
-              />
-            </div>
-
-            {/* Existing cards use the source-aware cross-number tools below. */}
-            {!embedded && <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Аналоги / крос-номери</label>
-              <textarea
-                value={form.cross_numbers ?? ''}
-                onChange={(e) => set('cross_numbers', e.target.value)}
-                rows={2}
-                placeholder="Через кому: 96182220, 94788122, OC90"
-                className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent resize-none font-mono"
-              />
-              <p className="text-xs text-gray-400 mt-1">За цими кодами товар знаходитиметься в пошуку й на касі. Розділяйте комою, крапкою з комою або новим рядком.</p>
-            </div>}
-
-            {/* ── Технічні характеристики (залежать від категорії) ── */}
-            {specTemplate && (
-              <div className="border border-yellow-200 rounded-xl p-4 bg-yellow-50/40 space-y-3">
-                <p className="text-sm font-semibold text-gray-800">{specTemplate.label}</p>
-                <div className="grid grid-cols-2 gap-3">
-                  {specTemplate.fields.map((field) => (
-                    <div key={field.key} className={field.type === 'area' ? 'col-span-2' : undefined}>
-                      <label className="block text-xs font-medium text-gray-600 mb-1">
-                        {field.label}
-                        {field.unit && <span className="text-gray-400 ml-1">({field.unit})</span>}
-                        {field.required && <span className="text-red-500 ml-1">*</span>}
-                      </label>
-                      {field.type === 'area' ? (
-                        <textarea
-                          value={form.specs?.[field.key] ?? ''}
-                          onChange={(e) => setSpec(field.key, e.target.value)}
-                          placeholder={field.placeholder}
-                          rows={3}
-                          className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
-                        />
-                      ) : field.type === 'select' ? (
-                        <select
-                          value={form.specs?.[field.key] ?? ''}
-                          onChange={(e) => setSpec(field.key, e.target.value)}
-                          className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
-                        >
-                          <option value="">— Оберіть —</option>
-                          {field.options?.map((o) => (
-                            <option key={o} value={o}>{o}</option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input
-                          type={field.type === 'number' ? 'number' : 'text'}
-                          value={form.specs?.[field.key] ?? ''}
-                          onChange={(e) => setSpec(field.key, e.target.value)}
-                          placeholder={field.placeholder}
-                          step={field.type === 'number' ? 'any' : undefined}
-                          className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
-                        />
-                      )}
-                      {field.hint && <p className="mt-1 text-xs text-gray-400">{field.hint}</p>}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            {/* 02.12.2026 (власник): опис, характеристики й крос-номери — одним згорнутим блоком, щоб не заважали. */}
+            <ProductDetailsFold
+              notes={form.notes}
+              onNotes={(value) => set('notes', value)}
+              specs={(form.specs as Record<string, string>) ?? {}}
+              onSpecs={(next) => setForm((f) => ({ ...f, specs: next }))}
+              specTemplate={specTemplate}
+              crossNumbers={form.cross_numbers ?? ''}
+              onCrossNumbers={(value) => set('cross_numbers', value)}
+              crossesUnavailable={crossesFailed}
+            />
 
             <div className="flex items-center gap-3">
               <input type="checkbox" id="is_active"
@@ -581,6 +526,7 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
               }}>
                 Скасувати
               </Button>
+            </div>
             </div>
           </Card>
           </fieldset>

@@ -13,7 +13,6 @@ interface Props {
   successMessage?: string
 }
 
-const BUCKET = 'product-photos'
 const MAX_PX = 1200
 const JPEG_QUALITY = 0.82
 const ALPHA_QUALITY = 0.9
@@ -123,19 +122,25 @@ export async function uploadToStorage(blob: Blob, folder: string): Promise<strin
   const localSave = isDesktopRuntime() ? desktopBridge()?.catalog.savePhoto : undefined
   if (localSave) return localSave(folder, await blob.arrayBuffer())
 
-  const { supabase } = await import('@/lib/supabase')
-  const contentType = blob.type === 'image/webp' || blob.type === 'image/png' ? blob.type : 'image/jpeg'
-  const ext = contentType === 'image/webp' ? 'webp' : contentType === 'image/png' ? 'png' : 'jpg'
-  const path = `${folder}/${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`
+  // 02.12.2026 (власник: «з вебу не прикріплюються фото»): за добу з браузера в сховище не дійшло жодного запиту —
+  // браузер упирався в права сховища. Тепер фото кладе сервер своїм ключем (як знайдені «Фото ШІ»), назад — https-адреса.
+  return uploadViaServer(blob, folder)
+}
 
-  const { error } = await supabase.storage.from(BUCKET).upload(path, blob, {
-    contentType,
-    upsert: false,
-  })
-  if (error) throw new Error(error.message)
-
-  const { data } = supabase.storage.from(BUCKET).getPublicUrl(path)
-  return data.publicUrl
+/** Фото картки через сервер: стиснуте фото (до 1200 px) у base64 → { url }. */
+export async function uploadViaServer(blob: Blob, folder: string, post: (path: string, body: unknown) => Promise<{ data?: { url?: unknown } }> = defaultPost): Promise<string> {
+  const safeFolder = folder.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 100) || 'product'
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let binary = ''
+  for (let start = 0; start < bytes.length; start += 0x8000) binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000))
+  const answer = await post('/api/v1/product-photo', { folder: safeFolder, data_base64: btoa(binary) })
+  const url = answer?.data?.url
+  if (typeof url !== 'string' || !url.startsWith('https://')) throw new Error('Сервер не повернув адресу фото. Спробуйте ще раз.')
+  return url
+}
+async function defaultPost(path: string, body: unknown) {
+  const { api } = await import('@/lib/api')
+  return api.post<{ data?: { url?: unknown } }>(path, body, undefined, { timeoutMs: 60_000 })
 }
 
 

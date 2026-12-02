@@ -1,0 +1,41 @@
+import { Check } from 'lucide-react'
+
+/**
+ * Кроки бланка замовлення на телефоні. Винесено з OrderFormPage.tsx (≈2 000 рядків) 02.12.2026.
+ * Власник: «у замовленні, коли додаю VIN з фото, не можу вибрати чи змінити клієнта» — на телефоні до кроку «Клієнт»
+ * вела лише кнопка «Назад» двічі. Тепер пройдений крок — кнопка: натиснув «Клієнт» — повернувся до вибору клієнта.
+ */
+export const ORDER_STEPS = [
+  { s: 1, label: 'Клієнт' },
+  { s: 2, label: 'Автомобіль' },
+  { s: 3, label: 'Запчастини' },
+  { s: 4, label: 'Завершення' },
+] as const
+
+/** Куди можна перейти: лише на пройдений крок; «Автомобіль» — лише коли клієнта вибрано. */
+export function canOpenStep(target: number, current: number, hasCustomer: boolean): boolean {
+  if (target >= current) return false
+  return target !== 2 || hasCustomer
+}
+
+export function OrderStepChips({ step, hasCustomer, onStep }: { step: number; hasCustomer: boolean; onStep: (step: 1 | 2 | 3 | 4) => void }) {
+  return (
+    <div className="grid grid-cols-4 gap-1 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm" data-order-steps>
+      {ORDER_STEPS.map((item) => {
+        const isActive = step === item.s
+        const isCompleted = step > item.s
+        const open = canOpenStep(item.s, step, hasCustomer)
+        const body = <>
+          <span className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold transition-colors ${
+            isActive ? 'bg-yellow-400 text-black' : isCompleted ? 'bg-green-500 text-white' : 'bg-gray-100 text-gray-400'}`}>
+            {isCompleted ? <Check size={14} /> : item.s}
+          </span>
+          <span className={`w-full truncate text-center text-[10px] font-semibold sm:text-xs ${isActive ? 'text-gray-900' : open ? 'text-green-700 underline' : 'text-gray-400'}`}>{item.label}</span>
+        </>
+        return open
+          ? <button key={item.s} type="button" onClick={() => onStep(item.s)} className="flex min-w-0 flex-col items-center gap-1" aria-label={`Повернутися: ${item.label}`}>{body}</button>
+          : <div key={item.s} className="flex min-w-0 flex-col items-center gap-1" aria-current={isActive ? 'step' : undefined}>{body}</div>
+      })}
+    </div>
+  )
+}

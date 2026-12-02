@@ -66,17 +66,21 @@ export function useArticleNames<T extends OrderLine>(input: {
       return
     }
     if (fill.kind === 'none') { if (isBareArticle(query)) toast.warning(`«${query}» не знайдено в базі постачальників — допишіть назву вручну.`); return }
+    // Поки шукали, рядок могли змінити чи видалити: підставляємо лише в той самий рядок із тим самим текстом.
+    const same = (item: T) => lineKey(item) === key && item.name.trim() === query && shouldFillName(item)
     if (fill.kind === 'ours') {
+      // 02.12.2026 (власник: «за артикулом не підтягує номенклатуру з бази»): раніше лише підказка «додайте через пошук».
+      // Тепер рядок стає нашою карткою — як вибір у пошуку (є на складі — зі складу й з бронню, немає — під замовлення).
+      if (!input.rows().some(same)) return
+      input.setItems(rows => rows.filter(item => !same(item)))
+      input.addProduct(fill.product)
       const left = availableStock(fill.product)
-      toast.warning(left > 0 ? `«${query}» є на нашому складі (${left} шт): ${fill.product.name}. Додайте його через пошук — тоді товар забронюється.`
-        : `«${query}» — наша картка без залишку: ${fill.product.name}. Додайте через пошук або допишіть назву.`)
+      toast.success(left > 0 ? `З нашого складу (${left} шт): ${fill.product.name}` : `Наша картка, під замовлення: ${fill.product.name}`)
       return
     }
     const pick = fill.pick
     // Слово в назві не схоже на виробника знайденого товару («Лампа H7», «Масло 5W40») — це назва, а не артикул: не чіпаємо.
     if (!safeToReplaceName(query, pick)) return
-    // Поки шукали, рядок могли змінити чи видалити: підставляємо лише в той самий рядок із тим самим текстом.
-    const same = (item: T) => lineKey(item) === key && item.name.trim() === query && shouldFillName(item)
     if (!input.rows().some(same)) return
     input.setItems(rows => rows.map(item => same(item) ? filledLine(item, pick) : item))
     toast.success(`Назву підставлено: ${pick.offer.name}`)

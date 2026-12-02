@@ -44,6 +44,42 @@ export function exactOurs(query: string, products: readonly Product[]): Product 
   return [...hits].sort((a, b) => rank(b) - rank(a))[0]
 }
 
+/**
+ * 02.12.2026 (власник: «у замовленні за артикулом не підтягує номенклатуру з бази за крос-номерами»): номер, вписаний у
+ * рядок, — крос-номер нашої картки (у її артикулі й назві його немає). Каса вже знаходить таку картку пошуком; беремо її,
+ * якщо вона одна, або одна з них є на складі. Кілька різних карток на складі — не вгадуємо (лишається пошук угорі).
+ */
+export function crossOurs(query: string, products: readonly Product[]): Product | null {
+  const { needles } = articleQuery(query)
+  if (!needles.length) return null
+  const byCross = products.filter(product => {
+    const sku = codeKey(product.sku), name = codeKey(product.name)
+    return !needles.some(needle => needle.length >= 3 && (sku.includes(needle) || name.includes(needle)))
+  })
+  if (byCross.length === 1) return byCross[0]
+  const inStock = byCross.filter(product => availableStock(product) > 0)
+  return inStock.length === 1 ? inStock[0] : null
+}
+
+/**
+ * 02.12.2026: наша картка, у НАЗВІ якої цей номер окремим словом («… MANN W67/1»), а в полі артикулу — внутрішній код
+ * (77282). Так названо більшість карток (правило «Назва + артикул»). Окреме слово — щоб W67 не брав W67/1.
+ * Одна така картка — вона; кілька — та, що одна є на складі; інакше не вгадуємо.
+ */
+export function nameOurs(query: string, products: readonly Product[]): Product | null {
+  const { needles } = articleQuery(query)
+  const hits = products.filter(product => product.name.split(/\s+/).some(word => { const key = codeKey(word); return key.length >= 3 && needles.includes(key) }))
+  if (hits.length === 1) return hits[0]
+  const inStock = hits.filter(product => availableStock(product) > 0)
+  return inStock.length === 1 ? inStock[0] : null
+}
+
+/** Наша картка за номером: спершу та, що є на складі (артикул → назва → крос), інакше будь-яка знайдена. */
+export function pickOurs(query: string, products: readonly Product[]): Product | null {
+  const found = [exactOurs(query, products), nameOurs(query, products), crossOurs(query, products)]
+  return found.find(product => product && availableStock(product) > 0) ?? found.find(Boolean) ?? null
+}
+
 /** Товар постачальника для рядка: сервер уже поставив точний номер і названого виробника першими. Найшвидший склад із залишком. */
 export function offerPick(offers: readonly SupplierOffer[]): SupplierOfferPick | null {
   const offer = offers.find(item => item.total_qty > 0) ?? offers[0]
@@ -72,7 +108,8 @@ export async function resolveArticle(query: string, deps: ArticleLookupDeps): Pr
   // (пошук каси сам розуміє пробіли й дефіси: «0 986 452 041», «OC-90»).
   const { needles, brands } = articleQuery(query)
   const needle = brands.length ? (needles[1] ?? needles[0] ?? query) : query.trim()
-  const ours = exactOurs(query, await deps.searchOurs(needle).catch(() => []))
+  const found = await deps.searchOurs(needle).catch(() => [] as Product[])
+  const ours = pickOurs(query, found)
   if (ours && availableStock(ours) > 0) return { kind: 'ours', query, product: ours }
   let offline = false
   const pick = offerPick(await deps.searchOffers(query).catch(() => { offline = true; return [] }))

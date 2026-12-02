@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { InternetPairForm } from './InternetPairForm'
 import { desktopBridge, isDesktopRuntime, type DesktopLanDiscoveredHub } from '@/lib/desktopBridge'
 import { lanNeedsSetup, lanPairInput, normalizeDiscoveredHubs, readLanFirstRunStatus } from '@/lib/lanFirstRun'
 
@@ -141,6 +142,7 @@ function PairForm({ onPaired }: { onPaired: () => void }) {
           </ol>
           <p className="mt-1">Адресу й код підключення показано в тому ж розділі на головному ПК.</p>
         </div>}
+        {!hubs.length && <InternetPairForm onPaired={onPaired} disabled={pairing} />}
         {hubs.length > 0 && <label className="block text-sm text-gray-700">Головний ПК
           <select aria-label="Головний ПК" value={selected} onChange={event => { setSelected(event.target.value); setManual(false) }} disabled={manual} className="mt-1 block w-full rounded-lg border p-3">
             {hubs.length > 1 && <option value="">Виберіть потрібний комп’ютер</option>}

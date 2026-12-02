@@ -26,8 +26,8 @@ async function waitFor(check, ms, what) {
   throw new Error('не дочекались: ' + what)
 }
 /** Окремий процес програми виконує код і виходить — як каса після запуску помічника. */
-function runAndExit(code, env) {
-  const run = spawnSync(process.execPath, ['-e', code], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', ...env }, encoding: 'utf8', timeout: 60_000 })
+function runAndExit(code, env, cwd) {
+  const run = spawnSync(process.execPath, ['-e', code], { cwd, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', ...env }, encoding: 'utf8', timeout: 60_000 })
   assert.equal(run.status, 0, 'процес-запускач завершився з помилкою: ' + (run.stderr || run.stdout || run.error))
   return run
 }
@@ -48,7 +48,7 @@ function runAndExit(code, env) {
       const { launchMainTillFinisher } = require(${JSON.stringify(path.join(dist, 'mainTillUpdate.js'))})
       launchMainTillFinisher({ localAppData: ${JSON.stringify(root)}, lock: ${JSON.stringify(lock)}, parentPid: process.pid, background: false,
         systemRoot: process.env.SystemRoot, relaunch: 'none' }).then(() => process.exit(0), error => { console.error(error); process.exit(1) })
-    `)
+    `, undefined, p.appDir) // 01.12.2026: як на касі — робоча тека = тека програми, яку помічник міняє
     // Запускач уже завершився (spawnSync повернувся) — тепер має відпрацювати помічник.
     assert.equal(fs.existsSync(p.dispatched), true, 'слід «помічника запущено» записано до запуску')
     await waitFor(() => fs.existsSync(p.result), 45_000, 'result.json від помічника')
@@ -70,7 +70,10 @@ function runAndExit(code, env) {
 
     // 3. Довгий скрипт (як в оновленні ПК менеджера): іде змінною середовища, виконується після виходу батька.
     const mark = path.join(root, 'long-script-ran.txt')
-    const body = "Start-Sleep -Milliseconds 1500\n'ran ' + $env:FORSAGE_PROBE | Out-File -LiteralPath '" + mark + "' -Encoding ascii\n"
+    // 02.12.2026: на раннері GitHub цей крок двічі поспіль не дочекався 30 с (локально проходить). Щоб знати, чи PowerShell
+    // узагалі стартував і скільки йому треба, скрипт першим рядком пише «started» без модулів PowerShell.
+    const startedMark = path.join(root, 'long-script-started.txt')
+    const body = "[IO.File]::WriteAllText('" + startedMark + "', 'started')\nStart-Sleep -Milliseconds 1500\n'ran ' + $env:FORSAGE_PROBE | Out-File -LiteralPath '" + mark + "' -Encoding ascii\n"
     const long = body + '<#' + 'x'.repeat(Math.floor(HELPER_SCRIPT_LIMIT * 3 / 4) - body.length - 200) + '#>\n'
     runAndExit(`
       const { launchSurvivingPowerShell } = require(${JSON.stringify(path.join(dist, 'helperLaunch.js'))})
@@ -79,10 +82,19 @@ function runAndExit(code, env) {
         .then(() => process.exit(0), error => { console.error(error); process.exit(1) })
     `)
     assert.equal(fs.existsSync(mark), false, 'скрипт ще спить — батько вже вийшов')
-    await waitFor(() => fs.existsSync(mark), 30_000, 'довгий скрипт виконався після виходу батька')
+    const longStarted = Date.now()
+    let startedMs = null
+    try {
+      await waitFor(() => { if (startedMs === null && fs.existsSync(startedMark)) startedMs = Date.now() - longStarted; return fs.existsSync(mark) }, 30_000, 'довгий скрипт виконався після виходу батька')
+    } catch (error) {
+      // Ще хвилину чекаємо, щоб відрізнити «повільно» від «не запустився взагалі», і пишемо, що бачимо.
+      const late = await waitFor(() => fs.existsSync(mark), 60_000, 'x').then(() => Date.now() - longStarted, () => null)
+      console.error(JSON.stringify({ longScript: 'not in 30 s', started: fs.existsSync(startedMark), startedMs, ranAfterMs: late }))
+      throw error
+    }
     assert.match(fs.readFileSync(mark, 'utf8'), /^ran env-ok/)
 
-    console.log(JSON.stringify({ passed: true, electron: process.versions.electron, swapMs, longScriptChars: long.length }))
+    console.log(JSON.stringify({ passed: true, electron: process.versions.electron, swapMs, longScriptChars: long.length, longStartedMs: startedMs, longRanMs: Date.now() - longStarted }))
   } finally {
     try { fs.rmSync(root, { recursive: true, force: true }) } catch { /* тимчасова тека лишиться в %TEMP% */ }
   }

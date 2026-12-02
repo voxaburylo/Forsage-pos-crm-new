@@ -4,7 +4,7 @@ import { customerPhoneFromSearch } from '@/features/customers/customerCreateMode
 import { readOrderList } from './orderConvenience'
 import { OrderReadError } from './OrderReadError'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
-import { Plus, User, Car, Check, ChevronRight, ArrowLeft, Search, ClipboardList, X } from 'lucide-react'
+import { Plus, User, Car, ChevronRight, ArrowLeft, Search, ClipboardList, X } from 'lucide-react'
 import { orderApi, type CreateOrderPayload, type CustomerOrder } from './orderApi'
 import { productApi } from '@/features/products/productApi'
 import { productIdFromParam } from '@/features/products/analogModel'
@@ -41,6 +41,8 @@ import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { saveOrderForm } from './orderFormSave'
 import { normalizeSupplierName, type Supplier } from './SupplierQuickPicker'
 import { OrderFormActions } from './OrderFormActions'
+import { OrderStepChips } from './OrderStepChips'
+import { useVehicleRefresh, vinFromText } from './orderVehicleRefresh'
 import { OrderFormHeader, orderVehicleText } from './OrderFormHeader'
 import { CustomerOpenOrders } from './CustomerOpenOrders'
 import { OrderLineRow, shouldAutoPrice, type OrderLine } from './OrderLineRow'
@@ -219,6 +221,12 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   const [isUrgent, setIsUrgent] = useState(false)
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
+  // 02.12.2026: авто, додане в картці клієнта, видно в замовленні — список перечитується на кроці «Автомобіль».
+  useVehicleRefresh(step, selectedCustomer?.id, customerVehiclesLoading, (id, list) => {
+    if (savingRef.current || id !== selectedCustomer?.id) return
+    setVehicles(list)
+    setSelectedVehicle(current => current ? (list.find(item => item.id === current.id) ?? current) : current)
+  })
 
   useEffect(() => {
     if (id || backup || initialBackup.error) return
@@ -1335,34 +1343,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
           </div>
         </div>}
         
-        {/* Step Indicator — лише в покроковому (мобільному) режимі */}
-        {!isDesktop && (
-        <div className="bg-white border border-gray-100 rounded-2xl p-3 shadow-sm grid grid-cols-4 gap-1">
-          {[
-            { s: 1, label: 'Клієнт' },
-            { s: 2, label: 'Автомобіль' },
-            { s: 3, label: 'Запчастини' },
-            { s: 4, label: 'Завершення' },
-          ].map((item) => {
-            const isActive = step === item.s
-            const isCompleted = step > item.s
-            return (
-              <div key={item.s} className="flex flex-col items-center gap-1 min-w-0">
-                <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm transition-colors ${
-                  isActive ? 'bg-yellow-400 text-black' :
-                  isCompleted ? 'bg-green-500 text-white' :
-                  'bg-gray-100 text-gray-400'
-                }`}>
-                  {isCompleted ? <Check size={14} /> : item.s}
-                </div>
-                <span className={`text-[10px] sm:text-xs font-semibold text-center truncate w-full ${isActive ? 'text-gray-900' : 'text-gray-400'}`}>
-                  {item.label}
-                </span>
-              </div>
-            )
-          })}
-        </div>
-        )}
+        {/* Step Indicator — лише в покроковому (мобільному) режимі; пройдений крок — кнопка (OrderStepChips.tsx). */}
+        {!isDesktop && <OrderStepChips step={step} hasCustomer={Boolean(selectedCustomer)} onStep={setStep} />}
 
         {/* 30.11.2026 (пакет Б, п. 7): на ПК клієнт і авто — одним рядком над пошуком (замість двох зелених карток і «Специфікації»). */}
         {isDesktop && step > 1 && (
@@ -1604,7 +1586,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                       onChange={(e) => { invalidateVehicleRead(); setNewVehVin(e.target.value.toUpperCase()) }}
                       placeholder="KNEDE241260000300"
                     />
-                    <div className="flex items-center gap-3 mt-1.5">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 whitespace-nowrap">
                       <label className="text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer">
                         {ocrLoading ? 'Розпізнавання…' : '📷 VIN з фото'}
                         <input type="file" accept="image/*" capture="environment" className="hidden"
@@ -1613,6 +1595,19 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                       <button type="button" onClick={handleDecodeVin} disabled={decodingVin || newVehVin.trim().length < 11}
                         className="text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:opacity-40 disabled:cursor-not-allowed">
                         {decodingVin ? 'Декодування…' : '✨ Декодувати (марка/модель/рік)'}
+                      </button>
+                      {/* 02.12.2026 (власник: «немає вставки VIN з буфера обміну»). */}
+                      <button type="button" data-order-vin-paste
+                        onClick={async () => {
+                          try {
+                            const vin = vinFromText(await navigator.clipboard.readText())
+                            if (!vin) { toast.error('У буфері немає VIN'); return }
+                            invalidateVehicleRead(); setNewVehVin(vin)
+                            if (vin.length !== 17) toast.warning(`Вставлено ${vin.length} знаків — у VIN має бути 17`)
+                          } catch { toast.error('Немає доступу до буфера — вставте VIN у поле (Ctrl+V)') }
+                        }}
+                        className="text-xs font-semibold text-blue-600 hover:text-blue-700">
+                        📋 Вставити VIN
                       </button>
                     </div>
                     {getRecentItems('recent_vins').length > 0 && (
@@ -1676,6 +1671,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   <h3 className="font-bold text-gray-900">Специфікація замовлення</h3>
                   <p className="text-xs text-gray-400 mt-0.5">
                     Клієнт: <span className="font-bold text-gray-700">{selectedCustomer ? (selectedCustomer.full_name ?? 'Без імені') : 'Гість'}</span>
+                    {/* 02.12.2026 (власник: «не можу вибрати чи змінити клієнта»): на телефоні була лише «Назад» двічі. */}
+                    <button type="button" onClick={() => setStep(1)} className="ml-1.5 text-yellow-600 hover:text-yellow-700 font-semibold underline" data-order-change-customer>змінити</button>
                     {selectedCustomer && (selectedCustomer as any).debt_balance > 0 && (
                       <span className="ml-2 inline-flex items-center gap-1 text-[11px] font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-700"
                         title="У клієнта є непогашений борг">

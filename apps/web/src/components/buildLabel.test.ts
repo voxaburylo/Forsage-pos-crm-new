@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { buildLabel, formatBuildStamp } from './buildLabel'
+import { buildLabel, formatBuildStamp, managerUpdateTone } from './buildLabel'
 
 // 22.11.2026, прохання власника: «на другому ПК не видно, яка версія програми й чи оновилась — потрібна назва й версія збірки вгорі».
 describe('build label at the top of the screen', () => {
@@ -20,6 +20,22 @@ describe('build label at the top of the screen', () => {
     expect(buildLabel({ desktop: false, webBuiltAt: '2026-11-22T16:30:00.000Z', webCommit: 'e405c3a' })).toEqual({ text: 'Веб · зб. 22.11 18:30', title: 'Збірка вебу: e405c3a', updateWaiting: false })
     expect(buildLabel({ desktop: true, build: null })).toBeNull()
     expect(buildLabel({ desktop: false, webBuiltAt: null })).toBeNull()
+  })
+
+  // 02.12.2026 (власник: «просто версію збірки червоним чи зеленим, а не петицію червоним»).
+  it('the manager PC build is green when up to date, red when a newer one waits or did not download, grey before the first check', () => {
+    const fresh = { checkedAt: '2026-12-02T08:00:00Z', error: null, staged: null }
+    expect(managerUpdateTone(fresh, false)).toBe('current')
+    // Стара невдала спроба при свіжій версії вже не червона.
+    expect(managerUpdateTone({ ...fresh, outcome: { state: 'failed', message: 'Установку перервано' } } as never, false)).toBe('current')
+    expect(managerUpdateTone({ ...fresh, staged: 'C:/x/Forsage.exe' }, false)).toBe('behind')
+    expect(managerUpdateTone(fresh, true)).toBe('behind')
+    expect(managerUpdateTone({ ...fresh, error: 'Головний ПК не відповідає' }, false)).toBe('behind')
+    expect(managerUpdateTone({ checkedAt: null, error: null, staged: null }, false)).toBe('unknown')
+    expect(managerUpdateTone(null, false)).toBe('unknown')
+    const badge = readFileSync(new URL('./BuildBadge.tsx', import.meta.url), 'utf8')
+    expect(badge).not.toContain('data-lan-update-problem')
+    expect(badge).toContain("tone === 'current' ? 'font-semibold text-emerald-600' : tone === 'behind' ? 'font-semibold text-red-600' : 'text-gray-400'")
   })
 
   it('is visible in the menu and on the sign-in page', () => {

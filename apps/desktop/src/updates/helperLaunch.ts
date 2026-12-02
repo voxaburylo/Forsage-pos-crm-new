@@ -39,6 +39,12 @@ export function helperCommandLine(systemRoot: string | undefined): string {
   return `start "" /b "${powershellPath(systemRoot)}" -NoLogo -NoProfile -NonInteractive -EncodedCommand ${encoded}`
 }
 
+/** Робоча тека помічника: тека Windows — ніколи не тека програми, яку він міняє. */
+export function helperWorkingDirectory(systemRoot: string | undefined): string {
+  powershellPath(systemRoot)
+  return path.join(String(systemRoot), 'System32')
+}
+
 export function helperScriptValue(script: string): string {
   const value = Buffer.from(script, 'utf8').toString('base64')
   if (value.length > HELPER_SCRIPT_LIMIT) throw Error('Update helper script exceeds the environment variable limit')
@@ -54,7 +60,10 @@ export async function launchSurvivingPowerShell(input: { systemRoot: string | un
   const line = helperCommandLine(input.systemRoot)
   const cmd = path.join(String(input.systemRoot), 'System32', 'cmd.exe')
   // НЕ detached (інакше cmd теж лишиться без консолі) і без оболонки Node: аргументи передаються як є.
+  // 01.12.2026: перша жива установка впала «тека app зайнята»: ярлик і фонове завдання запускають касу з робочою текою =
+  // тека програми, помічник успадковував її як свою робочу й сам не давав її перенести. Робоча тека помічника — Windows.
   const child = spawn(cmd, ['/d', '/s', '/c', '"' + line + '"'], { windowsHide: true, windowsVerbatimArguments: true, stdio: 'ignore',
+    cwd: helperWorkingDirectory(input.systemRoot),
     env: { ...input.env, [HELPER_SCRIPT_ENV]: helperScriptValue(input.script) } })
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(Error('Update helper launcher did not finish')), input.timeoutMs ?? 15_000)
