@@ -16,6 +16,8 @@ export interface ProductDetailsFoldProps {
   specTemplate: SpecTemplate | null
   crossNumbers: string
   onCrossNumbers: (value: string) => void
+  /** Крос-номери не прочитались: поле не показуємо, щоб не записати порожнє поверх справжніх. */
+  crossesUnavailable?: boolean
 }
 
 const input = 'w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white'
@@ -31,7 +33,7 @@ export function detailsSummary(notes: string, specs: Record<string, string>, cro
   return parts.length ? parts.join(' · ') : 'не заповнено'
 }
 
-export function ProductDetailsFold({ notes, onNotes, specs, onSpecs, specTemplate, crossNumbers, onCrossNumbers }: ProductDetailsFoldProps) {
+export function ProductDetailsFold({ notes, onNotes, specs, onSpecs, specTemplate, crossNumbers, onCrossNumbers, crossesUnavailable = false }: ProductDetailsFoldProps) {
   const [open, setOpen] = useState(false)
   const [newKey, setNewKey] = useState('')
   const [newValue, setNewValue] = useState('')
@@ -102,12 +104,16 @@ export function ProductDetailsFold({ notes, onNotes, specs, onSpecs, specTemplat
             </div>
           </div>
 
-          <label className="block">
+          {crossesUnavailable ? (
+            <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800" data-crosses-unavailable>
+              Крос-номери не завантажились — тут їх зараз не змінити. Інше в картці можна зберегти.
+            </p>
+          ) : <label className="block">
             <span className="mb-1 block text-sm font-medium text-gray-700">Аналоги / крос-номери</span>
             <textarea value={crossNumbers} onChange={event => onCrossNumbers(event.target.value)} rows={2} placeholder="Через кому: 96182220, 94788122, OC90"
               className={input + ' resize-y font-mono'} />
             <span className="mt-1 block text-xs text-gray-400">За цими кодами товар знаходиться в пошуку й на касі.</span>
-          </label>
+          </label>}
         </div>
       )}
     </div>

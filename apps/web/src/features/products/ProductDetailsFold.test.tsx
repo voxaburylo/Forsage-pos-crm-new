@@ -18,12 +18,20 @@ describe('the folded «description, specs, crosses» block of a product card', (
     expect(detailsSummary('Опис s', { a: '1', b: ' ', c: 'x' }, 'W712, OC 47;\nHU 7008 z')).toBe('опис · характеристик: 2 · кросів: 3')
   })
 
+  // 02.12.2026 (CI): збій читання кросів не закриває картку — поле кросів ховається, порожнє поверх справжніх не пишеться.
+  it('hides the cross field when crosses failed to load', () => {
+    const source = read('./ProductDetailsFold.tsx')
+    expect(source).toContain('{crossesUnavailable ? (')
+    expect(source).toContain('data-crosses-unavailable')
+  })
+
   it('the product card uses it in the full page and in the revision card; crosses are loaded there too and sent only when changed', () => {
     const page = read('./ProductFormPage.tsx')
     expect(page).toContain('<ProductDetailsFold')
     expect(page).not.toContain('Примітки</label>')
-    expect(page).toContain('      productApi.getCrossNumbers(id),')
-    expect(page).toContain('if (embedded && form.cross_numbers === loadedCrossesRef.current) delete payload.cross_numbers')
+    expect(page).toContain('embedded ? Promise.resolve().then(() => productApi.getCrossNumbers(id)).catch(() => null) : productApi.getCrossNumbers(id),')
+    expect(page).toContain('if (embedded && (crossesFailed || form.cross_numbers === loadedCrossesRef.current)) delete payload.cross_numbers')
+    expect(page).toContain('crossesUnavailable={crossesFailed}')
     expect(getSpecTemplate('Моторні оливи') ?? getSpecTemplate('Масла')).toBeTruthy()
   })
 })

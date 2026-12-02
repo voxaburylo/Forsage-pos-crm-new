@@ -88,6 +88,7 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
 
   // Крос-номери, з якими картку відкрили: у ревізії незмінений список не надсилаємо.
   const loadedCrossesRef = useRef('')
+  const [crossesFailed, setCrossesFailed] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -144,9 +145,11 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
     Promise.all([
       productApi.get(id),
       // 02.12.2026: крос-номери видно й у повній картці з ревізії (блок «Опис, характеристики, крос-номери»).
-      productApi.getCrossNumbers(id),
+      // У картці товару збій читання кросів не закриває картку (як було до 02.12): поле кросів лише ховається.
+      embedded ? Promise.resolve().then(() => productApi.getCrossNumbers(id)).catch(() => null) : productApi.getCrossNumbers(id),
     ]).then(([{ data }, crossRes]) => {
       if (!active) return
+      setCrossesFailed(crossRes === null)
       const next: ProductFormData = {
         sku: data.sku,
         name: data.name,
@@ -167,7 +170,7 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
         specs: (data.specs as Record<string, string>) ?? {},
         requires_core_return: data.requires_core_return ?? false,
         core_deposit_amount: data.core_deposit_amount ? kopecksToHryvnia(data.core_deposit_amount) : '',
-        cross_numbers: (loadedCrossesRef.current = (crossRes.data ?? []).map((c) => c.number).join(', ')),
+        cross_numbers: (loadedCrossesRef.current = (crossRes?.data ?? []).map((c) => c.number).join(', ')),
       }
       setForm(next)
       setBaseline(JSON.stringify(next))
@@ -278,7 +281,7 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
       const submittedForm = { ...form, category_id: payload.category_id ?? '', brand_id: payload.brand_id ?? '' }
       // The existing typed/source-aware cross-number tools below the card own this field.
       // 02.12.2026: у ревізії список кросів надсилаємо лише тоді, коли його справді змінили (інакше картка лишає свої).
-      if (embedded && form.cross_numbers === loadedCrossesRef.current) delete payload.cross_numbers
+      if (embedded && (crossesFailed || form.cross_numbers === loadedCrossesRef.current)) delete payload.cross_numbers
 
       if (isEdit) {
         const { data } = await productApi.update(id, payload)
@@ -479,6 +482,7 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
               specTemplate={specTemplate}
               crossNumbers={form.cross_numbers ?? ''}
               onCrossNumbers={(value) => set('cross_numbers', value)}
+              crossesUnavailable={crossesFailed}
             />
 
             <div className="flex items-center gap-3">
