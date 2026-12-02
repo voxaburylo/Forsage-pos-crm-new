@@ -76,7 +76,7 @@ describe('order line: the name takes the whole width, the price follows the mark
   it('on a phone the secondary fields are under «ще»; a line without a purchase price opens them at once', () => {
     const filled = render(line({ buy_price: '100', sell_price: '180' }))
     expect(filled).toContain('aria-expanded="false"')
-    expect(filled).toMatch(/class="col-span-4 lg:order-1 lg:w-36 hidden lg:block"/)
+    expect(filled).toMatch(/class="col-span-4 -order-2 lg:order-1 lg:w-36 hidden lg:block"/)
     const empty = render(line())
     expect(empty).toContain('aria-expanded="true"')
     expect(empty).toContain('Вкажіть закупку')

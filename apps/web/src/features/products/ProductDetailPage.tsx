@@ -335,10 +335,10 @@ function ProductDetail() {
         </div>
       }
     >
-      <div className="max-w-3xl space-y-4">
+      <div className="max-w-3xl space-y-4 lg:max-w-5xl">
         {!reserveOpen && canReserve && reserveRecoveryNotice}
 
-        {canWrite && <ProductEditor embedded disabled={writes.busy} onBusyChange={setEditorBusy} onSaved={(updated) => {
+        {canWrite && <ProductEditor embedded wide disabled={writes.busy} onBusyChange={setEditorBusy} onSaved={(updated) => {
           setProduct(updated)
           setRevision(value => value + 1)
         }} />}

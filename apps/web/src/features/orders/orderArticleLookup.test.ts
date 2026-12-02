@@ -6,7 +6,7 @@ vi.mock('@/components/ui/Toast', () => ({ toast: Object.assign(vi.fn(), { succes
 vi.mock('@/features/products/productApi', () => ({ productApi: { search: vi.fn() } }))
 import type { Product } from '@/types/product'
 import { articleQuery, brandMatches } from './articleQuery'
-import { articleLines, articleListSummary, exactOurs, isArticleQuery, isBareArticle, mentionsArticle, offerPick, resolveArticle, safeToReplaceName, shouldFillName } from './orderArticleLookup'
+import { articleLines, articleListSummary, crossOurs, exactOurs, nameOurs, pickOurs, isArticleQuery, isBareArticle, mentionsArticle, offerPick, resolveArticle, safeToReplaceName, shouldFillName } from './orderArticleLookup'
 import { looksLikeArticle, type SupplierOffer } from './SupplierOfferSuggestions'
 import { filledLine } from './useArticleNames'
 
@@ -137,5 +137,42 @@ describe('an article typed or pasted into the order form brings its name from th
     expect(page).toContain('if (list && !replacingRef.current && (!isEditableTarget(event.target) || event.target === searchInputRef.current)) {')
     // Платного розпізнавання для списку артикулів немає.
     expect(read('useArticleNames.ts')).not.toMatch(/\/ai\//)
+  })
+
+  // 02.12.2026 (власник: «за артикулом не підтягує номенклатуру з бази за крос-номерами»).
+  it('a cross number typed in a line brings our card found by that cross', async () => {
+    const mann = product({ id: 'p77282', name: 'Фільтр масляний MANN W67/1 s', sku: 'W67/1', qty_on_hand: 3, qty_available: 3 })
+    // Пошук каси знайшов картку за крос-номером 4899-14300 (у її артикулі й назві його немає) — беремо її.
+    expect(crossOurs('4899-14300', [mann])?.id).toBe('p77282')
+    const fill = await resolveArticle('4899-14300', { searchOurs: async () => [mann], searchOffers: async () => [offer()] })
+    expect(fill).toMatchObject({ kind: 'ours', product: { id: 'p77282' } })
+    // Картка, у назві якої є сам номер, — це не крос, а збіг назви: її рахує exactOurs/пошук, crossOurs не вгадує.
+    expect(crossOurs('W79', [product({ sku: 'X1', name: 'Аналог W79 s' })])).toBeNull()
+    // Кілька різних карток за кросом: на складі одна — вона; на складі обидві — не вгадуємо.
+    const other = product({ id: 'p2', name: 'Фільтр BOSCH s', sku: 'F026', qty_on_hand: 0, qty_available: 0 })
+    expect(crossOurs('4899-14300', [mann, other])?.id).toBe('p77282')
+    expect(crossOurs('4899-14300', [mann, { ...other, qty_on_hand: 2, qty_available: 2 }])).toBeNull()
+    expect(crossOurs('', [mann])).toBeNull()
+  })
+
+  it('a card named «… MANN W67/1» with an inner code in the article field is found by W67/1; the one in stock first', async () => {
+    const inStock = product({ id: 'p77282', name: 'Фільтр масляний Mazda/Nissan/Subaru/Renault MANN W67/1', sku: '77282', qty_on_hand: 9, qty_available: 9 })
+    const emptyExact = product({ id: 'pW', name: 'Фільтр масляний Mazda/Nissan/Subaru/Renault MANN W67/1', sku: 'W67/1', qty_on_hand: 0, qty_available: 0 })
+    const lamp = product({ id: 'pL', name: 'Вело-фонарь W676 Type-C', sku: 'W676', qty_on_hand: 4, qty_available: 4 })
+    expect(nameOurs('W67/1', [inStock, lamp])?.id).toBe('p77282')
+    // Окреме слово: W67 не бере W67/1 і W676.
+    expect(nameOurs('W67', [inStock, lamp])).toBeNull()
+    // Точний артикул без залишку поступається такій самій картці на складі.
+    expect(pickOurs('W67/1', [emptyExact, inStock, lamp])?.id).toBe('p77282')
+    expect(pickOurs('W67/1', [emptyExact])?.id).toBe('pW')
+    const fill = await resolveArticle('W67/1', { searchOurs: async () => [emptyExact, inStock], searchOffers: async () => { throw new Error('offline') } })
+    expect(fill).toMatchObject({ kind: 'ours', product: { id: 'p77282' } })
+  })
+
+  it('a line with our card found by its number becomes that card, not a hint', () => {
+    const hook = readFileSync(path.join(__dirname, 'useArticleNames.ts'), 'utf8')
+    expect(hook).toContain('input.setItems(rows => rows.filter(item => !same(item)))')
+    expect(hook).toContain('input.addProduct(fill.product)')
+    expect(hook).not.toContain('Додайте його через пошук')
   })
 })

@@ -102,7 +102,7 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
 
       {/* Рядок 2: на телефоні — кількість, продаж, сума (решта під «ще»); на ПК — усі поля в один ряд. */}
       <div className="mt-1.5 grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2 lg:ml-7 lg:flex lg:flex-wrap">
-        <label className={`col-span-4 lg:order-1 lg:w-36 ${extra}`}>
+        <label className={`col-span-4 -order-2 lg:order-1 lg:w-36 ${extra}`}>
           <span className={caption}>Артикул / OEM</span>
           <input value={row.sku} onChange={(event) => onPatch({ sku: event.target.value })} className={field} />
         </label>
@@ -110,7 +110,7 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
           <span className={caption}>Кількість</span>
           <input type="number" min="0" step="1" value={row.qty} onChange={(event) => onPatch({ qty: event.target.value })} className={field} aria-invalid={shortage} />
         </label>
-        <div className={`col-span-4 lg:order-3 ${extra}`}>
+        <div className={`col-span-4 -order-1 lg:order-3 ${extra}`}>
           <label>
             <span className={caption}>Закупка, грн</span>
             <span className="flex gap-1">
@@ -138,16 +138,18 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
         <button type="button" onClick={() => setMore(!more)} aria-expanded={more} className="mb-1 flex items-center gap-0.5 rounded px-1 py-1 text-xs font-medium text-blue-700 lg:hidden" data-order-line-more>
           {more ? 'менше' : 'ще'}<ChevronDown size={14} className={more ? 'rotate-180' : ''} />
         </button>
-        {backorder && <>
-          <div className={`col-span-4 lg:order-6 lg:min-w-[11rem] lg:flex-1 ${extra}`}>
+        {/* 02.12.2026 (власник: «рядок постачальника дуже довгий»): на телефоні постачальник і дата — поруч,
+            на ПК постачальник — фіксованої ширини, а не на весь залишок рядка. */}
+        {backorder && <div className={`${more ? 'grid' : 'hidden'} col-span-4 grid-cols-[minmax(0,1fr)_9rem] items-end gap-2 lg:contents`} data-order-line-supplier>
+          <div className="min-w-0 lg:order-6 lg:w-56">
             <span className={caption}>Постачальник</span>
             <SupplierQuickPicker suppliers={suppliers} value={row.supplier_id} onChange={(value) => onPatch({ supplier_id: value })} onCreate={onCreateSupplier} placeholder="Пошук або новий" />
           </div>
-          <label className={`col-span-4 lg:order-7 lg:w-36 ${extra}`}>
+          <label className="lg:order-7 lg:w-36">
             <span className={caption}>Очікуємо</span>
             <input type="date" value={row.expected_date ?? ''} onChange={(event) => onPatch({ expected_date: event.target.value })} className={field} />
           </label>
-        </>}
+        </div>}
         {/* Телефон: джерело й заміна — теж під «ще». */}
         <div className={`col-span-4 flex flex-wrap items-center gap-2 lg:hidden ${more ? '' : 'hidden'}`}>{source}{stock}{replace}</div>
       </div>

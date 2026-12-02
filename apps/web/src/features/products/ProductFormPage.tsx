@@ -35,10 +35,12 @@ export default function ProductFormPage() {
   return <ProductEditor key={JSON.stringify([id, searchParams.get('clone')])} />
 }
 
-export function ProductEditor({ embedded = false, disabled = false, onSaved, onBusyChange, productId }: {
+export function ProductEditor({ embedded = false, disabled = false, onSaved, onBusyChange, productId, wide = !embedded }: {
   embedded?: boolean; disabled?: boolean; onSaved?: (product: Product) => void; onBusyChange?: (busy: boolean) => void
   /** 01.12.2026: картка в ревізії — товар задає екран, а не адреса сторінки. */
   productId?: string
+  /** 02.12.2026: на ПК фото ліворуч, поля праворуч (окрема сторінка й картка товару; у ревізії — вузько). */
+  wide?: boolean
 }) {
   const navigate = useNavigate()
   const { back } = useViewNavigation('/products')
@@ -314,17 +316,19 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
   }
 
   const content = (
-      <div className={embedded ? '' : 'max-w-2xl'}>
+      // 02.12.2026 (власник: «адаптуй вікно товару під комп'ютерні екрани»): на широкому екрані фото — ліворуч,
+      // поля — праворуч, замість вузької колонки з порожнім місцем праворуч. Телефон і вбудована картка — як були.
+      <div className={embedded ? '' : 'max-w-2xl lg:max-w-5xl'}>
         {!referencesReady && <div role={referencesError ? 'alert' : 'status'} className="mb-3 rounded-lg border p-3 text-sm">
           {referencesError ?? 'Завантаження категорій і брендів...'}
           {referencesError && <Button type="button" variant="secondary" onClick={() => setReferenceReload((value) => value + 1)}>Повторити завантаження</Button>}
         </div>}
         <form onSubmit={handleSubmit}>
           <fieldset disabled={disabled || saving || !referencesReady} className="min-w-0" aria-busy={saving}>
-          <Card className="space-y-5">
+          <Card className={!wide ? 'space-y-5' : 'space-y-5 lg:grid lg:grid-cols-[17rem_minmax(0,1fr)] lg:items-start lg:gap-6 lg:space-y-0'} data-product-form-wide={wide ? '' : undefined}>
 
             {/* Фото товару */}
-            <div>
+            <div className={wide ? 'lg:sticky lg:top-4' : ''}>
               <label className="block text-sm font-medium text-gray-700 mb-2">Фото товару</label>
               <ProductPhotoUpload
                 key={id ?? cloneId ?? 'new'}
@@ -345,6 +349,7 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
               )}
             </div>
 
+            <div className="min-w-0 space-y-5">
             <Input
               label="Артикул (SKU) *"
               value={form.sku}
@@ -455,10 +460,6 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
                 onChange={(e) => set('reorder_point', e.target.value)}
                 hint="При залишку ≤ цього значення — попередження"
               />
-              <div></div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
               <Input
                 label="Місце зберігання"
                 value={form.storage_bin}
@@ -466,7 +467,6 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
                 placeholder="Стелаж A1 / Полиця 3"
                 hint="Адреса на складі для пошуку"
               />
-              <div></div>
             </div>
 
 
@@ -522,6 +522,7 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
               }}>
                 Скасувати
               </Button>
+            </div>
             </div>
           </Card>
           </fieldset>
