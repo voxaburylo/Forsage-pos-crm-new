@@ -1776,6 +1776,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                       onMarkup={percent => applyMarkup(idx, percent)} onMarkupTable={() => { void applyMarkupTable(idx) }}
                       onBuyCommitted={() => { if (shouldAutoPrice(items[idx])) void applyMarkupTable(idx, true) }}
                       onNameCommitted={() => { void articleNames.fillLineName(items[idx]) }}
+                      onSkuCommitted={() => { void articleNames.fillFromSku(items[idx]) }}
                       onCreateSupplier={createSupplierFromName} />
                   ))}
                 </div>

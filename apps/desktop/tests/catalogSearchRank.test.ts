@@ -35,6 +35,15 @@ describe('the exact article comes first', () => {
     expect(ids.indexOf('bosch')).toBeGreaterThan(ids.indexOf('mann'))
   })
 
+  // 03.12.2026: номер, набраний з пробілом чи без слеша, — та сама картка першою, а не аналог за кросом.
+  it('the own card comes first also when the number is typed with spaces or without the slash', () => {
+    for (const query of ['W 712/95', 'w712 95', 'W71295']) {
+      const ids = catalog.listProducts({ query }).data.map(p => p.id)
+      expect(ids[0], query).toBe('mann')
+      if (ids.includes('bosch')) expect(ids.indexOf('bosch'), query).toBeGreaterThan(ids.indexOf('mann'))
+    }
+  })
+
   it('an exact article wins even without stock', () => {
     expect(catalog.listProducts({ query: 'W712/95S' }).data[0]?.id).toBe('mann-s')
   })

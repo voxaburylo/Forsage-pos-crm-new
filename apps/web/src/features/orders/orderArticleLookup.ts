@@ -137,6 +137,17 @@ export function shouldFillName(row: { id?: string; name: string; sku: string; pr
 }
 
 /**
+ * 03.12.2026 (власник: «у замовленнях за артикулом не підтягує назву товару»): номер вписали в поле «Артикул / OEM»,
+ * а назва порожня — раніше назву шукали лише з поля назви. Той самий новий рядок без картки, постачальника й закупки.
+ */
+export function shouldFillFromSku(row: { id?: string; name: string; sku: string; product_id?: string | null; supplier_id?: string; buy_price?: string }): boolean {
+  if (row.id || row.product_id || (row.supplier_id ?? '').trim() || Number(String(row.buy_price ?? '0').replace(',', '.')) > 0) return false
+  const sku = row.sku.trim(), name = row.name.trim()
+  if (!sku || sku.length > 60) return false
+  return (!name || name === sku) && mentionsArticle(sku)
+}
+
+/**
  * Чи можна замінити вписане людиною на знайдений товар. Чистий номер («W79») — так. Номер зі словом («ман W79»,
  * «Лампа H7», «Масло 5W40») — лише коли це слово схоже на виробника знайденого товару: інакше слово було назвою,
  * а збіг номера випадковий, і заміна зіпсувала б рядок.
