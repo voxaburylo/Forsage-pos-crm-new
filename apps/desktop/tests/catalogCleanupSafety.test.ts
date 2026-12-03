@@ -17,12 +17,12 @@ it('rechecks the live renderer session and daily lease instead of accepting stal
   expect(() => invoke(context, null, 1, owner, true, () => ({ locked: true }))).toThrow()
   expect(invoke(context, null, 1, owner, true, () => ({ locked: false }))).toEqual({ ...owner, generation: 1 })
 })
-it('allows only owners/admins on the primary computer', () => {
-  for (const mode of ['scan', 'preview', 'apply', 'apply-sku']) {
+// 03.12.2026 (власник: «у касирів щоб були всі права»): дублі обʼєднують і касир, і менеджер; решта — ні.
+it('allows owners, admins, managers and cashiers on the primary computer only', () => {
+  for (const mode of ['scan', 'preview', 'apply', 'apply-sku', 'tidy-plan', 'tidy-apply']) {
     const channel = 'desktop:catalog:cleanup-' + mode
-    expect(isDesktopChannelAllowed(channel, 'owner')).toBe(true)
-    expect(isDesktopChannelAllowed(channel, 'admin')).toBe(true)
-    for (const role of ['manager', 'cashier', 'storekeeper', 'sto_viewer', 'tire_worker']) expect(isDesktopChannelAllowed(channel, role)).toBe(false)
+    for (const role of ['owner', 'admin', 'manager', 'cashier']) expect(isDesktopChannelAllowed(channel, role), role).toBe(true)
+    for (const role of ['storekeeper', 'sto_viewer', 'tire_worker']) expect(isDesktopChannelAllowed(channel, role)).toBe(false)
     expect(isLanProxyChannel(channel)).toBe(false)
   }
 })

@@ -13,10 +13,13 @@ describe('rights block in the staff card', () => {
     expect(roleRights('unknown')).toEqual({ can: [], cannot: [] })
   })
 
-  it('matches the menu: orders are closed for the cashier and open for the manager; staff and settings only for the owner', () => {
+  it('matches the menu: orders open for the manager and (by a switch on by default) the cashier; staff and settings only for the owner', () => {
     expect(menuRoles('Замовлення')).toContain("'manager'")
-    expect(menuRoles('Замовлення')).not.toContain("'cashier'")
-    expect(roleRights('cashier').cannot.join(' ')).toContain('Замовлення')
+    // 03.12.2026: касиру «Замовлення» відкриває перемикач «Оформлює замовлення», увімкнений, доки власник не вимкне.
+    expect(menuRoles('Замовлення')).toContain("right: 'orders'")
+    expect(roleRights('cashier').can.join(' ')).toContain('Замовлення')
+    for (const label of ['Постачальники', 'Дублі товарів', 'Збірка замовлень']) expect(menuRoles(label), label).toContain("'cashier'")
+    expect(roleRights('cashier').cannot.join(' ')).toContain('Видалення карток')
     expect(roleRights('manager').can.join(' ')).toContain('замовлення')
     for (const label of ['Працівники', 'Налаштування']) expect(menuRoles(label)).toContain("['owner','admin']")
     expect(menuRoles('Видати зарплату')).toContain("'cashier'")

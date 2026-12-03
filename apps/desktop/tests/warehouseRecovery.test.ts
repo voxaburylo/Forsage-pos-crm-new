@@ -96,7 +96,9 @@ describe('warehouse lost-reply resolution and late-write fence', () => {
       const channel = 'desktop:warehouse:resolve-' + kind
       expect(isLanProxyChannel(channel)).toBe(true)
       expect(isDesktopChannelAllowed(channel, 'manager')).toBe(true)
-      expect(isDesktopChannelAllowed(channel, 'cashier')).toBe(false)
+      // 03.12.2026 (власник): касир теж працює зі складом — переміщення, резерви, потреби магазину.
+      expect(isDesktopChannelAllowed(channel, 'cashier')).toBe(true)
+      expect(isDesktopChannelAllowed(channel, 'sto_viewer')).toBe(false)
     }
     expect(isDesktopChannelAllowed('desktop:warehouse:resolve-consumption', 'storekeeper')).toBe(false)
     expect(() => warehouse.resolveOperation('invalid' as Kind, randomUUID(), userId)).toThrow('Некоректна')

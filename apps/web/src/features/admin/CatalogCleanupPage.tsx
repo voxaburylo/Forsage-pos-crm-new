@@ -27,7 +27,7 @@ const levelTone: Record<CleanupGroup['level'], string> = { exact: 'bg-emerald-10
 
 export default function CatalogCleanupPage() {
   const user = useAuthStore(state => state.session?.user)
-  if (!user || !canCleanCatalog(user.app_metadata?.role)) return <Layout title="Очищення номенклатури"><p role="alert">Перевірка та об’єднання доступні лише власнику й адміністратору.</p></Layout>
+  if (!user || !canCleanCatalog(user.app_metadata?.role)) return <Layout title="Очищення номенклатури"><p role="alert">Перевірка та об’єднання доступні власнику, адміністратору, менеджеру й касиру.</p></Layout>
   return <CleanupContent key={scopeOf(user.id, user.app_metadata?.tenant_id)} scope={scopeOf(user.id, user.app_metadata?.tenant_id)} />
 }
 

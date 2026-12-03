@@ -87,7 +87,12 @@ const ADMIN_ROLES = ['owner', 'admin']
 const WAREHOUSE_ROLES = ['owner', 'admin', 'storekeeper']
 const INVENTORY_COUNTER_ROLES = ['owner', 'admin', 'manager', 'cashier', 'storekeeper', 'sto_viewer']
 const CATALOG_EDITOR_ROLES = ['owner', 'admin', 'manager', 'cashier', 'storekeeper']
-const SUPPLIER_ROLES = ['owner', 'admin', 'manager', 'storekeeper']
+// 03.12.2026 (власник: «у касирів щоб були всі права — вони оприбутковують товар, роблять ревізію, і менеджери цю роботу роблять»):
+// склад, постачальники, прайси постачальників, автозакупівля й обʼєднання дублів — і касирам, і менеджерам. Лише власнику лишаються
+// налаштування, працівники, копії, видалення карток і прибуток. Ті самі ролі пускає каса (desktopAuthorization.ts).
+const SUPPLIER_ROLES = ['owner', 'admin', 'manager', 'cashier', 'storekeeper']
+const TEAM_WORK_ROLES = ['owner', 'admin', 'manager', 'cashier']
+const STOCK_WORK_ROLES = ['owner', 'admin', 'manager', 'cashier', 'storekeeper']
 const RECEIVING_ROLES = ['owner', 'admin', 'manager', 'cashier', 'storekeeper']
 const REPORT_ROLES = ['owner', 'admin', 'manager', 'cashier']
 const CatalogCleanupPage = lazyPage(() => import('@/features/admin/CatalogCleanupPage'))
@@ -262,42 +267,42 @@ function Workspace() {
           <Route path="/site" element={<ProtectedRoute><SiteGate><SitePage /></SiteGate></ProtectedRoute>} />
           <Route path="/system" element={<ProtectedRoute roles={ADMIN_ROLES}><SystemStatusPage /></ProtectedRoute>} />
           <Route path="/settings" element={<TillOnly what="Налаштування"><ProtectedRoute roles={ADMIN_ROLES}><SettingsPage /></ProtectedRoute></TillOnly>} />
-          <Route path="/settings/draft-nomenclature" element={<TillOnly what="Номенклатура постачальника"><ProtectedRoute roles={ADMIN_ROLES}><SupplierPricesPage /></ProtectedRoute></TillOnly>} />
-          <Route path="/settings/draft-nomenclature/import" element={<TillOnly what="Імпорт номенклатури"><ProtectedRoute roles={ADMIN_ROLES}><BulkImportPage /></ProtectedRoute></TillOnly>} />
+          <Route path="/settings/draft-nomenclature" element={<TillOnly what="Номенклатура постачальника"><ProtectedRoute roles={TEAM_WORK_ROLES}><SupplierPricesPage /></ProtectedRoute></TillOnly>} />
+          <Route path="/settings/draft-nomenclature/import" element={<TillOnly what="Імпорт номенклатури"><ProtectedRoute roles={TEAM_WORK_ROLES}><BulkImportPage /></ProtectedRoute></TillOnly>} />
           
           <Route path="/suppliers" element={<TillOnly what="Постачальники"><ProtectedRoute roles={SUPPLIER_ROLES}><SuppliersPage /></ProtectedRoute></TillOnly>} />
-          <Route path="/suppliers/new" element={<TillOnly what="Створення постачальника"><ProtectedRoute roles={OFFICE_ROLES}><SupplierFormPage /></ProtectedRoute></TillOnly>} />
+          <Route path="/suppliers/new" element={<TillOnly what="Створення постачальника"><ProtectedRoute roles={SUPPLIER_ROLES}><SupplierFormPage /></ProtectedRoute></TillOnly>} />
           <Route path="/suppliers/:id" element={<TillOnly what="Постачальник"><ProtectedRoute roles={SUPPLIER_ROLES}><SupplierDetailPage /></ProtectedRoute></TillOnly>} />
-          <Route path="/suppliers/:id/edit" element={<TillOnly what="Редагування постачальника"><ProtectedRoute roles={OFFICE_ROLES}><SupplierFormPage /></ProtectedRoute></TillOnly>} />
+          <Route path="/suppliers/:id/edit" element={<TillOnly what="Редагування постачальника"><ProtectedRoute roles={SUPPLIER_ROLES}><SupplierFormPage /></ProtectedRoute></TillOnly>} />
           <Route path="/receiving" element={<TillOnly what="Приймання товару"><ProtectedRoute roles={RECEIVING_ROLES}><Navigate to="/suppliers/invoices" replace /></ProtectedRoute></TillOnly>} />
           <Route path="/receiving/ai" element={<TillOnly what="Приймання товару"><ProtectedRoute roles={RECEIVING_ROLES}><AiAssistantPage invoiceOnly /></ProtectedRoute></TillOnly>} />
           {/* 22.11.2026 (етап 8): накладна з телефона — фото й рядки їдуть командою на касу; на касі це звичайний список накладних. */}
-          <Route path="/invoice-photo" element={<ProtectedRoute roles={OFFICE_ROLES}><TillOrView till={<Navigate to="/suppliers/invoices" replace />} view={<WebInvoicePhotoPage />} /></ProtectedRoute>} />
+          <Route path="/invoice-photo" element={<ProtectedRoute roles={TEAM_WORK_ROLES}><TillOrView till={<Navigate to="/suppliers/invoices" replace />} view={<WebInvoicePhotoPage />} /></ProtectedRoute>} />
           <Route path="/suppliers/invoices" element={<TillOnly what="Прихідні накладні"><ProtectedRoute roles={RECEIVING_ROLES}><InvoicesPage /></ProtectedRoute></TillOnly>} />
-          <Route path="/suppliers/pos" element={<TillOnly what="Замовлення постачальникам"><ProtectedRoute roles={OFFICE_ROLES}><SupplierPOsPage /></ProtectedRoute></TillOnly>} />
+          <Route path="/suppliers/pos" element={<TillOnly what="Замовлення постачальникам"><ProtectedRoute roles={OFFICE_ROLES} right="orders"><SupplierPOsPage /></ProtectedRoute></TillOnly>} />
           <Route path="/suppliers/invoices/new" element={<TillOnly what="Прихідна накладна"><ProtectedRoute roles={RECEIVING_ROLES}><InvoiceFormPage /></ProtectedRoute></TillOnly>} />
           <Route path="/suppliers/invoices/:id" element={<TillOnly what="Прихідна накладна"><ProtectedRoute roles={RECEIVING_ROLES}><InvoiceDetailPage /></ProtectedRoute></TillOnly>} />
           <Route path="/suppliers/invoices/:id/edit" element={<TillOnly what="Редагування накладної"><ProtectedRoute roles={RECEIVING_ROLES}><InvoiceFormPage /></ProtectedRoute></TillOnly>} />
 
           <Route path="/staff"          element={<TillOnly what="Працівники" offline={<StaffSecretsOffline />}><ProtectedRoute roles={ADMIN_ROLES}><StaffPage /></ProtectedRoute></TillOnly>} />
           
-          <Route path="/internal"       element={<TillOnly what="Внутрішнє споживання"><ProtectedRoute roles={OFFICE_ROLES}><InternalConsumptionsPage /></ProtectedRoute></TillOnly>} />
+          <Route path="/internal"       element={<TillOnly what="Внутрішнє споживання"><ProtectedRoute roles={TEAM_WORK_ROLES}><InternalConsumptionsPage /></ProtectedRoute></TillOnly>} />
           <Route path="/settings/channels" element={<TillOnly what="Канали"><ProtectedRoute roles={ADMIN_ROLES}><SettingsChannels /></ProtectedRoute></TillOnly>} />
           <Route path="/labels"  element={<TillOnly what="Дизайнер етикеток" remote={false}><ProtectedRoute roles={ADMIN_ROLES}><LabelDesigner /></ProtectedRoute></TillOnly>} />
-          <Route path="/auto-purchase"   element={<TillOnly what="Автозакупівля"><ProtectedRoute roles={OFFICE_ROLES}><AutoPurchasePage /></ProtectedRoute></TillOnly>} />
+          <Route path="/auto-purchase"   element={<TillOnly what="Автозакупівля"><ProtectedRoute roles={TEAM_WORK_ROLES}><AutoPurchasePage /></ProtectedRoute></TillOnly>} />
           <Route path="/audit"           element={<TillOnly what="Журнал аудиту"><ProtectedRoute roles={ADMIN_ROLES}><AuditLogPage /></ProtectedRoute></TillOnly>} />
           <Route path="/settings/templates" element={<TillOnly what="Шаблони"><ProtectedRoute roles={ADMIN_ROLES}><TemplateEditor /></ProtectedRoute></TillOnly>} />
           <Route path="/notifications"  element={<TillOnly what="Сповіщення"><ProtectedRoute roles={OFFICE_ROLES}><InboxPage /></ProtectedRoute></TillOnly>} />
           {/* 25.11.2026 (слово власника): «Перевірка каталогу» більше не потрібна — усе робить ШІ-помічник; старі посилання ведуть туди. */}
           <Route path="/ai-agent" element={<Navigate to="/ai-assistant" replace />} />
-          <Route path="/admin/catalog-cleanup" element={<TillOnly what="Очищення номенклатури" remote={false}><ProtectedRoute roles={ADMIN_ROLES}><CatalogCleanupPage /></ProtectedRoute></TillOnly>} />
+          <Route path="/admin/catalog-cleanup" element={<TillOnly what="Очищення номенклатури" remote={false}><ProtectedRoute roles={TEAM_WORK_ROLES}><CatalogCleanupPage /></ProtectedRoute></TillOnly>} />
           <Route path="/ai-assistant"   element={<TillOnly what="ШІ-помічник"><ProtectedRoute roles={AI_ASSISTANT_ROLES}><AiAssistantPage /></ProtectedRoute></TillOnly>} />
 
           <Route path="/inventory"               element={<TillOnly what="Ревізія"><ProtectedRoute roles={INVENTORY_COUNTER_ROLES}><InventoryPage /></ProtectedRoute></TillOnly>} />
-          <Route path="/inventory/picking"       element={<TillOnly what="Збірка замовлень"><ProtectedRoute roles={['owner', 'admin', 'manager', 'storekeeper']}><WarehousePicking /></ProtectedRoute></TillOnly>} />
+          <Route path="/inventory/picking"       element={<TillOnly what="Збірка замовлень"><ProtectedRoute roles={STOCK_WORK_ROLES}><WarehousePicking /></ProtectedRoute></TillOnly>} />
           <Route path="/inventory/:id"          element={<TillOnly what="Ревізія"><ProtectedRoute roles={INVENTORY_COUNTER_ROLES}><ActiveSession /></ProtectedRoute></TillOnly>} />
-          <Route path="/inventory/reserves"      element={<TillOnly what="Резерви"><ProtectedRoute roles={['owner', 'admin', 'manager', 'storekeeper']}><ReservesList /></ProtectedRoute></TillOnly>} />
-          <Route path="/inventory/movements"     element={<TillOnly what="Переміщення складу"><ProtectedRoute roles={WAREHOUSE_ROLES}><WarehouseMovementPage /></ProtectedRoute></TillOnly>} />
+          <Route path="/inventory/reserves"      element={<TillOnly what="Резерви"><ProtectedRoute roles={STOCK_WORK_ROLES}><ReservesList /></ProtectedRoute></TillOnly>} />
+          <Route path="/inventory/movements"     element={<TillOnly what="Переміщення складу"><ProtectedRoute roles={STOCK_WORK_ROLES}><WarehouseMovementPage /></ProtectedRoute></TillOnly>} />
           <Route path="/inventory/writeoffs"     element={<TillOnly what="Списання"><ProtectedRoute roles={WAREHOUSE_ROLES} right="writeoffs"><WriteoffsPage /></ProtectedRoute></TillOnly>} />
           <Route path="/inventory/writeoffs/new" element={<TillOnly what="Списання"><ProtectedRoute roles={WAREHOUSE_ROLES} right="writeoffs"><WriteoffFormPage /></ProtectedRoute></TillOnly>} />
           <Route path="/inventory/writeoffs/:id" element={<TillOnly what="Списання"><ProtectedRoute roles={WAREHOUSE_ROLES} right="writeoffs"><WriteoffDetailPage /></ProtectedRoute></TillOnly>} />

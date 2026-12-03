@@ -59,8 +59,12 @@ describe('one destination per navigation choice', () => {
     expect(html).toContain('Звіти про продажі')
     expect(html).not.toContain('/analytics/payroll')
   })
-  it('does not display a redundant single report tab for a cashier', () => {
+  // 03.12.2026 (власник): касиру «Бачить звіти» ввімкнено, доки власник не вимкне — тепер у нього дві вкладки.
+  it('shows the cashier statistics and sales reports, never payroll', () => {
     state.role = 'cashier'
-    expect(tabs(ANALYTICS_TABS, '/analytics/sales')).toBe('')
+    const html = tabs(ANALYTICS_TABS, '/analytics/sales')
+    expect(html).toContain('href="/analytics/statistics"')
+    expect(html).toContain('Звіти про продажі')
+    expect(html).not.toContain('/analytics/payroll')
   })
 })

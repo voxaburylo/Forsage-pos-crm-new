@@ -683,6 +683,8 @@ export interface ForsageDesktopBridge {
     listCrossNumbers?: (productId: string) => Promise<Array<{ id: string; number: string; source: string; brand?: string | null }>>
     /** add: номер рядком або { number, brand } — бренд номера зберігається (23.11.2026). */
     changeCrossNumbers?: (productId: string, change: { add?: Array<string | { number: string; brand?: string | null }>; removeId?: string; source?: string }) => Promise<Array<{ id: string; number: string; source: string; brand?: string | null }>>
+    /** 03.12.2026: забрати штрихкод у чужої картки з червоного рядка накладної; у примітці картки лишається запис. */
+    releaseBarcode?: (input: { productId: string; barcode: string; toName?: string | null }) => Promise<DesktopProduct>
     listAnalogs?: (productId: string, limit?: number) => Promise<DesktopProduct[]>
     negativeStock?: () => Promise<NegativeStockRow[]>
     listPopular: (limit?: number) => Promise<DesktopProduct[]>

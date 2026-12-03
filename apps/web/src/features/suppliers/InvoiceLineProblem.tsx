@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { productApi } from '@/features/products/productApi'
 import type { Product } from '@/types/product'
-import { normalizeExactInvoiceProductName } from './invoiceFormModel'
+import { normalizeExactInvoiceProductName, type LineItem } from './invoiceFormModel'
+import { InvoiceRowConflict } from './InvoiceRowConflict'
+import { isOtherCardProblem } from './invoiceRowConflictModel'
 
 /**
  * Червона плашка рядка накладної, який каса не провела. Винесено з InvoiceFormPage.tsx 26.11.2026.
@@ -27,10 +29,13 @@ export function cardLabel(product: Product): string {
   return `${sku} · залишок ${Number(product.qty_on_hand) || 0} · ${((Number(product.retail_price) || 0) / 100).toFixed(2)} грн`
 }
 
-export function InvoiceLineProblem({ name, message, onChoose, onAsk }: {
+export function InvoiceLineProblem({ name, message, onChoose, onAsk, item, onResolved }: {
   name: string; message: string; onChoose: (product: Product) => void; onAsk: () => void
+  /** 03.12.2026: рядок і «конфлікт знято» — для кнопок, коли артикул чи штрихкод тримає інша картка. */
+  item?: LineItem; onResolved?: () => void
 }) {
   const sameName = isSameNameProblem(message)
+  const otherCard = Boolean(item && onResolved) && isOtherCardProblem(message)
   const [cards, setCards] = useState<Product[] | null>(null)
   useEffect(() => {
     if (!sameName || name.trim().length < 2) { setCards(null); return }
@@ -53,6 +58,7 @@ export function InvoiceLineProblem({ name, message, onChoose, onAsk }: {
           ))}
         </ul>
       ) : null}
+      {otherCard && item && onResolved ? <InvoiceRowConflict item={item} onChoose={onChoose} onResolved={onResolved} /> : null}
       <button type="button" onClick={onAsk}
         className={(sameName && cards?.length ? 'mt-1 ' : 'ml-2 ') + 'rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-purple-700 ring-1 ring-purple-200 hover:bg-purple-50'}>
         Спитати помічника
