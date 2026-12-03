@@ -34,7 +34,9 @@ export function SitePhotoAiTab() {
   const [category, setCategory] = useState('')
   // 03.12.2026 (власник: «ручне введення, скільки товарів шукати і скільки фото до одного товару»).
   const [sizeText, setSizeText] = useState<string>(String(SITE_BATCH_SIZES[0]))
-  const [perText, setPerText] = useState<string>('')
+  // Поле «Фото на товар»: доки людина нічого не ввела — збережене налаштування сервера.
+  const [perTyped, setPerText] = useState<string | null>(null)
+  const perText = perTyped ?? (status ? String(status.settings.photos_per_product) : '')
   const size = batchSize(sizeText) ?? 0
   const perProduct = photosPerProduct(perText)
   const [confirming, setConfirming] = useState(false)
@@ -53,8 +55,6 @@ export function SitePhotoAiTab() {
     try {
       const data = await photoAiApi.status()
       setStatus(data); setError('')
-      // Поле «Фото на товар» бере збережене значення один раз — далі його міняє людина.
-      setPerText(current => current || String(data.settings.photos_per_product))
       if (data.review) {
         const list = await photoAiApi.review()
         setReview(list.products)
@@ -67,7 +67,7 @@ export function SitePhotoAiTab() {
         void runApplyApproved().catch(() => undefined).finally(() => { applying.current = false })
       }
     } catch (reason) { setError(message(reason, 'Не вдалося відкрити «Фото ШІ». Потрібен інтернет.')) }
-  }, [])
+  }, [setChecked])
 
   useEffect(() => {
     void load()
