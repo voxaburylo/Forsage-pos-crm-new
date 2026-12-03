@@ -1,11 +1,7 @@
 import { useState, useEffect } from 'react'
-import { api } from '@/lib/api'
 import { adminApi } from '@/features/admin/adminApi'
-import { desktopBridge } from '@/lib/desktopBridge'
-import { durableLocalRequest } from '@/lib/durableLocalRequest'
-import { useAuthStore } from '@/stores/authStore'
-import { writesToMainPc } from '@/lib/mainPcData'
 import { Modal, Button } from '@/components/ui'
+import { bulkUpdateProducts } from './bulkProductUpdate'
 import { toast } from '@/components/ui/Toast'
 
 interface Props {
@@ -20,13 +16,6 @@ interface Category { id: string; name: string }
 type RetailMode = 'none' | 'fixed' | 'percent' | 'amount' | 'markup'
 type PurchaseMode = 'none' | 'fixed' | 'percent' | 'amount'
 
-async function updateLocalProducts(productIds: string[], updates: Record<string, any>): Promise<void> {
-  const apply = desktopBridge()?.catalog.applyBatch
-  if (!apply) throw new Error('Для безпечної масової зміни запустіть оновлену програму')
-  const payload = { productIds: [...productIds].sort(), updates }
-  await durableLocalRequest('catalog-bulk:' + useAuthStore.getState().session?.user.id, payload,
-    operation_id => apply({ operation_id, kind: 'bulk', payload }))
-}
 
 export function BulkEditModal({ open, productIds, onClose, onUpdated }: Props) {
   const [retailMode, setRetailMode] = useState<RetailMode>('none')
@@ -104,9 +93,7 @@ export function BulkEditModal({ open, productIds, onClose, onUpdated }: Props) {
 
     setSaving(true)
     try {
-      // 22.11.2026: у вебі, відкритому через головний ПК, масова зміна теж іде в базу каси (а не на сервер, який її відхиляє).
-      if (writesToMainPc()) await updateLocalProducts(productIds, updates)
-      else await api.post('/api/v1/products/bulk-update', { product_ids: productIds, updates })
+      await bulkUpdateProducts(productIds, updates)
       toast.success(`Оновлено ${productIds.length} товарів`)
       onUpdated()
       onClose()
