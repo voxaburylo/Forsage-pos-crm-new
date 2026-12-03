@@ -50,13 +50,15 @@ interface Props {
   onBuyCommitted: () => void
   /** Назву ввели (Enter або курсор вийшов з поля): якщо там артикул — програма підставить назву з бази. */
   onNameCommitted?: () => void
+  /** Людина вийшла з поля «Артикул / OEM» (03.12.2026): за номером підставити назву, якщо назва порожня. */
+  onSkuCommitted?: () => void
   onCreateSupplier: (name: string) => Promise<Supplier | null>
 }
 
 const field = 'w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300'
 const caption = 'mb-0.5 block text-[11px] text-gray-500'
 
-export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, onRemove, onReplace, onMarkup, onMarkupTable, onBuyCommitted, onNameCommitted, onCreateSupplier }: Props) {
+export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, onRemove, onReplace, onMarkup, onMarkupTable, onBuyCommitted, onNameCommitted, onSkuCommitted, onCreateSupplier }: Props) {
   // Телефон: другорядні поля згорнуті; рядок без закупки чи постачальника відкритий одразу — там є що заповнити.
   const backorder = row.source_type === 'supplier'
   const [more, setMore] = useState(backorder && !(orderNumber(row.buy_price ?? '0') > 0))
@@ -104,7 +106,9 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
       <div className="mt-1.5 grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2 lg:ml-7 lg:flex lg:flex-wrap">
         <label className={`col-span-4 -order-2 lg:order-1 lg:w-36 ${extra}`}>
           <span className={caption}>Артикул / OEM</span>
-          <input value={row.sku} onChange={(event) => onPatch({ sku: event.target.value })} className={field} />
+          {/* 03.12.2026: номер у полі артикулу при порожній назві теж підтягує назву (як з поля назви). */}
+          <input value={row.sku} onChange={(event) => onPatch({ sku: event.target.value })} className={field} data-order-line-sku
+            onBlur={() => onSkuCommitted?.()} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onSkuCommitted?.() } }} />
         </label>
         <label className="lg:order-2 lg:w-20">
           <span className={caption}>Кількість</span>

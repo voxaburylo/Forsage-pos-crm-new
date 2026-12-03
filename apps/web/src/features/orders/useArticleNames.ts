@@ -3,7 +3,7 @@ import { api } from '@/lib/api'
 import { toast } from '@/components/ui/Toast'
 import { productApi } from '@/features/products/productApi'
 import type { Product } from '@/types/product'
-import { articleListSummary, isBareArticle, offerPick, resolveArticle, safeToReplaceName, shouldFillName, type ArticleFill, type ArticleLookupDeps } from './orderArticleLookup'
+import { articleListSummary, isBareArticle, offerPick, resolveArticle, safeToReplaceName, shouldFillFromSku, shouldFillName, type ArticleFill, type ArticleLookupDeps } from './orderArticleLookup'
 import { kopecksToHryvnia } from '@/types/product'
 import { plainLineName, type PlainLine } from './OrderSearchCompact'
 import { availableStock } from './orderUx'
@@ -86,6 +86,34 @@ export function useArticleNames<T extends OrderLine>(input: {
     toast.success(`Назву підставлено: ${pick.offer.name}`)
   }
 
+  /**
+   * 03.12.2026: номер вписали в поле «Артикул / OEM» при порожній назві — та сама підстановка, що й з поля назви:
+   * наша картка (за артикулом, номером у назві чи кросом) або назва з бази постачальників.
+   */
+  async function fillFromSku(row: T): Promise<void> {
+    const key = lineKey(row), query = row.sku.trim()
+    if (!key || !shouldFillFromSku(row) || missed.current.has('sku:' + query)) return
+    missed.current.add('sku:' + query)
+    const fill = await resolveArticle(query, deps)
+    if (fill.kind === 'none') {
+      if (fill.offline) missed.current.delete('sku:' + query)
+      toast.warning(fill.offline ? `Немає зв'язку з базою постачальників — назву для «${query}» не підставлено. Допишіть вручну або спробуйте пізніше.`
+        : `«${query}» не знайдено ні на складі, ні в базі постачальників — допишіть назву вручну.`)
+      return
+    }
+    const same = (item: T) => lineKey(item) === key && item.sku.trim() === query && shouldFillFromSku(item)
+    if (!input.rows().some(same)) return
+    if (fill.kind === 'ours') {
+      input.setItems(rows => rows.filter(item => !same(item)))
+      input.addProduct(fill.product)
+      const left = availableStock(fill.product)
+      toast.success(left > 0 ? `З нашого складу (${left} шт): ${fill.product.name}` : `Наша картка, під замовлення: ${fill.product.name}`)
+      return
+    }
+    input.setItems(rows => rows.map(item => same(item) ? filledLine(item, fill.pick) : item))
+    toast.success(`Назву підставлено: ${fill.pick.offer.name}`)
+  }
+
   /** Вставили список артикулів — кожен стає позицією. */
   async function addArticleList(lines: readonly string[]): Promise<void> {
     if (busyRef.current || !lines.length) return
@@ -105,5 +133,5 @@ export function useArticleNames<T extends OrderLine>(input: {
     } finally { busyRef.current = false; setBusy(false) }
   }
 
-  return { fillLineName, addArticleList, articlesBusy: busy, offerPick }
+  return { fillLineName, fillFromSku, addArticleList, articlesBusy: busy, offerPick }
 }

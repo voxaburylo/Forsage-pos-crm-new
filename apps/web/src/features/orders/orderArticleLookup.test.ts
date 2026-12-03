@@ -6,7 +6,7 @@ vi.mock('@/components/ui/Toast', () => ({ toast: Object.assign(vi.fn(), { succes
 vi.mock('@/features/products/productApi', () => ({ productApi: { search: vi.fn() } }))
 import type { Product } from '@/types/product'
 import { articleQuery, brandMatches } from './articleQuery'
-import { articleLines, articleListSummary, crossOurs, exactOurs, nameOurs, pickOurs, isArticleQuery, isBareArticle, mentionsArticle, offerPick, resolveArticle, safeToReplaceName, shouldFillName } from './orderArticleLookup'
+import { articleLines, articleListSummary, crossOurs, exactOurs, nameOurs, pickOurs, isArticleQuery, isBareArticle, mentionsArticle, offerPick, resolveArticle, safeToReplaceName, shouldFillFromSku, shouldFillName } from './orderArticleLookup'
 import { looksLikeArticle, type SupplierOffer } from './SupplierOfferSuggestions'
 import { filledLine } from './useArticleNames'
 
@@ -174,5 +174,26 @@ describe('an article typed or pasted into the order form brings its name from th
     expect(hook).toContain('input.setItems(rows => rows.filter(item => !same(item)))')
     expect(hook).toContain('input.addProduct(fill.product)')
     expect(hook).not.toContain('Додайте його через пошук')
+  })
+
+  // 03.12.2026 (власник: «у замовленнях за артикулом не підтягує назву товару»): номер у полі «Артикул / OEM».
+  it('a number typed into the article field of a new line brings the name too', () => {
+    const row = (over: Partial<{ id: string; name: string; sku: string; product_id: string | null; supplier_id: string; buy_price: string }> = {}) =>
+      ({ name: '', sku: 'W67/1', product_id: null, supplier_id: '', buy_price: '0', ...over })
+    expect(shouldFillFromSku(row())).toBe(true)
+    expect(shouldFillFromSku(row({ name: 'W67/1' }))).toBe(true)
+    expect(shouldFillFromSku(row({ sku: 'ман W79' }))).toBe(true)
+    // Назву вже вписали, рядок збережений, є картка, постачальник чи закупка — не чіпаємо.
+    expect(shouldFillFromSku(row({ name: 'Фільтр масляний s' }))).toBe(false)
+    expect(shouldFillFromSku(row({ id: 'saved' }))).toBe(false)
+    expect(shouldFillFromSku(row({ product_id: 'p1' }))).toBe(false)
+    expect(shouldFillFromSku(row({ supplier_id: 'sup-1' }))).toBe(false)
+    expect(shouldFillFromSku(row({ buy_price: '120' }))).toBe(false)
+    expect(shouldFillFromSku(row({ sku: '' }))).toBe(false)
+    expect(shouldFillFromSku(row({ sku: 'фільтр масляний' }))).toBe(false)
+    const read = (name: string) => readFileSync(path.join(__dirname, name), 'utf8')
+    expect(read('OrderLineRow.tsx')).toContain('onBlur={() => onSkuCommitted?.()}')
+    expect(read('OrderFormPage.tsx')).toContain('onSkuCommitted={() => { void articleNames.fillFromSku(items[idx]) }}')
+    expect(read('useArticleNames.ts')).toContain('async function fillFromSku(row: T)')
   })
 })
