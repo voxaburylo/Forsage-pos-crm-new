@@ -12,7 +12,7 @@ export interface TidyApplyInput { step: TidyStep; operation_id: string; fingerpr
 export const tidyStepText: Record<TidyStep, { title: string; what: string; done: string }> = {
   duplicates: {
     title: 'Об’єднати точні дублі',
-    what: 'Картки з однаковою назвою стають однією. Ціна — більша з карток, облікові залишки складаються, історія продажів і штрихкоди зберігаються.',
+    what: 'Картки з однаковою назвою стають однією. Ціна й кількість — зі свіжішої картки (з останнім рухом на складі), історія продажів і штрихкоди зберігаються. Залишки перевірте ревізією.',
     done: 'груп об’єднано',
   },
   sku: {

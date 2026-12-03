@@ -26,6 +26,9 @@ describe('reviewed catalog cleanup (isolated SQLite only)', () => {
     const catalog = new LocalCatalogRepository(db)
     catalog.upsertProduct({ id: target, sku: 'M-100', name: 'Олива Test 1л', barcode: '4820000000001', qty_on_hand: 2, purchase_price: 10000, retail_price: 15000 })
     catalog.upsertProduct({ id: source, sku: '(12)', name: 'Олива Test 1 л', barcode: '2000000000002', qty_on_hand: 3, purchase_price: 11000, retail_price: 16000, photo_url: 'file:///local/old-photo.jpg', notes: 'Source note' })
+    // Свіжіша — та, де останній рух складу пізніший (03.12.2026): тут дубль.
+    db.prepare("UPDATE inventory_movements SET created_at='2026-10-01T10:00:00.000Z' WHERE product_id=?").run(target)
+    db.prepare("UPDATE inventory_movements SET created_at='2026-10-02T10:00:00.000Z' WHERE product_id=?").run(source)
     repo = new CatalogCleanupRepository(db, { canMirrorMerge: () => true, externalBlockers: () => [] })
   })
   afterEach(() => { db.close(); if (path.dirname(root) === tmpdir() && path.basename(root).startsWith('forsage-cleanup-')) rmSync(root, { recursive: true, force: true }) })
@@ -36,8 +39,11 @@ describe('reviewed catalog cleanup (isolated SQLite only)', () => {
     const invoice = supply.createInvoice({ supplier_id: supplier.id, items: [{ product_id: source, qty: 1, purchase_price: 11000 }], paid_amount: 0 })
     supply.postInvoice(invoice.id)
     const historical = ['supply_invoices', 'supply_invoice_items', 'supplier_payments', 'inventory_movements'].map(table => [table, rows(table)] as const)
-    const input = request(), total = Number(row(target).qty_on_hand) + Number(row(source).qty_on_hand)
-    expect(repo.preview(selection())).toMatchObject({ can_apply: true, quantity_after: total, stock_review: 'pending' })
+    // 03.12.2026 (власник): ціна й кількість — зі свіжішої картки. Дубль щойно отримав прихід — свіжіший він.
+    const input = request(), fresh = row(source), total = Number(fresh.qty_on_hand)
+    expect(total).toBe(4)
+    expect(repo.preview(selection())).toMatchObject({ can_apply: true, quantity_after: total, stock_review: 'pending',
+      fresh: { product_id: source, quantity: 4, retail_price: fresh.retail_price, purchase_price: fresh.purchase_price } })
     const result = repo.apply(input, owner)
     expect(result.quantity_after).toBe(total)
     for (const [table, old] of historical) {
@@ -46,7 +52,13 @@ describe('reviewed catalog cleanup (isolated SQLite only)', () => {
     }
     expect(row(source)).toMatchObject({ qty_on_hand: 0, is_active: 0, photo_url: 'file:///local/old-photo.jpg' })
     expect(JSON.parse(row(source).specs_json).merged_into_product_id).toBe(target)
-    expect(row(target)).toMatchObject({ qty_on_hand: total, purchase_price: 10000, retail_price: 15000 })
+    expect(row(target)).toMatchObject({ qty_on_hand: total, purchase_price: fresh.purchase_price, retail_price: fresh.retail_price })
+    // Нова ціна йде на сервер звичайним збереженням картки.
+    expect((db.prepare("SELECT payload_json FROM sync_outbox WHERE operation_type='product.upsert' AND aggregate_id=?").all(target) as any[])
+      .some(item => JSON.parse(item.payload_json).retail_price === fresh.retail_price)).toBe(true)
+    // Рух дубля закриває його залишок, рух головної — до кількості свіжішої картки.
+    expect(db.prepare("SELECT product_id,qty_delta,qty_after FROM inventory_movements WHERE source_type='product_merge' ORDER BY product_id").all())
+      .toEqual([{ product_id: target, qty_delta: 2, qty_after: 4 }, { product_id: source, qty_delta: -4, qty_after: 0 }])
     expect(JSON.parse(row(target).specs_json).cleanup_sources).toEqual(expect.arrayContaining([expect.objectContaining({ id: source, sku: '(12)', photo_url: 'file:///local/old-photo.jpg', notes: 'Source note' })]))
     expect(new LocalCatalogRepository(db).findByBarcode('2000000000002')?.id).toBe(target)
     const outbox = db.prepare("SELECT payload_json FROM sync_outbox WHERE operation_type='product.catalog_cleanup'").all() as any[]
@@ -163,7 +175,7 @@ describe('reviewed catalog cleanup (isolated SQLite only)', () => {
   })
 
   it.each(['quantity', 'outbox', 'receipt'])('rolls back all changes when a storage trigger corrupts %s during merge', kind => {
-    if (kind === 'quantity') db.exec(`CREATE TRIGGER bad_cleanup_qty AFTER UPDATE ON products WHEN NEW.id='${target}' AND NEW.qty_on_hand=5 BEGIN UPDATE products SET qty_on_hand=99 WHERE id=NEW.id; END`)
+    if (kind === 'quantity') db.exec(`CREATE TRIGGER bad_cleanup_qty AFTER UPDATE ON products WHEN NEW.id='${target}' AND NEW.qty_on_hand=3 BEGIN UPDATE products SET qty_on_hand=99 WHERE id=NEW.id; END`)
     if (kind === 'outbox') db.exec("CREATE TRIGGER bad_cleanup_outbox AFTER INSERT ON sync_outbox WHEN NEW.operation_type='product.catalog_cleanup' BEGIN DELETE FROM sync_outbox WHERE operation_id=NEW.operation_id; END")
     if (kind === 'receipt') db.exec(`CREATE TRIGGER bad_cleanup_receipt AFTER INSERT ON app_meta WHEN NEW.key LIKE 'mutation:catalog-cleanup:%' BEGIN UPDATE products SET qty_on_hand=88 WHERE id='${target}'; END`)
     const before = rows('products'), codes = rows('product_barcodes'), outbox = rows('sync_outbox'), audit = rows('audit_log')
@@ -173,17 +185,22 @@ describe('reviewed catalog cleanup (isolated SQLite only)', () => {
     expect(rows('inventory_movements').filter((r: any) => r.source_type === 'product_merge')).toHaveLength(0)
   })
 
-  it('conserves fractional group stock, all photos and alias codes while preventing a subsequent hidden merge chain', () => {
+  it('takes fractional stock from the fresher card, a price only from a card that has one; keeps all photos and alias codes; prevents a hidden merge chain', () => {
     const second = '00000000-0000-4000-8000-000000000105'
     new LocalCatalogRepository(db).upsertProduct({ id: second, sku: 'AUTO-2', name: 'Олива Test 1л', qty_on_hand: 0.125, photo_url: 'file:///local/second.jpg' })
+    db.prepare("UPDATE inventory_movements SET created_at='2026-10-03T10:00:00.000Z' WHERE product_id=?").run(second)
     const selected = { ...selection(), source_ids: [second, source], stock_review: 'checked' as const }
     const preview = repo.preview(selected)
     expect(preview.can_apply).toBe(true)
+    // Найсвіжіша картка без ціни: кількість — її, ціна — свіжішої з тих, де ціна є (не 0 грн).
+    expect(preview.fresh).toMatchObject({ product_id: second, quantity: 0.125, price_product_id: source, retail_price: 16000, purchase_price: 11000 })
     repo.apply({ ...selected, operation_id: randomUUID(), preview_fingerprint: preview.fingerprint, reason: 'Групу перевірено' }, owner)
-    expect(row(target).qty_on_hand).toBe(5.125)
+    expect(row(target)).toMatchObject({ qty_on_hand: 0.125, retail_price: 16000, purchase_price: 11000 })
     expect(row(source).qty_on_hand).toBe(0); expect(row(second).qty_on_hand).toBe(0)
     const movements = rows('inventory_movements').filter((r: any) => r.source_type === 'product_merge') as any[]
-    expect(movements).toHaveLength(4); expect(movements.reduce((sum, r) => sum + r.qty_delta, 0)).toBe(0)
+    // Два дублі закрито в нуль, головна — до 0.125; кожен рух лишає слід.
+    expect(movements).toHaveLength(3)
+    expect(movements.reduce((sum, r) => sum + r.qty_delta, 0)).toBeCloseTo(0.125 - 2 - 3 - 0.125, 6)
     expect(JSON.parse(row(target).specs_json).cleanup_sources.map((r: any) => r.photo_url).sort()).toEqual(['file:///local/old-photo.jpg', 'file:///local/second.jpg'])
     expect((rows('product_aliases') as any[]).filter(r => r.product_id === target).map(r => r.alias)).toEqual(expect.arrayContaining(['(12)', 'AUTO-2']))
     new LocalCatalogRepository(db).upsertProduct({ id: 'next-target', sku: 'AUTO-3', name: 'Олива Test 1л', qty_on_hand: 1 })
@@ -229,7 +246,37 @@ describe('reviewed catalog cleanup (isolated SQLite only)', () => {
     verify()
     catalog.saveProduct({ id: target, sku: 'M-100', name: 'Олива Test 1л нова назва' })
     verify()
-    expect(row(source).qty_on_hand).toBe(0); expect(row(target).qty_on_hand).toBe(5)
+    expect(row(source).qty_on_hand).toBe(0); expect(row(target).qty_on_hand).toBe(3)
+    // У дублів однаковий штрихкод: ціну свіжішої картки ставимо вже після обʼєднання, тож збереження картки не відмовляє.
+    expect(row(target)).toMatchObject({ retail_price: 16000, purchase_price: 11000 })
+  })
+
+  it('with no stock movement anywhere, the newer card wins; ties keep the main card; the main card can be the fresher one', () => {
+    db.prepare('DELETE FROM inventory_movements').run()
+    db.prepare("UPDATE products SET created_at='2026-09-01T00:00:00.000Z' WHERE id=?").run(target)
+    db.prepare("UPDATE products SET created_at='2026-09-05T00:00:00.000Z' WHERE id=?").run(source)
+    expect(repo.preview(selection()).fresh).toMatchObject({ product_id: source, quantity: 3 })
+    db.prepare("UPDATE products SET created_at='2026-09-05T00:00:00.000Z' WHERE id=?").run(target)
+    expect(repo.preview(selection()).fresh).toMatchObject({ product_id: target, quantity: 2, retail_price: 15000 })
+    // Продаж головної вчора — свіжіша вона: ціна й кількість не міняються, дубль лише закривається.
+    db.prepare(`INSERT INTO inventory_movements(id,tenant_id,product_id,source_type,source_id,qty_delta,qty_after,unit_cost,created_at,updated_at)
+      VALUES(?,?,?,'sale','s1',-1,2,0,'2026-12-02T10:00:00.000Z','2026-12-02T10:00:00.000Z')`).run(randomUUID(), tenant, target)
+    const preview = repo.preview(selection())
+    expect(preview.fresh).toMatchObject({ product_id: target, quantity: 2, label: 'останній рух 02.12.2026' })
+    expect(preview.warnings.join(' ')).toMatch(/Кількість у картках різна; залишиться кількість свіжішої картки: 2/)
+    const queued = rows('sync_outbox').length
+    repo.apply(request(), owner)
+    expect(row(target)).toMatchObject({ qty_on_hand: 2, retail_price: 15000, purchase_price: 10000 })
+    // Ціна не змінилась — у черзі лише саме обʼєднання, без зайвого збереження картки.
+    expect(rows('sync_outbox').length).toBe(queued + 1)
+    expect(db.prepare("SELECT product_id,qty_delta FROM inventory_movements WHERE source_type='product_merge'").all()).toEqual([{ product_id: source, qty_delta: -3 }])
+  })
+
+  it('refuses when the fresher card sells below its purchase price', () => {
+    db.prepare('UPDATE products SET retail_price=9000 WHERE id=?').run(source)
+    const preview = repo.preview(selection())
+    expect(preview.can_apply).toBe(false)
+    expect(preview.blockers.join(' ')).toMatch(/нижча за закупку/)
   })
 
   it('blocks cross-number variants that would collide in the server normalized index', () => {

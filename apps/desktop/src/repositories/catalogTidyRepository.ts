@@ -13,7 +13,7 @@ import {
  * Кожен крок спершу показує, що саме зміниться, і виконується лише якщо каталог з того
  * часу не змінився. Запис іде звичайним збереженням картки та наявним механізмом
  * об'єднання, тому зміни потрапляють на сервер, а не лише в локальну базу.
- * Залишки цей клас не редагує: при об'єднанні вони складаються механізмом об'єднання.
+ * Залишки цей клас не редагує: при об'єднанні кількість і ціну бере зі свіжішої картки механізм об'єднання (03.12.2026).
  */
 export type TidyStep = 'duplicates' | 'sku' | 'prices' | 'names' | 'garbage' | 'categories'
 export const TIDY_STEPS: readonly TidyStep[] = ['duplicates', 'sku', 'prices', 'names', 'garbage', 'categories']
@@ -120,15 +120,9 @@ export class CatalogTidyRepository {
         const selection = { tenant_id: input.tenant_id, target_id: item.target_id, source_ids: item.source_ids, stock_review: 'pending' as const }
         const preview = this.cleanup.preview(selection)
         if (!preview.can_apply || preview.blockers.length) throw new Error(preview.blockers.join('; ') || 'Об’єднання недоступне')
-        // Власник: ціна — більша з карток. Закупівельну теж беремо більшу, щоб правило
-        // «не продавати нижче закупівлі» після об'єднання не стало слабшим.
-        const retail = Math.max(...preview.products.map(row => Number(row.retail_price ?? 0)))
-        const purchase = Math.max(...preview.products.map(row => Number(row.purchase_price ?? 0)))
+        // 03.12.2026, власник: ціна й кількість — зі свіжішої картки; їх ставить сам механізм обʼєднання.
+        // (До 03.12 тут ставилась більша ціна з карток.) Округлення ціни — окремий крок «Ціни».
         this.cleanup.apply({ ...selection, operation_id: randomUUID(), preview_fingerprint: preview.fingerprint, reason: 'Автоматичне об’єднання точних дублів: назви збігаються' }, userId)
-        const target = this.db.prepare('SELECT sku,name,retail_price,purchase_price FROM products WHERE tenant_id=? AND id=?').get(input.tenant_id, item.target_id) as Row
-        const nextRetail = needsRounding(retail, purchase) ? roundRetailUp(retail) : retail
-        if (target.retail_price !== nextRetail || target.purchase_price !== purchase)
-          this.catalog.saveProduct({ id: item.target_id, tenant_id: input.tenant_id, sku: target.sku, name: target.name, retail_price: nextRetail, purchase_price: purchase })
       }
     }
   }

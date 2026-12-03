@@ -9,7 +9,7 @@ import { formatMoney } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import {
   canCleanCatalog, cleanupApplyInput, cleanupFilterLabels, cleanupGroupsPage, cleanupLevelCounts, cleanupLevelLabels,
-  cleanupScanAfterMerge, cleanupSelectionBlockers, cleanupSkuInput, defaultCleanupReason, manualCleanupGroup,
+  cleanupOutcomeText, cleanupScanAfterMerge, cleanupSelectionBlockers, cleanupSkuInput, defaultCleanupReason, manualCleanupGroup,
   MANUAL_GROUP_ID, retainCleanupOperation, searchCleanupProducts,
   type CleanupFilter, type CleanupGroup, type CleanupMergeInput, type CleanupOperation, type CleanupPreview,
   type CleanupProduct, type CleanupScan, type CleanupSkuSuggestion,
@@ -180,7 +180,7 @@ function CleanupContent({ scope }: { scope: string }) {
   return <Layout title="Очищення номенклатури">
     <Card className="mb-4">
       <h2 className="font-semibold">Дублі карток товарів</h2>
-      <p className="mt-2 text-sm text-gray-600">Програма шукає картки одного товару. Нічого не об’єднується само: ви обираєте, яку картку залишити, і підтверджуєте. Історія продажів і всі штрихкоди зберігаються, облікові залишки складаються.</p>
+      <p className="mt-2 text-sm text-gray-600">Програма шукає картки одного товару. Нічого не об’єднується само: ви обираєте, яку картку залишити, і підтверджуєте. Історія продажів і всі штрихкоди зберігаються; ціна й кількість — зі свіжішої картки (з останнім рухом на складі).</p>
       <Button className="mt-3" onClick={load} disabled={disabled} loading={busy && !confirmOpen && !skuSelected}>{scan ? 'Перевірити знову' : 'Перевірити номенклатуру'}</Button>
       {runtimeGuard === 'client' && <p role="alert" className="mt-2 text-sm text-amber-900">Очищення номенклатури виконується лише на головному ПК магазину. На ПК менеджера каталог не об’єднується.</p>}
       {runtimeGuard === 'unknown' && <p role="alert" className="mt-2 text-sm text-amber-900">Не вдалося підтвердити режим головного ПК. Перевірку й запис заблоковано; перевірте налаштування підключення та відкрийте цей розділ знову.</p>}
@@ -231,14 +231,16 @@ function CleanupContent({ scope }: { scope: string }) {
       {preview && selection && <>
         <p className="text-sm">Це свіжа перевірка вибраних карток. Якщо до запису вони зміняться, програма зупинить об’єднання.</p>
         <div className="mt-3 grid gap-3 lg:grid-cols-2">{preview.products.map(product => <div key={product.id} className={'rounded border p-3 ' + (product.id === preview.target_id ? 'border-emerald-400 bg-emerald-50' : '')}><p className="mb-2 font-semibold">{product.id === preview.target_id ? 'Залишиться основною' : 'Буде об’єднано з основною'}</p><ProductComparison product={product} /></div>)}</div>
-        <p className="mt-3 text-sm">Облікова кількість: {preview.quantity_before.join(' + ')} = <strong>{preview.quantity_after}</strong>. Фактичну кількість на полиці програма не перевіряє; за потреби проведіть ревізію.</p>
-        <p className="mt-2 text-sm">Ціни після об’єднання — як в основній картці: продаж <strong>{formatMoney(preview.products.find(product => product.id === preview.target_id)?.retail_price ?? 0)}</strong>. Щоб залишити іншу ціну, скасуйте й оберіть основною іншу картку або змініть ціну в картці після об’єднання.</p>
+        <p className="mt-3 text-sm" data-cleanup-outcome>{cleanupOutcomeText(preview).quantity} Фактичну кількість на полиці програма не перевіряє.</p>
+        {cleanupOutcomeText(preview).price
+          ? <p className="mt-2 text-sm">{cleanupOutcomeText(preview).price}</p>
+          : <p className="mt-2 text-sm">Ціни після об’єднання — як в основній картці: продаж <strong>{formatMoney(preview.products.find(product => product.id === preview.target_id)?.retail_price ?? 0)}</strong>.</p>}
         <p className="mt-2 text-sm [overflow-wrap:anywhere]">Штрихкоди після об’єднання: {preview.barcodes.join(', ') || 'немає'}.</p>
         {Object.keys(preview.history_counts ?? {}).length > 0 && <details className="mt-2 text-sm"><summary>Пов’язані записи документів</summary><pre className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{JSON.stringify(preview.history_counts, null, 2)}</pre></details>}
         {preview.warnings.map((item, index) => <p key={index} className="mt-2 text-sm text-amber-800">{item}</p>)}
         {preview.blockers.map((item, index) => <p role="alert" key={index} className="mt-2 text-sm text-red-700">{item}</p>)}
         <label className="mt-3 block text-sm">Причина об’єднання<textarea aria-label="Причина об’єднання" className="mt-1 block w-full rounded border p-2" rows={2} maxLength={1000} value={reason} disabled={busy} onChange={e => setReason(e.target.value)} /></label>
-        <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" aria-label="Підтверджую однаковий товар" checked={confirmed} disabled={busy || !preview.can_apply || !!preview.blockers.length} onChange={e => setConfirmed(e.target.checked)} />Я порівняв назви, бренди, артикули та розміри: це один товар. Розумію, що облікова кількість сумується.</label>
+        <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" aria-label="Підтверджую однаковий товар" checked={confirmed} disabled={busy || !preview.can_apply || !!preview.blockers.length} onChange={e => setConfirmed(e.target.checked)} />Я порівняв назви, бренди, артикули та розміри: це один товар. {preview.fresh ? 'Розумію, що кількість і ціна будуть як у свіжішій картці.' : 'Розумію, що облікова кількість сумується.'}</label>
         {confirmError && <p role="alert" className="mt-3 text-sm text-red-700">{confirmError} Повторне натискання повторить той самий запит без повторного об’єднання.</p>}
         <div className="mt-4 flex gap-3"><Button variant="danger" onClick={applyMerge} disabled={busy || !confirmed || !reason.trim() || !preview.can_apply || !!preview.blockers.length || !canWrite} loading={busy}>Підтвердити об’єднання</Button><Button variant="secondary" disabled={busy} onClick={closeConfirm}>Скасувати</Button></div>
       </>}

@@ -93,15 +93,19 @@ describe('tidy steps on an isolated database', () => {
     const preview = cleanup.preview(selection)
     expect(preview.can_apply).toBe(true)
     expect(() => cleanup.apply({ ...selection, operation_id: randomUUID(), preview_fingerprint: preview.fingerprint, reason: 'Той самий товар' }, owner)).not.toThrow()
+    // Свіжіша — картка з рухом складу (id 1): її кількість лишається, дубль закривається нульовим рухом.
     expect(row(id(1)).qty_on_hand).toBe(2)
     expect(row(id(2))).toMatchObject({ qty_on_hand: 0, is_active: 0 })
     const moves = db.prepare("SELECT qty_delta FROM inventory_movements WHERE source_type='product_merge' ORDER BY rowid").all() as any[]
-    expect(moves.map(move => move.qty_delta)).toEqual([0, 0])
+    expect(moves.map(move => move.qty_delta)).toEqual([0])
   })
 
-  it('merges same-name duplicates only, keeps the higher prices and the summed stock', () => {
+  // 03.12.2026, власник: ціна й кількість — зі свіжішої картки (до цього — більша ціна й сума залишків).
+  it('merges same-name duplicates only, takes the price and stock of the fresher card', () => {
     catalog.upsertProduct({ id: id(1), sku: 'KG0900132', name: 'Датчик давления масла Ланос KAP KG0900132', barcode: '2000000000101', qty_on_hand: 2, purchase_price: 10000, retail_price: 14000 })
     catalog.upsertProduct({ id: id(2), sku: 'AUTO-0002', name: 'Датчик давления масла Ланос KAP KG0900132', barcode: '2000000000102', qty_on_hand: 3, purchase_price: 12000, retail_price: 17030 })
+    db.prepare("UPDATE inventory_movements SET created_at='2026-10-01T00:00:00Z' WHERE product_id=?").run(id(1))
+    db.prepare("UPDATE inventory_movements SET created_at='2026-11-01T00:00:00Z' WHERE product_id=?").run(id(2))
     // Спільний номер виробника, але назви різні — це лише для ручного перегляду.
     catalog.upsertProduct({ id: id(3), sku: 'WA6684', name: 'Фільтр повітряний OPEL VIVARO A', qty_on_hand: 1, purchase_price: 14200, retail_price: 27000 })
     catalog.upsertProduct({ id: id(4), sku: 'AUTO-0004', name: 'Воздушный фильтр WIX WA6684 Renault', qty_on_hand: 0, purchase_price: 14500, retail_price: 24000 })
@@ -111,9 +115,9 @@ describe('tidy steps on an isolated database', () => {
     const before = stock()
     expect(run('duplicates')).toMatchObject({ changed: 1, skipped: [] })
     const kept = [row(id(1)), row(id(2))].find(card => !card.deleted_at && card.is_active === 1)
-    // Більша ціна продажу з копійками одразу округлюється за тим самим правилом.
-    expect(kept).toMatchObject({ qty_on_hand: 5, retail_price: 17500, purchase_price: 12000 })
-    expect(stock()).toBe(before)
+    // Свіжіша — id 2: її кількість 3 і ціна 170,30 (копійки округлює окремий крок «Ціни»). Залишок id 1 не додається.
+    expect(kept).toMatchObject({ qty_on_hand: 3, retail_price: 17030, purchase_price: 12000 })
+    expect(stock()).toBe(before - 2)
     expect(row(id(3)).is_active).toBe(1)
     expect(row(id(4)).is_active).toBe(1)
     expect(outbox('product.catalog_cleanup')).toBe(1)
