@@ -25,6 +25,9 @@ export function catalogSearchRank(raw: string, compact: string, availableQty: st
   const exactParams = [raw, compact, raw, compact]
   if (!looksLikeArticleQuery(raw)) return { parts: [stock, exact], params: exactParams }
   // Власний номер товару: стоїть у назві чи в артикулі (LIKE у SQLite не зважає на регістр латиниці).
-  const own = 'CASE WHEN p.name LIKE ? OR p.sku LIKE ? THEN 0 ELSE 1 END'
-  return { parts: [exact, own, stock], params: [...exactParams, `%${raw}%`, `%${raw}%`] }
+  // 03.12.2026 (тести вкладки «Товари»): «W 67/1» з пробілом ставив першим аналог OC195 (знайдений за кросом), а сам
+  // «… MANN W67/1» — другим. Тепер номер у назві звіряємо й без пробілів, дефісів, крапок і слешів.
+  const squeezed = (column: string) => `replace(replace(replace(replace(replace(${column}, ' ', ''), '-', ''), '.', ''), '/', ''), '_', '')`
+  const own = `CASE WHEN p.name LIKE ? OR p.sku LIKE ? OR (length(?) >= 3 AND (${squeezed('p.name')} LIKE ? OR ${squeezed('p.sku')} LIKE ?)) THEN 0 ELSE 1 END`
+  return { parts: [exact, own, stock], params: [...exactParams, `%${raw}%`, `%${raw}%`, compact, `%${compact}%`, `%${compact}%`] }
 }

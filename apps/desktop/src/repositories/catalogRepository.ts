@@ -6,6 +6,7 @@ import type { LocalDatabase } from '../db/localDatabase'
 import { catalogStockFilterClause, type CatalogStockFilter } from './catalogStockFilter'
 import { DEFAULT_TENANT_ID, type LocalProduct, type LocalProductUpsert } from '../db/localTypes'
 import { readProductCatalogSnapshot } from './productCatalogSnapshot'
+import { writeProductCrossNumbers } from './productCrossNumbersWrite'
 import { codeSearchClauses } from './catalogCodeSearch'
 import { catalogSearchRank } from './catalogSearchRank'
 
@@ -306,6 +307,9 @@ export class LocalCatalogRepository {
       throw new Error('LOCAL_PRODUCT_STALE|Товар уже змінено іншою операцією. Ваші правки не записано. Повторіть збереження з актуальної картки.')
     input = { ...input }
     delete input.expected_updated_at
+    // 03.12.2026: знімок картки нижче несе й список кросів; переписувати їх можна лише тоді, коли список передав той,
+    // хто зберігає (картка, імпорт), а не тоді, коли його підставив знімок (раніше кожне збереження губило джерело й бренд).
+    const callerListsCrosses = input.cross_numbers !== undefined
     if (storedById && !storedById.deleted_at) {
       // Optional fields omitted by a partial editor are not requests to erase
       // prices, identifiers or photos. Explicit null/zero/false/[] still apply.
@@ -355,6 +359,7 @@ export class LocalCatalogRepository {
       }
     }
 
+    if (!callerListsCrosses) delete input.cross_numbers
     // Product details must not overwrite stock changed by sales, supply or inventory.
     const safeInput = storedById && input.stock_correction !== true
       ? { ...input, qty_on_hand: Number(storedById.qty_on_hand ?? 0) }
@@ -592,26 +597,10 @@ export class LocalCatalogRepository {
         )
       }
 
-      // Крос-номери/аналоги: повний список із картки товару замінює наявні.
-      // undefined = не чіпати (часткове редагування); [] = очистити.
+      // Крос-номери/аналоги: повний список із картки товару; undefined = не чіпати (часткове редагування); [] = очистити.
+      // 03.12.2026: наявні номери лишаються з джерелом і брендом — міняються лише додані й прибрані (productCrossNumbersWrite.ts).
       if (input.cross_numbers !== undefined) {
-        this.db.prepare('DELETE FROM product_cross_numbers WHERE tenant_id = ? AND product_id = ?')
-          .run(tenantId, input.id)
-        const insertCross = this.db.prepare(`
-          INSERT INTO product_cross_numbers (
-            id, tenant_id, product_id, cross_number, brand, source, notes, created_at, updated_at
-          )
-          VALUES (?, ?, ?, ?, NULL, 'Картка товару', NULL, ?, ?)
-          ON CONFLICT(tenant_id, product_id, cross_number) DO NOTHING
-        `)
-        const seenCross = new Set<string>()
-        for (const raw of input.cross_numbers) {
-          const num = String(raw ?? '').trim()
-          const key = num.toUpperCase()
-          if (!num || seenCross.has(key)) continue
-          seenCross.add(key)
-          insertCross.run(randomUUID(), tenantId, input.id, num, timestamp, timestamp)
-        }
+        writeProductCrossNumbers(this.db, tenantId, input.id, input.cross_numbers, timestamp)
       }
       refreshProductSearchText(this.db, input.id, tenantId)
     })
