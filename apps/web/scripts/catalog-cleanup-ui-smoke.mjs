@@ -199,7 +199,8 @@ try {
   assert.equal(await groups(search).count(), 8)
   await search.close(); passed.push('full-name/code search, group pagination/reset, failed scan does not erase last results')
 
-  for (const [options, text] of [[{ role: 'cashier' }, 'лише власнику й адміністратору'], [{ mode: 'client' }, 'лише на головному ПК']]) {
+  // 03.12.2026 (власник): дублі обʼєднують і касир, і менеджер; комірнику — ні.
+  for (const [options, text] of [[{ role: 'storekeeper' }, 'менеджеру й касиру'], [{ mode: 'client' }, 'лише на головному ПК']]) {
     const page = await setup(options)
     await page.getByRole('alert').filter({ hasText: text }).waitFor()
     assert.equal(await page.evaluate(() => fixture.scans), 0)
@@ -211,14 +212,14 @@ try {
   for (const button of await keepButtons(unsupported).all()) assert.equal(await button.isDisabled(), true)
   await unsupported.locator('[data-cleanup-sku] > summary').click()
   assert.equal(await unsupported.getByRole('button', { name: 'Перевірити артикул', exact: true }).isDisabled(), false)
-  await unsupported.close(); passed.push('owner/admin only, manager-PC hard stop, capability fail-closed')
+  await unsupported.close(); passed.push('owner/admin/manager/cashier only (03.12.2026), manager-PC hard stop, capability fail-closed')
 
   const stale = await setup({ holdAi: true }); await scan(stale)
   await groups(stale).first().getByText('Чому програма звела ці картки', { exact: true }).click()
   await stale.getByRole('button', { name: 'ШІ: перевірити цю групу', exact: true }).click()
   await stale.waitForFunction(() => typeof fixture.finishAi === 'function')
-  await stale.evaluate(() => { fixture.auth = { session: { user: { id: 'cashier', app_metadata: { role: 'cashier', tenant_id: 'shop' } } } }; fixture.listeners.forEach(fn => fn()); fixture.finishAi() })
-  await stale.getByRole('alert').filter({ hasText: 'лише власнику й адміністратору' }).waitFor()
+  await stale.evaluate(() => { fixture.auth = { session: { user: { id: 'storekeeper', app_metadata: { role: 'storekeeper', tenant_id: 'shop' } } } }; fixture.listeners.forEach(fn => fn()); fixture.finishAi() })
+  await stale.getByRole('alert').filter({ hasText: 'менеджеру й касиру' }).waitFor()
   assert.equal(await stale.getByText(/Synthetic advice only/).count(), 0)
   assert.equal(await stale.evaluate(() => fixture.applies.length), 0)
   await stale.close(); passed.push('late AI response cannot update another user/role context')
