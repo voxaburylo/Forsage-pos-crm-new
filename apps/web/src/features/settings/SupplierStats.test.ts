@@ -24,6 +24,14 @@ describe('supplier tiles: goods, photos, crosses, description', () => {
     expect(tiles[2].note).toContain('з Омеги')
   })
 
+  // 03.12.2026: Автотехнікс — живий пошук; фото й опису API не дає, аналоги — пошуком за OE-номером.
+  it('Autotechnics: goods found by searching in orders; no photo, cross or description numbers to pretend', () => {
+    const tiles = supplierTiles({ ...base, provider: 'autotechnics', offers: 42, total_offers: 42, linked: 5, progress: undefined })
+    expect(tiles.map(tile => [tile.key, tile.value])).toEqual([['goods', 42], ['photos', null], ['crosses', null], ['details', null]])
+    expect(tiles[0].note).toBe('знайдені пошуком у замовленні · у вас є 5')
+    expect(tiles[2].note).toContain('OE-номером')
+  })
+
   it('loading line: done, idle and switched-off states read plainly (letter «s» check: «вимкнено»)', () => {
     expect(loadingNote({ fraction: 1, eta_ms: null, loading: false, next_at: null })).toBe('усе завантажено')
     expect(loadingNote({ fraction: 0.2, eta_ms: null, loading: false, next_at: null, note: 'вимкнено' })).toBe('вимкнено')

@@ -12,7 +12,7 @@ import { SupplierStats } from './SupplierStats'
  * ціну, склад, залишок і строк. Ключ зберігає лише сервер; тут видно тільки його кінець.
  */
 interface Warehouse { id: string; code: string; name: string; city: string | null; days_to_ship: number | null; is_active: boolean }
-interface Connection { id: string; provider: 'omega' | 'gpl'; name: string; key_hint: string; meta?: { price_names?: string[]; purchase_price_name?: string | null }; enabled: boolean; syncing: boolean; sync_page: number
+interface Connection { id: string; provider: 'omega' | 'gpl' | 'autotechnics'; name: string; key_hint: string; meta?: { price_names?: string[]; purchase_price_name?: string | null }; enabled: boolean; syncing: boolean; sync_page: number
   last_full_sync_at: string | null; last_error: string | null; total_offers: number; offers: number; linked: number; crosses_done?: number; crosses_total?: number; details_done?: number; photos_have?: number; descriptions?: number; warehouses: Warehouse[]
   progress?: { overall?: LoadProgress; price: LoadProgress; crosses?: LoadProgress; details?: LoadProgress; photos?: LoadProgress } }
 
@@ -26,6 +26,9 @@ export function SupplierApiCard() {
   // 25.11.2026: GPL входить логіном і паролем (зберігає лише сервер; пароль назад не показується).
   const [gplLogin, setGplLogin] = useState('')
   const [gplPassword, setGplPassword] = useState('')
+  // 03.12.2026: Автотехнікс (api.ad.ua) — так само логін і пароль.
+  const [adLogin, setAdLogin] = useState('')
+  const [adPassword, setAdPassword] = useState('')
   const [busy, setBusy] = useState('')
   const [days, setDays] = useState<Record<string, string>>({})
 
@@ -56,6 +59,7 @@ export function SupplierApiCard() {
 
   const omega = rows?.find(row => row.provider === 'omega') ?? null
   const gpl = rows?.find(row => row.provider === 'gpl') ?? null
+  const ad = rows?.find(row => row.provider === 'autotechnics') ?? null
 
   async function act(label: string, run: () => Promise<{ data: Connection[] }>, done: string) {
     setBusy(label)
@@ -66,6 +70,8 @@ export function SupplierApiCard() {
     .then(() => setKey(''))
   const saveGpl = () => act('gpl-key', () => api.put(BASE, { provider: 'gpl', name: gpl?.name ?? 'GPL', enabled: true, login: gplLogin.trim(), password: gplPassword }, { silent: true, timeoutMs: 30_000 }), 'Логін і пароль перевірено в GPL і збережено')
     .then(() => { setGplLogin(''); setGplPassword('') })
+  const saveAd = () => act('ad-key', () => api.put(BASE, { provider: 'autotechnics', name: ad?.name ?? 'Автотехнікс', enabled: true, login: adLogin.trim(), password: adPassword }, { silent: true, timeoutMs: 40_000 }), 'Логін і пароль перевірено в Автотехнікса й збережено')
+    .then(() => { setAdLogin(''); setAdPassword('') })
   const toggleOf = (conn: Connection, enabled: boolean) => act('toggle' + conn.id, () => api.put(BASE, { provider: conn.provider, name: conn.name, enabled }, { silent: true, timeoutMs: 15_000 }), enabled ? 'Увімкнено' : 'Вимкнено')
   const syncOf = (conn: Connection) => act('sync' + conn.id, () => api.post(BASE + '/' + conn.id + '/sync', {}, undefined, { silent: true, timeoutMs: 15_000 }), 'Оновлення почнеться протягом 5 хвилин')
   const removeOf = (conn: Connection) => window.confirm('Видалити підключення «' + conn.name + '» разом із його товарами під замовлення? Ваші картки й залишки складу не зміняться.')
@@ -134,6 +140,31 @@ export function SupplierApiCard() {
           </>
         )}
       </Fold>
+      {/* 03.12.2026: Автотехнікс — живий пошук: номер із бланка замовлення питаємо в нього; знайдене оновлюється раз на 3 години. */}
+      <Fold open={!ad} title="Автотехнікс" hint="api.ad.ua · ціна й залишки по складах за номером — під час пошуку в замовленні (артикул, OE-номер)"
+        aside={ad && <ConnectionAside conn={ad} />} data="autotechnics">
+        {ad && <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" className="h-5 w-5 rounded border-gray-300 text-accent" checked={ad.enabled} onChange={event => void toggleOf(ad, event.target.checked)} />Увімкнено</label>}
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <div className="min-w-[12rem] flex-1">
+            <Input label={ad ? `Логін (збережено: ${ad.key_hint.replace(/^логін /, '')})` : 'Логін Автотехнікса'} autoComplete="off" value={adLogin}
+              placeholder={ad ? 'Новий логін — лише якщо треба замінити' : 'Логін від кабінету ad.ua'} onChange={event => setAdLogin(event.target.value)} />
+          </div>
+          <div className="min-w-[12rem] flex-1">
+            <Input label="Пароль Автотехнікса" type="password" autoComplete="new-password" value={adPassword} placeholder="Пароль від кабінету ad.ua" onChange={event => setAdPassword(event.target.value)} />
+          </div>
+          <Button icon={<KeyRound size={14} />} loading={busy === 'ad-key'} disabled={adLogin.trim().length < 2 || adPassword.length < 4} onClick={() => void saveAd()}>{ad ? 'Замінити доступ' : 'Підключити'}</Button>
+        </div>
+        {ad && (
+          <>
+            <SupplierStats conn={ad} />
+            {ad.last_error && <p role="alert" className="mt-1 text-sm text-red-700">Остання помилка: {ad.last_error}</p>}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button size="sm" variant="danger-outline" icon={<Trash2 size={14} />} loading={busy === 'remove' + ad.id} onClick={() => void removeOf(ad)}>Видалити підключення</Button>
+            </div>
+            {warehousesOf(ad)}
+          </>
+        )}
+      </Fold>
     </div>
   )
 
@@ -147,6 +178,8 @@ export function SupplierApiCard() {
       <div className="mt-4 border-t border-gray-100 pt-3" data-supplier-warehouses-block>
         <p className="text-sm font-semibold text-gray-900">Склади <span className="font-normal text-gray-500">· {conn.warehouses.length}, увімкнено {conn.warehouses.filter(w => w.is_active).length}</span></p>
         <p className="mb-1 text-xs text-gray-500">«Днів до відправки клієнту» бачать менеджер у бланку замовлення й сайт. Вимкнений склад не показується ніде.</p>
+        {/* 03.12.2026, слово власника: Автотехнікс — по всіх складах наступний день, а з пт/сб/нд — понеділок; число ставить сервер. */}
+        {conn.provider === 'autotechnics' && <p className="mb-1 text-xs text-gray-700" data-autotechnics-lead>Строк ставиться сам: <b>наступний день</b>, а в пʼятницю, суботу й неділю — <b>понеділок</b>.</p>}
           <ul className="divide-y divide-gray-100" data-supplier-warehouses>
             {conn.warehouses.map(w => (
               <li key={w.id} className="flex items-center gap-2 py-1.5 text-sm">
@@ -154,12 +187,16 @@ export function SupplierApiCard() {
                   <input type="checkbox" className="h-4 w-4 shrink-0 rounded border-gray-300 text-accent" checked={w.is_active} onChange={event => saveDays(w, event.target.checked)} />
                   <span className="break-words">{w.name}</span>
                 </label>
-                <input inputMode="numeric" aria-label={'Днів до відправки: ' + w.name} value={days[w.id] ?? ''} placeholder="днів"
-                  onChange={event => setDays(current => ({ ...current, [w.id]: event.target.value }))}
-                  onKeyDown={event => { if (event.key === 'Enter') saveDays(w) }}
-                  className="w-16 shrink-0 rounded-lg border border-gray-200 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-accent" />
-                <Button size="sm" variant="secondary" icon={<Save size={14} />} loading={busy === 'w' + w.id} onClick={() => saveDays(w)}
-                  aria-label={'Зберегти: ' + w.name} title="Зберегти" className="shrink-0" />
+                {conn.provider === 'autotechnics'
+                  ? <span className="shrink-0 text-xs tabular-nums text-gray-500">{w.days_to_ship == null ? '—' : w.days_to_ship + ' дн'}</span>
+                  : <>
+                    <input inputMode="numeric" aria-label={'Днів до відправки: ' + w.name} value={days[w.id] ?? ''} placeholder="днів"
+                      onChange={event => setDays(current => ({ ...current, [w.id]: event.target.value }))}
+                      onKeyDown={event => { if (event.key === 'Enter') saveDays(w) }}
+                      className="w-16 shrink-0 rounded-lg border border-gray-200 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-accent" />
+                    <Button size="sm" variant="secondary" icon={<Save size={14} />} loading={busy === 'w' + w.id} onClick={() => saveDays(w)}
+                      aria-label={'Зберегти: ' + w.name} title="Зберегти" className="shrink-0" />
+                  </>}
               </li>
             ))}
           </ul>
