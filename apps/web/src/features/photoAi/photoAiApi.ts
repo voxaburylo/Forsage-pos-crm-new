@@ -21,7 +21,7 @@ export interface PhotoAiStatus {
 }
 export interface PhotoAiProduct { id: string; name: string; sku?: string | null; brand?: string | null }
 export interface CheckedPhoto { image_url: string; thumb_url: string; title: string; domain: string; page_url: string; width: number; height: number; score: number; ok: boolean; reason: string }
-export interface ReviewProduct { product_id: string; name: string; photos: Array<{ id: string; url: string; thumb_url: string; source_page: string | null }> }
+export interface ReviewProduct { product_id: string; name: string; sku?: string | null; photos: Array<{ id: string; url: string; thumb_url: string; source_page: string | null }> }
 
 const quiet = { silent: true, timeoutMs: 20_000 }
 export const photoAiApi = {

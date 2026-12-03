@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { ReviewProduct } from '@/features/photoAi/photoAiApi'
-import { checkedIds, galleryCounts, SITE_BATCH_SIZES, toggleProduct } from './sitePhotoAiModel'
+import { checkedIds, galleryCounts, mergeChecks, readUnchecked, SITE_BATCH_SIZES, toggleProduct, UNCHECKED_KEY, writeUnchecked } from './sitePhotoAiModel'
 
 const product = (id: string, photos: string[]): ReviewProduct => ({ product_id: id, name: 'Товар ' + id + ' s', photos: photos.map(photo => ({ id: photo, url: 'u', thumb_url: 't', source_page: null })) })
 
@@ -46,7 +46,35 @@ describe('Site → Photo AI gallery', () => {
     expect(tab).toContain('disabled={!keysReady || !canStart}')
     expect(read('../photoAi/photoAiApply.ts')).toContain('if (!canCollectBatch()) return Promise.resolve([])')
     // Нове фото одразу відмічене; зняту галочку оновлення не повертає.
-    expect(tab).toContain('if (!(photo.id in next)) next[photo.id] = true')
+    // 03.12.2026: нове фото — відмічене, зняте людиною лишається знятим і після перезавантаження (mergeChecks).
+    expect(tab).toContain('setChecked(current => mergeChecks(list.products, current, readUnchecked()))')
     expect(read('../photoAi/photoAiApply.ts')).toContain("...(categoryId ? { category_id: categoryId } : {})")
+  })
+})
+
+// 03.12.2026 (власник: «знімаю галочки, а в кінці, коли фото всі завантажені, всі фото знову виділені, навіть ті, які я зняв»).
+describe('unchecked photos survive a page reload', () => {
+  const memory = () => { const data = new Map<string, string>(); return { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value) }, data } }
+  const a = product('a', ['a1', 'a2']), b = product('b', ['b1'])
+
+  it('remembers only what the person unchecked and still sees', () => {
+    const store = memory()
+    writeUnchecked([a, b], { a1: true, a2: false, b1: false, gone: false }, store)
+    expect(JSON.parse(store.data.get(UNCHECKED_KEY)!)).toEqual(['a2', 'b1'])
+    expect(readUnchecked(store)).toEqual(['a2', 'b1'])
+  })
+
+  it('after a reload new photos come checked, the unchecked ones stay unchecked', () => {
+    const c = product('c', ['c1'])
+    // Сторінка відкрилась заново: у пам'яті екрана нічого, на пристрої — зняті a2 і b1.
+    expect(mergeChecks([a, b, c], {}, ['a2', 'b1'])).toEqual({ a1: true, a2: false, b1: false, c1: true })
+    // Зміна людини в цьому сеансі важливіша за запам'ятоване.
+    expect(mergeChecks([a], { a2: true }, ['a2'])).toEqual({ a1: true, a2: true })
+  })
+
+  it('a broken or missing store does not break the gallery', () => {
+    expect(readUnchecked(null)).toEqual([])
+    expect(readUnchecked({ getItem: () => '{oops', setItem: () => undefined })).toEqual([])
+    expect(() => writeUnchecked([a], { a1: false }, { getItem: () => null, setItem: () => { throw new Error('full') } })).not.toThrow()
   })
 })

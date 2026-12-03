@@ -26,3 +26,16 @@ describe('«Просування» without repeats', () => {
     expect(read('SiteSeoAssistantTab.tsx')).not.toContain('Помічник із просування сайту</p>')
   })
 })
+
+describe('«Фото ШІ» after the owner’s remarks of 03.12', () => {
+  const tab = readFileSync(path.join(__dirname, 'SitePhotoAiTab.tsx'), 'utf8')
+  it('full name with the article over the photos, save at the end of the list too, unchecks remembered', () => {
+    expect(tab).toContain('data-photo-ai-sku>арт. {product.sku}')
+    expect(tab).not.toContain('line-clamp-2 break-words">{product.name}')
+    expect(tab).toContain('data-photo-ai-save-bottom')
+    expect(tab).toContain('setChecked(current => mergeChecks(list.products, current, readUnchecked()))')
+    expect(tab).toContain('writeUnchecked(review, checked)')
+    const server = readFileSync(path.join(__dirname, '../../../../../server/src/services/photoAi/photoFinds.ts'), 'utf8')
+    expect(server).toContain('p.sku AS card_sku')
+  })
+})

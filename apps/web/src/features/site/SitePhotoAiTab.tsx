@@ -9,7 +9,7 @@ import { PhotoAiCardModal } from '@/features/photoAi/PhotoAiCardModal'
 import { photoAiApi, worstCaseCalls, type PhotoAiProduct, type PhotoAiStatus, type ReviewProduct } from '@/features/photoAi/photoAiApi'
 import { canCollectBatch, collectTillBatch, runApplyApproved } from '@/features/photoAi/photoAiApply'
 import { isDesktopRuntime } from '@/lib/desktopBridge'
-import { checkedIds, GALLERY_SIZES, galleryCounts, SITE_BATCH_SIZES, toggleProduct } from './sitePhotoAiModel'
+import { checkedIds, GALLERY_SIZES, galleryCounts, mergeChecks, readUnchecked, SITE_BATCH_SIZES, toggleProduct, writeUnchecked } from './sitePhotoAiModel'
 
 /**
  * «Сайт → Товари → Фото ШІ» (30.11.2026; 01.12.2026 — переписано після слів власника «у вебі відкриваю вкладку — там
@@ -52,8 +52,8 @@ export function SitePhotoAiTab() {
       if (data.review) {
         const list = await photoAiApi.review()
         setReview(list.products)
-        // Нове фото одразу відмічене; зняту людиною галочку оновлення не повертає.
-        setChecked(current => { const next = { ...current }; for (const product of list.products) for (const photo of product.photos) if (!(photo.id in next)) next[photo.id] = true; return next })
+        // Нове фото одразу відмічене; зняту людиною галочку оновлення не повертає — навіть після перезавантаження сторінки.
+        setChecked(current => mergeChecks(list.products, current, readUnchecked()))
       } else setReview([])
       // Збережені фото ставить у картки головний ПК (у програмі на ньому — одразу; інакше — сам протягом 10 хвилин).
       if (data.unapplied && !applying.current) {
@@ -68,6 +68,8 @@ export function SitePhotoAiTab() {
     const timer = window.setInterval(() => { void load() }, 6_000)
     return () => window.clearInterval(timer)
   }, [load])
+  // Зняті галочки пам’ятає пристрій (sitePhotoAiModel.ts): сторінка могла перезавантажитись, поки йде пошук.
+  useEffect(() => { if (review.length) writeUnchecked(review, checked) }, [review, checked])
   useEffect(() => { adminApi.listCategories().then(answer => setCategories([...(answer.data ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'uk'))), () => setCategories([])) }, [link.ready])
 
   async function start() {
@@ -187,7 +189,8 @@ export function SitePhotoAiTab() {
                       <li key={product.product_id} data-photo-ai-product={product.product_id} className={`rounded-lg border p-2 ${on ? 'border-gray-200 bg-white' : 'border-gray-200 bg-gray-50 opacity-60'}`}>
                         <button type="button" title={product.name} onClick={() => setChecked(current => toggleProduct(product, current))} data-photo-ai-product-name
                           className="mb-1.5 flex w-full items-start justify-between gap-2 text-left text-sm font-medium leading-snug text-gray-900 hover:text-blue-700">
-                          <span className="line-clamp-2 break-words">{product.name}</span>
+                          {/* 03.12.2026 (власник: «опис не завжди повний, немає артикула»): повна назва без обрізання й артикул. */}
+                          <span className="min-w-0 break-words">{product.name}{product.sku ? <span className="mt-0.5 block font-mono text-xs font-normal text-gray-600" data-photo-ai-sku>арт. {product.sku}</span> : null}</span>
                           <span className="shrink-0 text-xs font-normal text-gray-500">{on} з {product.photos.length}</span>
                         </button>
                         <div className="flex flex-wrap gap-1">
@@ -203,6 +206,10 @@ export function SitePhotoAiTab() {
                     )
                   })}
                 </ul>
+                {/* 03.12.2026 (власник: «у самому кінці немає кнопки Зберегти — треба щоразу підніматись угору»). */}
+                <div className="mt-3 flex justify-end" data-photo-ai-save-bottom>
+                  <Button type="button" className="min-h-11 w-full sm:w-auto" loading={busy === 'all'} onClick={() => void saveAll()}>Зберегти все ({counts.withPhoto})</Button>
+                </div>
               </>
             )}
         </section>
