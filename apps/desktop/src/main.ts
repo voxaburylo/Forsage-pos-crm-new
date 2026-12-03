@@ -94,6 +94,7 @@ import { assertLanIdentityConnection, canPairEmptyClient, cacheLanIdentity, hasL
 import { createPortableReleaseSource, readPortableUpdateOutcome } from './updates/portableUpdate'
 import { ManagerUpdateClient } from './updates/managerUpdateClient'
 import { applyStagedMainTillAtStartup, startupUpdateInput } from './updates/mainTillStartup'
+import { markExitingForUpdate, markTillWindowOpened, quitWhenAllWindowsClosed, restartBackgroundOnQuit } from './updates/updateExitGuard'
 import { registerSupplierOffersRelay } from './link/supplierOffersRelay'
 import { finishMainTillUpdate, mainTillFailure } from './updates/mainTillUpdate'
 import { portableNewerThanFolder } from './updates/managerAppFolder'
@@ -951,6 +952,7 @@ async function executeLanCommand(channel: string, args: unknown[], session: LanS
 }
 
 async function createWindow(): Promise<void> {
+  markTillWindowOpened()
   mainWindow = new BrowserWindow({
     title: 'Forsage',
     width: 1440,
@@ -1331,6 +1333,7 @@ app.whenReady().then(async () => {
   if (gotSingleInstanceLock && await applyStagedMainTillAtStartup({ ...startupUpdateInput(app, process.env, process.execPath), background: backgroundMode,
     env: process.env, currentReleaseId: desktopBuildInfo?.releaseId, pid: process.pid,
     record: (event, details) => blackBox?.record(event, details) }) === 'exit') {
+    markExitingForUpdate()
     try { releaseOwner(ownerDataRoot) } catch { /* помічник дочекається виходу процесу */ }
     await blackBox?.close()
     app.exit(0)
@@ -2801,7 +2804,8 @@ app.on('child-process-gone', (_event, details) => {
 })
 
 // Фон вікон не має; допоміжні вікна друку, закриваючись, не мають зупиняти базу.
-app.on('window-all-closed', () => { if (!backgroundMode) app.quit() })
+// 03.12.2026: вікно «Оновлення програми…» до вікна каси не рахується (updates/updateExitGuard.ts).
+app.on('window-all-closed', () => { if (quitWhenAllWindowsClosed(backgroundMode)) app.quit() })
 app.on('before-quit', (event) => {
   if (deferQuitForMainWindow(event, mainWindow)) return
   if (quitAfterCleanup) return
@@ -2838,7 +2842,7 @@ app.on('before-quit', (event) => {
       // щоб веб і далі працював через цей ПК. Фон дочекається, поки цей процес повністю завершиться.
       if (gotSingleInstanceLock) {
         try {
-          if (!backgroundMode && process.platform === 'win32' && localNetwork?.getStatus().mode !== 'client') {
+          if (process.platform === 'win32' && restartBackgroundOnQuit(backgroundMode, localNetwork?.getStatus().mode)) {
             writeOwner(ownerDataRoot, 'window-closing')
             spawn('schtasks.exe', ['/Run', '/TN', BACKGROUND_TASK], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => undefined).unref()
           } else releaseOwner(ownerDataRoot)
