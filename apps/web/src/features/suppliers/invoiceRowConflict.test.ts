@@ -34,7 +34,7 @@ describe('invoice red row: the article or barcode belongs to another card', () =
     expect(rowConflictCards(row({ product_id: 'x' }), x, y).map(item => item.product.id)).toEqual(['y'])
     expect(rowConflictCards(row(), null, undefined)).toEqual([])
     expect(conflictReason({ product: x, bySku: true, byBarcode: true }, row())).toBe('артикул «SB-2108s» і штрихкод «2005018495198» належать картці «Старий сайлентблок»')
-    expect(conflictReason({ product: y, bySku: false, byBarcode: true }, row())).toBe('штрихкод «2005018495198» належить картці «Інший товар»')
+    expect(conflictReason({ product: y, bySku: false, byBarcode: true }, row())).toBe('Є ще такий товар з таким штрихкодом «2005018495198»: «Інший товар»')
     expect(conflictCardLabel(x)).toBe('арт. SB-2108s · залишок 2 · 260.00 грн')
   })
 
@@ -49,11 +49,11 @@ describe('invoice red row: the article or barcode belongs to another card', () =
     expect(bindProductToRow(row({ retail_price: 30000 }), card('x', 'Старий сайлентблок', 'SB-2108s')).retail_price).toBe(30000)
   })
 
-  it('the red plate offers the three buttons, and both rows of the form (computer and phone) pass the row in', () => {
+  it('the red plate offers «open the card» and «the same goods» (no taking barcodes: one barcode per card, 03.12), and both rows of the form pass the row in', () => {
     const plate = read('./InvoiceRowConflict.tsx')
-    for (const label of ['Відкрити картку', 'Забрати штрихкод у цієї картки', 'Це той самий товар']) expect(plate).toContain(label)
-    expect(plate).toContain('releaseBarcode({ productId: card.product.id, barcode, toName: item.product_name })')
-    expect(plate).toContain('window.confirm(`Забрати штрихкод')
+    for (const label of ['Відкрити картку', 'Це той самий товар']) expect(plate).toContain(label)
+    expect(plate).not.toContain('releaseBarcode')
+    expect(plate).not.toContain('>Забрати штрихкод')
     expect(read('./InvoiceLineProblem.tsx')).toContain('<InvoiceRowConflict item={item} onChoose={onChoose} onResolved={onResolved} />')
     const form = read('./InvoiceFormPage.tsx')
     expect(form.split('item={item} onResolved={() => setProblemLineKey(null)}').length - 1).toBe(2)

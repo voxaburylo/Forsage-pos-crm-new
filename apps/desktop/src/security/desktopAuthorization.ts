@@ -152,7 +152,6 @@ const EXACT_RULES = new Map<string, readonly DesktopRole[]>([
   ['desktop:catalog:save-product', RECEIVING_ROLES],
   ['desktop:catalog:change-cross-numbers', RECEIVING_ROLES],
   // 03.12.2026: забрати штрихкод у чужої картки з червоного рядка накладної — тим, хто вносить прихід.
-  ['desktop:catalog:release-barcode', RECEIVING_ROLES],
   // Фото — частина картки, з тими самими правами, а не адміністрування складу.
   ['desktop:catalog:save-photo', RECEIVING_ROLES],
   ['desktop:catalog:delete-photo', RECEIVING_ROLES],

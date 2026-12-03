@@ -6,17 +6,17 @@ import { readProductCatalogSnapshot } from './productCatalogSnapshot'
  * 03.12.2026 (слово власника: «то товар є в базі під іншим артикулом, то по цьому штрихкоду інший товар — хотілося б
  * вводити в приходній накладній ці зміни, а не ловити постійно червоні попередження»).
  *
- * Кнопка «Забрати штрихкод у «X»» у червоному рядку накладної: штрихкод знімається з чужої картки X (основний чи
- * додатковий), а рядок накладної під час проведення ставить його своїй картці. Старий код не губиться: у примітці
- * картки X лишається запис, кому й коли його передано. Ціни, залишок, артикул і решта полів X не змінюються.
- * Картка товару в програмі додаткових штрихкодів не показує, тому це окрема дія, а не збереження картки.
+ * Зняти штрихкод з картки X, не чіпаючи решти: у примітці X лишається запис, кому й коли код передано; ціни, залишок,
+ * артикул і крос-номери X не змінюються. З 03.12 (вечір, слово власника «у товару може бути лише один штрихкод») кнопки
+ * в накладній немає — так каса забирає СТАРИЙ прихований код у картки, коли інша картка ставить його основним
+ * (catalogBarcodeOwners.ts, виклик у catalogRepository.saveProduct).
  */
 export interface ReleaseBarcodeInput {
   productId: string
   barcode: string
   /** Назва товару з рядка накладної, якому передається код (лише для запису в примітці). */
   toName?: string | null
-  /** 03.12.2026: 'card' — код прибрали кнопкою ✕ у картці товару (а не з рядка накладної). */
+  /** 03.12.2026: 'card' — код забрала інша картка, яка ставить його основним (у товару один штрихкод). */
   source?: 'invoice' | 'card'
 }
 
@@ -40,8 +40,8 @@ export function barcodesWithout(primary: string | null | undefined, extra: reado
 export function releaseNote(previous: string | null | undefined, barcode: string, toName: string | null | undefined, when: Date, source: 'invoice' | 'card' = 'invoice'): string {
   const day = when.toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' })
   const line = source === 'card'
-    ? `${day}: штрихкод ${clean(barcode)} прибрано з картки (кнопка ✕ у додаткових штрихкодах).`
-    : `${day}: штрихкод ${clean(barcode)} передано в накладній товару «${clean(toName) || 'з накладної'}».`
+    ? `${day}: старий штрихкод ${clean(barcode)} передано картці «${clean(toName) || 'іншого товару'}» (у товару один штрихкод).`
+    :`${day}: штрихкод ${clean(barcode)} передано в накладній товару «${clean(toName) || 'з накладної'}».`
   const before = clean(previous)
   return (before ? before + '\n' + line : line).slice(0, 2000)
 }
@@ -63,13 +63,3 @@ export function releaseProductBarcode(db: LocalDatabase, save: SaveProduct, inpu
   })
 }
 
-/**
- * 03.12.2026 (випадок власника зі змазкою й щіткою K2): усі штрихкоди картки — основний і додаткові. Картка товару
- * показує додаткові списком із кнопкою ✕, щоб чужий код можна було прибрати, не відкриваючи базу.
- */
-export function productBarcodes(db: LocalDatabase, productId: string, tenant = DEFAULT_TENANT_ID): { barcode: string | null; additional: string[] } {
-  const id = clean(productId)
-  if (!id) throw new Error('Некоректна картка')
-  const snapshot = readProductCatalogSnapshot(db, id, tenant)
-  return { barcode: clean(snapshot.barcode) || null, additional: [...new Set((snapshot.additional_barcodes ?? []).map(clean).filter(Boolean))] }
-}
