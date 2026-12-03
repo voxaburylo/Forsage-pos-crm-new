@@ -63,6 +63,12 @@ const WEB_TILL_RPC_PATH = '/api/v1/till-rpc'
 const WEB_AI_READ_PATHS = new Set(['/api/v1/ai/chat', '/api/v1/ai/catalog-review', '/api/v1/ai/product-photos', '/api/v1/vin/ocr'])
 const WEB_AI_MEMORY_PATH = '/api/v1/ai/memory'
 /**
+ * 03.12.2026 (власник: «у веб-версії перестали додаватись фото»): з 02.12 веб кладе фото картки через сервер
+ * (POST /api/v1/product-photo), а ця перевірка його не пропускала — 403 WEB_IS_READ_ONLY. Запит лише зберігає файл
+ * у сховищі й повертає https-адресу; саму картку (photo_url) змінює головний ПК, як і раніше. Тільки точна адреса.
+ */
+const WEB_PRODUCT_PHOTO_PATH = '/api/v1/product-photo'
+/**
  * 22.11.2026 (рішення власника: «зміна тієї інформації, яка не вплине на залишки»): дані, що живуть лише на сервері —
  * у базі каси їх немає взагалі, тож задвоїтись нема чому: лист очікування, сповіщення та їх шаблони, канали, чати.
  * 22.11.2026 (огляд кнопок вебу): сюди ж — посилання на прайс для клієнта, групи клієнтів і підключення бота власника:
@@ -95,6 +101,7 @@ export function isWriteAllowed(req: Pick<Request, 'method' | 'path' | 'get'>): b
   if (req.method === 'POST' && req.path === WEB_INVOICE_PHOTO_PATH) return true
   if (req.method === 'POST' && (req.path === WEB_TILL_RPC_PATH || req.path === WEB_TILL_RPC_PATH + '/')) return true
   if (req.method === 'POST' && WEB_AI_READ_PATHS.has(req.path)) return true
+  if (req.method === 'POST' && (req.path === WEB_PRODUCT_PHOTO_PATH || req.path === WEB_PRODUCT_PHOTO_PATH + '/')) return true
   // 22.11.2026: PIN і пароль працівника — із вебу навіть без головного ПК; касі сервер передає лише хеш.
   if (isStaffSecretChange(req.method, req.path)) return true
   if (SERVER_ONLY_DATA_PREFIXES.some(prefix => req.path === prefix || req.path.startsWith(prefix.endsWith('/') ? prefix : prefix + '/'))) return true

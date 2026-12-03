@@ -70,6 +70,17 @@ describe('веб тільки дивиться, пише лише каса', () 
     expect(isWriteAllowed(req('POST', '/api/v1/ai/supply-invoice-photo/x'))).toBe(false)
   })
 
+  // 03.12.2026 (власник: «у веб-версії перестали додаватись фото»): фото картки з вебу кладе сервер у сховище;
+  // картку змінює головний ПК. Пропускаємо лише точну адресу й лише POST.
+  it('веб може покласти фото картки в сховище, але не змінити саму картку', () => {
+    expect(isWriteAllowed(req('POST', '/api/v1/product-photo'))).toBe(true)
+    expect(isWriteAllowed(req('POST', '/api/v1/product-photo/'))).toBe(true)
+    expect(isWriteAllowed(req('DELETE', '/api/v1/product-photo'))).toBe(false)
+    expect(isWriteAllowed(req('POST', '/api/v1/product-photo/x'))).toBe(false)
+    expect(isWriteAllowed(req('POST', '/api/v1/product-photos'))).toBe(false)
+    expect(isWriteAllowed(req('PATCH', '/api/v1/products/p1'))).toBe(false)
+  })
+
   it('черга синхронізації приймається лише від каси', () => {
     expect(isWriteAllowed(req('POST', '/api/v1/sync/push'))).toBe(false)
     expect(isWriteAllowed(req('POST', '/api/v1/sync/bootstrap'))).toBe(false)
