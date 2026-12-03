@@ -150,7 +150,8 @@ export function SitePhotoAiTab() {
               {job?.status === 'stopped' && job.done < job.total && <Button type="button" variant="secondary" className="min-h-11" loading={busy === 'stop'} onClick={() => void stop()}>Продовжити попередній ({job.done} з {job.total})</Button>}
             </div>
           )}
-          {startHint && <p className="mt-2 text-sm text-amber-800" data-photo-ai-hint>{startHint}</p>}
+          {/* 03.12.2026: поки пошук іде на сервері, «головний ПК не на зв’язку» нічого не означає — не показуємо. */}
+          {startHint && !running && <p className="mt-2 text-sm text-amber-800" data-photo-ai-hint>{startHint}</p>}
           {job?.stop_text && !running && <p className="mt-2 text-sm text-amber-800">{job.stop_text}</p>}
         </section>
       )}
@@ -159,7 +160,9 @@ export function SitePhotoAiTab() {
 
       {status && (
         <section className="rounded-xl border border-gray-200 bg-white p-3" data-photo-ai-gallery>
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* 03.12.2026 (власник: «Фото ШІ явно незручно»): заголовок із «Зберегти все» лишається вгорі при гортанні довгого
+              списку — не треба повертатись нагору, щоб зберегти. */}
+          <div className="sticky top-0 z-10 -mx-3 -mt-3 flex flex-wrap items-center justify-between gap-2 rounded-t-xl bg-white/95 px-3 pb-2 pt-3 backdrop-blur" data-photo-ai-gallery-head>
             <p className="text-base font-semibold text-gray-900">2. Перегляньте знайдене{review.length ? ` (${review.length})` : ''}</p>
             {review.length > 0 && (
               <div className="flex items-center gap-2">
@@ -175,11 +178,18 @@ export function SitePhotoAiTab() {
             : (
               <>
                 <p className="mt-1 text-xs text-gray-500">Усе вже відмічено. Зніміть галочку з того, що не подобається. Натиск на назву — прибрати весь товар.</p>
-                <ul className="mt-2 grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${tile + 24}px, 1fr))` }}>
+                {/* 03.12.2026: назва товару — НАД його фото, фото — в один ряд (було: фото стовпчиком у вузькій картці,
+                    назва внизу — незрозуміло, чиє фото). Картки — у дві колонки на ПК (три фото вміщаються в ряд), одна на телефоні. */}
+                <ul className="mt-2 grid gap-2 lg:grid-cols-2">
                   {review.map(product => {
                     const on = checkedIds(product, checked).length
                     return (
-                      <li key={product.product_id} data-photo-ai-product={product.product_id} className={`rounded-lg border p-1.5 ${on ? 'border-gray-200 bg-white' : 'border-gray-200 bg-gray-50 opacity-60'}`}>
+                      <li key={product.product_id} data-photo-ai-product={product.product_id} className={`rounded-lg border p-2 ${on ? 'border-gray-200 bg-white' : 'border-gray-200 bg-gray-50 opacity-60'}`}>
+                        <button type="button" title={product.name} onClick={() => setChecked(current => toggleProduct(product, current))} data-photo-ai-product-name
+                          className="mb-1.5 flex w-full items-start justify-between gap-2 text-left text-sm font-medium leading-snug text-gray-900 hover:text-blue-700">
+                          <span className="line-clamp-2 break-words">{product.name}</span>
+                          <span className="shrink-0 text-xs font-normal text-gray-500">{on} з {product.photos.length}</span>
+                        </button>
                         <div className="flex flex-wrap gap-1">
                           {product.photos.map(photo => (
                             <label key={photo.id} className={`relative cursor-pointer rounded border-2 bg-white ${checked[photo.id] ? 'border-blue-600' : 'border-gray-200 opacity-50'}`}>
@@ -189,8 +199,6 @@ export function SitePhotoAiTab() {
                             </label>
                           ))}
                         </div>
-                        <button type="button" title={product.name} onClick={() => setChecked(current => toggleProduct(product, current))}
-                          className="mt-1 line-clamp-2 w-full break-words text-left text-xs leading-snug text-gray-800 hover:text-blue-700">{product.name}</button>
                       </li>
                     )
                   })}
