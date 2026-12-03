@@ -20,7 +20,6 @@ import { useAuthStore } from '@/stores/authStore'
 import { createdProductReference, productEditorPayload, productHasNegativeMargin, productMoneyInput, findSameNameCard, sameNameQuestion, suggestedRetailText } from './productFormModel'
 import { ProductReferenceField } from './ProductReferenceField'
 import { PhotoAiCardButton } from '@/features/photoAi/PhotoAiCardButton'
-import { ProductExtraBarcodes } from './ProductExtraBarcodes'
 
 const EMPTY: ProductFormData = {
   sku: '', name: '', barcode: '', brand_id: '', category_id: '',
@@ -273,13 +272,6 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
     }
   }
 
-  // Каса дописала в примітку, який код прибрано: беремо нову примітку, щоб наступне «Зберегти» її не стерло.
-  function syncReleasedNotes(saved: { notes?: string | null }) {
-    const notes = saved.notes ?? ''
-    setForm((f) => ({ ...f, notes }))
-    setBaseline((b) => { try { return JSON.stringify({ ...JSON.parse(b), notes }) } catch { return b } })
-  }
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (writes.isBusy() || loading) return
@@ -398,8 +390,6 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
                   Генерувати
                 </Button>
               </div>
-              {/* 03.12.2026: додаткові штрихкоди з кнопкою ✕ (чужий код, що лишився після старої накладної). */}
-              {isEdit && id && <ProductExtraBarcodes productId={id} productName={form.name} onReleased={syncReleasedNotes} />}
             </div>
 
             <Input

@@ -4,8 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { LocalDatabase } from '../src/db/localDatabase'
 import { LocalCatalogRepository } from '../src/repositories/catalogRepository'
-import { barcodesWithout, productBarcodes, releaseNote, releaseProductBarcode } from '../src/repositories/releaseBarcode'
-import { isDesktopChannelAllowed } from '../src/security/desktopAuthorization'
+import { barcodesWithout, releaseNote, releaseProductBarcode } from '../src/repositories/releaseBarcode'
 import { DEFAULT_TENANT_ID as tenant } from '../src/db/localTypes'
 
 // 03.12.2026 (власник): «по цьому штрихкоду інший товар» — кнопка в червоному рядку накладної забирає код у чужої картки.
@@ -23,7 +22,7 @@ describe('release a barcode from another card (invoice red row)', () => {
     const when = new Date('2026-12-03T10:00:00Z')
     expect(releaseNote(null, '2005018495198', 'Сайлентблок 2108', when)).toBe('03.12.2026: штрихкод 2005018495198 передано в накладній товару «Сайлентблок 2108».')
     expect(releaseNote('стара примітка', '1', '', when)).toBe('стара примітка\n03.12.2026: штрихкод 1 передано в накладній товару «з накладної».')
-    expect(releaseNote(null, '5906534006271', null, when, 'card')).toBe('03.12.2026: штрихкод 5906534006271 прибрано з картки (кнопка ✕ у додаткових штрихкодах).')
+    expect(releaseNote(null, '5906534021649', 'Щітка K2 (K503)', when, 'card')).toBe('03.12.2026: старий штрихкод 5906534021649 передано картці «Щітка K2 (K503)» (у товару один штрихкод).')
   })
 
   describe('on the till database', () => {
@@ -59,27 +58,26 @@ describe('release a barcode from another card (invoice red row)', () => {
       expect(() => releaseProductBarcode(db, save, { productId: '', barcode: '111' })).toThrow('Некоректний')
       expect(db.prepare('SELECT * FROM products WHERE id=?').get('x')).toEqual(before)
     })
-    it('card ✕ (03.12, змазка й щітка K2): lists extra codes, removes the lubricant code from the brush, the code is free again', () => {
-      catalog.saveProduct({ id: 'brush', sku: 'K503', name: 'Щітка K2 (K503)', barcode: '5906534021649', additional_barcodes: ['5906534006271', '48s20'], qty_on_hand: 2, retail_price: 11500 })
-      expect(productBarcodes(db, 'brush')).toEqual({ barcode: '5906534021649', additional: ['48s20', '5906534006271'] })
-      expect(catalog.findByBarcode('5906534006271')?.id).toBe('brush')
-      const saved = releaseProductBarcode(db, save, { productId: 'brush', barcode: '5906534006271', source: 'card' }, tenant, new Date('2026-12-03T10:00:00Z'))
-      expect(saved).toMatchObject({ barcode: '5906534021649', qty_on_hand: 2, retail_price: 11500 })
-      expect(productBarcodes(db, 'brush')).toEqual({ barcode: '5906534021649', additional: ['48s20'] })
-      expect(catalog.findByBarcode('5906534006271')).toBeNull()
-      expect((db.prepare('SELECT notes FROM products WHERE id=?').get('brush') as { notes: string }).notes).toContain('штрихкод 5906534006271 прибрано з картки')
-      expect(catalog.saveProduct({ id: 'can', sku: '0725', name: 'Проникаюча змазка K2 250мл', barcode: '5906534006271', qty_on_hand: 0, retail_price: 15500 }).barcode).toBe('5906534006271')
-      expect(() => productBarcodes(db, '')).toThrow('Некоректна картка')
+    it('the K2 case as it is in the database now: the brush card takes its code hidden in the lubricant card, the lubricant keeps its own', () => {
+      // Після ручного виправлення 03.12 у картці змазки E0725 основний код балончика, а код щітки й «00» лишились прихованими.
+      catalog.saveProduct({ id: 'can', sku: 'E0725', name: 'Мастило K2 аерозоль 250 мл (E0725)', barcode: '5906534006271', additional_barcodes: ['5906534021649', '00'], qty_on_hand: 1, retail_price: 15500 })
+      expect(catalog.findByBarcode('5906534021649')?.id).toBe('can')
+      const brush = catalog.saveProduct({ id: 'brush', sku: 'K503', name: 'Щітка K2 (K503)', barcode: '5906534021649', qty_on_hand: 1, retail_price: 11500 })
+      expect(brush.barcode).toBe('5906534021649')
+      expect(catalog.findByBarcode('5906534021649')?.id).toBe('brush')
+      expect(catalog.findByBarcode('5906534006271')?.id).toBe('can')
+      expect(catalog.findById('can')).toMatchObject({ barcode: '5906534006271', qty_on_hand: 1, retail_price: 15500 })
+      // Основний код змазки іншій картці не дістанеться — відмова з назвою й артикулом.
+      expect(() => catalog.saveProduct({ id: 'brush', sku: 'K503', name: 'Щітка K2 (K503)', barcode: '5906534006271' })).toThrow('«Мастило K2 аерозоль 250 мл (E0725)», артикул E0725')
     })
   })
 
-  it('is available to everyone who enters receiving, on the main PC and through the web', () => {
-    for (const role of ['owner', 'admin', 'manager', 'cashier', 'storekeeper']) expect(isDesktopChannelAllowed('desktop:catalog:release-barcode', role), role).toBe(true)
-    for (const role of ['sto_viewer', 'tire_worker']) expect(isDesktopChannelAllowed('desktop:catalog:release-barcode', role), role).toBe(false)
+  it('has no separate «take the barcode» or «list barcodes» actions any more (03.12 evening: one barcode per card)', () => {
     const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
-    expect(main).toContain("handleDesktopIpc('desktop:catalog:release-barcode'")
-    expect(main).toContain("handleDesktopIpc('desktop:catalog:list-barcodes'")
-    for (const role of ['owner', 'admin', 'manager', 'cashier', 'storekeeper']) expect(isDesktopChannelAllowed('desktop:catalog:list-barcodes', role), role).toBe(true)
-    expect(readFileSync(new URL('../src/desktopApi.ts', import.meta.url), 'utf8')).toContain("ipcRenderer.invoke('desktop:catalog:release-barcode', input)")
+    const api = readFileSync(new URL('../src/desktopApi.ts', import.meta.url), 'utf8')
+    for (const channel of ['desktop:catalog:release-barcode', 'desktop:catalog:list-barcodes']) {
+      expect(main).not.toContain(`'${channel}'`)
+      expect(api).not.toContain(`'${channel}'`)
+    }
   })
 })

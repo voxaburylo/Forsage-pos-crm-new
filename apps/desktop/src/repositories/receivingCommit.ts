@@ -185,11 +185,22 @@ export function commitReceiving(db: LocalDatabase, input: ReceivingCommitInput):
     const index = (map: Map<string, Set<string>>, key: string, id: string) => { if (key) { const ids = map.get(key) ?? new Set(); ids.add(id); map.set(key, ids) } }
     const add = (row: any) => { byId.set(row.id, row); index(bySku, skuKey(row.sku), row.id); index(byBarcode, barcodeKey(row.barcode), row.id); index(byName, nameKey(row.name), row.id) }
     products.forEach(add)
-    for (const row of db.prepare(`SELECT b.product_id, b.barcode FROM product_barcodes b JOIN products p ON p.id = b.product_id AND p.tenant_id = b.tenant_id
-      WHERE b.tenant_id = ? AND b.deleted_at IS NULL AND p.deleted_at IS NULL`).all(tenant) as any[]) index(byBarcode, barcodeKey(row.barcode), row.product_id)
+    // 03.12.2026 (власник: «у товару може бути лише один штрихкод»): старі приховані коди карток (не основні) не роблять
+    // конфлікту й не тримають рядок — лише допомагають знайти картку для нового рядка без вибраної картки. Картка, що ставить
+    // такий код основним, забирає його (catalogBarcodeOwners.ts).
+    const byOldBarcode = new Map<string, Set<string>>()
+    for (const row of db.prepare(`SELECT b.product_id, b.barcode, b.is_primary FROM product_barcodes b JOIN products p ON p.id = b.product_id AND p.tenant_id = b.tenant_id
+      WHERE b.tenant_id = ? AND b.deleted_at IS NULL AND p.deleted_at IS NULL`).all(tenant) as any[]) {
+      const main = barcodeKey(byId.get(row.product_id)?.barcode) === barcodeKey(row.barcode) || Number(row.is_primary) === 1
+      index(main ? byBarcode : byOldBarcode, barcodeKey(row.barcode), row.product_id)
+    }
     const invoiceItems = catalog.withSkuLookupIndex(tenant, () => input.items.map((line, i) => {
       try {
-        const identifiers = new Set([...(bySku.get(skuKey(line.sku)) ?? []), ...(byBarcode.get(barcodeKey(line.barcode)) ?? [])])
+        let identifiers = new Set([...(bySku.get(skuKey(line.sku)) ?? []), ...(byBarcode.get(barcodeKey(line.barcode)) ?? [])])
+        if (!identifiers.size && !line.product_id) {
+          const old = byOldBarcode.get(barcodeKey(line.barcode))
+          if (old?.size === 1) identifiers = new Set(old)
+        }
         if (identifiers.size > 1) lineFailure(i, 'Артикул або штрихкод належать різним карткам. Виберіть правильний товар.')
         let product = line.product_id ? byId.get(line.product_id) : undefined
         if (line.product_id && !product) lineFailure(i, 'Вибраний товар видалено. Виберіть актуальну картку.')
@@ -271,8 +282,13 @@ export function commitReceiving(db: LocalDatabase, input: ReceivingCommitInput):
         if (product) {
           bySku.get(skuKey(product.sku))?.delete(product.id)
           byName.get(nameKey(product.name))?.delete(product.id)
-          if (barcodeKey(product.barcode) !== barcodeKey(saved.barcode)) byBarcode.get(barcodeKey(product.barcode))?.delete(product.id)
+          if (barcodeKey(product.barcode) !== barcodeKey(saved.barcode)) {
+            byBarcode.get(barcodeKey(product.barcode))?.delete(product.id)
+            index(byOldBarcode, barcodeKey(product.barcode), product.id)
+          }
         }
+        // Код, який рядок поставив основним, забрано в інших карток (якщо там він був старим прихованим).
+        byOldBarcode.delete(barcodeKey(saved.barcode))
         const stored = db.prepare('SELECT * FROM products WHERE id = ? AND tenant_id = ?').get(saved.id, tenant)
         add(stored)
         if (line.ai_review && line.product_id && line.ai_review.choice === line.product_id) {

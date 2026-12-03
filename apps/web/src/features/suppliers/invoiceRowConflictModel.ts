@@ -48,6 +48,8 @@ export function conflictCardLabel(product: Product): string {
 }
 
 export function conflictReason(card: RowConflictCard, item: Pick<LineItem, 'sku' | 'barcode'>): string {
+  // 03.12.2026, слово власника: «можна написати, що є ще такий товар з таким штрихкодом, назва товару й артикул».
+  if (card.byBarcode && !card.bySku) return `Є ще такий товар з таким штрихкодом «${clean(item.barcode)}»: «${card.product.name}»`
   const parts = [card.bySku && `артикул «${clean(item.sku)}»`, card.byBarcode && `штрихкод «${clean(item.barcode)}»`].filter(Boolean)
   return `${parts.join(' і ')} ${parts.length > 1 ? 'належать' : 'належить'} картці «${card.product.name}»`
 }
