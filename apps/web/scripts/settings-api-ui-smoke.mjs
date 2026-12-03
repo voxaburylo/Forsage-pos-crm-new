@@ -81,7 +81,9 @@ try {
         await page.locator('[data-supplier-warehouses]').waitFor({ state: 'attached', timeout: 20_000 }).catch(async error => { throw new Error(label + ': ' + errors.join(' | ') + ' :: ' + (await page.locator('body').innerText()).slice(0, 400), { cause: error }) })
         // Підключення й склади згорнуті; кружечок видно в заголовку.
         // 26.11.2026 (фото власника): один блок на постачальника; склади — усередині нього.
-        assert.equal(await page.locator('details[data-supplier-fold]').count(), 2, label + ': Омега, GPL')
+        // 03.12.2026 (пакет 150): третій блок — Автотехнікс; у цих даних його не підключено, тож він відкритий.
+        assert.equal(await page.locator('details[data-supplier-fold]').count(), 3, label + ': Омега, GPL, Автотехнікс')
+        assert.equal(await page.locator('details[data-supplier-fold="autotechnics"]').evaluate(node => node.open), true, label + ': Автотехнікс без підключення — відкритий')
         assert.equal(await page.locator('details[data-supplier-fold="Омега"]').evaluate(node => node.open), false, label + ': налаштована Омега згорнута')
         assert.equal(await page.locator('details[data-supplier-fold="gpl"]').evaluate(node => node.open), true, label + ': GPL без доступу — відкритий')
         // У заголовку — загальний стан усіх завантажень (кроси ще вантажаться — отже, не «завантажено»).
