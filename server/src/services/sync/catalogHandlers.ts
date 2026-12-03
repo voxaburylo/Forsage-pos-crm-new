@@ -12,6 +12,7 @@ import type { SyncOutboxOperation } from './syncCore.js'
 import { assertProductReferenceExists } from './syncGuards.js'
 import { randomUUID } from 'node:crypto'
 import { lockCatalogMirror, preserveCleanupSpecs, staleCleanupCatalogWrite } from './catalogCleanupMirror.js'
+import { releaseArchivedSku } from './archivedSku.js'
 
 export async function applyCategoryUpsert(tenantId: string, operation: SyncOutboxOperation, role: string): Promise<void> {
   const payload = operation.payload ?? {}
@@ -260,6 +261,9 @@ export async function applyProductUpsert(tenantId: string, operation: SyncOutbox
       productValues,
       payload.stock_correction === true,
     )
+
+    // 03.12.2026: артикул, який тримає видалений рядок, переходить до цієї картки (archivedSku.ts).
+    if (!existing || existing.sku !== sku) await releaseArchivedSku((text, values) => client.query(text, values), tenantId, productId, sku)
 
     if (existing) {
       await client.query(

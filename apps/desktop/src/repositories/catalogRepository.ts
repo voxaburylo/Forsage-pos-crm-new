@@ -9,6 +9,7 @@ import { readProductCatalogSnapshot } from './productCatalogSnapshot'
 import { writeProductCrossNumbers } from './productCrossNumbersWrite'
 import { codeSearchClauses } from './catalogCodeSearch'
 import { catalogSearchRank } from './catalogSearchRank'
+import { archivedSkuMark, claimSkuFromArchived } from './catalogSkuRelease'
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -350,13 +351,9 @@ export class LocalCatalogRepository {
 
     // 01.12.2026 (власник: «Олексій не може провести ревізію»): у ревізії й картці змінений артикул, що вже стоїть в іншій
     // картці, давав сиру помилку бази «UNIQUE constraint failed» (сьогодні 5 разів). Тепер — зрозуміле пояснення.
+    // 03.12.2026: артикул видаленої картки переходить до цієї (повна заміна); жива інша — дубль, відмова. catalogSkuRelease.ts
     if (storedById && String(input.sku ?? '').trim() && input.sku !== storedById.sku) {
-      const other = this.findStoredProductBySku(input.sku, tenantId, true)
-      if (other && other.id !== storedById.id) {
-        throw new Error(other.deleted_at
-          ? `Артикул «${input.sku}» уже стоїть у видаленій картці «${other.name}». Залиште старий артикул або відновіть ту картку в «Товарах».`
-          : `Артикул «${input.sku}» уже має інший товар: «${other.name}». Це, імовірно, дубль — залиште старий артикул або обʼєднайте картки.`)
-      }
+      claimSkuFromArchived(input.sku, storedById.id, sku => this.findStoredProductBySku(sku, tenantId, true), other => this.releaseArchivedSku(other, tenantId))
     }
 
     if (!callerListsCrosses) delete input.cross_numbers
@@ -886,6 +883,15 @@ export class LocalCatalogRepository {
       LIMIT 1
     `).get(JSON.stringify(rowIds)) as { id: string } | undefined
     return candidate ? this.findStoredProductById(candidate.id, tenantId) : null
+  }
+
+  /** Видалена картка віддає артикул живій. Лише локально: сервер звільняє артикул сам, коли отримає живу картку. */
+  private releaseArchivedSku(stored: { id: string; sku: string; deleted_at: string | null }, tenantId: string): void {
+    const marked = archivedSkuMark(stored.sku, stored.id)
+    this.db.prepare('UPDATE products SET sku = ? WHERE id = ? AND tenant_id = ? AND deleted_at IS NOT NULL').run(marked, stored.id, tenantId)
+    if (this.batchSkuIndex?.tenantId === tenantId) {
+      for (const row of this.batchSkuIndex.rows) if (row.id === stored.id) row.key = normalizedSkuLookup(marked)
+    }
   }
 
   private restoreStoredProduct(

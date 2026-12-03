@@ -236,11 +236,14 @@ it('an article that another card already has is refused with a plain explanation
   catalog.upsertProduct({ id: 'q', sku: 'BUSY-1', name: 'Інший товар s', qty_on_hand: 1, purchase_price: 100, retail_price: 200 })
   expect(() => repo.updateProducts(session, { edits: [{ product_id: 'p', values: { sku: 'BUSY-1' }, base: { sku: 'P' } }] }))
     .toThrow('Артикул «BUSY-1» уже має інший товар: «Інший товар s»')
-  catalog.deleteProduct('q')
-  expect(() => repo.updateProducts(session, { edits: [{ product_id: 'p', values: { sku: 'BUSY-1' }, base: { sku: 'P' } }] }))
-    .toThrow('уже стоїть у видаленій картці «Інший товар s»')
   expect(product()).toMatchObject({ sku: 'P' })
-  // Вільний артикул і той самий артикул — як і раніше.
-  repo.updateProducts(session, { edits: [{ product_id: 'p', values: { sku: 'FREE-2' }, base: { sku: 'P' } }] })
+  // 03.12.2026 (власник: «повна заміна, без дублів»): артикул ВИДАЛЕНОЇ картки переходить до цієї; видаленій — позначка.
+  catalog.deleteProduct('q')
+  repo.updateProducts(session, { edits: [{ product_id: 'p', values: { sku: 'BUSY-1' }, base: { sku: 'P' } }] })
+  expect(product()).toMatchObject({ sku: 'BUSY-1' })
+  expect(db.prepare("SELECT sku, deleted_at FROM products WHERE id='q'").get()).toMatchObject({ sku: 'BUSY-1~видалено-q' })
+  expect(db.prepare("SELECT COUNT(*) AS n FROM products WHERE deleted_at IS NULL AND sku LIKE 'BUSY-1%'").get()).toMatchObject({ n: 1 })
+  // Вільний артикул — як і раніше.
+  repo.updateProducts(session, { edits: [{ product_id: 'p', values: { sku: 'FREE-2' }, base: { sku: 'BUSY-1' } }] })
   expect(product()).toMatchObject({ sku: 'FREE-2' })
 })
