@@ -44,6 +44,11 @@ describe('reviewed catalog cleanup (isolated SQLite only)', () => {
     expect(total).toBe(4)
     expect(repo.preview(selection())).toMatchObject({ can_apply: true, quantity_after: total, stock_review: 'pending',
       fresh: { product_id: source, quantity: 4, retail_price: fresh.retail_price, purchase_price: fresh.purchase_price } })
+    // Обидві ціни в попередженні: на справжній базі бувало «продаж однаковий, закупка різна» (MAHLE OC264, 270 грн).
+    const shown = repo.preview(selection())
+    expect(shown.fresh.label).toMatch(/^останній рух \d{2}\.\d{2}\.\d{4}$/)
+    expect(shown.warnings).toContain('Ціни відрізняються; залишаться ціни свіжішої картки (' + shown.fresh.label + '): продаж '
+      + (fresh.retail_price / 100).toFixed(2) + ' грн, закупка ' + (fresh.purchase_price / 100).toFixed(2) + ' грн')
     const result = repo.apply(input, owner)
     expect(result.quantity_after).toBe(total)
     for (const [table, old] of historical) {

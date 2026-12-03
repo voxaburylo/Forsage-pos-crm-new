@@ -128,7 +128,9 @@ export class CatalogCleanupRepository {
     const freshRetail = Number(priced.retail_price) || 0, freshPurchase = Number(priced.purchase_price) || 0
     if (freshRetail > 0 && freshPurchase > freshRetail) blockers.push('У свіжішої картки ціна продажу нижча за закупку — виправте ціну перед обʼєднанням: ' + priced.name)
     if (selected.some(row => row.retail_price !== priced.retail_price || row.purchase_price !== priced.purchase_price))
-      warnings.push('Ціни відрізняються; залишиться ціна свіжішої картки (' + freshnessLabel(priced) + '): ' + (freshRetail / 100).toFixed(2) + ' грн')
+      // Обидві ціни: буває, що продаж однаковий, а закупка різна, — тоді «ціна 270 грн» нічого не пояснює.
+      warnings.push('Ціни відрізняються; залишаться ціни свіжішої картки (' + freshnessLabel(priced) + '): продаж ' + (freshRetail / 100).toFixed(2)
+        + ' грн, закупка ' + (freshPurchase / 100).toFixed(2) + ' грн')
     if (selected.some(row => stockQuantity(Number(row.qty_on_hand)) !== stockQuantity(Number(fresh.qty_on_hand))))
       warnings.push('Кількість у картках різна; залишиться кількість свіжішої картки: ' + stockQuantity(Number(fresh.qty_on_hand)) + '. Перевірте ревізією.')
     if (new Set(selected.map(row => row.brand_id).filter(Boolean)).size > 1) blockers.push('У вибраній групі різні бренди')

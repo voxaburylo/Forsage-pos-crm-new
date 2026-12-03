@@ -35,8 +35,10 @@ export default function ProductFormPage() {
   return <ProductEditor key={JSON.stringify([id, searchParams.get('clone')])} />
 }
 
-export function ProductEditor({ embedded = false, disabled = false, onSaved, onBusyChange, productId, wide = !embedded, initial }: {
+export function ProductEditor({ embedded = false, disabled = false, onSaved, onBusyChange, onCancel, productId, wide = !embedded, initial }: {
   embedded?: boolean; disabled?: boolean; onSaved?: (product: Product) => void; onBusyChange?: (busy: boolean) => void
+  /** 03.12.2026: картка у вікні (рядок накладної) — «Скасувати» після відкату правок закриває вікно. */
+  onCancel?: () => void
   /** 01.12.2026: картка в ревізії — товар задає екран, а не адреса сторінки. */
   productId?: string
   /** 02.12.2026: на ПК фото ліворуч, поля праворуч (окрема сторінка й картка товару; у ревізії — вузько). */
@@ -527,6 +529,7 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
                 if (embedded) {
                   if (!dirty || confirm('Скасувати незбережені зміни?')) {
                     setForm(JSON.parse(baseline)); setCatSearch(null); setBrandSearch(null)
+                    onCancel?.()
                   }
                 } else back()
               }}>

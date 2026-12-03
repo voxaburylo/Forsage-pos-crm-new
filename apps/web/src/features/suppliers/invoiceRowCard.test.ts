@@ -43,7 +43,10 @@ describe('the full product card in a receiving row', () => {
     expect(card).toContain('<ProductEditor embedded wide')
     expect(card).toContain('onSubmit={event => event.stopPropagation()}')
     expect(card).toContain("productId={existing ? item.product_id : 'new'} initial={existing ? undefined : cardInitialFromRow(item)}")
+    // «Скасувати» в картці закриває вікно (перевірено на копії каси 03.12: без цього вікно лишалось відкритим).
+    expect(card).toContain('onCancel={() => { busy.current = false; setOpen(false) }}')
     const editor = read('../products/ProductFormPage.tsx')
+    expect(editor).toMatch(/setForm\(JSON\.parse\(baseline\)\); setCatSearch\(null\); setBrandSearch\(null\)\s+onCancel\?\.\(\)/)
     // Нова картка з накладної: створення повідомляє рядок (раніше onSaved був лише для наявної картки).
     expect(editor).toContain("if (embedded) { setBaseline(JSON.stringify(form)); onSaved?.(data) }")
     expect(editor).toContain("!isEdit && initial ? { ...EMPTY, ...initial, qty_on_hand: '0' } : EMPTY")

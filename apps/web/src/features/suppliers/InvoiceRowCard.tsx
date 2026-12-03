@@ -45,6 +45,7 @@ export function InvoiceRowCard({ item, disabled, onSaved, compact = false }: {
           <Suspense fallback={<p className="py-6 text-center text-sm text-gray-500">Завантаження картки…</p>}>
             <ProductEditor embedded wide productId={existing ? item.product_id : 'new'} initial={existing ? undefined : cardInitialFromRow(item)}
               onBusyChange={value => { busy.current = value }}
+              onCancel={() => { busy.current = false; setOpen(false) }}
               onSaved={product => { busy.current = false; setOpen(false); onSaved(product) }} />
           </Suspense>
         </div>
