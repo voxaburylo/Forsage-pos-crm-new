@@ -9,6 +9,7 @@ import { captureSupplyWriteState } from './supplyWriteSafety'
 import { checkedSupplyMoney, normalizeSupplyItem, checkedAiSupplyUnit } from './supplyValidation'
 import { AiInvoiceMatcher, invoiceBrand, rememberConfirmedSku, rememberInvoiceProductName, rememberUnitEquivalence } from './aiInvoiceIdentity'
 import { receivingLineReason } from '../diagnostics/receivingReasons'
+import { linkedRowRenameMessage, linkedRowRenamesCard } from './receivingRenameGuard'
 
 export interface ReceivingProductBase {
   name: string; sku: string; barcode: string | null; category_id: string | null
@@ -219,6 +220,8 @@ export function commitReceiving(db: LocalDatabase, input: ReceivingCommitInput):
         if (product) {
           if (!product.is_active || product.is_service) lineFailure(i, 'Товар неактивний або є послугою. Перевірте картку.')
           const current = productFields(product)
+          // 03.12.2026: привʼязаний рядок не перетворює чужу картку на інший товар (випадок «змазка → щітка K503»).
+          if (linked && linkedRowRenamesCard(current, line)) lineFailure(i, linkedRowRenameMessage(current, line))
           const desired: ReceivingProductBase = linked ? {
             name: clean(line.product_name), sku: clean(line.sku) || current.sku,
             barcode: nullable(line.barcode) || current.barcode, category_id: nullable(line.category_id),

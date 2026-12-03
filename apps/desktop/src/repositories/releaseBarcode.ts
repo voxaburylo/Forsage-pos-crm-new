@@ -16,6 +16,8 @@ export interface ReleaseBarcodeInput {
   barcode: string
   /** Назва товару з рядка накладної, якому передається код (лише для запису в примітці). */
   toName?: string | null
+  /** 03.12.2026: 'card' — код прибрали кнопкою ✕ у картці товару (а не з рядка накладної). */
+  source?: 'invoice' | 'card'
 }
 
 type SaveProduct = (input: LocalProductUpsert) => LocalProduct
@@ -35,9 +37,11 @@ export function barcodesWithout(primary: string | null | undefined, extra: reado
   return { barcode: next, additional: [...new Set(others)], found }
 }
 
-export function releaseNote(previous: string | null | undefined, barcode: string, toName: string | null | undefined, when: Date): string {
+export function releaseNote(previous: string | null | undefined, barcode: string, toName: string | null | undefined, when: Date, source: 'invoice' | 'card' = 'invoice'): string {
   const day = when.toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' })
-  const line = `${day}: штрихкод ${clean(barcode)} передано в накладній товару «${clean(toName) || 'з накладної'}».`
+  const line = source === 'card'
+    ? `${day}: штрихкод ${clean(barcode)} прибрано з картки (кнопка ✕ у додаткових штрихкодах).`
+    : `${day}: штрихкод ${clean(barcode)} передано в накладній товару «${clean(toName) || 'з накладної'}».`
   const before = clean(previous)
   return (before ? before + '\n' + line : line).slice(0, 2000)
 }
@@ -55,6 +59,17 @@ export function releaseProductBarcode(db: LocalDatabase, save: SaveProduct, inpu
     ...card,
     barcode: next.barcode,
     additional_barcodes: next.additional,
-    notes: releaseNote(snapshot.notes, barcode, input.toName, now),
+    notes: releaseNote(snapshot.notes, barcode, input.toName, now, input.source === 'card' ? 'card' : 'invoice'),
   })
+}
+
+/**
+ * 03.12.2026 (випадок власника зі змазкою й щіткою K2): усі штрихкоди картки — основний і додаткові. Картка товару
+ * показує додаткові списком із кнопкою ✕, щоб чужий код можна було прибрати, не відкриваючи базу.
+ */
+export function productBarcodes(db: LocalDatabase, productId: string, tenant = DEFAULT_TENANT_ID): { barcode: string | null; additional: string[] } {
+  const id = clean(productId)
+  if (!id) throw new Error('Некоректна картка')
+  const snapshot = readProductCatalogSnapshot(db, id, tenant)
+  return { barcode: clean(snapshot.barcode) || null, additional: [...new Set((snapshot.additional_barcodes ?? []).map(clean).filter(Boolean))] }
 }

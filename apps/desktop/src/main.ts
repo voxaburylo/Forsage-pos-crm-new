@@ -51,7 +51,7 @@ import type {
   LocalSyncPushResult,
 } from './db/localTypes'
 import { LocalCatalogRepository } from './repositories/catalogRepository'
-import { releaseProductBarcode } from './repositories/releaseBarcode'
+import { productBarcodes, releaseProductBarcode } from './repositories/releaseBarcode'
 import { applyCatalogBatch } from './repositories/catalogBatchWorker'
 import { CatalogAgentRepository } from './repositories/catalogAgentRepository'
 import { createAiInvoiceInWorker, previewAiInvoiceInWorker, commitReceivingInWorker, prewarmAiInvoiceCheck } from './repositories/supplyInvoiceWorker'
@@ -1978,6 +1978,8 @@ app.whenReady().then(async () => {
     const catalog = requireLocalCatalog()
     return releaseProductBarcode(requireLocalDatabase(), product => catalog.saveProduct(product), input)
   })
+  // 03.12.2026: додаткові штрихкоди картки — список із кнопкою ✕ у картці товару.
+  handleDesktopIpc('desktop:catalog:list-barcodes', (_event, productId: string) => productBarcodes(requireLocalDatabase(), productId))
   handleDesktopIpc('desktop:catalog:list-analogs', (_event, productId: string, limit?: number) =>
     requireLocalCatalog().listAnalogs(productId, undefined, limit),
   )

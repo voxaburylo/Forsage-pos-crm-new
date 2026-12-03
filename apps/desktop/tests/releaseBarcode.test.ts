@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { LocalDatabase } from '../src/db/localDatabase'
 import { LocalCatalogRepository } from '../src/repositories/catalogRepository'
-import { barcodesWithout, releaseNote, releaseProductBarcode } from '../src/repositories/releaseBarcode'
+import { barcodesWithout, productBarcodes, releaseNote, releaseProductBarcode } from '../src/repositories/releaseBarcode'
 import { isDesktopChannelAllowed } from '../src/security/desktopAuthorization'
 import { DEFAULT_TENANT_ID as tenant } from '../src/db/localTypes'
 
@@ -23,6 +23,7 @@ describe('release a barcode from another card (invoice red row)', () => {
     const when = new Date('2026-12-03T10:00:00Z')
     expect(releaseNote(null, '2005018495198', 'Сайлентблок 2108', when)).toBe('03.12.2026: штрихкод 2005018495198 передано в накладній товару «Сайлентблок 2108».')
     expect(releaseNote('стара примітка', '1', '', when)).toBe('стара примітка\n03.12.2026: штрихкод 1 передано в накладній товару «з накладної».')
+    expect(releaseNote(null, '5906534006271', null, when, 'card')).toBe('03.12.2026: штрихкод 5906534006271 прибрано з картки (кнопка ✕ у додаткових штрихкодах).')
   })
 
   describe('on the till database', () => {
@@ -58,6 +59,18 @@ describe('release a barcode from another card (invoice red row)', () => {
       expect(() => releaseProductBarcode(db, save, { productId: '', barcode: '111' })).toThrow('Некоректний')
       expect(db.prepare('SELECT * FROM products WHERE id=?').get('x')).toEqual(before)
     })
+    it('card ✕ (03.12, змазка й щітка K2): lists extra codes, removes the lubricant code from the brush, the code is free again', () => {
+      catalog.saveProduct({ id: 'brush', sku: 'K503', name: 'Щітка K2 (K503)', barcode: '5906534021649', additional_barcodes: ['5906534006271', '48s20'], qty_on_hand: 2, retail_price: 11500 })
+      expect(productBarcodes(db, 'brush')).toEqual({ barcode: '5906534021649', additional: ['48s20', '5906534006271'] })
+      expect(catalog.findByBarcode('5906534006271')?.id).toBe('brush')
+      const saved = releaseProductBarcode(db, save, { productId: 'brush', barcode: '5906534006271', source: 'card' }, tenant, new Date('2026-12-03T10:00:00Z'))
+      expect(saved).toMatchObject({ barcode: '5906534021649', qty_on_hand: 2, retail_price: 11500 })
+      expect(productBarcodes(db, 'brush')).toEqual({ barcode: '5906534021649', additional: ['48s20'] })
+      expect(catalog.findByBarcode('5906534006271')).toBeNull()
+      expect((db.prepare('SELECT notes FROM products WHERE id=?').get('brush') as { notes: string }).notes).toContain('штрихкод 5906534006271 прибрано з картки')
+      expect(catalog.saveProduct({ id: 'can', sku: '0725', name: 'Проникаюча змазка K2 250мл', barcode: '5906534006271', qty_on_hand: 0, retail_price: 15500 }).barcode).toBe('5906534006271')
+      expect(() => productBarcodes(db, '')).toThrow('Некоректна картка')
+    })
   })
 
   it('is available to everyone who enters receiving, on the main PC and through the web', () => {
@@ -65,6 +78,8 @@ describe('release a barcode from another card (invoice red row)', () => {
     for (const role of ['sto_viewer', 'tire_worker']) expect(isDesktopChannelAllowed('desktop:catalog:release-barcode', role), role).toBe(false)
     const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
     expect(main).toContain("handleDesktopIpc('desktop:catalog:release-barcode'")
+    expect(main).toContain("handleDesktopIpc('desktop:catalog:list-barcodes'")
+    for (const role of ['owner', 'admin', 'manager', 'cashier', 'storekeeper']) expect(isDesktopChannelAllowed('desktop:catalog:list-barcodes', role), role).toBe(true)
     expect(readFileSync(new URL('../src/desktopApi.ts', import.meta.url), 'utf8')).toContain("ipcRenderer.invoke('desktop:catalog:release-barcode', input)")
   })
 })

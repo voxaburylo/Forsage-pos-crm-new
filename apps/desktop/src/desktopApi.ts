@@ -144,6 +144,8 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
         ipcRenderer.invoke('desktop:catalog:change-cross-numbers', productId, change),
       releaseBarcode: (input: unknown) =>
         ipcRenderer.invoke('desktop:catalog:release-barcode', input),
+      listBarcodes: (productId: string) =>
+        ipcRenderer.invoke('desktop:catalog:list-barcodes', productId),
       listAnalogs: (productId: string, limit?: number) =>
         ipcRenderer.invoke('desktop:catalog:list-analogs', productId, limit),
       negativeStock: () => ipcRenderer.invoke('desktop:catalog:negative-stock'),
