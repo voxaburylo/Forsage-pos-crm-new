@@ -12,6 +12,8 @@ const CASHIER_ROLES: readonly DesktopRole[] = ['owner', 'admin', 'cashier']
 // «Може продавати» в «Команда та ЗП». Роль тут пускає менеджера, а сам дозвіл перевіряє
 // головний ПК (main.ts, managerSaleAccess) — і для своєї каси, і для команд з ПК менеджера.
 const TILL_ROLES: readonly DesktopRole[] = ['owner', 'admin', 'manager', 'cashier']
+// 03.12.2026: робота з товаром, яку роблять і касири, і менеджер (без комірника).
+const TEAM_ROLES: readonly DesktopRole[] = ['owner', 'admin', 'manager', 'cashier']
 const MANAGER_SALE_EXACT = new Set<string>([
   ...['checkout', 'create-return', 'refund-core-deposit', 'open-shift', 'close-shift', 'create-cash-operation',
     'pay-debt', 'add-customer-deposit', 'payout-customer-deposit'].map(name => `desktop:pos:${name}`),
@@ -69,13 +71,19 @@ const EXACT_RULES = new Map<string, readonly DesktopRole[]>([
   // Команда з вебу: хто б не сидів за касою, право дає власник/адмін, який її поставив (перевірка в main.ts).
   ['desktop:pos:remote-shifts', POS_ROLES],
   ['desktop:pos:remote-close-shift', POS_ROLES],
-  ...['scan', 'preview', 'apply', 'apply-sku', 'tidy-plan', 'tidy-apply'].map((mode): [string, readonly DesktopRole[]] => [`desktop:catalog:cleanup-${mode}`, OWNER_ROLES]),
+  // 03.12.2026 (власник: «у касирів щоб були всі права — вони теж оприходують товар і роблять ревізію»): дублі карток
+  // обʼєднують і касир, і менеджер. Видалення карток, налаштування, працівники, копії й прибуток лишаються власнику.
+  ...['scan', 'preview', 'apply', 'apply-sku', 'tidy-plan', 'tidy-apply'].map((mode): [string, readonly DesktopRole[]] => [`desktop:catalog:cleanup-${mode}`, TEAM_ROLES]),
   ['desktop:catalog:agent-apply', OWNER_ROLES],
-  ['desktop:catalog:negative-stock', ['owner', 'admin', 'manager', 'storekeeper']],
+  ['desktop:catalog:negative-stock', RECEIVING_ROLES],
   ['desktop:catalog:agent-fingerprints', OWNER_ROLES],
-  ['desktop:warehouse:list-consumptions', ['owner', 'admin', 'manager']],
-  ['desktop:warehouse:create-consumption', ['owner', 'admin', 'manager']],
-  ['desktop:warehouse:resolve-consumption', ['owner', 'admin', 'manager']],
+  ['desktop:warehouse:list-consumptions', TEAM_ROLES],
+  ['desktop:warehouse:create-consumption', TEAM_ROLES],
+  ['desktop:warehouse:resolve-consumption', TEAM_ROLES],
+  // 03.12.2026: видаляти постачальників і прайси та зливати постачальників касир не може — як і видаляти картки.
+  ['desktop:supply:delete-supplier', STOCK_ROLES],
+  ['desktop:supply:merge-suppliers', STOCK_ROLES],
+  ['desktop:supplier-catalog:delete', STOCK_ROLES],
   ['desktop:pos:delete-customer', OWNER_ROLES],
   ['desktop:orders:add-payment', TILL_ROLES],
   ['desktop:orders:complete', TILL_ROLES],
@@ -143,6 +151,8 @@ const EXACT_RULES = new Map<string, readonly DesktopRole[]>([
   ['desktop:inventory:complete', RECEIVING_ROLES],
   ['desktop:catalog:save-product', RECEIVING_ROLES],
   ['desktop:catalog:change-cross-numbers', RECEIVING_ROLES],
+  // 03.12.2026: забрати штрихкод у чужої картки з червоного рядка накладної — тим, хто вносить прихід.
+  ['desktop:catalog:release-barcode', RECEIVING_ROLES],
   // Фото — частина картки, з тими самими правами, а не адміністрування складу.
   ['desktop:catalog:save-photo', RECEIVING_ROLES],
   ['desktop:catalog:delete-photo', RECEIVING_ROLES],
@@ -187,13 +197,14 @@ const PREFIX_RULES: Array<[string, readonly DesktopRole[]]> = [
   ['desktop:web-rpc:', ['owner', 'admin', 'manager', 'cashier']],
   // 22.11.2026: зміну PIN/пароля з вебу застосовує каса під будь-ким; право перевіряється за автором зміни.
   ['desktop:staff:apply-remote-secret', ['owner', 'admin', 'manager', 'cashier']],
-  ['desktop:purchases:', ['owner', 'admin', 'manager']],
+  ['desktop:purchases:', TEAM_ROLES],
   ['desktop:staff:', OWNER_ROLES],
   // 30.11.2026: товари постачальників для бланка замовлення через головний ПК (link/supplierOffersRelay.ts) — лише читання.
   ['desktop:supplier-offers:', ['owner', 'admin', 'manager', 'cashier']],
-  ['desktop:supplier-catalog:', STOCK_ROLES],
-  ['desktop:supply:', STOCK_ROLES],
-  ['desktop:warehouse:', STOCK_ROLES],
+  // 03.12.2026: прайси постачальників, прихід, переміщення й резерви — і касиру (видалення — окремими правилами вище).
+  ['desktop:supplier-catalog:', RECEIVING_ROLES],
+  ['desktop:supply:', RECEIVING_ROLES],
+  ['desktop:warehouse:', RECEIVING_ROLES],
   ['desktop:inventory:', INVENTORY_COUNTER_ROLES],
   ['desktop:orders:', ORDER_ROLES],
   ['desktop:pos:', POS_ROLES],
@@ -201,7 +212,7 @@ const PREFIX_RULES: Array<[string, readonly DesktopRole[]]> = [
   ['desktop:catalog:save-', STOCK_ROLES],
   ['desktop:catalog:delete-', STOCK_ROLES],
   ['desktop:catalog:upsert-', STOCK_ROLES],
-  ['desktop:catalog:create-', STOCK_ROLES],
+  ['desktop:catalog:create-', RECEIVING_ROLES],
   ['desktop:catalog:', ALL_ROLES],
   ['desktop:sync:', ALL_ROLES],
   ['desktop:print:', ALL_ROLES],

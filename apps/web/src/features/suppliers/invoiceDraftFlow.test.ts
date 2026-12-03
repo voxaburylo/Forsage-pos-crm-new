@@ -14,7 +14,8 @@ it('never automatically clones an already posted invoice during recovery', () =>
   expect(form).toContain('onOpen={() => open(\'/suppliers/invoices/\' + versionConflict.id)}')
 })
 it('keeps a manually selected category when revalidating the same product', () => {
-  expect(form).toContain('category_id: item.product_id === product.id ? item.category_id ?? null : product.category_id ?? item.category_id ?? null')
+  // 03.12.2026: привʼязка рядка до картки винесена з форми в invoiceRowBinding.ts.
+  expect(readFileSync(new URL('./invoiceRowBinding.ts', import.meta.url), 'utf8')).toContain('category_id: item.product_id === product.id ? item.category_id ?? null : product.category_id ?? item.category_id ?? null')
   // 03.12.2026: папка рядка винесена в InvoiceCategorySelect (ПК і телефон), у формі лишився список для вибраних рядків.
   expect(form.match(/<option value="__create_category__">/g)).toHaveLength(1)
   expect(form.match(/<InvoiceCategorySelect item=\{item\}/g)).toHaveLength(2)

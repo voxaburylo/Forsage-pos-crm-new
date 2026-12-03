@@ -42,7 +42,7 @@ it('sales and till money run from the web through the main PC; salary payouts st
   for (const channel of ['desktop:print:html', 'desktop:fiscal:receipt']) expect(webRpcChannelAllowed(channel), channel).toBe(false)
   // Робота з товаром і документами через веб лишається.
   for (const channel of ['desktop:supply:create-invoice', 'desktop:supply:post-invoice', 'desktop:inventory:complete', 'desktop:orders:save',
-    'desktop:orders:cancel', 'desktop:catalog:change-cross-numbers', 'desktop:pos:get-sale', 'desktop:pos:list-sales'])
+    'desktop:orders:cancel', 'desktop:catalog:change-cross-numbers', 'desktop:catalog:release-barcode', 'desktop:catalog:list-barcodes', 'desktop:pos:get-sale', 'desktop:pos:list-sales'])
     expect(webRpcChannelAllowed(channel), channel).toBe(true)
   const server = readFileSync(new URL('../../../server/src/services/tillRpcService.ts', import.meta.url), 'utf8')
   const desktop = readFileSync(new URL('../src/lan/webRpcChannels.ts', import.meta.url), 'utf8')

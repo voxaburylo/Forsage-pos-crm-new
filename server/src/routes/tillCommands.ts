@@ -28,11 +28,13 @@ tillCommandsRouter.get('/waiting', requireRole(...WEB_COMMAND_ROLES), async (req
   } catch (err) { next(err) }
 })
 
-tillCommandsRouter.post('/', requireRole(...WEB_COMMAND_ROLES), async (req, res, next) => {
+tillCommandsRouter.post('/', requireRole(...WEB_COMMAND_ROLES, 'cashier'), async (req, res, next) => {
   try {
     const parsed = createCommandSchema.safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Некоректна зміна. Оновіть сторінку й спробуйте ще раз.', 422)
-    if (!commandAllowedForRole(parsed.data.command, req.user!.role)) throw new AppError('FORBIDDEN', 'Зміни каси з вебу закриває лише власник або адміністратор', 403)
+    if (!commandAllowedForRole(parsed.data.command, req.user!.role)) throw new AppError('FORBIDDEN', req.user!.role === 'cashier'
+      ? 'Касир із вебу надсилає на касу лише накладну з телефона'
+      : 'Зміни каси з вебу закриває лише власник або адміністратор', 403)
     res.status(202).json({ data: await createCommand(req.user!.tenant_id, req.user!.id, parsed.data) })
   } catch (err) { next(err) }
 })
@@ -50,7 +52,7 @@ tillCommandsRouter.post('/:id/result', requireRole(...TILL_ROLES), async (req, r
   } catch (err) { next(err) }
 })
 
-tillCommandsRouter.get('/:operationId', requireRole(...WEB_COMMAND_ROLES), async (req, res, next) => {
+tillCommandsRouter.get('/:operationId', requireRole(...WEB_COMMAND_ROLES, 'cashier'), async (req, res, next) => {
   try {
     res.setHeader('Cache-Control', 'no-store')
     res.json({ data: await readCommand(req.user!.tenant_id, String(req.params.operationId)) })

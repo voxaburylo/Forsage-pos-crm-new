@@ -34,7 +34,7 @@ describe('the full product card in a receiving row', () => {
   it('both row layouts (PC table and phone cards) have the card button; saving it updates the row through the same binding', () => {
     const form = read('./InvoiceFormPage.tsx')
     expect(form.match(/<InvoiceRowCard (compact )?item=\{item\} disabled=\{saving \|\| !canEditDraft\} onSaved=\{product => applyCardSaved\(item\.client_key, product\)\} \/>/g)).toHaveLength(2)
-    expect(form).toContain('rowAfterCardSaved(row, product, bindExistingProductToItem)')
+    expect(form).toContain('rowAfterCardSaved(row, product, bindProductToRow)')
   })
 
   it('the dialog is the same full card as in «Товари» and the revision, and its «Save» never submits the invoice form', () => {

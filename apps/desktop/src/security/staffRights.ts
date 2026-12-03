@@ -38,7 +38,12 @@ const SWITCHABLE: Record<StaffRight, readonly string[]> = {
   receiving: ['manager'],
 }
 /** Перемикачі, увімкнені, доки власник явно не вимкнув (зберігається саме «вимкнено»). */
-const DEFAULT_ON: Partial<Record<StaffRight, readonly string[]>> = { receiving: ['manager'] }
+// 03.12.2026 (власник: «у касирів щоб були всі права — вони теж оприбутковують товар, роблять ревізію, і менеджери по замовленню
+// цю роботу роблять»): касирам і менеджерам усі перемикачі ввімкнені, доки власник сам не вимкне конкретному працівнику.
+const DEFAULT_ON: Partial<Record<StaffRight, readonly string[]>> = {
+  orders: ['cashier'], purchase_prices: ['cashier', 'manager'], reports: ['cashier'], writeoffs: ['manager', 'cashier'],
+  inventory_complete: ['manager'], receiving: ['manager'],
+}
 const defaultOn = (right: StaffRight, role: string) => DEFAULT_ON[right]?.includes(role) === true
 
 /** Дії, які роль дає не сама, а перемикач: завершити ревізію, провести прихід. Перевіряє головний ПК. */

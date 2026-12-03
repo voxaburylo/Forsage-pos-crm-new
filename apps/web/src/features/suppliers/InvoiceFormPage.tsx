@@ -35,6 +35,8 @@ import { formatMoney } from '@/lib/utils'
 import { desktopBridge, desktopProductToProduct } from '@/lib/desktopBridge'
 import { resolveCachedInvoiceProduct } from './invoiceProductCache'
 import { InvoiceLineProblem } from './InvoiceLineProblem'
+// 03.12.2026: привʼязка рядка до картки — окремим модулем (її бере й червона плашка рядка).
+import { bindProductToRow } from './invoiceRowBinding'
 import { captureInvoiceQuantities, nextInvoiceItems } from './invoiceQuantityGuard'
 import { focusInvoiceLine } from './invoiceLineFocus'
 import { OrderPartSuggestions } from '@/features/orders/OrderPartSuggestions'
@@ -663,7 +665,7 @@ export default function InvoiceFormPage() {
       setItems((prev) => prev.map((item) => {
         if (item.client_key !== rowKey) return item
         if (normalizeBarcodeValue(item.barcode) !== code) return item
-        return bindExistingProductToItem({ ...item, barcode: code }, match)
+        return bindProductToRow({ ...item, barcode: code }, match)
       }))
       toast.success(`Підтягнуто з бази: ${match.name}`)
     } catch (err) {
@@ -1104,31 +1106,8 @@ export default function InvoiceFormPage() {
   }
   /** Картку зберегли з рядка (InvoiceRowCard): рядок бере її назву, артикул, штрихкод, папку й фото; нова — привʼязується. */
   function applyCardSaved(rowKey: string, product: Product) {
-    setItems(current => current.map(row => row.client_key === rowKey ? rowAfterCardSaved(row, product, bindExistingProductToItem) : row))
+    setItems(current => current.map(row => row.client_key === rowKey ? rowAfterCardSaved(row, product, bindProductToRow) : row))
     if (problemLineKey === rowKey) setProblemLineKey(null)
-  }
-  function bindExistingProductToItem(item: LineItem, product: Product): LineItem {
-    const purchase = item.ai_review || item.purchase_price > 0 ? item.purchase_price : product.purchase_price
-    // 25.11.2026: ціна з накладної не знижує ціну наявної картки (знизити — лише вручну в рядку).
-    const retail = Math.max(item.retail_price > 0 ? item.retail_price : 0, product.retail_price ?? 0)
-    return {
-      ...item,
-      product_id: product.id,
-      product_base: invoiceProductBase(product),
-      ai_category_name: undefined,
-      ai_review: item.ai_review ? { ...item.ai_review, choice: product.id } : undefined,
-      is_new: false,
-      sku: product.sku,
-      barcode: product.barcode || item.barcode || '',
-      product_name: product.name || item.product_name,
-      category_id: item.product_id === product.id ? item.category_id ?? null : product.category_id ?? item.category_id ?? null,
-      storage_bin: product.storage_bin ?? item.storage_bin ?? null,
-      photo_url: product.photo_url ?? item.photo_url ?? null,
-      unit: item.ai_review ? item.unit : normalizeInvoiceUnit(product.unit || item.unit),
-      purchase_price: purchase,
-      retail_price: retail,
-      total: Math.round(item.qty * purchase),
-    }
   }
 
   async function resolveExistingProductsForItems(rawItems: LineItem[]): Promise<{ items: LineItem[]; matched: number }> {
@@ -1172,7 +1151,7 @@ export default function InvoiceFormPage() {
         if (product) {
           remember(product)
           matched += 1
-          result.push(bindExistingProductToItem(item, product))
+          result.push(bindProductToRow(item, product))
         } else {
           result.push(item)
         }
@@ -1691,8 +1670,8 @@ export default function InvoiceFormPage() {
                       placeholder="Назва товару"
                       className="w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm font-medium outline-none hover:border-gray-200 focus:border-yellow-400 focus:bg-white focus:ring-2 focus:ring-yellow-100 disabled:bg-gray-50 disabled:text-gray-400" />
                     {problemLineKey === item.client_key && (
-                      <InvoiceLineProblem name={item.product_name} message={problemLineMessage} onAsk={() => askAssistantAboutLine(item)}
-                        onChoose={product => { setItems(current => current.map(row => row.client_key === item.client_key ? bindExistingProductToItem(row, product) : row)); setProblemLineKey(null) }} />
+                      <InvoiceLineProblem name={item.product_name} item={item} onResolved={() => setProblemLineKey(null)} message={problemLineMessage} onAsk={() => askAssistantAboutLine(item)}
+                        onChoose={product => { setItems(current => current.map(row => row.client_key === item.client_key ? bindProductToRow(row, product) : row)); setProblemLineKey(null) }} />
                     )}
                     <div className="flex items-center gap-1.5 mt-1 px-2 text-xs">
                       <span className="text-gray-400 font-semibold uppercase text-[10px]">SKU:</span>
@@ -1883,8 +1862,8 @@ export default function InvoiceFormPage() {
                       placeholder="Назва товару"
                       className="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm font-medium outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400" />
                     {problemLineKey === item.client_key && (
-                      <InvoiceLineProblem name={item.product_name} message={problemLineMessage} onAsk={() => askAssistantAboutLine(item)}
-                        onChoose={product => { setItems(current => current.map(row => row.client_key === item.client_key ? bindExistingProductToItem(row, product) : row)); setProblemLineKey(null) }} />
+                      <InvoiceLineProblem name={item.product_name} item={item} onResolved={() => setProblemLineKey(null)} message={problemLineMessage} onAsk={() => askAssistantAboutLine(item)}
+                        onChoose={product => { setItems(current => current.map(row => row.client_key === item.client_key ? bindProductToRow(row, product) : row)); setProblemLineKey(null) }} />
                     )}
                   </div>
                   {canEditDraft && (
