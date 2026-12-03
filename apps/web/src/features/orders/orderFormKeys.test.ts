@@ -74,7 +74,9 @@ describe('order form keyboard', () => {
   it('the bottom bar is the last element of the whole form, so it sticks from the first screen', () => {
     const form = read('./OrderFormPage.tsx')
     const bar = form.indexOf('<OrderFormActions ')
-    const lastSection = form.indexOf('Завершення оформлення</h3>')
+    // 03.12.2026: заголовок «Завершення оформлення» прибрано — останній розділ шукаємо за його позначкою в коді.
+    const lastSection = form.indexOf('STEP 4: SUMMARY & CHECKOUT')
+    expect(lastSection).toBeGreaterThan(0)
     expect(bar).toBeGreaterThan(lastSection)
     // Між панеллю й кінцем форми немає інших блоків: вона — прямий останній елемент <fieldset>.
     const tail = form.slice(bar, form.indexOf('</fieldset>', bar))

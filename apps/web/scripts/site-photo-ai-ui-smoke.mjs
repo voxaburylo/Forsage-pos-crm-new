@@ -35,7 +35,8 @@ const modules = {
     export const api={get:async p=>{window.fx.reads.push(p);if(p.includes('/photo-ai/status'))return{data:{...STATUS,job:window.fx.job,review:window.fx.decided?0:3}};
         if(p.includes('/photo-ai/review'))return{data:{products:window.fx.decided?[]:REVIEW,waiting:3}};throw Error('Unexpected read '+p)},
       post:async(p,body)=>{window.fx.posts.push([p,body]);if(p.endsWith('/jobs')){window.fx.job={id:'j1',mode:body.mode,status:'running',stop_reason:null,stop_text:null,total:body.products.length,done:0,found:0,serper_calls:0,ai_calls:0,ai_usd:0,waiting_until:null,created_at:'2026-11-30T20:00:00Z',finished_at:null};return{data:{job:window.fx.job,skipped:0}}}
-        if(p.endsWith('/decide')){if(body.product_id==='p3')window.fx.decided=true;return{data:{approved:body.approve.length,rejected:0}}}throw Error('Unexpected write '+p)}};`,
+        if(p.endsWith('/decide')){if(body.product_id==='p3')window.fx.decided=true;return{data:{approved:body.approve.length,rejected:0}}}
+        if(p.endsWith('/settings'))return{data:body};throw Error('Unexpected write '+p)}};`,
   '@/components/TillOnly': `export const useMainPcLink=()=>({state:'online',ready:true});`,
   '@/lib/desktopBridge': `export const isDesktopRuntime=()=>false;export const desktopBridge=()=>null;`,
   '@/features/photoAi/photoAiApply': `export const canCollectBatch=()=>true;export const hasTillCatalog=()=>false;export const runApplyApproved=async()=>null;
@@ -106,16 +107,23 @@ try {
 
       // Запуск: категорія й кількість; платний пошук — лише після підтвердження з найбільшою сумою.
       await tab.locator('[data-photo-ai-category]').selectOption({ label: 'Фільтри' })
-      await tab.locator('[data-photo-ai-size]').selectOption('500')
+      // 03.12.2026: кількість товарів і фото на товар — ручним введенням; поле фото бере збережене (2).
+      assert.equal(await tab.locator('[data-photo-ai-per-product]').inputValue(), '2', view.name + ': фото на товар — зі збережених налаштувань')
+      await tab.locator('[data-photo-ai-size]').fill('500')
+      await tab.locator('[data-photo-ai-per-product]').fill('4')
       await tab.locator('[data-photo-ai-start]').click()
       const dialog = page.getByRole('dialog')
       await dialog.waitFor({ timeout: 10000 })
-      assert.match(await dialog.innerText(), /До 500 товарів[\s\S]*500 запитів Serper[\s\S]*3000 перевірок[\s\S]*\$12\.00/, view.name + ': видно найбільшу можливу суму')
+      assert.match(await dialog.innerText(), /До 500 товарів, до 4 фото на товар[\s\S]*500 запитів Serper[\s\S]*3000 перевірок[\s\S]*\$12\.00/, view.name + ': видно найбільшу можливу суму')
       assert.deepEqual((await fx()).collected, [], view.name + ': до підтвердження нічого не запущено')
       await dialog.getByRole('button', { name: 'Так, почати' }).click()
       await page.waitForFunction(() => window.fx.posts.some(([path]) => path.endsWith('/jobs')))
       const state = await fx()
       assert.deepEqual(state.collected, [[500, 'c2']], view.name + ': товари зібрано з вибраної категорії')
+      // Нове «фото на товар» збережено в налаштуваннях ДО запуску пошуку.
+      const settingsAt = state.posts.findIndex(([path]) => path.endsWith('/settings')), jobsAt = state.posts.findIndex(([path]) => path.endsWith('/jobs'))
+      assert.ok(settingsAt >= 0 && settingsAt < jobsAt, view.name + ': налаштування збережено перед запуском')
+      assert.equal(state.posts[settingsAt][1].photos_per_product, 4)
       const startBody = state.posts.find(([path]) => path.endsWith('/jobs'))[1]
       assert.equal(startBody.mode, 'review'); assert.equal(startBody.products.length, 7)
       await page.waitForFunction(() => document.querySelector('[data-photo-ai-launch]')?.textContent?.includes('Шукаю: готово 0 з 7'))

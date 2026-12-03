@@ -9,7 +9,7 @@ import { PhotoAiCardModal } from '@/features/photoAi/PhotoAiCardModal'
 import { photoAiApi, worstCaseCalls, type PhotoAiProduct, type PhotoAiStatus, type ReviewProduct } from '@/features/photoAi/photoAiApi'
 import { canCollectBatch, collectTillBatch, runApplyApproved } from '@/features/photoAi/photoAiApply'
 import { isDesktopRuntime } from '@/lib/desktopBridge'
-import { checkedIds, GALLERY_SIZES, galleryCounts, SITE_BATCH_SIZES, toggleProduct } from './sitePhotoAiModel'
+import { BATCH_MAX, BATCH_MIN, batchSize, checkedIds, GALLERY_SIZES, galleryCounts, mergeChecks, PER_PRODUCT_MAX, PER_PRODUCT_MIN, photosPerProduct, readUnchecked, SITE_BATCH_SIZES, toggleProduct, writeUnchecked } from './sitePhotoAiModel'
 
 /**
  * «Сайт → Товари → Фото ШІ» (30.11.2026; 01.12.2026 — переписано після слів власника «у вебі відкриваю вкладку — там
@@ -32,7 +32,13 @@ export function SitePhotoAiTab() {
   const [error, setError] = useState('')
   const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([])
   const [category, setCategory] = useState('')
-  const [size, setSize] = useState<number>(SITE_BATCH_SIZES[0])
+  // 03.12.2026 (власник: «ручне введення, скільки товарів шукати і скільки фото до одного товару»).
+  const [sizeText, setSizeText] = useState<string>(String(SITE_BATCH_SIZES[0]))
+  // Поле «Фото на товар»: доки людина нічого не ввела — збережене налаштування сервера.
+  const [perTyped, setPerText] = useState<string | null>(null)
+  const perText = perTyped ?? (status ? String(status.settings.photos_per_product) : '')
+  const size = batchSize(sizeText) ?? 0
+  const perProduct = photosPerProduct(perText)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState('')
   const [review, setReview] = useState<ReviewProduct[]>([])
@@ -52,8 +58,8 @@ export function SitePhotoAiTab() {
       if (data.review) {
         const list = await photoAiApi.review()
         setReview(list.products)
-        // Нове фото одразу відмічене; зняту людиною галочку оновлення не повертає.
-        setChecked(current => { const next = { ...current }; for (const product of list.products) for (const photo of product.photos) if (!(photo.id in next)) next[photo.id] = true; return next })
+        // Нове фото одразу відмічене; зняту людиною галочку оновлення не повертає — навіть після перезавантаження сторінки.
+        setChecked(current => mergeChecks(list.products, current, readUnchecked()))
       } else setReview([])
       // Збережені фото ставить у картки головний ПК (у програмі на ньому — одразу; інакше — сам протягом 10 хвилин).
       if (data.unapplied && !applying.current) {
@@ -61,18 +67,22 @@ export function SitePhotoAiTab() {
         void runApplyApproved().catch(() => undefined).finally(() => { applying.current = false })
       }
     } catch (reason) { setError(message(reason, 'Не вдалося відкрити «Фото ШІ». Потрібен інтернет.')) }
-  }, [])
+  }, [setChecked])
 
   useEffect(() => {
     void load()
     const timer = window.setInterval(() => { void load() }, 6_000)
     return () => window.clearInterval(timer)
   }, [load])
+  // Зняті галочки пам’ятає пристрій (sitePhotoAiModel.ts): сторінка могла перезавантажитись, поки йде пошук.
+  useEffect(() => { if (review.length) writeUnchecked(review, checked) }, [review, checked])
   useEffect(() => { adminApi.listCategories().then(answer => setCategories([...(answer.data ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'uk'))), () => setCategories([])) }, [link.ready])
 
   async function start() {
     setBusy('start')
     try {
+      // Скільки фото на товар — налаштування сервера; міняємо його лише коли людина ввела інше число.
+      if (status && perProduct && perProduct !== status.settings.photos_per_product) await photoAiApi.saveSettings({ ...status.settings, photos_per_product: perProduct })
       const products = await collectTillBatch(size, category || undefined)
       if (!products.length) { toast.error('Тут немає товарів без фото, яких ще не шукали за останні 30 днів.'); return }
       const started = await photoAiApi.start('review', products)
@@ -142,24 +152,33 @@ export function SitePhotoAiTab() {
                 </select>
               </label>
               <label className="flex flex-col text-xs text-gray-600">Скільки товарів
-                <select value={size} onChange={event => setSize(Number(event.target.value))} data-photo-ai-size className="mt-0.5 min-h-11 rounded-lg border border-gray-300 px-2 text-sm text-gray-900">
-                  {SITE_BATCH_SIZES.map(count => <option key={count} value={count}>{count}</option>)}
-                </select>
+                <input type="number" inputMode="numeric" min={BATCH_MIN} max={BATCH_MAX} step={1} value={sizeText} onChange={event => setSizeText(event.target.value)}
+                  onBlur={() => { const n = batchSize(sizeText); if (n) setSizeText(String(n)) }} list="photo-ai-sizes" data-photo-ai-size
+                  className="mt-0.5 min-h-11 w-24 rounded-lg border border-gray-300 px-2 text-sm text-gray-900" />
+                <datalist id="photo-ai-sizes">{SITE_BATCH_SIZES.map(count => <option key={count} value={count} />)}</datalist>
               </label>
-              <Button type="button" className="min-h-11" disabled={!keysReady || !canStart} onClick={() => setConfirming(true)} data-photo-ai-start>Почати</Button>
+              <label className="flex flex-col text-xs text-gray-600">Фото на товар
+                <input type="number" inputMode="numeric" min={PER_PRODUCT_MIN} max={PER_PRODUCT_MAX} step={1} value={perText} onChange={event => setPerText(event.target.value)}
+                  onBlur={() => { const n = photosPerProduct(perText); if (n) setPerText(String(n)) }} data-photo-ai-per-product
+                  className="mt-0.5 min-h-11 w-20 rounded-lg border border-gray-300 px-2 text-sm text-gray-900" />
+              </label>
+              <Button type="button" className="min-h-11" disabled={!keysReady || !canStart || !size || !perProduct} onClick={() => setConfirming(true)} data-photo-ai-start>Почати</Button>
               {job?.status === 'stopped' && job.done < job.total && <Button type="button" variant="secondary" className="min-h-11" loading={busy === 'stop'} onClick={() => void stop()}>Продовжити попередній ({job.done} з {job.total})</Button>}
             </div>
           )}
-          {startHint && <p className="mt-2 text-sm text-amber-800" data-photo-ai-hint>{startHint}</p>}
+          {/* 03.12.2026: поки пошук іде на сервері, «головний ПК не на зв’язку» нічого не означає — не показуємо. */}
+          {startHint && !running && <p className="mt-2 text-sm text-amber-800" data-photo-ai-hint>{startHint}</p>}
           {job?.stop_text && !running && <p className="mt-2 text-sm text-amber-800">{job.stop_text}</p>}
         </section>
       )}
       <ConfirmDialog open={confirming} onClose={() => setConfirming(false)} onConfirm={start} title="Почати платний пошук фото?" confirmLabel="Так, почати"
-        message={`До ${size} товарів. Найбільше — ${worst.serper} запитів Serper і ${worst.ai} перевірок фото помічником (до ≈ $${worst.usd.toFixed(2)}). Зазвичай менше. Зупинити можна будь-коли.`} />
+        message={`До ${size} товарів, до ${perProduct ?? '?'} фото на товар. Найбільше — ${worst.serper} запитів Serper і ${worst.ai} перевірок фото помічником (до ≈ $${worst.usd.toFixed(2)}). Зазвичай менше. Зупинити можна будь-коли.`} />
 
       {status && (
         <section className="rounded-xl border border-gray-200 bg-white p-3" data-photo-ai-gallery>
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* 03.12.2026 (власник: «Фото ШІ явно незручно»): заголовок із «Зберегти все» лишається вгорі при гортанні довгого
+              списку — не треба повертатись нагору, щоб зберегти. */}
+          <div className="sticky top-0 z-10 -mx-3 -mt-3 flex flex-wrap items-center justify-between gap-2 rounded-t-xl bg-white/95 px-3 pb-2 pt-3 backdrop-blur" data-photo-ai-gallery-head>
             <p className="text-base font-semibold text-gray-900">2. Перегляньте знайдене{review.length ? ` (${review.length})` : ''}</p>
             {review.length > 0 && (
               <div className="flex items-center gap-2">
@@ -175,11 +194,19 @@ export function SitePhotoAiTab() {
             : (
               <>
                 <p className="mt-1 text-xs text-gray-500">Усе вже відмічено. Зніміть галочку з того, що не подобається. Натиск на назву — прибрати весь товар.</p>
-                <ul className="mt-2 grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${tile + 24}px, 1fr))` }}>
+                {/* 03.12.2026: назва товару — НАД його фото, фото — в один ряд (було: фото стовпчиком у вузькій картці,
+                    назва внизу — незрозуміло, чиє фото). Картки — у дві колонки на ПК (три фото вміщаються в ряд), одна на телефоні. */}
+                <ul className="mt-2 grid gap-2 lg:grid-cols-2">
                   {review.map(product => {
                     const on = checkedIds(product, checked).length
                     return (
-                      <li key={product.product_id} data-photo-ai-product={product.product_id} className={`rounded-lg border p-1.5 ${on ? 'border-gray-200 bg-white' : 'border-gray-200 bg-gray-50 opacity-60'}`}>
+                      <li key={product.product_id} data-photo-ai-product={product.product_id} className={`rounded-lg border p-2 ${on ? 'border-gray-200 bg-white' : 'border-gray-200 bg-gray-50 opacity-60'}`}>
+                        <button type="button" title={product.name} onClick={() => setChecked(current => toggleProduct(product, current))} data-photo-ai-product-name
+                          className="mb-1.5 flex w-full items-start justify-between gap-2 text-left text-sm font-medium leading-snug text-gray-900 hover:text-blue-700">
+                          {/* 03.12.2026 (власник: «опис не завжди повний, немає артикула»): повна назва без обрізання й артикул. */}
+                          <span className="min-w-0 break-words">{product.name}{product.sku ? <span className="mt-0.5 block font-mono text-xs font-normal text-gray-600" data-photo-ai-sku>арт. {product.sku}</span> : null}</span>
+                          <span className="shrink-0 text-xs font-normal text-gray-500">{on} з {product.photos.length}</span>
+                        </button>
                         <div className="flex flex-wrap gap-1">
                           {product.photos.map(photo => (
                             <label key={photo.id} className={`relative cursor-pointer rounded border-2 bg-white ${checked[photo.id] ? 'border-blue-600' : 'border-gray-200 opacity-50'}`}>
@@ -189,12 +216,14 @@ export function SitePhotoAiTab() {
                             </label>
                           ))}
                         </div>
-                        <button type="button" title={product.name} onClick={() => setChecked(current => toggleProduct(product, current))}
-                          className="mt-1 line-clamp-2 w-full break-words text-left text-xs leading-snug text-gray-800 hover:text-blue-700">{product.name}</button>
                       </li>
                     )
                   })}
                 </ul>
+                {/* 03.12.2026 (власник: «у самому кінці немає кнопки Зберегти — треба щоразу підніматись угору»). */}
+                <div className="mt-3 flex justify-end" data-photo-ai-save-bottom>
+                  <Button type="button" className="min-h-11 w-full sm:w-auto" loading={busy === 'all'} onClick={() => void saveAll()}>Зберегти все ({counts.withPhoto})</Button>
+                </div>
               </>
             )}
         </section>

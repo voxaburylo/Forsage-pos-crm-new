@@ -72,7 +72,10 @@ describe('site SEO assistant: confirmed proposals are written through the site g
     expect(history[0]).toEqual({ role: 'user', text: 'описи' })
     expect(history[1].text).toContain('«Головна»: записано на сайт')
     expect(history[1].text).toContain('«Тема»: власник ще не підтвердив')
-    expect(SEO_QUICK.length).toBeGreaterThanOrEqual(5)
+    expect(SEO_QUICK.length).toBeGreaterThanOrEqual(4)
+    // 03.12.2026: масові тексти й розкладка — панелі над чатом, не кнопки розмови.
+    expect(SEO_QUICK.map(item => item.label)).not.toContain('Заголовки й описи всім товарам')
+    expect(SEO_QUICK.map(item => item.label)).not.toContain('Розклади по категоріях')
   })
 })
 

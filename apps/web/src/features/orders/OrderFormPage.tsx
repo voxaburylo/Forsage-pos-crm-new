@@ -4,7 +4,7 @@ import { customerPhoneFromSearch } from '@/features/customers/customerCreateMode
 import { readOrderList } from './orderConvenience'
 import { OrderReadError } from './OrderReadError'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
-import { Plus, User, Car, ChevronRight, ArrowLeft, Search, ClipboardList, X } from 'lucide-react'
+import { Plus, User, Car, ChevronRight, Search, ClipboardList, X } from 'lucide-react'
 import { orderApi, type CreateOrderPayload, type CustomerOrder } from './orderApi'
 import { productApi } from '@/features/products/productApi'
 import { productIdFromParam } from '@/features/products/analogModel'
@@ -35,7 +35,7 @@ import { availableStock, orderNumber, validateOrderRows, replaceOrderProduct } f
 import { ORDER_SEARCH_PAGE, ORDER_SEARCH_MAX, useOrderProductSearch } from './useOrderProductSearch'
 import { useKeyboardPick } from '@/hooks/useKeyboardPick'
 import { isEditableTarget, isRecognizableText, placeRecognizedRow, readClipboard, skuKey, textToImages } from './orderClipboard'
-import { readOrderFormDraft, writeOrderFormDraft, removeOrderFormDraft } from './orderFormDraft'
+import { readOrderFormDraft, writeOrderFormDraft, removeOrderFormDraft, orderFormHasInput } from './orderFormDraft'
 import { beginOrderSaveAttempt, checkOrderSaveAttempt, clearOrderSaveAttempt, readOrderSaveAttempt } from './orderSaveAttempt'
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { saveOrderForm } from './orderFormSave'
@@ -1329,7 +1329,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       <fieldset disabled={saving || checkingSave || !!pendingSave} className={`mx-auto min-w-0 max-w-4xl space-y-4 transition-[margin] lg:max-w-none ${draftHintOpen ? 'xl:mr-[26rem]' : ''}`}>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
           <p role="status">{backupState}</p>
-          <button type="button" onClick={() => setDiscardPrompt(true)} className="underline">Відкинути незбережені правки</button>
+          {/* 03.12.2026: на порожньому бланку відкидати нічого — посилання лише коли щось уже введено. */}
+          {(discardPrompt || orderFormHasInput(snapshot)) && <button type="button" onClick={() => setDiscardPrompt(true)} className="underline">Відкинути незбережені правки</button>}
         </div>
         {discardPrompt && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
           <p>Прибрати введені зміни з цього пристрою? Збережене замовлення не буде видалено.</p>
@@ -1521,7 +1522,6 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             ) : (
             <Card>
               <div className="flex items-center gap-3 border-b border-gray-100 pb-4 mb-4">
-                {!isDesktop && <Button size="sm" variant="ghost" onClick={() => setStep(1)} icon={<ArrowLeft size={14} />} title="Назад до вибору клієнта" />}
                 <div>
                   <h3 className="font-bold text-gray-900 text-base">Оберіть автомобіль для замовлення</h3>
                   <p className="text-xs text-gray-400 mt-0.5">Клієнт: {selectedCustomer.full_name ?? 'Без імені'} ({selectedCustomer.phone})</p>
@@ -1662,11 +1662,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         {/* ─────────────── STEP 3: PARTS SPECIFICATION ─────────────── */}
         {(isDesktop || step === 3) && (
           <div className="space-y-6">
-            {/* Телефон: заголовок кроку з «назад». На ПК клієнт і авто — у шапці бланка, сума — в нижній панелі (пакет Б). */}
+            {/* Телефон: заголовок кроку. На ПК клієнт і авто — у шапці бланка, сума — в нижній панелі (пакет Б).
+                03.12.2026: стрілки «назад» у заголовках кроків прибрано — їх дублюють кроки-кнопки вгорі й «Назад» унизу. */}
             {!isDesktop && (
             <div className="bg-white border border-gray-100 rounded-2xl p-4 md:p-6 shadow-sm flex flex-wrap justify-between items-center gap-4">
               <div className="flex items-center gap-3">
-                {!isDesktop && <Button size="sm" variant="ghost" onClick={() => setStep(selectedCustomer ? 2 : 1)} icon={<ArrowLeft size={14} />} title="Назад до даних клієнта" />}
                 <div>
                   <h3 className="font-bold text-gray-900">Специфікація замовлення</h3>
                   <p className="text-xs text-gray-400 mt-0.5">
@@ -1782,8 +1782,9 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                 </div>
               )}
 
-              {/* Підсумок під таблицею позицій (23.11.2026, план 4.3): разом, внесено, до сплати. */}
-              {hasValidItems && (
+              {/* Підсумок під таблицею позицій (23.11.2026, план 4.3): разом, внесено, до сплати.
+                  03.12.2026: лише коли є передоплата — інакше та сама сума вже в нижній панелі (ПК) і в «Специфікації» (телефон). */}
+              {hasValidItems && totalPaid > 0 && (
                 <div className="flex flex-wrap items-baseline justify-end gap-x-6 gap-y-1 border-t border-gray-100 px-4 py-3 text-sm" data-order-items-total>
                   <span className="text-gray-600">Разом: <b className="text-gray-900">{formatMoney(totalKop)}</b></span>
                   {totalPaid > 0 && <span className="text-green-700">Внесено: <b>{formatMoney(totalPaid)}</b></span>}
@@ -1814,20 +1815,13 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         {/* ─────────────── STEP 4: SUMMARY & CHECKOUT ─────────────── */}
         {(isDesktop || step === 4) && (
           <div className="space-y-6 max-w-3xl mx-auto lg:max-w-none">
-            {/* Header info */}
-            <div className="bg-white border border-gray-100 rounded-2xl p-4 md:p-6 shadow-sm flex items-center gap-3">
-              {!isDesktop && <Button size="sm" variant="ghost" onClick={() => setStep(3)} icon={<ArrowLeft size={14} />} title="Назад до позицій" />}
-              <div>
-                <h3 className="font-bold text-gray-900">Завершення оформлення</h3>
-                <p className="text-xs text-gray-400 mt-0.5">Перевірте деталі замовлення та виберіть дію збереження</p>
-              </div>
-            </div>
+            {/* 03.12.2026 (власник: «прибрати дублі кнопок, простота й лаконічність»): заголовок «Завершення оформлення»
+                прибрано — на телефоні крок і так видно вгорі (кроки-кнопки), на ПК це зайвий блок; стрілка «Назад» дублювала
+                крок «Запчастини» й кнопку внизу. На ПК клієнт, авто й сума вже є в шапці бланка й у нижній панелі. */}
+            <div className={`grid grid-cols-1 gap-6 ${isDesktop ? '' : 'md:grid-cols-2'}`}>
 
-            {/* Review Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              
-              {/* Order Info Summary */}
-              <Card className="space-y-4">
+              {/* Order Info Summary — лише на телефоні (там шапки бланка немає) */}
+              {!isDesktop && <Card className="space-y-4">
                 <h4 className="font-bold text-gray-800 text-sm border-b border-gray-100 pb-2">Деталі контрагента</h4>
                 <div className="space-y-3 text-sm">
                   <div className="flex justify-between">
@@ -1860,6 +1854,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   )}
                 </div>
 
+                {/* 03.12.2026: сума — у нижній панелі; тут лише коли є передоплата (внесено / до сплати). */}
+                {totalPaid > 0 && <>
                 <h4 className="font-bold text-gray-800 text-sm border-b border-gray-100 pb-2 pt-2">Сума замовлення</h4>
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between">
@@ -1874,7 +1870,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   </div>
                   {totalPaid > 0 && <div className="flex justify-between text-green-700"><span>Вже сплачено:</span><span>{formatMoney(totalPaid)}</span></div>}
                 </div>
-              </Card>
+                </>}
+              </Card>}
 
               {/* Checkout Actions */}
               <Card className="space-y-4">
@@ -1883,7 +1880,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                 {/* Comment Box */}
                 <div className="space-y-3">
                   <div>
-                    <label className="block text-xs font-semibold text-gray-500 mb-1">Коментар до замовлення</label>
+                    {/* 03.12.2026: підпис «Коментар до замовлення» повторював заголовок «Коментар» — лишився лише для читачів екрана. */}
                     {/* Швидкі теги коментаря (ORD-34) */}
                     <div className="flex flex-wrap gap-1.5 mb-2">
                       {['Передзвонити', 'Самовивіз', 'Потрібна накладна', 'Доставка'].map((tag) => (
@@ -1901,6 +1898,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                       value={comment}
                       onChange={(e) => setComment(e.target.value)}
                       placeholder="Особливі побажання клієнта..."
+                      aria-label="Коментар до замовлення"
                       rows={2}
                       className="w-full bg-white border border-gray-200 rounded-lg p-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-yellow-400"
                     />
@@ -1929,7 +1927,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         {(isDesktop || step === 4) && (
           <OrderFormActions hasValidItems={hasValidItems} saving={saving} isDesktop={isDesktop} totalKop={totalKop} lineCount={items.filter(item => item.name.trim()).length}
             editing={Boolean(id)} draft={!id || ['lead', 'quoted'].includes(loadedStatus)}
-            onPrint={printDoc} onCopyForClient={() => { void copyMessengerText() }} onDetails={() => setStep(3)} onSave={action => { void handleSave(action) }} />
+            onPrint={printDoc} onCopyForClient={() => { void copyMessengerText() }} onSave={action => { void handleSave(action) }} />
         )}
 
       </fieldset>

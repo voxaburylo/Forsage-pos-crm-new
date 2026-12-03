@@ -88,15 +88,20 @@ export async function saveChosen(tenantId: string, product: PhotoProduct, urls: 
 // 30.11.2026: галерея «Сайт → Фото ШІ» — до 200 товарів за раз (було 30).
 export async function listReview(tenantId: string, limit = 200) {
   const { rows } = await pool.query(
+    // 03.12.2026 (власник: «під фото опис не завжди повний, немає артикула, щоб перевірити, який саме товар»): назва й
+    // артикул — із картки (копія каталогу на сервері); немає картки — назва, з якою шукали.
     `SELECT f.id, f.product_id, f.position, f.url, f.thumb_url, f.source_page, f.product_name, f.created_at,
+            p.name AS card_name, p.sku AS card_sku,
             count(*) OVER (PARTITION BY f.product_id) AS photos
        FROM photo_ai_finds f
+       LEFT JOIN products p ON p.tenant_id = f.tenant_id AND p.id::text = f.product_id::text
       WHERE f.tenant_id = $1 AND f.state = 'pending'
         AND f.product_id IN (SELECT product_id FROM photo_ai_finds WHERE tenant_id = $1 AND state = 'pending' GROUP BY product_id ORDER BY min(created_at) LIMIT $2)
       ORDER BY f.created_at, f.product_id, f.position`, [tenantId, limit])
-  const products = new Map<string, { product_id: string; name: string; photos: Array<{ id: string; url: string; thumb_url: string; source_page: string | null }> }>()
+  const products = new Map<string, { product_id: string; name: string; sku: string | null; photos: Array<{ id: string; url: string; thumb_url: string; source_page: string | null }> }>()
   for (const row of rows) {
-    const entry = products.get(row.product_id) ?? { product_id: row.product_id as string, name: String(row.product_name ?? ''), photos: [] as Array<{ id: string; url: string; thumb_url: string; source_page: string | null }> }
+    const entry = products.get(row.product_id) ?? { product_id: row.product_id as string, name: String(row.card_name || row.product_name || ''),
+      sku: row.card_sku ? String(row.card_sku) : null, photos: [] as Array<{ id: string; url: string; thumb_url: string; source_page: string | null }> }
     entry.photos.push({ id: row.id, url: row.url, thumb_url: row.thumb_url, source_page: row.source_page })
     products.set(row.product_id, entry)
   }

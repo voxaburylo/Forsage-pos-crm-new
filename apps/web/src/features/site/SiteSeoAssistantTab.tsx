@@ -106,12 +106,9 @@ export function SiteSeoAssistantTab() {
     <div className="flex min-h-[60vh] flex-col gap-3" data-site-seo>
       <SiteCategorySortPanel refresh={entries.length} />
       <SiteTextJobPanel refresh={entries.length} />
-      {entries.length === 0 && (
-        <div className="rounded-xl border border-gray-200 bg-white p-3 text-sm text-gray-700">
-          <p className="font-semibold text-gray-900">Помічник із просування сайту</p>
-          <p className="mt-1 text-xs text-gray-500">Пише описи й заголовки товарів для Google, статті, теми для форуму, перевіряє сторінки сайту. Нічого не змінює сам — ви підтверджуєте кнопкою. Почніть із готового завдання або напишіть своїми словами.</p>
-        </div>
-      )}
+      {/* 03.12.2026 (власник: «у Просуванні явно все незручно»): картка «Помічник із просування сайту» повторювала
+          пояснення вкладки вгорі — прибрано; лишилось одне речення-підказка біля готових завдань. */}
+      {entries.length === 0 && <p className="text-xs text-gray-500">Нічого не змінює сам — ви підтверджуєте кнопкою. Виберіть готове завдання або напишіть своїми словами внизу.</p>}
       <div className="flex flex-wrap gap-1.5" data-site-seo-quick>
         {SEO_QUICK.map(item => <button key={item.label} type="button" disabled={busy} onClick={() => void send(item.text)}
           className="rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 hover:border-gray-400 hover:bg-gray-50 disabled:opacity-50">{item.label}</button>)}

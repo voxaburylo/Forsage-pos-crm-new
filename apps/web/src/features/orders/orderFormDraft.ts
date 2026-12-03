@@ -35,3 +35,21 @@ export function removeOrderFormDraft(key: string): void {
   sessionStorage.removeItem(key)
   localStorage.removeItem(key)
 }
+
+/**
+ * 03.12.2026 (власник: «прибрати зайві кнопки»): чи є в бланку що відкидати — позиція, клієнт, авто, коментар
+ * або дані нового клієнта/авто. На порожньому бланку посилання «Відкинути незбережені правки» не показуємо.
+ */
+export function orderFormHasInput(form: {
+  items?: ReadonlyArray<{ name?: string; sku?: string }>
+  customerId?: string | null
+  selectedVehicle?: unknown
+  comment?: string
+  newCustName?: string; newCustPhone?: string
+  newVehBrand?: string; newVehModel?: string; newVehVin?: string
+}): boolean {
+  const filled = (value: unknown) => typeof value === 'string' && value.trim().length > 0
+  return Boolean(form.items?.some(item => filled(item.name) || filled(item.sku)))
+    || Boolean(form.customerId) || Boolean(form.selectedVehicle) || filled(form.comment)
+    || [form.newCustName, form.newCustPhone, form.newVehBrand, form.newVehModel, form.newVehVin].some(filled)
+}
