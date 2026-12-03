@@ -96,7 +96,7 @@ export async function omegaPage(key: string, page: number, deps: OmegaDeps = {})
 const hint = (key: string) => '…' + key.slice(-4)
 /** Що показати про збережений доступ: кінець ключа (Омега) або логін (GPL) — пароль ніколи. */
 function accessHint(provider: string, stored: string): string {
-  if (provider !== 'gpl') return hint(stored)
+  if (provider !== 'gpl' && provider !== 'autotechnics') return hint(stored)
   try { const login = String(JSON.parse(stored)?.login ?? ''); return 'логін ' + (login.length > 4 ? login.slice(0, 3) + '…' + login.slice(-1) : '…') } catch { return '…' }
 }
 
@@ -216,12 +216,32 @@ export const connectionSchema = z.union([
     enabled: z.boolean().default(true),
     supplier_id: z.string().guid().nullable().optional(),
   }).strict(),
+  // 03.12.2026: Автотехнікс (api.ad.ua) — теж логін і пароль; живий пошук за номером (supplierAutotechnics.ts).
+  z.object({
+    provider: z.literal('autotechnics'),
+    name: z.string().trim().min(1).max(80).default('Автотехнікс'),
+    login: z.string().trim().min(2).max(120).optional(),
+    password: z.string().min(4).max(200).optional(),
+    enabled: z.boolean().default(true),
+    supplier_id: z.string().guid().nullable().optional(),
+  }).strict(),
 ])
 
 /** Зберегти підключення. Ключ перевіряємо в Омеги ДО запису — хибний ключ не затре робочий. */
 export async function saveConnection(tenantId: string, userId: string, rawInput: z.infer<typeof connectionSchema>, deps: OmegaDeps = {}) {
-  let input: { provider: 'omega' | 'gpl'; name: string; enabled: boolean; supplier_id?: string | null; api_key?: string }
-  if (rawInput.provider === 'gpl') {
+  let input: { provider: 'omega' | 'gpl' | 'autotechnics'; name: string; enabled: boolean; supplier_id?: string | null; api_key?: string }
+  let adToken: string | undefined
+  if (rawInput.provider === 'autotechnics') {
+    if (Boolean(rawInput.login) !== Boolean(rawInput.password)) throw new AppError('VALIDATION_ERROR', 'Вкажіть і логін, і пароль Автотехнікса', 422)
+    let stored: string | undefined
+    if (rawInput.login && rawInput.password) {
+      // Логін і пароль перевіряємо в Автотехнікса ДО запису — хибні не затруть робочі.
+      const { autotechnicsLogin } = await import('./supplierAutotechnics.js')
+      adToken = (await autotechnicsLogin({ login: rawInput.login, password: rawInput.password }, deps)).token
+      stored = JSON.stringify({ login: rawInput.login, password: rawInput.password })
+    }
+    input = { provider: 'autotechnics', name: rawInput.name, enabled: rawInput.enabled, supplier_id: rawInput.supplier_id, api_key: stored }
+  } else if (rawInput.provider === 'gpl') {
     if (Boolean(rawInput.login) !== Boolean(rawInput.password)) throw new AppError('VALIDATION_ERROR', 'Вкажіть і логін, і пароль GPL', 422)
     let stored: string | undefined
     if (rawInput.login && rawInput.password) {
@@ -246,6 +266,14 @@ export async function saveConnection(tenantId: string, userId: string, rawInput:
   } else {
     await pool.query(`INSERT INTO supplier_api_connections (tenant_id, provider, name, api_key, enabled, supplier_id, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
       [tenantId, input.provider, input.name, input.api_key, input.enabled, input.supplier_id ?? null, userId])
+  }
+  if (input.provider === 'autotechnics' && input.api_key) {
+    // Склади з назвами — одразу (одна відповідь Автотехнікса); не вийшло — назви підтягнуться з першими знайденими товарами.
+    const saved = (await pool.query(`SELECT id, tenant_id, api_key FROM supplier_api_connections WHERE tenant_id = $1 AND provider = 'autotechnics'`, [tenantId])).rows[0]
+    if (saved) {
+      const { saveAutotechnicsLocations } = await import('./supplierAutotechnics.js')
+      await saveAutotechnicsLocations(saved, deps, adToken).catch(() => undefined)
+    }
   }
   return listConnections(tenantId)
 }
@@ -307,7 +335,7 @@ export const OFFER_CHANGED_ONLY = `WHERE supplier_offers.number IS DISTINCT FROM
 export const AFTER_PASS_CHUNK = 1000
 export const AFTER_PASS_MAX = 3000
 
-async function writeOffers(tenantId: string, connectionId: string, rawOffers: OfferRow[], retail: (purchase: number) => number) {
+export async function writeOffers(tenantId: string, connectionId: string, rawOffers: OfferRow[], retail: (purchase: number) => number) {
   const offers = pricedOffers(rawOffers, retail)
   if (!offers.length) return
   await pool.query(
@@ -589,6 +617,21 @@ export async function runSupplierSync(deps: OmegaDeps = {}) {
   const { rows } = await pool.query('SELECT id, tenant_id, provider, api_key, sync_page, sync_started_at, last_full_sync_at, photos_enabled FROM supplier_api_connections WHERE enabled ORDER BY updated_at LIMIT 5')
   const results = []
   for (const row of rows) {
+    // 03.12.2026: у Автотехнікса прайсу сторінками немає (повний — 50+ МБ одним файлом): товари приходять живим пошуком,
+    // а тут лише оновлюються ціни й залишки вже знайдених, пачками по 100.
+    if (row.provider === 'autotechnics') {
+      try {
+        const { refreshAutotechnicsStep } = await import('./supplierAutotechnics.js')
+        const retail = await retailFor(row.tenant_id)
+        results.push({ id: row.id, refreshed: await refreshAutotechnicsStep(row, (tenantId, connectionId, offers) => writeOffers(tenantId, connectionId, offers, retail),
+          { link: () => linkOffers(row.tenant_id, row.id), categorize: () => categorizeOffers(row.tenant_id, row.id) }, deps) })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'error'
+        await pool.query('UPDATE supplier_api_connections SET last_error = $2, updated_at = now() WHERE id = $1', [row.id, message.slice(0, 500)]).catch(() => undefined)
+        results.push({ id: row.id, error: message })
+      }
+      continue
+    }
     try { results.push({ id: row.id, ...(await syncConnectionStep({ ...row, sync_started_at: row.sync_started_at ? new Date(row.sync_started_at).toISOString() : null,
       last_full_sync_at: row.last_full_sync_at ? new Date(row.last_full_sync_at).toISOString() : null }, deps)) }) }
     catch (error) { results.push({ id: row.id, error: error instanceof Error ? error.message : 'error' }) }
@@ -640,13 +683,27 @@ export async function requestSyncNow(tenantId: string, id: string) {
  * Пошук за артикулом (без знаків, точний або початок) — для бланка замовлення. Повертає склади з кількістю й строком,
  * роздрібну ціну; закупку — лише якщо withPurchase.
  */
-export async function searchOffers(tenantId: string, query: string, withPurchase: boolean) {
+export async function searchOffers(tenantId: string, query: string, withPurchase: boolean, deps: OmegaDeps = {}) {
   // 30.11.2026: «MANN W 79», «фільтр ман W79», «CTR CBKK-10» — номер шукаємо і без слів-виробників (supplierArticleQuery.ts).
   const { needles, brands } = articleQuery(query)
+  if (!needles.length) return []
+  // 03.12.2026: Автотехнікс — живий пошук: спершу питаємо його (знайдене записується в supplier_offers), далі — звичайний
+  // пошук у базі. Аналоги, які Автотехнікс знайшов за OE-номером (інший номер), додаємо за їхніми кодами.
+  const { liveAutotechnics } = await import('./supplierAutotechnics.js')
+  const live = await liveAutotechnics(tenantId, needles, async (tenant, connectionId, offers) => writeOffers(tenant, connectionId, offers, await retailFor(tenant)), deps)
+    .catch(() => null)
   let rows: any[] = []
   for (const needle of needles) {
     rows = await offersByNumber(tenantId, needle)
     if (rows.length) break
+  }
+  const extra = live ? live.externalIds.filter(id => !rows.some(row => row.connection_id === live.connectionId && row.external_id === id)) : []
+  if (live && extra.length && rows.length < OFFER_LIMIT) {
+    rows = [...rows, ...(await pool.query(
+      `SELECT ${OFFER_COLUMNS}
+         FROM supplier_offers o JOIN supplier_api_connections c ON c.id = o.connection_id AND c.enabled
+        WHERE o.tenant_id = $1 AND o.connection_id = $2 AND o.external_id = ANY($3::text[]) AND NOT o.hidden
+        ORDER BY o.total_qty > 0 DESC, o.retail_price LIMIT ${OFFER_LIMIT}`, [tenantId, live.connectionId, extra])).rows].slice(0, OFFER_LIMIT)
   }
   if (brands.length) rows = [...rows.filter(row => brandMatches(row.brand, brands)), ...rows.filter(row => !brandMatches(row.brand, brands))]
   return offersWithWarehouses(tenantId, rows, withPurchase)

@@ -5,7 +5,7 @@ import { leftText, type LoadProgress } from './LoadRing'
  * товари, кроси, опис: що є і що це дає сайту». Чотири плитки з числом; під числом — дрібно, скільки ще вантажиться.
  */
 export interface SupplierStatsSource {
-  provider: 'omega' | 'gpl'; offers: number; total_offers: number; linked: number; crosses_done?: number; details_done?: number
+  provider: 'omega' | 'gpl' | 'autotechnics'; offers: number; total_offers: number; linked: number; crosses_done?: number; details_done?: number
   photos_have?: number; descriptions?: number; syncing: boolean; sync_page: number; last_full_sync_at: string | null
   progress?: { price: LoadProgress; crosses?: LoadProgress; details?: LoadProgress; photos?: LoadProgress }
 }
@@ -24,7 +24,14 @@ export function loadingNote(progress: LoadProgress | undefined): string {
 
 export function supplierTiles(conn: SupplierStatsSource): StatTile[] {
   const progress = conn.progress
-  const goodsNote = conn.syncing ? `вантажиться (сторінка ${conn.sync_page})` : conn.total_offers > conn.offers ? `з ${n(conn.total_offers)} у прайсі` : 'увесь прайс'
+  // 03.12.2026: Автотехнікс прайсу сторінками не має — товари з'являються, коли їх шукають у бланку замовлення.
+  if (conn.provider === 'autotechnics') return [
+    { key: 'goods', label: 'Товари', value: conn.offers, note: `знайдені пошуком у замовленні · у вас є ${n(conn.linked)}` },
+    { key: 'photos', label: 'Фото', value: null, note: 'API фото не дає' },
+    { key: 'crosses', label: 'Кроси', value: null, note: 'аналоги — пошуком за OE-номером' },
+    { key: 'details', label: 'Опис', value: null, note: 'API опису не дає' },
+  ]
+  const goodsNote = conn.syncing ?`вантажиться (сторінка ${conn.sync_page})` : conn.total_offers > conn.offers ? `з ${n(conn.total_offers)} у прайсі` : 'увесь прайс'
   return [
     { key: 'goods', label: 'Товари', value: conn.offers, note: `${goodsNote} · у вас є ${n(conn.linked)}` },
     { key: 'photos', label: 'Фото', value: conn.photos_have ?? 0, note: loadingNote(progress?.photos) || 'на сайті показуються' },

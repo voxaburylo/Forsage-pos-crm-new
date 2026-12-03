@@ -53,12 +53,14 @@ describe('Omega supplier', () => {
     expect(await searchOffers('t', 'ab', true)).toEqual([])
     const row = { connection_id: 'c', supplier: 'Омега', supplier_id: null, external_id: '1', number: '36489', brand: 'ABS', name: 'Колодка', image_url: null,
       purchase_price: 36702, retail_price: 47713, stock: [{ w: 'Львів 1', q: 2 }, { w: 'Київ 6', q: 5 }], total_qty: 7, product_id: null, updated_at: '2026-11-24T10:00:00Z' }
-    query.mockResolvedValueOnce({ rows: [row] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ connection_id: 'c', code: 'Львів 1', name: 'Львів 1', city: 'Львів', days_to_ship: 3, is_active: true },
+    // Перший запит — чи підключено Автотехнікс (живий пошук, 03.12.2026); тут — ні.
+    query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [row] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ connection_id: 'c', code: 'Львів 1', name: 'Львів 1', city: 'Львів', days_to_ship: 3, is_active: true },
       { connection_id: 'c', code: 'Київ 6', name: 'Київ 6', city: 'Київ', days_to_ship: 5, is_active: false }] })
     const [found] = await searchOffers('t', '36-489', false)
     expect(found).not.toHaveProperty('purchase_price')
     expect(found.stock).toEqual([{ warehouse: 'Львів 1', city: 'Львів', qty: 2, days_to_ship: 3, active: true }])
-    expect(query.mock.calls[0][1]).toEqual(['t', '36489'])
+    expect(String(query.mock.calls[0][0])).toContain("provider = 'autotechnics' AND enabled")
+    expect(query.mock.calls[1][1]).toEqual(['t', '36489'])
   })
 
   it('the owner may save supplier keys from the web; nothing else opens', () => {
