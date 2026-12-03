@@ -5,6 +5,7 @@ import { desktopBridge, desktopProductToProduct, type DesktopProduct } from '@/l
 import { useAuthStore } from '@/stores/authStore'
 import { performCatalogDelete } from './catalogDeletePermissions'
 import { serialProductWrite } from './serialProductWrite'
+import { canReadProductHistory } from './productHistoryAccess'
 
 export interface StockBreakdown {
   on_hand: number
@@ -390,7 +391,8 @@ export const productApi = {
     desktopBridge() && useAuthStore.getState().offlineMode ? Promise.resolve({ fitments: [], grouped: {} }) : api.get<{ fitments: any[]; grouped: Record<string, any[]> }>(`/api/v1/products/${id}/fitment`),
 
   getHistory: (id: string) =>
-    desktopBridge() && useAuthStore.getState().offlineMode ? Promise.resolve({ data: [] as any[] }) : api.get<{ data: any[] }>(`/api/v1/products/${id}/history`),
+    (desktopBridge() && useAuthStore.getState().offlineMode) || !canReadProductHistory(useAuthStore.getState().session?.user?.app_metadata?.role as string | undefined)
+      ? Promise.resolve({ data: [] as any[] }) : api.get<{ data: any[] }>(`/api/v1/products/${id}/history`),
 
   getSupplierPrices: (id: string) =>
     desktopBridge() && useAuthStore.getState().offlineMode ? Promise.resolve({ data: [] }) : api.get<{ data: Array<{ supplier_id: string; supplier_name: string; price: number; date: string }> }>(`/api/v1/products/${id}/supplier-prices`),
