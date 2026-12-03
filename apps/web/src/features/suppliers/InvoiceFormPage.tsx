@@ -1,5 +1,8 @@
 import { announceInvoiceArrival } from '@/features/orders/OrderArrivalModal'
 import { RowPhotoCell } from './RowPhotoCell'
+import { InvoiceRowCard } from './InvoiceRowCard'
+import { InvoiceCategorySelect } from './InvoiceCategorySelect'
+import { rowAfterCardSaved } from './invoiceRowCardModel'
 import { AiInvoiceLineMatch } from './AiInvoiceLineMatch'
 import { useAiInvoiceMatching } from './useAiInvoiceMatching'
 import { bindInvoiceCandidate, invoiceMatchProblems, type InvoiceCandidate } from './aiInvoiceMatching'
@@ -1099,6 +1102,11 @@ export default function InvoiceFormPage() {
     }
     return shiftId
   }
+  /** Картку зберегли з рядка (InvoiceRowCard): рядок бере її назву, артикул, штрихкод, папку й фото; нова — привʼязується. */
+  function applyCardSaved(rowKey: string, product: Product) {
+    setItems(current => current.map(row => row.client_key === rowKey ? rowAfterCardSaved(row, product, bindExistingProductToItem) : row))
+    if (problemLineKey === rowKey) setProblemLineKey(null)
+  }
   function bindExistingProductToItem(item: LineItem, product: Product): LineItem {
     const purchase = item.ai_review || item.purchase_price > 0 ? item.purchase_price : product.purchase_price
     // 25.11.2026: ціна з накладної не знижує ціну наявної картки (знизити — лише вручну в рядку).
@@ -1694,6 +1702,7 @@ export default function InvoiceFormPage() {
 
                         placeholder="Артикул"
                         className="w-32 border border-transparent hover:border-gray-200 focus:border-yellow-400 rounded px-1.5 py-0.5 text-xs bg-transparent focus:bg-white font-mono" />
+                      <InvoiceRowCard item={item} disabled={saving || !canEditDraft} onSaved={product => applyCardSaved(item.client_key, product)} />
                     </div>
                     {best && (
                       <div className={`text-[11px] mt-0.5 font-normal ${cheaperElsewhere ? 'text-orange-600 font-semibold' : 'text-gray-400'}`}
@@ -1704,18 +1713,8 @@ export default function InvoiceFormPage() {
                     )}
                   </td>
                   <td className="px-2 py-2">
-                    <select
-                      value={item.category_id || (item.ai_category_name ? '__ai_category__' : '')}
-                      onChange={(e) => selectInvoiceCategory(e.target.value, [item.client_key])}
-
-                      title="Папка/категорія товару"
-                      className="w-40 border border-gray-200 rounded px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400 bg-white"
-                    >
-                      {item.ai_category_name && <option value="__ai_category__">{item.ai_category_name} (нова папка)</option>}
-                      <option value="">Без папки</option>
-                      {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      <option value="__create_category__">+ Створити папку</option>
-                    </select>
+                    <InvoiceCategorySelect item={item} categories={categories} onSelect={value => selectInvoiceCategory(value, [item.client_key])} title="Папка/категорія товару"
+                      className="w-40 border border-gray-200 rounded px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400 bg-white" />
                   </td>
                   <td className="px-2 py-2">
                     <div className="flex items-center gap-1">
@@ -1897,25 +1896,19 @@ export default function InvoiceFormPage() {
                 <div className="grid grid-cols-1 gap-2">
                   <div>
                     <label className="block text-[10px] font-semibold text-gray-400 uppercase mb-0.5">Артикул</label>
-                    <input type="text" value={item.sku}
-                      onChange={(e) => updateItem(i, 'sku', e.target.value)}
+                    <div className="flex items-center gap-2">
+                      <input type="text" value={item.sku}
+                        onChange={(e) => updateItem(i, 'sku', e.target.value)}
 
-                      placeholder="Артикул"
-                      className="w-full border border-gray-200 rounded-lg px-2.5 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400" />
+                        placeholder="Артикул"
+                        className="min-w-0 flex-1 border border-gray-200 rounded-lg px-2.5 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400" />
+                      <InvoiceRowCard compact item={item} disabled={saving || !canEditDraft} onSaved={product => applyCardSaved(item.client_key, product)} />
+                    </div>
                   </div>
                   <div>
                     <label className="block text-[10px] font-semibold text-gray-400 uppercase mb-0.5">Папка</label>
-                    <select
-                      value={item.category_id || (item.ai_category_name ? '__ai_category__' : '')}
-                      onChange={(e) => selectInvoiceCategory(e.target.value, [item.client_key])}
-
-                      className="w-full border border-gray-200 rounded-lg px-2.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400 bg-white"
-                    >
-                      {item.ai_category_name && <option value="__ai_category__">{item.ai_category_name} (нова папка)</option>}
-                      <option value="">Без папки</option>
-                      {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      <option value="__create_category__">+ Створити папку</option>
-                    </select>
+                    <InvoiceCategorySelect item={item} categories={categories} onSelect={value => selectInvoiceCategory(value, [item.client_key])}
+                      className="w-full border border-gray-200 rounded-lg px-2.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400 bg-white" />
                   </div>
                   <div>
                     <label className="block text-[10px] font-semibold text-gray-400 uppercase mb-0.5">Од. виміру</label>

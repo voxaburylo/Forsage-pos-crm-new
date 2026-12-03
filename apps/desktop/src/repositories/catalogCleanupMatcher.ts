@@ -218,7 +218,7 @@ function compare(a: Features, b: Features): Evidence | null {
   if (a.product.brand_id && b.product.brand_id && a.product.brand_id !== b.product.brand_id && equal(a.brands, b.brands)) minor.push('Однаковий текст бренду прив’язано до різних записів довідника')
   const descriptive = a.core.length >= 2 || Boolean(a.kind && (a.dimensions.length || a.brands.length))
   if (!descriptive && !sameBarcode && !sameCode) uncertainty.push('Назва надто загальна для точного зіставлення')
-  if (a.product.purchase_price !== b.product.purchase_price || a.product.retail_price !== b.product.retail_price) reasons.push('Ціни відрізняються: їх не можна обрати або перерахувати автоматично')
+  if (a.product.purchase_price !== b.product.purchase_price || a.product.retail_price !== b.product.retail_price) reasons.push('Ціни відрізняються: при обʼєднанні залишаться ціни свіжішої картки (з останнім рухом на складі)')
   // Distinct sizes/brands/forms are ordinary catalog variants, not thousands of
   // duplicate warnings. Surface contradictions only when an identifier collides.
   if (conflicts.length && !sameBarcode && !sameCode) return null

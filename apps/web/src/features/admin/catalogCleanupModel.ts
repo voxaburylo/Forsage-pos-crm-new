@@ -1,3 +1,5 @@
+import { formatMoney } from '@/lib/utils'
+
 /** Read-only scan and explicitly reviewed writes. A matching group is NOT a merge authorization. */
 export interface CleanupProduct {
   id: string; name: string; sku: string; brand?: string | null; brand_id?: string | null
@@ -23,7 +25,22 @@ export interface CleanupPreview {
   fingerprint: string; target_id: string; source_ids: string[]; products: CleanupProduct[]
   history_counts: Record<string, unknown>; blockers: string[]; warnings: string[]
   quantity_before: number[]; quantity_after: number; barcodes: string[]
+  /** 03.12.2026: ціна й кількість — зі свіжішої картки. Старі збірки каси цього поля не мають. */
+  fresh?: { product_id: string; name: string; label: string; retail_price: number; purchase_price: number; quantity: number; price_product_id?: string; price_name?: string }
   photos: Array<{ product_id: string; photo_url: string }>; can_apply: boolean; stock_review: 'pending' | 'checked'
+}
+
+/** Рядки «що залишиться» у вікні підтвердження обʼєднання. */
+export function cleanupOutcomeText(preview: Pick<CleanupPreview, 'fresh' | 'quantity_before' | 'quantity_after'>): { quantity: string; price: string | null } {
+  if (!preview.fresh) return { quantity: 'Облікова кількість: ' + preview.quantity_before.join(' + ') + ' = ' + preview.quantity_after + '.', price: null }
+  const fresh = preview.fresh
+  return {
+    quantity: 'Кількість у картках: ' + preview.quantity_before.join(', ') + '. Залишиться ' + preview.quantity_after
+      + ' — як у свіжішій картці «' + fresh.name + '» (' + fresh.label + '). Інші залишки не додаються; перевірте ревізією.',
+    price: 'Ціна після обʼєднання — зі свіжішої картки'
+      + (fresh.price_product_id && fresh.price_product_id !== fresh.product_id ? ', де ціна вказана («' + fresh.price_name + '»)' : '')
+      + ': продаж ' + formatMoney(fresh.retail_price) + ', закупка ' + formatMoney(fresh.purchase_price) + '.',
+  }
 }
 export interface CleanupMergeInput {
   target_id: string; source_ids: string[]; stock_review: 'pending' | 'checked'

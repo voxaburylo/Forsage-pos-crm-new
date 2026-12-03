@@ -71,6 +71,12 @@ describe('receiving failures carry a reason code without goods data', () => {
   it('falls back to a generic validation code for unknown row texts', () => {
     expect(receivingLineReason('Кількість має бути більшою за нуль')).toBe('line-validation')
   })
+  // 03.12.2026: відмови картки через артикул/штрихкод мають свій код, а не «кількість, ціна або сума».
+  it('names card identifier refusals as a taken identifier', () => {
+    expect(receivingLineReason('Артикул «OC264» уже має інший товар: «Фільтр»')).toBe('identifier-taken')
+    expect(receivingLineReason('Штрихкод "4009026095973" вже у товару "Фільтр"')).toBe('identifier-taken')
+    expect(receivingLineReason('Товар з артикулом "OC264" вже існує')).toBe('identifier-taken')
+  })
 })
 
 // 24.11.2026 (накладна власника: звичайний і вугільний фільтр салона лягли в одну картку).

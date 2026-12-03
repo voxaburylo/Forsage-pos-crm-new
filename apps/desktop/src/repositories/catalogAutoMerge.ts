@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { LocalDatabase } from '../db/localDatabase'
-import type { LocalProductUpsert } from '../db/localTypes'
 import { cleanupCartBlockers } from '../security/catalogCleanupSafety'
 import { CatalogCleanupRepository } from './catalogCleanupRepository'
-import { LocalCatalogRepository } from './catalogRepository'
+import { freshestCard, freshestPricedCard, lastStockMoves } from './catalogMergeFreshness'
 
 /**
  * 26.11.2026, слово власника: «дублі зі стовідсотковою схожістю обʼєднувати автоматично… не треба блоку кнопок, це зайве;
@@ -22,7 +21,8 @@ import { LocalCatalogRepository } from './catalogRepository'
  *  4) ціни карток відрізняються не більш ніж на 30% (більша різниця — ознака іншого фасування чи іншого товару);
  *  5) не більше 4 карток, без відʼємних залишків;
  *  6) після обʼєднання ціна продажу не нижча за закупку.
- * Ціна продажу й закупка — більші з карток (ціни автоматично не знижуються); кількість — сума.
+ * 03.12.2026, слово власника: ціна продажу, закупка й кількість — зі свіжішої картки (catalogMergeFreshness), а не більші
+ * з карток і не сума; решту перевіряє ревізія. Ціну ставить сам механізм обʼєднання (CatalogCleanupRepository.apply).
  * Запис — той самий, що й ручне «Залишити цю картку» (CatalogCleanupRepository): воно ще раз перевіряє тотожність,
  * відкриті чеки, накладні, ревізії, замовлення, резерви — і відмовляє, якщо щось заважає. Перед записом — копія бази.
  */
@@ -38,9 +38,11 @@ export const AUTO_MERGE_REASON = 'Автоматичне обʼєднання т
 export interface AutoMergeCard {
   id: string; name: string; sku: string | null; barcode: string | null; additional_barcodes: string[]
   unit: string | null; brand_id: string | null; qty_on_hand: number; purchase_price: number; retail_price: number; created_at: string | null
+  /** Останній рух залишку (без попередніх обʼєднань) — за ним видно свіжішу картку. */
+  last_moved_at?: string | null
 }
 export type AutoMergeVerdict =
-  | { ok: true; target_id: string; source_ids: string[]; retail_price: number; purchase_price: number; raise: boolean; quantity: number }
+  | { ok: true; target_id: string; source_ids: string[]; retail_price: number; purchase_price: number; quantity: number; fresh_id: string }
   | { ok: false; reason: string }
 
 export const literalName = (value: unknown) => String(value ?? '').normalize('NFKC').toLocaleLowerCase('uk').replace(/\s+/g, ' ').trim()
@@ -77,13 +79,15 @@ export function autoMergeVerdict(cards: readonly AutoMergeCard[]): AutoMergeVerd
   if (cards.some(card => Number(card.qty_on_hand) < 0)) return { ok: false, reason: 'Відʼємний залишок' }
   if (spread(cards.map(card => Number(card.retail_price) || 0)) > AUTO_MERGE_PRICE_RATIO || spread(cards.map(card => Number(card.purchase_price) || 0)) > AUTO_MERGE_PRICE_RATIO)
     return { ok: false, reason: 'Ціни карток відрізняються більш ніж на 30%' }
-  const retail = Math.max(...cards.map(card => Number(card.retail_price) || 0)), purchase = Math.max(...cards.map(card => Number(card.purchase_price) || 0))
-  if (retail > 0 && purchase > retail) return { ok: false, reason: 'Ціна продажу вийшла б нижчою за закупку' }
   const target = autoMergeTarget(cards)
+  // Головна картка першою: за однакових дат свіжішою вважається вона (так само рахує механізм обʼєднання).
+  const ordered = [target, ...cards.filter(card => card.id !== target.id)]
+  const fresh = freshestCard(ordered), priced = freshestPricedCard(ordered)
+  const retail = Number(priced.retail_price) || 0, purchase = Number(priced.purchase_price) || 0
+  if (retail > 0 && purchase > retail) return { ok: false, reason: 'Ціна продажу вийшла б нижчою за закупку' }
   return {
     ok: true, target_id: target.id, source_ids: cards.filter(card => card.id !== target.id).map(card => card.id).sort(), retail_price: retail, purchase_price: purchase,
-    raise: (Number(target.retail_price) || 0) < retail || (Number(target.purchase_price) || 0) < purchase,
-    quantity: cards.reduce((sum, card) => sum + (Number(card.qty_on_hand) || 0), 0),
+    quantity: Number(fresh.qty_on_hand) || 0, fresh_id: fresh.id,
   }
 }
 
@@ -108,8 +112,10 @@ export function autoMergePlan(db: Pick<LocalDatabase, 'prepare'>, tenantId: stri
     if (list) list.push(full); else groups.set(key, [full])
   }
   const plan: AutoMergePlan = { rows: [], skipped: {}, same_name_groups: 0 }
+  const moves = lastStockMoves(db, tenantId, [...groups.values()].filter(list => list.length > 1).flat().map(card => card.id))
   for (const list of groups.values()) {
     if (list.length < 2) continue
+    for (const card of list) card.last_moved_at = moves.get(card.id) ?? null
     plan.same_name_groups += 1
     const verdict = autoMergeVerdict(list)
     if (verdict.ok) plan.rows.push({ key: [verdict.target_id, ...verdict.source_ids].sort().join('+'), name: list[0].name, verdict })
@@ -171,7 +177,7 @@ export type AutoMergeOutcome =
   | { status: 'not-due' | 'busy' | 'no-window' | 'no-owner' | 'server-unproven' }
   | { status: 'ran'; merged: number; cards: number; refused: Record<string, number>; left: number; finished: boolean }
 
-const harmless = (warning: string) => ['Ціни відрізняються', 'Фактичну наявність не перевірено', 'Потрібне підтвердження тотожності'].some(start => warning.startsWith(start))
+const harmless = (warning: string) => ['Ціни відрізняються', 'Кількість у картках різна', 'Фактичну наявність не перевірено', 'Потрібне підтвердження тотожності'].some(start => warning.startsWith(start))
 const short = (text: string) => text.replace(/:.*$/s, '').slice(0, 120)
 
 /**
@@ -210,7 +216,6 @@ export async function catalogAutoMergeTick(host: AutoMergeHost): Promise<AutoMer
   if ((await host.readOpenReceipts()) === null) return { status: 'no-window' }
   await host.backup()
 
-  const catalog = new LocalCatalogRepository(db)
   const refused: Record<string, number> = {}
   let merged = 0, cards = 0, done = 0
   for (const row of todo.slice(0, AUTO_MERGE_PER_RUN)) {
@@ -223,13 +228,9 @@ export async function catalogAutoMergeTick(host: AutoMergeHost): Promise<AutoMer
     try {
       const repository = new CatalogCleanupRepository(db, { canMirrorMerge: () => true, externalBlockers: ids => cleanupCartBlockers(receipts, ids) })
       const ask = () => repository.preview({ tenant_id: tenantId, target_id: verdict.target_id, source_ids: verdict.source_ids, stock_review: 'pending' })
-      let preview = ask()
+      // Ціну й кількість свіжішої картки ставить сам механізм обʼєднання, у тій самій транзакції.
+      const preview = ask()
       const doubts = () => [...preview.blockers, ...preview.warnings.filter(warning => !harmless(warning))]
-      if (!doubts().length && preview.can_apply && verdict.raise) {
-        // Ціну піднімаємо лише тоді, коли каса вже погодилась обʼєднати: відмовила — картка лишається як була.
-        catalog.saveProduct({ id: verdict.target_id, tenant_id: tenantId, retail_price: verdict.retail_price, purchase_price: verdict.purchase_price } as LocalProductUpsert)
-        preview = ask()
-      }
       if (doubts().length || !preview.can_apply) { for (const text of doubts().length ? doubts() : ['Каса не дозволила обʼєднання']) refused[short(text)] = (refused[short(text)] ?? 0) + 1 }
       else {
         repository.apply({ tenant_id: tenantId, target_id: verdict.target_id, source_ids: verdict.source_ids, stock_review: 'pending',

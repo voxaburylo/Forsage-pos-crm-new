@@ -4,7 +4,7 @@ import type { CleanupMergeInput, CleanupPreview } from '@/features/admin/catalog
  * Об'єднання дублів, запропоноване в чаті помічника (merge_products_bulk), на касі.
  * Кожна пара йде тим самим шляхом, що й «Об’єднати вручну»: свіжа перевірка карток (заборони,
  * історія, штрихкоди), потім запис із резервною копією. Пара, яку не можна об'єднати, пропускається
- * з причиною; решта записуються. Облікова кількість — сума карток, фактичний залишок не змінюється.
+ * з причиною; решта записуються. Ціна й кількість — зі свіжішої картки (рішення власника 03.12.2026).
  */
 export interface ChatMerge { primary_product_id?: unknown; duplicate_product_id?: unknown; reason?: unknown }
 export interface ChatMergeBridge {

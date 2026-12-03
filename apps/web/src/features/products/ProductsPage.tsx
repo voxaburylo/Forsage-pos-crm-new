@@ -18,6 +18,7 @@ import { AnalogsButton } from './StockAnalogs'
 import { CatalogChunk, catalogChunks, useDesktopCatalogLayout } from './CatalogChunk'
 import { CategorySidebar, UNCATEGORIZED_CATEGORY_ID } from './CategorySidebar'
 import { ImportModal } from './ImportModal'
+import { CategoryMovesModal } from './CategoryMovesModal'
 import { BulkEditModal } from './BulkEditModal'
 import { productApi } from './productApi'
 import type { ProductFilters } from './productApi'
@@ -121,6 +122,7 @@ export default function ProductsPage() {
   const [bulkOpen, setBulkOpen]     = useState(false)
   const [mergeProduct, setMergeProduct] = useState<Product | null>(null)
   const [importOpen, setImportOpen] = useState(false)
+  const [movesOpen, setMovesOpen] = useState(false)
   const [bulkPrintOpen, setBulkPrintOpen] = useState(false)
   const [sort, setSort]             = useListViewState<{ field: SortField; dir: SortDir } | null>('products:sort', null)
   // Інлайн-редагування ціни прямо у списку (без переходу в картку)
@@ -576,6 +578,8 @@ export default function ProductsPage() {
           <span className="hidden md:inline-flex">
             <MenuButton label="Файли" icon={<Upload size={13} />} data-products-files items={[
               { label: 'Імпорт', icon: <Upload size={14} />, onClick: () => setImportOpen(true) },
+              // 03.12.2026: лише категорія з таблиці (розкладка Claude), без залишків і цін — CategoryMovesModal.tsx.
+              ...(canEditCatalog && ['owner', 'admin'].includes(role) ? [{ label: 'Категорії з файлу', icon: <Upload size={14} />, onClick: () => setMovesOpen(true) }] : []),
               { label: 'Експорт Excel', icon: <Download size={14} />, onClick: handleExportExcel },
               { label: 'Експорт CSV', icon: <Download size={14} />, onClick: handleExportCsv },
             ]} />
@@ -1064,6 +1068,7 @@ export default function ProductsPage() {
         <MergeModal product={mergeProduct} onClose={() => setMergeProduct(null)}
           onMerged={() => { setMergeProduct(null); load() }} />
       )}
+      {movesOpen && <CategoryMovesModal onClose={() => setMovesOpen(false)} onDone={() => { setMovesOpen(false); load() }} />}
       {importOpen && (
         <ImportModal onClose={() => setImportOpen(false)} onImported={() => { setImportOpen(false); load() }} />
       )}

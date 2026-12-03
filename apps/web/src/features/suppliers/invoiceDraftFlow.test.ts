@@ -15,7 +15,10 @@ it('never automatically clones an already posted invoice during recovery', () =>
 })
 it('keeps a manually selected category when revalidating the same product', () => {
   expect(form).toContain('category_id: item.product_id === product.id ? item.category_id ?? null : product.category_id ?? item.category_id ?? null')
-  expect(form.match(/<option value="__create_category__">/g)).toHaveLength(3)
+  // 03.12.2026: папка рядка винесена в InvoiceCategorySelect (ПК і телефон), у формі лишився список для вибраних рядків.
+  expect(form.match(/<option value="__create_category__">/g)).toHaveLength(1)
+  expect(form.match(/<InvoiceCategorySelect item=\{item\}/g)).toHaveLength(2)
+  expect(readFileSync(new URL('./InvoiceCategorySelect.tsx', import.meta.url), 'utf8')).toContain('<option value="__create_category__">')
 })
 it('clears the draft only after cancellation has succeeded', () => {
   const cancel = form.slice(form.indexOf('async function cancelInvoiceForm()'))

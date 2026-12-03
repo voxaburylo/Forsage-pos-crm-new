@@ -85,11 +85,14 @@ function runAndExit(code, env, cwd) {
     const longStarted = Date.now()
     let startedMs = null
     try {
-      await waitFor(() => { if (startedMs === null && fs.existsSync(startedMark)) startedMs = Date.now() - longStarted; return fs.existsSync(mark) }, 30_000, 'довгий скрипт виконався після виходу батька')
+      // 03.12.2026: на раннері GitHub PowerShell стартує за ~0,2 с, але Out-File дописує файл лише через ~30 с (перші
+      // запуски модулів), — рівно на межі 30 с, тож тест падав через раз (PR №142, №143). Перевіряємо тут «скрипт
+      // виконався ПІСЛЯ виходу батька», а не швидкість, тому чекаємо до 90 с; фактичний час — у підсумку (longRanMs).
+      await waitFor(() => { if (startedMs === null && fs.existsSync(startedMark)) startedMs = Date.now() - longStarted; return fs.existsSync(mark) }, 90_000, 'довгий скрипт виконався після виходу батька')
     } catch (error) {
       // Ще хвилину чекаємо, щоб відрізнити «повільно» від «не запустився взагалі», і пишемо, що бачимо.
       const late = await waitFor(() => fs.existsSync(mark), 60_000, 'x').then(() => Date.now() - longStarted, () => null)
-      console.error(JSON.stringify({ longScript: 'not in 30 s', started: fs.existsSync(startedMark), startedMs, ranAfterMs: late }))
+      console.error(JSON.stringify({ longScript: 'not in 90 s', started: fs.existsSync(startedMark), startedMs, ranAfterMs: late }))
       throw error
     }
     assert.match(fs.readFileSync(mark, 'utf8'), /^ran env-ok/)
