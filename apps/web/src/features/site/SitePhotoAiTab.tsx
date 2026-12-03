@@ -9,7 +9,7 @@ import { PhotoAiCardModal } from '@/features/photoAi/PhotoAiCardModal'
 import { photoAiApi, worstCaseCalls, type PhotoAiProduct, type PhotoAiStatus, type ReviewProduct } from '@/features/photoAi/photoAiApi'
 import { canCollectBatch, collectTillBatch, runApplyApproved } from '@/features/photoAi/photoAiApply'
 import { isDesktopRuntime } from '@/lib/desktopBridge'
-import { checkedIds, GALLERY_SIZES, galleryCounts, mergeChecks, readUnchecked, SITE_BATCH_SIZES, toggleProduct, writeUnchecked } from './sitePhotoAiModel'
+import { BATCH_MAX, BATCH_MIN, batchSize, checkedIds, GALLERY_SIZES, galleryCounts, mergeChecks, PER_PRODUCT_MAX, PER_PRODUCT_MIN, photosPerProduct, readUnchecked, SITE_BATCH_SIZES, toggleProduct, writeUnchecked } from './sitePhotoAiModel'
 
 /**
  * «Сайт → Товари → Фото ШІ» (30.11.2026; 01.12.2026 — переписано після слів власника «у вебі відкриваю вкладку — там
@@ -32,7 +32,11 @@ export function SitePhotoAiTab() {
   const [error, setError] = useState('')
   const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([])
   const [category, setCategory] = useState('')
-  const [size, setSize] = useState<number>(SITE_BATCH_SIZES[0])
+  // 03.12.2026 (власник: «ручне введення, скільки товарів шукати і скільки фото до одного товару»).
+  const [sizeText, setSizeText] = useState<string>(String(SITE_BATCH_SIZES[0]))
+  const [perText, setPerText] = useState<string>('')
+  const size = batchSize(sizeText) ?? 0
+  const perProduct = photosPerProduct(perText)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState('')
   const [review, setReview] = useState<ReviewProduct[]>([])
@@ -49,6 +53,8 @@ export function SitePhotoAiTab() {
     try {
       const data = await photoAiApi.status()
       setStatus(data); setError('')
+      // Поле «Фото на товар» бере збережене значення один раз — далі його міняє людина.
+      setPerText(current => current || String(data.settings.photos_per_product))
       if (data.review) {
         const list = await photoAiApi.review()
         setReview(list.products)
@@ -75,6 +81,8 @@ export function SitePhotoAiTab() {
   async function start() {
     setBusy('start')
     try {
+      // Скільки фото на товар — налаштування сервера; міняємо його лише коли людина ввела інше число.
+      if (status && perProduct && perProduct !== status.settings.photos_per_product) await photoAiApi.saveSettings({ ...status.settings, photos_per_product: perProduct })
       const products = await collectTillBatch(size, category || undefined)
       if (!products.length) { toast.error('Тут немає товарів без фото, яких ще не шукали за останні 30 днів.'); return }
       const started = await photoAiApi.start('review', products)
@@ -144,11 +152,17 @@ export function SitePhotoAiTab() {
                 </select>
               </label>
               <label className="flex flex-col text-xs text-gray-600">Скільки товарів
-                <select value={size} onChange={event => setSize(Number(event.target.value))} data-photo-ai-size className="mt-0.5 min-h-11 rounded-lg border border-gray-300 px-2 text-sm text-gray-900">
-                  {SITE_BATCH_SIZES.map(count => <option key={count} value={count}>{count}</option>)}
-                </select>
+                <input type="number" inputMode="numeric" min={BATCH_MIN} max={BATCH_MAX} step={1} value={sizeText} onChange={event => setSizeText(event.target.value)}
+                  onBlur={() => { const n = batchSize(sizeText); if (n) setSizeText(String(n)) }} list="photo-ai-sizes" data-photo-ai-size
+                  className="mt-0.5 min-h-11 w-24 rounded-lg border border-gray-300 px-2 text-sm text-gray-900" />
+                <datalist id="photo-ai-sizes">{SITE_BATCH_SIZES.map(count => <option key={count} value={count} />)}</datalist>
               </label>
-              <Button type="button" className="min-h-11" disabled={!keysReady || !canStart} onClick={() => setConfirming(true)} data-photo-ai-start>Почати</Button>
+              <label className="flex flex-col text-xs text-gray-600">Фото на товар
+                <input type="number" inputMode="numeric" min={PER_PRODUCT_MIN} max={PER_PRODUCT_MAX} step={1} value={perText} onChange={event => setPerText(event.target.value)}
+                  onBlur={() => { const n = photosPerProduct(perText); if (n) setPerText(String(n)) }} data-photo-ai-per-product
+                  className="mt-0.5 min-h-11 w-20 rounded-lg border border-gray-300 px-2 text-sm text-gray-900" />
+              </label>
+              <Button type="button" className="min-h-11" disabled={!keysReady || !canStart || !size || !perProduct} onClick={() => setConfirming(true)} data-photo-ai-start>Почати</Button>
               {job?.status === 'stopped' && job.done < job.total && <Button type="button" variant="secondary" className="min-h-11" loading={busy === 'stop'} onClick={() => void stop()}>Продовжити попередній ({job.done} з {job.total})</Button>}
             </div>
           )}
@@ -158,7 +172,7 @@ export function SitePhotoAiTab() {
         </section>
       )}
       <ConfirmDialog open={confirming} onClose={() => setConfirming(false)} onConfirm={start} title="Почати платний пошук фото?" confirmLabel="Так, почати"
-        message={`До ${size} товарів. Найбільше — ${worst.serper} запитів Serper і ${worst.ai} перевірок фото помічником (до ≈ $${worst.usd.toFixed(2)}). Зазвичай менше. Зупинити можна будь-коли.`} />
+        message={`До ${size} товарів, до ${perProduct ?? '?'} фото на товар. Найбільше — ${worst.serper} запитів Serper і ${worst.ai} перевірок фото помічником (до ≈ $${worst.usd.toFixed(2)}). Зазвичай менше. Зупинити можна будь-коли.`} />
 
       {status && (
         <section className="rounded-xl border border-gray-200 bg-white p-3" data-photo-ai-gallery>

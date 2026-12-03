@@ -62,3 +62,25 @@ export function mergeChecks(products: readonly ReviewProduct[], current: Checks,
   for (const product of products) for (const photo of product.photos) if (!(photo.id in next)) next[photo.id] = !off.has(photo.id)
   return next
 }
+
+/**
+ * 03.12.2026 (власник: «вгорі — ручне введення, скільки товарів шукати і скільки фото до одного товару»).
+ * Межі — як на сервері: до 1 000 товарів за запуск (photoQueue BATCH_MAX), 1–5 фото на товар (photoAiConfig).
+ */
+export const BATCH_MIN = 1, BATCH_MAX = 1000, PER_PRODUCT_MIN = 1, PER_PRODUCT_MAX = 5
+
+function wholeNumber(value: string | number): number | null {
+  const text = String(value).trim().replace(/\s+/g, '')
+  if (!/^\d+$/.test(text)) return null
+  return Number(text)
+}
+/** Скільки товарів: ціле число в межах; порожнє чи хибне — null (кнопка «Почати» неактивна). */
+export function batchSize(value: string | number): number | null {
+  const n = wholeNumber(value)
+  return n === null ? null : Math.min(BATCH_MAX, Math.max(BATCH_MIN, n))
+}
+/** Фото на товар: 1–5. */
+export function photosPerProduct(value: string | number): number | null {
+  const n = wholeNumber(value)
+  return n === null ? null : Math.min(PER_PRODUCT_MAX, Math.max(PER_PRODUCT_MIN, n))
+}

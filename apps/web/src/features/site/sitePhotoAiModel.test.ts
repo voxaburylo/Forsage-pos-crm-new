@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { ReviewProduct } from '@/features/photoAi/photoAiApi'
-import { checkedIds, galleryCounts, mergeChecks, readUnchecked, SITE_BATCH_SIZES, toggleProduct, UNCHECKED_KEY, writeUnchecked } from './sitePhotoAiModel'
+import { batchSize, BATCH_MAX, checkedIds, photosPerProduct, PER_PRODUCT_MAX, galleryCounts, mergeChecks, readUnchecked, SITE_BATCH_SIZES, toggleProduct, UNCHECKED_KEY, writeUnchecked } from './sitePhotoAiModel'
 
 const product = (id: string, photos: string[]): ReviewProduct => ({ product_id: id, name: 'Товар ' + id + ' s', photos: photos.map(photo => ({ id: photo, url: 'u', thumb_url: 't', source_page: null })) })
 
@@ -43,7 +43,7 @@ describe('Site → Photo AI gallery', () => {
     expect(tab).toContain('<ConfirmDialog open={confirming}')
     // 01.12.2026: у вебі запуск через головний ПК (раніше кнопки у вебі не було).
     expect(tab).toContain('const link = useMainPcLink(!desktop)')
-    expect(tab).toContain('disabled={!keysReady || !canStart}')
+    expect(tab).toContain('disabled={!keysReady || !canStart || !size || !perProduct}')
     expect(read('../photoAi/photoAiApply.ts')).toContain('if (!canCollectBatch()) return Promise.resolve([])')
     // Нове фото одразу відмічене; зняту галочку оновлення не повертає.
     // 03.12.2026: нове фото — відмічене, зняте людиною лишається знятим і після перезавантаження (mergeChecks).
@@ -76,5 +76,24 @@ describe('unchecked photos survive a page reload', () => {
     expect(readUnchecked(null)).toEqual([])
     expect(readUnchecked({ getItem: () => '{oops', setItem: () => undefined })).toEqual([])
     expect(() => writeUnchecked([a], { a1: false }, { getItem: () => null, setItem: () => { throw new Error('full') } })).not.toThrow()
+  })
+})
+
+// 03.12.2026 (власник: «вгорі ручне введення, скільки фото грузити і кількість фото до одного товару»).
+describe('typed amounts for a photo search', () => {
+  it('how many products: a whole number within 1–1000, else nothing', () => {
+    expect(batchSize('250')).toBe(250)
+    expect(batchSize(' 1 000 ')).toBe(1000)
+    expect(batchSize('5000')).toBe(BATCH_MAX)
+    expect(batchSize('0')).toBe(1)
+    expect(batchSize('')).toBeNull()
+    expect(batchSize('12.5')).toBeNull()
+    expect(batchSize('сто')).toBeNull()
+  })
+  it('photos per product: 1–5 (the server takes no more)', () => {
+    expect(photosPerProduct('2')).toBe(2)
+    expect(photosPerProduct('9')).toBe(PER_PRODUCT_MAX)
+    expect(photosPerProduct('0')).toBe(1)
+    expect(photosPerProduct('')).toBeNull()
   })
 })
