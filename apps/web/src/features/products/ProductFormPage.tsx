@@ -35,12 +35,14 @@ export default function ProductFormPage() {
   return <ProductEditor key={JSON.stringify([id, searchParams.get('clone')])} />
 }
 
-export function ProductEditor({ embedded = false, disabled = false, onSaved, onBusyChange, productId, wide = !embedded }: {
+export function ProductEditor({ embedded = false, disabled = false, onSaved, onBusyChange, productId, wide = !embedded, initial }: {
   embedded?: boolean; disabled?: boolean; onSaved?: (product: Product) => void; onBusyChange?: (busy: boolean) => void
   /** 01.12.2026: картка в ревізії — товар задає екран, а не адреса сторінки. */
   productId?: string
   /** 02.12.2026: на ПК фото ліворуч, поля праворуч (окрема сторінка й картка товару; у ревізії — вузько). */
   wide?: boolean
+  /** 03.12.2026: нова картка з рядка накладної — назва, артикул, штрихкод, ціни вже вписані. Лише для нової картки. */
+  initial?: Partial<ProductFormData>
 }) {
   const navigate = useNavigate()
   const { back } = useViewNavigation('/products')
@@ -50,8 +52,10 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
   const cloneId = searchParams.get('clone')
   const isEdit = !!id && id !== 'new'
 
-  const [form, setForm] = useState<ProductFormData>(EMPTY)
-  const [baseline, setBaseline] = useState(JSON.stringify(EMPTY))
+  // Вписане з накладної — початковий стан, а не «зміна»: «Скасувати» повертає до нього, закриття без правок не питає.
+  const [start] = useState<ProductFormData>(() => (!isEdit && initial ? { ...EMPTY, ...initial, qty_on_hand: '0' } : EMPTY))
+  const [form, setForm] = useState<ProductFormData>(start)
+  const [baseline, setBaseline] = useState(() => JSON.stringify(start))
   const [catSearch, setCatSearch] = useState<string | null>(null)
   const [brandSearch, setBrandSearch] = useState<string | null>(null)
   const [loading, setLoading] = useState(isEdit || !!cloneId)
@@ -300,6 +304,8 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
         const { data } = await productApi.create(payload)
         if (!attempt.isCurrent()) return
         toast.success(`Товар "${data.name}" створено`)
+        // 03.12.2026: картка, створена з рядка накладної, одразу привʼязується до цього рядка.
+        if (embedded) { setBaseline(JSON.stringify(form)); onSaved?.(data) }
       }
       if (!embedded) { guard.allowLeave(); back() }
     } catch (err) {
