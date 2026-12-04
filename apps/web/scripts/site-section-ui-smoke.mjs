@@ -116,6 +116,19 @@ try {
       // ховатись за краєм; на ПК — один рядок. Усі розділи завжди видно повністю.
       if (size.width >= 1024) assert.ok(bar && bar.height < 48, `${label}: розділи у кілька рядків (${Math.round(bar?.height ?? 0)}px)`)
       else assert.ok(bar && bar.height < 100, `${label}: розділи займають ${Math.round(bar?.height ?? 0)}px`)
+      // 04.12.2026 (власник: «задвоєння кнопок, одна постійно виділена»): вкладки розділу — окремим рядком ПІД розділами,
+      // і зафарбована жовтим лише одна кнопка (розділ); вибрана вкладка — підкреслена, без заливки.
+      const levels = await page.evaluate(() => {
+        const sections = document.querySelector('[data-site-sections]').getBoundingClientRect()
+        const subtabs = document.querySelector('[data-site-subtabs]').getBoundingClientRect()
+        const filled = [...document.querySelectorAll('[data-site-nav] button')].filter(node => {
+          const color = getComputedStyle(node).backgroundColor
+          return color !== 'rgba(0, 0, 0, 0)' && color !== 'transparent'
+        }).length
+        return { below: subtabs.top >= sections.bottom - 1, left: Math.abs(subtabs.left - sections.left) < 12, filled }
+      })
+      assert.ok(levels.below && levels.left, `${label}: вкладки розділу не окремим рядком під розділами`)
+      assert.equal(levels.filled, 1, `${label}: зафарбованих кнопок у шапці розділу ${levels.filled}, має бути одна`)
       const view = page.viewportSize()?.width ?? 0
       assert.ok(await page.locator('[data-site-section], [data-site-tab]').evaluateAll((nodes, width) => nodes.every(node => node.getBoundingClientRect().right <= width + 1), view), `${label}: розділ чи вкладка за краєм екрана`)
 

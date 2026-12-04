@@ -131,8 +131,12 @@ export default function SitePage() {
             26.11.2026, слово власника: «чотири колонки на всю ширину — некрасиво, багато порожнього місця». Розділи — компактний
             перемикач за шириною слів, вкладки розділу — поруч в одному рядку. 29.11.2026 (аудит, знімки з телефона): на вузькому екрані вкладки
             переносяться в другий рядок, а не ховаються за краєм — гортання рядка ніхто не помічав. */}
-        <div className="flex flex-col gap-2 border-b border-gray-200 pb-2 lg:flex-row lg:items-center lg:gap-4">
-          <div role="tablist" aria-label="Розділи сайту" className="flex max-w-full flex-wrap gap-0.5 rounded-lg bg-gray-100 p-0.5 lg:inline-flex lg:w-max lg:shrink-0 lg:flex-nowrap" data-site-sections>
+        {/* 04.12.2026, власник (головний ПК): «вгорі знову задвоєння кнопок, одна постійно виділена, купа незрозумілих кнопок
+            налаштувань». Розділи й вкладки стояли в одному рядку, обидва рівні — жовтими кнопками: читалось як дев'ять кнопок із
+            двома натиснутими. Тепер це два окремі рядки: зверху розділи (єдина жовта кнопка), під ними — сторінки вибраного
+            розділу простими підкресленими написами, як вкладки в усій програмі. */}
+        <div className="space-y-1" data-site-nav>
+          <div role="tablist" aria-label="Розділи сайту" className="flex w-max max-w-full flex-wrap gap-0.5 rounded-lg bg-gray-100 p-0.5 lg:flex-nowrap" data-site-sections>
             {SITE_SECTIONS.map(item => (
               <button key={item.id} type="button" role="tab" aria-selected={section === item.id} data-site-section={item.id}
                 ref={section === item.id ? node => node?.scrollIntoView?.({ inline: 'center', block: 'nearest' }) : undefined}
@@ -142,10 +146,10 @@ export default function SitePage() {
               </button>
             ))}
           </div>
-          <div role="tablist" aria-label="Вкладки розділу" className="flex flex-wrap gap-1" data-site-subtabs>
+          <div role="tablist" aria-label="Вкладки розділу" className="flex flex-wrap gap-x-5 border-b border-gray-200" data-site-subtabs>
             {sectionTabs.map(item => (
               <button key={item.id} type="button" role="tab" aria-selected={current === item.id} data-site-tab={item.id} onClick={() => setTab(item.id)}
-                className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm ${current === item.id ? 'bg-yellow-100 font-semibold text-gray-900 ring-1 ring-yellow-300' : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'}`}>
+                className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-1 py-2 text-sm ${current === item.id ? 'border-[#FFD000] font-semibold text-gray-900' : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-900'}`}>
                 {item.label}{badge(item.id === 'orders')}
               </button>
             ))}
