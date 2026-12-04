@@ -2057,7 +2057,9 @@ app.whenReady().then(async () => {
   // 30.11.2026: товари постачальників для бланка замовлення — і з ПК менеджера через головний ПК (link/supplierOffersRelay.ts).
   // 04.12.2026: без інтернету — з копії прайсів на головному ПК; команда й завантаження копії підключаються в supplierCopy/wiring.ts.
   wireSupplierOffers({ handle: handleDesktopIpc, session: requireDesktopSession, isMainTill, link: getTillDeviceLink,
-    dataRoot: () => desktopDataRoot, canSync: () => !databaseMaintenance, onEvent: (event, details) => blackBox?.record(event, details) })
+    dataRoot: () => desktopDataRoot, canSync: () => !databaseMaintenance, onEvent: (event, details) => blackBox?.record(event, details),
+    // 04.12.2026: фото постачальників — на диск головного ПК, лише з нашого сховища (supplierCopy/photoMirror.ts).
+    photoHost: () => new URL(requireTrustedAuthConfig().supabaseUrl).hostname })
   // Вікно програми просить передати зміни зараз. null — ключа ПК ще немає: тоді вікно надсилає по-старому, своєю сесією.
   handleDesktopIpc('desktop:link:push-outbox', () => getOutboxPusher().pushNow())
   // Ключ видає сервер власнику чи адміністратору; сюди його приносить вікно програми одразу після видачі.

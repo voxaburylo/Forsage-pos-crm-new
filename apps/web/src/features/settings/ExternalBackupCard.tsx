@@ -61,6 +61,7 @@ export function ExternalBackupCard() {
       </p>
       {notice && <p role={notice.tone === 'warn' ? 'alert' : undefined} className={`rounded-lg px-3 py-2 text-sm ${tone}`}>{notice.text}</p>}
       {status?.folder && <p className="break-all text-xs text-slate-500">Папка: {status.folder}{status.available ? '' : ' (не підключено)'}</p>}
+      {status && (status.supplier_photos ?? 0) > 0 && <p className="text-xs text-slate-500" data-supplier-photos>Фото постачальників на цьому ПК: {status.supplier_photos} — вони теж записуються на флешку.</p>}
       {status?.same_drive && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Ця папка на тому ж диску, що й програма: від поломки диска вона не захищає. Оберіть флешку.</p>}
       {status && !status.available && bridge.use && (status.candidates ?? []).length > 0 && (
         <div className="flex flex-wrap items-center gap-2" data-flash-candidates>

@@ -184,4 +184,18 @@ export class PriceCopyStore {
   }
 
   count(): number { return Number((this.database.prepare('SELECT COUNT(*) AS n FROM offers').get() as { n: number }).n) }
+
+  /** Чи ще триває перше завантаження якогось постачальника (або копії взагалі немає). */
+  loading(): boolean {
+    const row = this.database.prepare('SELECT COUNT(*) AS total, SUM(full_at IS NULL) AS waiting FROM connections WHERE skipped = 0').get() as { total: number; waiting: number | null }
+    return Number(row.total) === 0 || Number(row.waiting ?? 0) > 0
+  }
+
+  /** Товари з адресою фото — сторінками в порядку первинного ключа (для завантаження фото на головний ПК, photoMirror.ts). */
+  photoPage(after: { c: string; e: string } | null, limit: number): Array<{ connection_id: string; external_id: string; image_url: string }> {
+    const rows = after
+      ? this.database.prepare('SELECT connection_id, external_id, image_url FROM offers WHERE (connection_id, external_id) > (?, ?) AND image_url IS NOT NULL ORDER BY connection_id, external_id LIMIT ?').all(after.c, after.e, limit)
+      : this.database.prepare('SELECT connection_id, external_id, image_url FROM offers WHERE image_url IS NOT NULL ORDER BY connection_id, external_id LIMIT ?').all(limit)
+    return (rows as Array<Record<string, unknown>>).map(row => ({ connection_id: String(row.connection_id), external_id: String(row.external_id), image_url: String(row.image_url) }))
+  }
 }

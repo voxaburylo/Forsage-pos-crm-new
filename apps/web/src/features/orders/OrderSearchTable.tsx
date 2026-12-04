@@ -9,6 +9,7 @@ import { sortedStock, type AvailabilityOurs } from './orderAvailabilityModel'
 import { primaryPick, type OrderSearchRow } from './orderSearchRows'
 import { availableStock } from './orderUx'
 import { copyNote, copyTime } from './supplierOfferSearch'
+import { SupplierPhotoThumb } from './SupplierPhotoThumb'
 
 /**
  * Одна таблиця результатів пошуку товару в бланку замовлення (30.11.2026, план замовлень, пакет Б, п. 8).
@@ -167,6 +168,9 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
   const title = (row: OrderSearchRow) => {
     const head = [row.brand, row.code].filter(Boolean).join(' ')
     return (
+      <div className="flex min-w-0 items-start gap-2">
+      {/* 04.12.2026: фото від постачальника — спершу з диска головного ПК (працює без інтернету). */}
+      {!replacing && <SupplierPhotoThumb url={row.offers.find(offer => offer.image_url)?.image_url} title={row.name} />}
       <div className="min-w-0">
         <p className="break-words text-sm leading-snug">
           {row.mark === 'exact' && <span className="mr-1 rounded bg-yellow-100 px-1 text-[11px] font-semibold text-yellow-800">шукали</span>}
@@ -182,6 +186,7 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
         ))}
         {row.kind === 'ours' && row.ours?.product && <OurAnalogs product={row.ours.product} detail={row.detail} replacing={replacing} onPick={onPickProduct} />}
         {row.kind === 'analog' && !replacing && <button type="button" onClick={() => onSearch(row.code)} className="text-[11px] text-blue-700 hover:underline">шукати цей номер</button>}
+      </div>
       </div>
     )
   }

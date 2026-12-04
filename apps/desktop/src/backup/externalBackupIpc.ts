@@ -5,6 +5,7 @@ import {
 } from './externalBackup'
 import { driveCandidates } from './flashDrive'
 import { flashExtras, prepareFullSnapshot, stagePricesFromFlash, syncSupplierPhotos } from './fullArchive'
+import { countLocalPhotos } from '../supplierCopy/photoMirror'
 
 /**
  * Копії на флешку: створення служби й команди екрана «Налаштування → ПК → Копії на флешку».
@@ -47,19 +48,21 @@ export function registerExternalBackupIpc(deps: ExternalBackupIpcDeps): void {
     if (!service || !dataRoot) throw new Error('LOCAL_DATA_ROOT_NOT_READY')
     return { service, dataRoot }
   }
+  // Разом зі станом копій — скільки фото постачальників уже лежить на цьому ПК (вони теж ідуть на флешку).
+  const status = () => { const { service, dataRoot } = ready(); return { ...service.status(), supplier_photos: countLocalPhotos(dataRoot) } }
   // Перша копія — одразу, щоб власник побачив результат.
   const choose = async (folder: string) => {
     const { service, dataRoot } = ready()
     setExternalFolder(dataRoot, folder)
     await service.runNow({ fresh: true }).catch(error => deps.diagnostic('external-backup-failed', error))
-    return service.status()
+    return status()
   }
   // Друга копія на флешці / зовнішньому диску (рішення власника 17.11.2026).
-  deps.handle('desktop:backup:external-status', () => ready().service.status())
+  deps.handle('desktop:backup:external-status', () => status())
   deps.handle('desktop:backup:external-choose', async () => {
     const { service, dataRoot } = ready()
     const picked = await deps.pickFolder(readExternalConfig(dataRoot).folder)
-    return picked ? choose(picked) : service.status()
+    return picked ? choose(picked) : status()
   })
   // 04.12.2026: «флешку я вставлю пізніше» — диск, що з'явився в комп'ютері, вибирається одним натиском.
   deps.handle('desktop:backup:external-use', async (_event, drive: string) => {
@@ -71,12 +74,12 @@ export function registerExternalBackupIpc(deps: ExternalBackupIpcDeps): void {
   deps.handle('desktop:backup:external-clear', () => {
     const { service, dataRoot } = ready()
     setExternalFolder(dataRoot, null)
-    return service.status()
+    return status()
   })
   deps.handle('desktop:backup:external-run', async () => {
     const { service } = ready()
     await service.runNow({ fresh: true })
-    return service.status()
+    return status()
   })
   deps.handle('desktop:backup:external-import', async (_event, fileName: string) => {
     const dataRoot = deps.dataRoot()

@@ -19,7 +19,11 @@ const { default: tailwindcss } = await import(pathToFileURL(require.resolve('@ta
 const shots = process.argv[2] ? path.resolve(process.argv[2]) : null
 if (shots) mkdirSync(shots, { recursive: true })
 
-const DIRECT = [{ supplier: 'Омега', supplier_id: 's1', external_id: '1', number: 'W712/95', brand: 'MANN-FILTER', name: 'Фільтр масляний MANN W712/95', image_url: null,
+// 04.12.2026 («всі фото від Омеги також на головному ПК»): фото цього товару лежить на диску головного ПК — таблиця бере
+// його звідти (вигаданий місток нижче), а не з мережі: зовнішніх запитів не має бути жодного.
+const PHOTO_URL = 'https://storage.example/storage/v1/object/public/supplier-photos/t/c/-1s.jpg'
+const PHOTO_DATA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+const DIRECT = [{ supplier: 'Омега', supplier_id: 's1', external_id: '1', number: 'W712/95', brand: 'MANN-FILTER', name: 'Фільтр масляний MANN W712/95', image_url: PHOTO_URL,
   retail_price: 37000, total_qty: 105, product_id: null, stock: [{ warehouse: 'Київ 1', city: 'Київ', qty: 80, days_to_ship: 3 }, { warehouse: 'Львів 2', city: 'Львів', qty: 25, days_to_ship: null }] }]
 const CROSSES = { query: 'W71295', pending: false, crosses: [
   { code: 'OC 90', brand: 'KNECHT', replacement_type: null, ours: [], supplier: [
@@ -105,6 +109,8 @@ try {
       page.on('pageerror', error => errors.push(error.message))
       const blocked = []
       await page.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : (blocked.push(route.request().url()), route.abort()))
+      // Місток до головного ПК уміє лише одне — віддати фото з диска.
+      await page.addInitScript(photo => { window.photoAsks = []; window.forsageDesktop = { supplierOffers: { photo: async input => { window.photoAsks.push(input.url); return { data_url: photo } } } } }, PHOTO_DATA)
       await page.goto(base + 'search-table-test')
       const box = page.locator('[data-order-search-table]')
       await box.waitFor({ timeout: 30000 })
@@ -160,6 +166,13 @@ try {
         const heights = await page.locator(`${layout} tbody > tr`).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().height)))
         assert.ok(Math.max(...heights) <= 84, 'рядок таблиці компактний: ' + JSON.stringify(heights))
       }
+      // Фото від постачальника — з диска головного ПК, одне (у товару з фото), і за ним не ходили в мережу.
+      const photo = page.locator(layout).locator('img[data-supplier-photo]')
+      await photo.first().waitFor({ timeout: 10000 })
+      assert.equal(await photo.count(), 1, view.name + ': фото лише в рядку товару з фото')
+      assert.equal(await photo.first().getAttribute('data-supplier-photo'), 'main-pc', view.name + ': фото взято з головного ПК')
+      assert.equal(await photo.first().getAttribute('src'), PHOTO_DATA)
+      assert.deepEqual([...new Set(await page.evaluate(() => window.photoAsks))], [PHOTO_URL], view.name + ': головний ПК питали саме про це фото')
       // Аналоги з власної бази: посилання лише в картки, де вони є.
       await page.locator(layout).locator('[data-search-analogs]').first().waitFor({ timeout: 10000 })
       assert.equal(await page.locator(layout).locator('[data-search-analogs]').count(), 1, view.name + ': посилання на аналоги — одне')

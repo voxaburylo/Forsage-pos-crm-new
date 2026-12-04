@@ -5,6 +5,7 @@ import path from 'node:path'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { pipeline } from 'node:stream/promises'
 import { createGunzip } from 'node:zlib'
+import { SUPPLIER_PHOTO_CACHE } from '../supplierCopy/photoMirror'
 import { PRICE_COPY_FILE } from '../supplierCopy/priceCopyStore'
 import { runExportWorker } from './exportWorkerHost'
 import { gzipVerified } from './externalBackup'
@@ -27,7 +28,7 @@ export const FLASH_PHOTOS_DIR = 'Фото-постачальників'
 export const FLASH_README_FILE = 'ЩО ТУТ ЛЕЖИТЬ.txt'
 export const FLASH_WORK_DIR = path.join('cache', 'flash-work')
 /** Фото постачальників на головному ПК (їх завантажує supplierCopy/photoMirror.ts). */
-export const SUPPLIER_PHOTOS_DIR = path.join('cache', 'supplier-photos')
+export const SUPPLIER_PHOTOS_DIR = SUPPLIER_PHOTO_CACHE
 /** Закриваючи касу, прайси переписуємо, лише якщо на флешці вони старші за це (прайси оновлюються раз на 3 години). */
 export const PRICES_FRESH_MS = 3 * 60 * 60_000
 /** Закриваючи касу, на фото постачальників даємо не більше цього; решту допише фонова звірка. */
