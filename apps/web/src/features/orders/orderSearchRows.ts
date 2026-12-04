@@ -137,12 +137,14 @@ export type OrderSearchPick = { kind: 'ours'; ours: AvailabilityOurs } | { kind:
 
 /**
  * Головна дія рядка (Enter і перша кнопка): наша картка, якщо вона є (без залишку — піде «під замовлення»),
- * інакше — найшвидший склад постачальника. `oursOnly` — заміна товару в рядку: лише наші картки.
+ * інакше — найдешевший постачальник (04.12.2026, слово власника: «ціна в пріоритеті менша»; за рівної ціни — швидший),
+ * у нього — найшвидший склад. `oursOnly` — заміна товару в рядку: лише наші картки.
  */
+const cheapFirst = (price: number) => price > 0 ? price : Number.MAX_SAFE_INTEGER
 export function primaryPick(row: OrderSearchRow, oursOnly = false): OrderSearchPick | null {
   if (row.ours && (row.kind === 'ours' || row.oursQty > 0)) return { kind: 'ours', ours: row.ours }
   if (oursOnly) return null
-  for (const offer of [...row.offers].filter(item => item.total_qty > 0).sort((a, b) => (sortedStock(a)[0]?.days_to_ship ?? 99) - (sortedStock(b)[0]?.days_to_ship ?? 99) || a.retail_price - b.retail_price)) {
+  for (const offer of [...row.offers].filter(item => item.total_qty > 0).sort((a, b) => cheapFirst(a.retail_price) - cheapFirst(b.retail_price) || (sortedStock(a)[0]?.days_to_ship ?? 99) - (sortedStock(b)[0]?.days_to_ship ?? 99))) {
     const warehouse = sortedStock(offer)[0]
     if (warehouse) return { kind: 'offer', pick: { offer, warehouse } }
   }

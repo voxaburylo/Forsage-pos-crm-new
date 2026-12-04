@@ -129,7 +129,9 @@ export function articleListSummary(fills: readonly ArticleFill[]): string {
 }
 
 /** Чи варто шукати назву для рядка: рядок «під замовлення» без картки й без артикула, а в назві — номер деталі. */
-export function shouldFillName(row: { id?: string; name: string; sku: string; product_id?: string | null; supplier_id?: string; buy_price?: string }): boolean {
+export function shouldFillName(row: { id?: string; name: string; sku: string; product_id?: string | null; supplier_id?: string; buy_price?: string; name_manual?: boolean }): boolean {
+  // 04.12.2026: назву стерли хрестиком і вводять вручну — не підставляємо.
+  if (row.name_manual) return false
   // Лише НОВИЙ порожній рядок: збережений рядок, рядок із постачальником чи закупкою людина вже заповнила сама — не чіпаємо.
   if (row.id || row.product_id || row.sku.trim() || (row.supplier_id ?? '').trim() || Number(String(row.buy_price ?? '0').replace(',', '.')) > 0) return false
   const name = row.name.trim()
@@ -140,7 +142,9 @@ export function shouldFillName(row: { id?: string; name: string; sku: string; pr
  * 03.12.2026 (власник: «у замовленнях за артикулом не підтягує назву товару»): номер вписали в поле «Артикул / OEM»,
  * а назва порожня — раніше назву шукали лише з поля назви. Той самий новий рядок без картки, постачальника й закупки.
  */
-export function shouldFillFromSku(row: { id?: string; name: string; sku: string; product_id?: string | null; supplier_id?: string; buy_price?: string }): boolean {
+export function shouldFillFromSku(row: { id?: string; name: string; sku: string; product_id?: string | null; supplier_id?: string; buy_price?: string; name_manual?: boolean }): boolean {
+  // 04.12.2026: назву стерли хрестиком і вводять вручну — не підставляємо.
+  if (row.name_manual) return false
   if (row.id || row.product_id || (row.supplier_id ?? '').trim() || Number(String(row.buy_price ?? '0').replace(',', '.')) > 0) return false
   const sku = row.sku.trim(), name = row.name.trim()
   if (!sku || sku.length > 60) return false

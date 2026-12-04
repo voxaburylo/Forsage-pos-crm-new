@@ -1,7 +1,9 @@
-import { useState } from 'react'
-import { ChevronDown, Trash2 } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { ChevronDown, Trash2, X } from 'lucide-react'
+import type { Product } from '@/types/product'
 import { formatMoney } from '@/lib/utils'
 import { OrderLinePriceWarning } from './OrderLinePriceWarning'
+import { OrderLineSourcePicker } from './OrderLineSourcePicker'
 import { SupplierQuickPicker, type Supplier } from './SupplierQuickPicker'
 import { orderNumber } from './orderUx'
 import type { ItemStatus } from './orderApi'
@@ -34,6 +36,8 @@ export interface OrderLine {
   photo_data_url?: string
   /** 30.11.2026: ціну продажу поставила програма за сіткою націнок — при зміні закупки перерахує; людина виправила — не чіпає. */
   sell_auto?: boolean
+  /** 04.12.2026: назву стерли хрестиком і вводять вручну — програма її більше не підставляє й не переписує. */
+  name_manual?: boolean
 }
 
 interface Props {
@@ -53,12 +57,17 @@ interface Props {
   /** Людина вийшла з поля «Артикул / OEM» (03.12.2026): за номером підставити назву, якщо назва порожня. */
   onSkuCommitted?: () => void
   onCreateSupplier: (name: string) => Promise<Supplier | null>
+  /** Чи показувати закупку постачальника в списку «Де взяти». */
+  showPurchase?: boolean
+  /** У списку «Де взяти» вибрано наш склад для рядка без картки. */
+  onPickOurCard?: (product: Product) => void
 }
 
 const field = 'w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300'
 const caption = 'mb-0.5 block text-[11px] text-gray-500'
 
-export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, onRemove, onReplace, onMarkup, onMarkupTable, onBuyCommitted, onNameCommitted, onSkuCommitted, onCreateSupplier }: Props) {
+export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, onRemove, onReplace, onMarkup, onMarkupTable, onBuyCommitted, onNameCommitted, onSkuCommitted, onCreateSupplier, showPurchase = false, onPickOurCard }: Props) {
+  const nameInput = useRef<HTMLInputElement>(null)
   // Телефон: другорядні поля згорнуті; рядок без закупки чи постачальника відкритий одразу — там є що заповнити.
   const backorder = row.source_type === 'supplier'
   const [more, setMore] = useState(backorder && !(orderNumber(row.buy_price ?? '0') > 0))
@@ -68,13 +77,9 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
   const sum = Math.round(orderNumber(row.sell_price) * 100) * (orderNumber(row.qty) || 0)
   const extra = more ? '' : 'hidden lg:block'
 
-  const source = row.product_id && !locked ? (
-    <select aria-label={`Джерело позиції ${index + 1}`} value={row.source_type ?? 'warehouse'}
-      onChange={(event) => onPatch({ source_type: event.target.value as 'warehouse' | 'supplier', supplier_id: '', expected_date: '' })}
-      className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs">
-      <option value="warehouse">Зі складу</option>
-      <option value="supplier">Під замовлення</option>
-    </select>
+  // 04.12.2026: один список «Де взяти» — наш склад і склади постачальників цього номера, найдешевший першим.
+  const source = !locked && !service ? (
+    <OrderLineSourcePicker row={row} index={index} showPurchase={showPurchase} onPatch={onPatch} onPickOurCard={product => onPickOurCard?.(product)} />
   ) : <span className={backorder ? 'whitespace-nowrap text-xs text-orange-700' : 'whitespace-nowrap text-xs text-green-700'}>{backorder ? 'Під замовлення' : 'Зі складу'}</span>
   const stock = !backorder && row.stock !== undefined && !service ? <span className="whitespace-nowrap text-xs text-gray-500">Доступно: {row.stock}</span> : null
   const replace = !locked ? <button type="button" onClick={onReplace} className="whitespace-nowrap rounded-lg border border-gray-200 px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50">Замінити товар</button> : null
@@ -92,11 +97,17 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
               className="absolute -right-1.5 -top-1.5 rounded-full border border-gray-200 bg-white px-1 text-[10px] leading-4 text-gray-500 hover:text-red-600">×</button>
           </span>
         )}
-        <label className="min-w-0 flex-1">
+        <label className="relative min-w-0 flex-1">
           <span className="sr-only">Назва запчастини, бренд *</span>
-          <input data-order-line-name value={row.name} onChange={(event) => onPatch({ name: event.target.value })}
+          <input data-order-line-name value={row.name} ref={nameInput} onChange={(event) => onPatch({ name: event.target.value })}
             onBlur={() => onNameCommitted?.()} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onNameCommitted?.() } }}
-            placeholder="Назва або артикул запчастини" title={row.name} className={field + ' font-medium'} />
+            placeholder="Назва або артикул запчастини" title={row.name} className={field + ' pr-8 font-medium'} />
+          {/* 04.12.2026 (власник: «очищення номенклатури хрестиком, потім можна ввести вручну»). */}
+          {row.name && !locked && (
+            <button type="button" tabIndex={-1} aria-label={`Стерти назву позиції ${index + 1}`} title="Стерти назву й ввести вручну" data-order-line-name-clear
+              onMouseDown={event => event.preventDefault()} onClick={() => { onPatch({ name: '', name_manual: true }); nameInput.current?.focus() }}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-red-600"><X size={14} /></button>
+          )}
         </label>
         <div className="hidden shrink-0 items-center gap-2 lg:flex">{source}{stock}{replace}</div>
         <button type="button" onClick={onRemove} title="Видалити рядок" aria-label={`Видалити позицію ${index + 1}`} className="shrink-0 rounded p-1.5 text-red-600 hover:bg-red-50"><Trash2 size={16} /></button>
