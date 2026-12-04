@@ -35,16 +35,10 @@ const stage = path.join(ownerRoot, 'updates', 'main-till')
 // запуску сама записала позначку «вмію» (протокол 2, mainTillUpdate.ts) з тим самим випуском, що зараз працює.
 // Старішій збірці — тільки install-main-till.cjs при закритій касі.
 function readJsonFile(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null } }
-function runningRelease() {
-  try {
-    const dir = path.join(ownerRoot, 'logs', 'blackbox')
-    const newest = fs.readdirSync(dir).filter(name => name.endsWith('.jsonl')).map(name => ({ name, at: fs.statSync(path.join(dir, name)).mtimeMs })).sort((a, b) => b.at - a.at)[0]
-    const build = newest && fs.readFileSync(path.join(dir, newest.name), 'utf8').split('\n').map(line => { try { return JSON.parse(line) } catch { return null } }).find(event => event && event.event === 'build')
-    return build && build.details && typeof build.details.release === 'string' ? build.details.release : null
-  } catch { return null }
-}
+// 03.12.2026: шукає в усіх частинах сеансу «чорної скриньки», а не лише в найновішій (див. main-till-running-release.cjs).
+const { runningRelease } = require('./main-till-running-release.cjs')
 const ready = readJsonFile(path.join(ownerRoot, 'updates', 'main-till-ready.json'))
-const running = runningRelease()
+const running = runningRelease(ownerRoot)
 if (!ready || !(Number(ready.protocol) >= 2) || !running || ready.releaseId !== running) {
   console.error('Не підготовлено: збірка на касі (' + (running ?? 'невідома') + ') не підтвердила, що вміє ставити оновлення при перезапуску'
     + ' (позначка: ' + (ready ? 'протокол ' + ready.protocol + ', випуск ' + ready.releaseId : 'немає') + ').')
