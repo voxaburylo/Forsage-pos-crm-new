@@ -6,6 +6,7 @@ import { resolvePortableExecutable } from './updates/installedPortable'
 import { PinRoster } from './security/pinRoster'
 import { webRpcChannelAllowed } from './lan/webRpcChannels'
 import { TillDeviceLink } from './link/tillDeviceLink'
+import { createDeviceKeyStore } from './link/deviceKeyStore'
 import { SiteReserveFeed, readReserveTotals } from './link/siteReserveFeed'
 import { serverDataDue, storeServerData } from './backup/serverDataCopy'
 import { isExpectedCommandFailure } from './diagnostics/expectedCommandFailure'
@@ -891,21 +892,17 @@ function getTillDeviceLink(): TillDeviceLink {
     request: (url, init) => net.fetch(url, init as RequestInit),
     apiUrl: () => { try { return requireTrustedAuthConfig().apiUrl ?? null } catch { return null } },
     deviceId: () => localDatabase?.deviceId ?? null,
-    readKey: () => {
-      const row = localDatabase?.prepare("SELECT value_json FROM app_meta WHERE key='till_device_link'").get() as { value_json: string } | undefined
-      if (!row || process.platform !== 'win32' || !safeStorage.isEncryptionAvailable()) return null
-      const stored = JSON.parse(row.value_json) as { key?: string; tenant_id?: string }
-      if (typeof stored.key !== 'string' || typeof stored.tenant_id !== 'string') return null
-      return { token: safeStorage.decryptString(Buffer.from(stored.key, 'base64')), tenant_id: stored.tenant_id }
-    },
-    writeKey: key => {
-      const db = requireLocalDatabase()
-      if (!key) { db.prepare("DELETE FROM app_meta WHERE key='till_device_link'").run(); return }
-      if (process.platform !== 'win32' || !safeStorage.isEncryptionAvailable()) throw new Error('Захищене сховище Windows недоступне: ключ зв’язку не збережено')
-      db.prepare("INSERT INTO app_meta(key,value_json,updated_at) VALUES('till_device_link',?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at")
-        .run(JSON.stringify({ key: safeStorage.encryptString(key.token).toString('base64'), tenant_id: key.tenant_id }), new Date().toISOString())
-    },
+    // 04.12.2026: зберігання ключа винесено в link/deviceKeyStore.ts.
+    ...createDeviceKeyStore({ database: () => localDatabase, requireDatabase: requireLocalDatabase, safeStorage }),
     execute: executeWebRequest,
+    // 04.12.2026: ПК менеджера через інтернет — пакет обробляє мережевий модуль тим самим кодом, що й у локальній мережі.
+    lanRelay: {
+      id: () => isMainTill() ? localNetwork?.relayId() ?? null : null,
+      handle: async input => {
+        if (!localNetwork || !isMainTill()) throw new Error('Цей компʼютер не головний ПК каси')
+        try { return await localNetwork.handleRelay(input) } finally { getOutboxPusher().soon() }
+      },
+    },
     outboxSummary: () => {
       if (!localSync) return null
       const status = localSync.getSyncStatus()
@@ -1576,6 +1573,8 @@ app.whenReady().then(async () => {
     phone: phoneAccess,
     authenticate: lanAuthenticate,
     clientBuild: desktopBuildInfo?.releaseId ?? null,
+    // 04.12.2026: запасний шлях ПК менеджера через сервер, коли головного ПК немає в його мережі (lan/internetRelay.ts).
+    relay: { fetch: (url, init) => net.fetch(url, init as RequestInit), apiUrl: () => { try { return requireTrustedAuthConfig().apiUrl ?? null } catch { return null } } },
     ...(releaseSource ? { updateMetadata: () => releaseSource.describe(), updateChunk: input => releaseSource.chunk(input) } : {}),
   })
   lanOrderQueue = new LanOrderQueue(localDatabase, (channel, args, session) => localNetwork!.invoke(channel, args, session))
@@ -1608,7 +1607,8 @@ app.whenReady().then(async () => {
 
   // 23.11.2026: номер збірки видно й на екрані входу (власник звіряє версії двох ПК, не входячи). Лише збірка й режим ПК.
   handleDesktopIpc('desktop:get-runtime-info-build', () => ({ build: desktopBuildInfo, stagedUpdateReleaseId: managerUpdates.stagedReleaseId(),
-    lan: { mode: localNetwork?.getStatus().mode ?? 'standalone' },
+    // 04.12.2026: і чи ПК менеджера зараз працює через інтернет (позначка біля номера збірки).
+    lan: { mode: localNetwork?.getStatus().mode ?? 'standalone', viaInternet: localNetwork?.getStatus().viaInternet === true },
     // 25.11.2026: стан автооновлення ПК менеджера — без шляху до файлу (екран входу бачать усі).
     lanUpdate: localNetwork?.getStatus().mode === 'client' ? { ...lanUpdateReport(), executable: null } : null }))
 

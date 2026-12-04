@@ -40,6 +40,7 @@ import { tillRpcRouter } from './routes/tillRpc.js'
 import { systemRouter } from './routes/system.js'
 import { tillLinkRouter } from './routes/tillLink.js'
 import { tillDeviceRouter } from './routes/tillDevice.js'
+import { lanRelayRouter } from './routes/lanRelay.js'
 import { siteAdminRouter, siteRouter } from './routes/site.js'
 import { supplierApiRouter, supplierOffersRouter } from './routes/supplierApi.js'
 import customerOrdersRouter from './routes/customerOrders.js'
@@ -133,6 +134,8 @@ app.use('/api/v1/product-photo', express.json({ limit: '6mb' }))
 app.use('/api/v1/till-device/product-photo', express.json({ limit: '6mb' }))
 app.use('/api/v1/till-device/vin/ocr', express.json({ limit: '10mb' }))
 app.use('/api/v1/till-device', express.json({ limit: '4mb' }))
+// 04.12.2026: ПК менеджера через інтернет — запечатані пакети двох ПК, ті самі обсяги, що й у запитів вебу.
+app.use('/api/v1/lan-relay', express.json({ limit: '4mb' }))
 // 24.11.2026: розділ «Сайт» — тексти статей і сторінок довші за типові 100 КБ.
 app.use('/api/v1/site-admin/gateway', express.json({ limit: '1mb' }))
 app.use(express.json())
@@ -219,6 +222,7 @@ app.use('/api/v1/till-rpc', tillRpcRouter)
 app.use('/api/v1/system', systemRouter)
 app.use('/api/v1/till-link', tillLinkRouter)
 app.use('/api/v1/till-device', tillDeviceRouter)
+app.use('/api/v1/lan-relay', lanRelayRouter)
 app.use('/api/v1/public', publicPriceRouter)
 app.use('/api/v1/site-admin', siteAdminRouter)
 app.use('/api/v1/supplier-api', supplierApiRouter)

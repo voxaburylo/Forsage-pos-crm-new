@@ -7,8 +7,11 @@ import { performance } from 'node:perf_hooks'
 import path from 'node:path'
 import { LanUnavailableError } from './orderQueue'
 import { describeLanConnectFailure } from './diagnostics'
+import { otherNetworkReason } from './networkMismatch'
 import { discoverLanHubs, isPrivateLanAddress, privateHubAddress, startLanDiscovery, type LanDiscoveryOptions, type LanHubCandidate } from './discovery'
-import { LAN_BOOTSTRAP_VERSION, LanReplayGuard, lanRequestContext, normalizeConnectCode, openLanEnvelope, sealLanEnvelope, secureNonce, SECURE_MAX_WIRE_BYTES, type SecureEnvelope } from './secureTransport'
+import { LAN_BOOTSTRAP_VERSION, LanReplayGuard, lanRelayId, lanRequestContext, normalizeConnectCode, openLanEnvelope, sealLanEnvelope, secureNonce, SECURE_MAX_WIRE_BYTES, type SecureEnvelope } from './secureTransport'
+import { decodeTransport, encodeTransport } from './transportCodec'
+import { describeNoRoute, InternetRelay, RelayError, type InternetRelayDeps, type RelayHubAnswer, type RelayHubTime } from './internetRelay'
 
 export type LanMode = 'standalone' | 'hub' | 'client'
 
@@ -40,6 +43,8 @@ export interface LanBootstrapServices {
   clientBuild?: string | null
   /** 27.11.2026: телефони через Wi-Fi — окремий код і власні дії (lan/phoneAccess.ts). */
   phone?: { key(): string | null; dispatch(payload: unknown): Promise<unknown> }
+  /** 04.12.2026: запасний шлях ПК менеджера через сервер, коли головного ПК немає в його мережі (lan/internetRelay.ts). */
+  relay?: InternetRelayDeps
 }
 
 /** Що головний ПК знає про ПК менеджера: яка в нього збірка і коли він востаннє звертався. */
@@ -57,6 +62,8 @@ export interface LanStatus extends LanConfig {
   discovery: boolean
   connected: boolean
   lastError: string | null
+  /** 04.12.2026: ПК менеджера зараз працює з головним ПК через інтернет (у локальній мережі головного не видно). */
+  viaInternet?: boolean
 }
 
 type InvokeRemote = (channel: string, args: unknown[], session: LanSession) => Promise<unknown>
@@ -123,30 +130,6 @@ function sameSecret(actual: string, expected: string): boolean {
   return a.length === b.length && a.length > 0 && timingSafeEqual(a, b)
 }
 
-function encodeTransport(value: unknown): unknown {
-  if (value instanceof ArrayBuffer) {
-    return { $forsageBinary: Buffer.from(new Uint8Array(value)).toString('base64') }
-  }
-  if (ArrayBuffer.isView(value)) {
-    return { $forsageBinary: Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('base64') }
-  }
-  if (Array.isArray(value)) return value.map(encodeTransport)
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, encodeTransport(item)]))
-  }
-  return value
-}
-
-function decodeTransport(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(decodeTransport)
-  if (value && typeof value === 'object') {
-    const record = value as Record<string, unknown>
-    if (typeof record.$forsageBinary === 'string') return Uint8Array.from(Buffer.from(record.$forsageBinary, 'base64'))
-    return Object.fromEntries(Object.entries(record).map(([key, item]) => [key, decodeTransport(item)]))
-  }
-  return value
-}
-
 export function isLanProxyChannel(channel: string): boolean {
   if (!channel.startsWith('desktop:')) return false
   return ![
@@ -184,6 +167,11 @@ export class LocalNetworkCoordinator {
   private hubNonce = secureNonce()
   private replayGuard = new LanReplayGuard()
   private secureFlights = 0
+  /** 04.12.2026: яким шляхом ПК менеджера зараз дістається головного ПК. Локальна мережа — завжди перша. */
+  private route: 'lan' | 'internet' = 'lan'
+  private readonly relay: InternetRelay | null
+  private lanProbeAt = 0
+  private lanProbing = false
 
   constructor(
     private readonly dataRoot: string,
@@ -192,6 +180,7 @@ export class LocalNetworkCoordinator {
     private readonly services: LanBootstrapServices = {},
   ) {
     this.config = loadConfig(dataRoot)
+    this.relay = services.relay ? new InternetRelay(services.relay) : null
   }
 
   private clientSeen: LanClientSeen | null = null
@@ -208,6 +197,7 @@ export class LocalNetworkCoordinator {
       discovery: this.discoverySocket !== null,
       connected: this.config.mode === 'hub' ? this.server?.listening === true : this.connected,
       lastError: this.lastError,
+      viaInternet: this.config.mode === 'client' && this.connected && this.route === 'internet',
     }
   }
 
@@ -243,7 +233,11 @@ export class LocalNetworkCoordinator {
 
   async probeRemote(candidate: LanPairCandidate): Promise<LanBootstrapCapability> {
     const target = this.secureCandidate(candidate)
-    const reply = await this.performSecureRequest(target, { action: 'probe' }) as LanBootstrapCapability
+    return this.assertCapability(await this.performSecureRequest(target, { action: 'probe' }))
+  }
+
+  private assertCapability(value: unknown): LanBootstrapCapability {
+    const reply = value as LanBootstrapCapability | null
     if (reply?.service !== 'forsage-lan' || reply.version !== LAN_PROTOCOL_VERSION || reply.bootstrap !== LAN_BOOTSTRAP_VERSION || reply.offlineAuth !== true) {
       throw new Error('Головний ПК не підтримує захищений перший вхід. Оновіть його програму.')
     }
@@ -260,7 +254,7 @@ export class LocalNetworkCoordinator {
     writeFileSync(pendingFile, JSON.stringify(next, null, 2), 'utf8')
     renameSync(pendingFile, configFile)
     await this.stop()
-    this.config = next; this.connected = true; this.lastError = null
+    this.config = next; this.connected = true; this.lastError = null; this.route = 'lan'
     return this.getStatus()
   }
 
@@ -322,24 +316,127 @@ export class LocalNetworkCoordinator {
 
   private async secureClientRequest(payload: unknown, signal?: AbortSignal): Promise<unknown> {
     if (this.config.mode !== 'client') throw new Error('Оберіть режим компʼютера менеджера')
+    const relayable = this.relayable(payload)
+    // 04.12.2026: головного ПК в локальній мережі щойно не було — не чекаємо щоразу 3 с на марну локальну спробу,
+    // а у фоні перевіряємо, чи він не повернувся (тоді робота сама переходить назад у локальну мережу).
+    if (relayable && this.route === 'internet') { this.probeLanInBackground(); return this.requestViaInternet(payload, signal, null) }
+    const unreachable = (value: unknown): value is LanUnavailableError => value instanceof LanUnavailableError && (value as LanUnavailableError & { beforeSend?: boolean }).beforeSend === true
     try {
       const result = await this.performSecureRequest(this.secureCandidate(this.config), payload, signal)
-      this.connected = true; this.lastError = null
+      this.connected = true; this.lastError = null; this.route = 'lan'
       return result
     } catch (error) {
       // 24.11.2026: головний ПК отримав від роутера іншу адресу — шукаємо його в мережі й пробуємо ще раз.
       // Повторюємо лише запит, який до головного ПК не дійшов узагалі: операція двічі не виконається.
-      if (error instanceof LanUnavailableError && (error as LanUnavailableError & { beforeSend?: boolean }).beforeSend && await this.relocateHub()) {
+      if (unreachable(error) && await this.relocateHub()) {
         try {
           const result = await this.performSecureRequest(this.secureCandidate(this.config), payload, signal)
-          this.connected = true; this.lastError = null
+          this.connected = true; this.lastError = null; this.route = 'lan'
           return result
         } catch (again) { error = again }
       }
+      // 04.12.2026: у локальній мережі головного ПК немає (запит до нього не дійшов узагалі) — той самий запит через інтернет.
+      if (relayable && unreachable(error)) return this.requestViaInternet(payload, signal, error)
+      // Працюємо через інтернет, а в локальній мережі не вдалося лише те, що через інтернет не ходить (оновлення програми):
+      // звʼязок із головним ПК є, стан «немає звʼязку» показувати не можна.
+      if (this.route === 'internet' && !relayable && unreachable(error)) throw error
       if (error instanceof LanUnavailableError) this.connected = false
       this.lastError = error instanceof Error ? error.message : 'Помилка локальної мережі'
       throw error
     }
+  }
+
+  /** Через інтернет ідуть вхід і звичайні команди. Оновлення програми (≈100 МБ) — лише в локальній мережі. */
+  private relayable(payload: unknown): boolean {
+    const action = (payload as { action?: unknown } | null)?.action
+    return this.config.secureTransport === 1 && this.relay?.available() === true && (action === 'probe' || action === 'login' || action === 'rpc')
+  }
+
+  private async requestViaInternet(payload: unknown, signal: AbortSignal | undefined, lanError: Error | null): Promise<unknown> {
+    try {
+      const result = await this.relay!.request(this.config.accessKey, payload, signal)
+      this.route = 'internet'; this.connected = true; this.lastError = null
+      return result
+    } catch (error) {
+      if (error instanceof RelayError) {
+        // І через інтернет не вийшло: наступний запит знову почне з локальної мережі.
+        this.route = 'lan'; this.connected = false
+        this.lastError = describeNoRoute(lanError?.message ?? null, error)
+        throw new LanUnavailableError(this.lastError)
+      }
+      // Відповів сам головний ПК (немає прав, невірний пароль…) — шлях через інтернет робочий.
+      if (!(error instanceof Error && error.message === 'LAN_REQUEST_CANCELLED')) { this.route = 'internet'; this.connected = true }
+      this.lastError = error instanceof Error ? error.message : 'Помилка локальної мережі'
+      throw error
+    }
+  }
+
+  /** Працюючи через інтернет, раз на пів хвилини тихо перевіряємо локальну мережу: вона швидша й не залежить від інтернету. */
+  private probeLanInBackground(): void {
+    if (this.lanProbing || Date.now() - this.lanProbeAt < 30_000) return
+    this.lanProbeAt = Date.now(); this.lanProbing = true
+    void (async () => {
+      try {
+        try { await this.performSecureRequest(this.secureCandidate(this.config), { action: 'probe' }) }
+        catch (error) { if (!(await this.relocateHub())) throw error }
+        if (this.config.mode === 'client') this.route = 'lan'
+      } catch { /* головного ПК в локальній мережі досі немає — далі через інтернет */ }
+      finally { this.lanProbing = false }
+    })()
+  }
+
+  /** 04.12.2026: номер передачі цього головного ПК для сервера (див. internetRelay.ts). null — це не головний ПК. */
+  relayId(): string | null {
+    if (this.config.mode !== 'hub' || !this.config.allowedUserId) return null
+    try { return lanRelayId(this.config.accessKey) } catch { return null }
+  }
+
+  /**
+   * 04.12.2026: пакет ПК менеджера, який приїхав через сервер. Обробляється тим самим кодом, що й пакет із локальної
+   * мережі: розпечатати кодом підключення, перевірити працівника, виконати, запечатати відповідь. Код для телефонів
+   * тут не діє. Разом із відповіддю — одноразове число й час головного ПК (вони не таємні: без них запит не запечатати).
+   */
+  async handleRelay(input: unknown): Promise<RelayHubAnswer | (RelayHubTime & { service: 'forsage-lan'; version: 3; bootstrap: 1 })> {
+    if (this.config.mode !== 'hub') throw new Error('Цей компʼютер не головний ПК каси')
+    const time = (): RelayHubTime => ({ nonce: this.hubNonce, serverTime: Date.now() })
+    const request = input as { kind?: unknown; wire?: unknown } | null
+    if (request?.kind === 'bootstrap') return { service: 'forsage-lan', version: LAN_PROTOCOL_VERSION, bootstrap: LAN_BOOTSTRAP_VERSION, ...time() }
+    if (request?.kind !== 'secure') throw new Error('Некоректний пакет передачі')
+    const sealed = await this.answerSecure(async () => request.wire, 'relay')
+    return sealed ? { status: 'ok', wire: sealed, ...time() } : { status: 'rejected', ...time() }
+  }
+
+  /**
+   * Спільне для локальної мережі й передачі через сервер: розпечатати запит, виконати, запечатати відповідь.
+   * null — запит не прийнято (не той код, прострочений, повтор) і НЕ виконано; подробиць назовні не даємо.
+   */
+  private async answerSecure(readWire: () => Promise<unknown>, source: 'lan' | 'relay'): Promise<SecureEnvelope | null> {
+    let envelope: SecureEnvelope | undefined
+    let claimed = false
+    let replyKey = this.config.accessKey
+    let fromPhone = false
+    try {
+      if (this.secureFlights >= 8) throw new Error('LAN_BUSY')
+      this.secureFlights++; claimed = true
+      const wire = await readWire()
+      // 27.11.2026: спершу код ПК менеджера; не підійшов — код для телефонів (якщо власник його ввімкнув). Телефони — лише Wi-Fi.
+      let opened: ReturnType<typeof openLanEnvelope>
+      try { opened = openLanEnvelope(wire, this.config.accessKey, 'request', { hubNonce: this.hubNonce }); replyKey = this.config.accessKey }
+      catch (error) {
+        const phoneKey = source === 'lan' ? this.services.phone?.key() : null
+        if (!phoneKey) throw error
+        opened = openLanEnvelope(wire, phoneKey, 'request', { hubNonce: this.hubNonce }); replyKey = phoneKey; fromPhone = true
+      }
+      this.replayGuard.claim(opened.envelope.requestId, opened.envelope.deadline)
+      envelope = opened.envelope
+      const result = fromPhone ? await this.services.phone!.dispatch(decodeTransport(opened.value)) : await this.dispatchSecure(decodeTransport(opened.value), source)
+      return sealLanEnvelope(encodeTransport({ ok: true, result }), replyKey, 'response', envelope)
+    } catch (error) {
+      // Unauthenticated failures do not disclose parsing, key, account or crypto details.
+      if (!envelope) return null
+      const message = error instanceof Error ? error.message.slice(0, 500) : 'Помилка локальної мережі'
+      return sealLanEnvelope({ ok: false, error: message }, replyKey, 'response', envelope)
+    } finally { if (claimed) this.secureFlights-- }
   }
 
   private async performSecureRequest(candidate: LanPairCandidate, payload: unknown, signal?: AbortSignal): Promise<unknown> {
@@ -382,9 +479,11 @@ export class LocalNetworkCoordinator {
       || value.length < 1 || value.length > 1024 * 1024 || !Number.isSafeInteger(value.offset + value.length)) throw new Error('Некоректний фрагмент оновлення')
   }
 
-  private async dispatchSecure(payload: unknown): Promise<unknown> {
+  private async dispatchSecure(payload: unknown, source: 'lan' | 'relay' = 'lan'): Promise<unknown> {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Некоректна мережева команда')
     const input = payload as Record<string, unknown>
+    // 04.12.2026: оновлення програми (≈100 МБ шматками) через сервер не передається — лише в локальній мережі.
+    if (source === 'relay' && (input.action === 'update-metadata' || input.action === 'update-chunk')) throw new Error('Оновлення програми передається лише в локальній мережі з головним ПК')
     if (input.action === 'probe') {
       this.currentHubSession()
       return { service: 'forsage-lan', version: LAN_PROTOCOL_VERSION, bootstrap: LAN_BOOTSTRAP_VERSION, offlineAuth: Boolean(this.services.authenticate), updates: Boolean(this.services.updateMetadata && this.services.updateChunk) } satisfies LanBootstrapCapability
@@ -430,7 +529,7 @@ export class LocalNetworkCoordinator {
     try {
       let response: Response
       try { response = await fetch(url, { ...init, redirect: 'manual', signal: controller.signal }) }
-      catch (error) { if (signal?.aborted) throw new Error('LAN_REQUEST_CANCELLED'); throw new LanUnavailableError(describeLanConnectFailure(error, timedOut)) }
+      catch (error) { if (signal?.aborted) throw new Error('LAN_REQUEST_CANCELLED'); throw new LanUnavailableError(describeLanConnectFailure(error, timedOut, otherNetworkReason(url))) }
       if (response.status >= 300 && response.status < 400) { await response.body?.cancel(); throw new Error('Перенаправлення захищеного LAN-запиту заборонено') }
       const chunks: Uint8Array[] = []; let size = 0
       const reader = response.body?.getReader()
@@ -478,7 +577,8 @@ export class LocalNetworkCoordinator {
     if (this.config.mode !== 'client') throw new Error('Оберіть режим компʼютера менеджера')
     try {
       if (this.config.secureTransport === 1) {
-        await this.probeRemote(this.config)
+        // 04.12.2026: перевірка йде тим самим шляхом, що й робота: локальна мережа, а немає в ній головного ПК — інтернет.
+        this.assertCapability(await this.secureClientRequest({ action: 'probe' }))
         this.connected = true; this.lastError = null
         return this.getStatus()
       }
@@ -537,6 +637,7 @@ export class LocalNetworkCoordinator {
     await this.stop()
     this.connected = false
     this.lastError = null
+    this.route = 'lan'
     if (this.config.mode !== 'hub') return
     await this.startHub()
   }
@@ -560,35 +661,10 @@ export class LocalNetworkCoordinator {
         return
       }
       if (request.method === 'POST' && request.url === '/forsage-lan/secure') {
-        let envelope: SecureEnvelope | undefined
-        let claimed = false
-        let replyKey = this.config.accessKey
-        let fromPhone = false
-        try {
-          if (this.secureFlights >= 8) throw new Error('LAN_BUSY')
-          this.secureFlights++; claimed = true
-          const body = await this.readBody(request, SECURE_MAX_WIRE_BYTES)
-          const wire = JSON.parse(body) as unknown
-          // 27.11.2026: спершу код ПК менеджера; не підійшов — код для телефонів (якщо власник його ввімкнув).
-          let opened: ReturnType<typeof openLanEnvelope>
-          try { opened = openLanEnvelope(wire, this.config.accessKey, 'request', { hubNonce: this.hubNonce }); replyKey = this.config.accessKey }
-          catch (error) {
-            const phoneKey = this.services.phone?.key()
-            if (!phoneKey) throw error
-            opened = openLanEnvelope(wire, phoneKey, 'request', { hubNonce: this.hubNonce }); replyKey = phoneKey; fromPhone = true
-          }
-          this.replayGuard.claim(opened.envelope.requestId, opened.envelope.deadline)
-          envelope = opened.envelope
-          const result = fromPhone ? await this.services.phone!.dispatch(decodeTransport(opened.value)) : await this.dispatchSecure(decodeTransport(opened.value))
-          response.writeHead(200).end(JSON.stringify(sealLanEnvelope(encodeTransport({ ok: true, result }), replyKey, 'response', envelope)))
-        } catch (error) {
-          // Unauthenticated failures do not disclose parsing, key, account or crypto details.
-          if (!envelope) response.writeHead(401).end(JSON.stringify({ ok: false, error: 'LAN_SECURE_REJECTED' }))
-          else {
-            const message = error instanceof Error ? error.message.slice(0, 500) : 'Помилка локальної мережі'
-            response.writeHead(200).end(JSON.stringify(sealLanEnvelope({ ok: false, error: message }, replyKey, 'response', envelope)))
-          }
-        } finally { if (claimed) this.secureFlights-- }
+        // 04.12.2026: сама обробка — в answerSecure (та сама для пакета, що приїхав через сервер).
+        const sealed = await this.answerSecure(async () => JSON.parse(await this.readBody(request, SECURE_MAX_WIRE_BYTES)) as unknown, 'lan')
+        if (!sealed) response.writeHead(401).end(JSON.stringify({ ok: false, error: 'LAN_SECURE_REJECTED' }))
+        else response.writeHead(200).end(JSON.stringify(sealed))
         return
       }
       const suppliedKey = String(request.headers.authorization ?? '').replace(/^Bearer\s+/i, '')

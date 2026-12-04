@@ -195,7 +195,7 @@ export function buildLanDiagnosis(status: LanDiagnosisInput, firewall: FirewallS
 }
 
 /** Причина обриву на ПК менеджера: що саме зробити, а не просто «немає звʼязку». */
-export function describeLanConnectFailure(error: unknown, timedOut: boolean): string {
+export function describeLanConnectFailure(error: unknown, timedOut: boolean, otherNetwork: string | null = null): string {
   const codes = new Set<string>()
   for (let cause: unknown = error, depth = 0; cause && depth < 4; depth++) {
     const record = cause as { code?: unknown; cause?: unknown }
@@ -205,7 +205,11 @@ export function describeLanConnectFailure(error: unknown, timedOut: boolean): st
   if (codes.has('ECONNREFUSED')) {
     return 'Немає зв’язку з головним ПК: компʼютер знайдено, але Форсаж на ньому закрито або режим «Головний ПК каси» не ввімкнено.'
   }
-  if (codes.has('EHOSTUNREACH') || codes.has('ENETUNREACH') || codes.has('EADDRNOTAVAIL')) {
+  // 04.12.2026: «відмовив у зʼєднанні» означає, що головний ПК досяжний; а от «не відповідає» й «недосяжний» з іншої
+  // мережі виглядають так само, як брандмауер. Якщо цей ПК в іншій мережі (lan/networkMismatch.ts) — кажемо саме це.
+  const unreachable = codes.has('EHOSTUNREACH') || codes.has('ENETUNREACH') || codes.has('EADDRNOTAVAIL')
+  if (otherNetwork && (unreachable || timedOut || codes.has('ETIMEDOUT') || codes.has('UND_ERR_CONNECT_TIMEOUT'))) return otherNetwork
+  if (unreachable) {
     return 'Немає зв’язку з головним ПК: адреса недосяжна. Перевірте, що обидва ПК в одній мережі, а адреса збігається з показаною на головному ПК.'
   }
   if (timedOut || codes.has('ETIMEDOUT') || codes.has('UND_ERR_CONNECT_TIMEOUT')) {
