@@ -56,18 +56,27 @@ const writeManifest = () => fs.writeFileSync(path.join(stage, 'manifest.json'), 
 writeManifest()
 
 // Заглушка: жодної мережі й жодного планувальника Windows, навіть якщо програма піде далі звичайним запуском.
+// 03.12.2026: спроби запустити планувальник не просто відкидаються, а записуються у файл — репетиція перевіряє, що програма,
+// яка виходить заради оновлення, НЕ запускає фон (на касі запущений фон тримав теку app, і версія не ставилась).
 const shim = path.join(root, 'offline-shim.cjs')
+const taskAttempts = path.join(root, 'schtasks-attempts.log')
 fs.writeFileSync(shim, `
 globalThis.fetch = async () => { throw new Error('REHEARSAL_OFFLINE') }
 const cp = require('node:child_process')
+const fs = require('node:fs')
 for (const name of ['spawn', 'exec', 'execFile', 'spawnSync', 'execSync', 'execFileSync']) {
   const original = cp[name]
   cp[name] = function (command, ...rest) {
-    if ((String(command) + ' ' + JSON.stringify(rest[0] ?? '')).toLowerCase().includes('schtasks')) throw new Error('REHEARSAL_NO_TASKS')
+    const text = String(command) + ' ' + JSON.stringify(rest[0] ?? '')
+    if (text.toLowerCase().includes('schtasks')) {
+      try { fs.appendFileSync(${JSON.stringify(taskAttempts)}, text + '\\n') } catch {}
+      throw new Error('REHEARSAL_NO_TASKS')
+    }
     return original.call(this, command, ...rest)
   }
 }
 `)
+const tasksAttempted = () => { try { return fs.readFileSync(taskAttempts, 'utf8').trim() } catch { return '' } }
 const env = { ...process.env, LOCALAPPDATA: root, FORSAGE_TEST_USER_DATA: path.join(root, 'userData'), FORSAGE_UPDATE_REHEARSAL: '1',
   NODE_OPTIONS: '--require ' + shim.replace(/\\/g, '/'), ELECTRON_RUN_AS_NODE: '' }
 delete env.ELECTRON_RUN_AS_NODE
@@ -102,6 +111,9 @@ const blackbox = () => { try { const dir = path.join(forsage, 'logs', 'blackbox'
     if (fs.readFileSync(path.join(previousDir, 'Forsage.exe'), 'utf8') !== 'rehearsal old') fail('стара версія не у відкаті')
     if (sha(path.join(appDir, 'resources', 'app.asar')) !== files[path.join('resources', 'app.asar')]) fail('app.asar після заміни не збігається')
     if (!await waitFor(() => !fs.existsSync(path.join(stage, 'apply.lock')), 10_000)) fail('замок не прибрано')
+    // Після виходу заради оновлення фон запускає лише помічник (після заміни тек), а не сама програма.
+    await sleep(1_500)
+    if (tasksAttempted()) fail('програма, що вийшла заради оновлення, запускала планувальник Windows (фон тримав би теку app): ' + tasksAttempted())
     const events = (blackbox().match(/"event":"main-till[^"]*"/g) ?? []).map(text => text.slice(9, -1))
 
     // 2. Покинута установка (як 30.11): слід запуску помічника є, результату немає — програма НЕ має виходити знову.
