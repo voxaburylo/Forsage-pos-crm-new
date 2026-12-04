@@ -7,6 +7,7 @@ import { performance } from 'node:perf_hooks'
 import path from 'node:path'
 import { LanUnavailableError } from './orderQueue'
 import { describeLanConnectFailure } from './diagnostics'
+import { otherNetworkReason } from './networkMismatch'
 import { discoverLanHubs, isPrivateLanAddress, privateHubAddress, startLanDiscovery, type LanDiscoveryOptions, type LanHubCandidate } from './discovery'
 import { LAN_BOOTSTRAP_VERSION, LanReplayGuard, lanRequestContext, normalizeConnectCode, openLanEnvelope, sealLanEnvelope, secureNonce, SECURE_MAX_WIRE_BYTES, type SecureEnvelope } from './secureTransport'
 
@@ -430,7 +431,7 @@ export class LocalNetworkCoordinator {
     try {
       let response: Response
       try { response = await fetch(url, { ...init, redirect: 'manual', signal: controller.signal }) }
-      catch (error) { if (signal?.aborted) throw new Error('LAN_REQUEST_CANCELLED'); throw new LanUnavailableError(describeLanConnectFailure(error, timedOut)) }
+      catch (error) { if (signal?.aborted) throw new Error('LAN_REQUEST_CANCELLED'); throw new LanUnavailableError(describeLanConnectFailure(error, timedOut, otherNetworkReason(url))) }
       if (response.status >= 300 && response.status < 400) { await response.body?.cancel(); throw new Error('Перенаправлення захищеного LAN-запиту заборонено') }
       const chunks: Uint8Array[] = []; let size = 0
       const reader = response.body?.getReader()
