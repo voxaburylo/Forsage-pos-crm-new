@@ -37,7 +37,9 @@ import { customerHistory } from './repositories/customerHistory'
 import { runCatalogAgent } from './repositories/catalogAgentWorker'
 import { assertLocalDataAuthority } from './security/localDataAuthority'
 import { fetchCloudBackup, type CloudBackupRequest } from './backup/cloudRestore'
-import { ExternalBackupService, importExternalCopy, readExternalConfig, setExternalFolder } from './backup/externalBackup'
+import { ExternalBackupService, readExternalConfig } from './backup/externalBackup'
+import { createExternalBackups, registerExternalBackupIpc } from './backup/externalBackupIpc'
+import { archiveOnTillClose } from './backup/tillCloseArchive'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { DEFAULT_TENANT_ID } from './db/localTypes'
 import type {
@@ -96,6 +98,7 @@ import { createPortableReleaseSource, readPortableUpdateOutcome } from './update
 import { ManagerUpdateClient } from './updates/managerUpdateClient'
 import { applyStagedMainTillAtStartup, startupUpdateInput } from './updates/mainTillStartup'
 import { markExitingForUpdate, markTillWindowOpened, quitWhenAllWindowsClosed, restartBackgroundOnQuit } from './updates/updateExitGuard'
+import { openUpdateSplash } from './updates/updateSplashWindow'
 import { wireSupplierOffers } from './supplierCopy/wiring'
 import { finishMainTillUpdate, mainTillFailure } from './updates/mainTillUpdate'
 import { portableNewerThanFolder } from './updates/managerAppFolder'
@@ -1503,11 +1506,15 @@ app.whenReady().then(async () => {
         blackBox?.record('catalog-barcode-restore', restoreErasedBarcodes(unitTidyDb))
       }).catch(error => writeDesktopDiagnostic('catalog-barcode-restore-failed', error))
   }, 15_000)
-  externalBackups = new ExternalBackupService(dataRoot, localDatabase, error => {
-    writeDesktopDiagnostic('external-backup-failed', error)
-    recordDesktopProblem({ source: 'database', code: 'database.external_backup_failed',
-      title: 'Не вдалося записати копію на флешку',
-      detail: 'Робочі дані не змінено. ' + (error instanceof Error ? error.message : String(error)) })
+  // 04.12.2026: повний архів (фото карток, прайси й фото постачальників) — backup/externalBackupIpc.ts.
+  externalBackups = createExternalBackups(dataRoot, localDatabase, {
+    onError: error => {
+      writeDesktopDiagnostic('external-backup-failed', error)
+      recordDesktopProblem({ source: 'database', code: 'database.external_backup_failed',
+        title: 'Не вдалося записати копію на флешку',
+        detail: 'Робочі дані не змінено. ' + (error instanceof Error ? error.message : String(error)) })
+    },
+    onEvent: (event, details) => blackBox?.record(event, details),
   })
   externalBackups.start(4 * 60_000)
   stopBackupScheduler =startBackupScheduler(localDatabase, (error) => {
@@ -1697,39 +1704,17 @@ app.whenReady().then(async () => {
   handleDesktopIpc('desktop:backup:failed', (_event, id: string, message: string) =>
     shiftBackups!.cloudFailed(requireDesktopSession().tenant_id, id, String(message)))
   handleDesktopIpc('desktop:backup:list', () => requireLocalDatabase().listBackups())
-  // Друга копія на флешці / зовнішньому диску (рішення власника 17.11.2026).
-  handleDesktopIpc('desktop:backup:external-status', () => {
-    if (!externalBackups) throw new Error('LOCAL_DATA_ROOT_NOT_READY')
-    return externalBackups.status()
-  })
-  handleDesktopIpc('desktop:backup:external-choose', async () => {
-    if (!desktopDataRoot || !externalBackups || !mainWindow) throw new Error('LOCAL_DATA_ROOT_NOT_READY')
-    const picked = await dialog.showOpenDialog(mainWindow, { title: 'Оберіть флешку або зовнішній диск для копій',
-      properties: ['openDirectory', 'createDirectory'], defaultPath: readExternalConfig(desktopDataRoot).folder ?? undefined })
-    if (picked.canceled || !picked.filePaths[0]) return externalBackups.status()
-    setExternalFolder(desktopDataRoot, picked.filePaths[0])
-    // Перша копія — одразу, щоб власник побачив результат.
-    await externalBackups.runNow().catch(error => writeDesktopDiagnostic('external-backup-failed', error))
-    return externalBackups.status()
-  })
-  handleDesktopIpc('desktop:backup:external-clear', () => {
-    if (!desktopDataRoot || !externalBackups) throw new Error('LOCAL_DATA_ROOT_NOT_READY')
-    setExternalFolder(desktopDataRoot, null)
-    return externalBackups.status()
-  })
-  handleDesktopIpc('desktop:backup:external-run', async () => {
-    if (!externalBackups) throw new Error('LOCAL_DATA_ROOT_NOT_READY')
-    await externalBackups.runNow()
-    return externalBackups.status()
-  })
-  handleDesktopIpc('desktop:backup:external-import', async (_event, fileName: string) => {
-    const dataRoot = desktopDataRoot
-    const folder = dataRoot ? readExternalConfig(dataRoot).folder : null
-    if (!dataRoot || !folder) throw new Error('Папку з копіями не вибрано')
-    const result = await importExternalCopy(folder, String(fileName), path.join(dataRoot, 'backups'),
-      file => LocalDatabase.assertBackupIsUsable(file))
-    writeDesktopDiagnostic('external-backup-imported', { fileName: result.fileName, sizeBytes: result.sizeBytes })
-    return result
+  // Копії на флешку / зовнішній диск (17.11.2026; повний архів і вибір одним натиском — 04.12.2026): backup/externalBackupIpc.ts.
+  registerExternalBackupIpc({
+    handle: handleDesktopIpc, service: () => externalBackups, dataRoot: () => desktopDataRoot,
+    pickFolder: async current => {
+      if (!mainWindow) throw new Error('LOCAL_DATA_ROOT_NOT_READY')
+      const picked = await dialog.showOpenDialog(mainWindow, { title: 'Оберіть флешку або зовнішній диск для копій',
+        properties: ['openDirectory', 'createDirectory'], defaultPath: current ?? undefined })
+      return picked.canceled || !picked.filePaths[0] ? null : picked.filePaths[0]
+    },
+    assertUsable: file => LocalDatabase.assertBackupIsUsable(file),
+    diagnostic: writeDesktopDiagnostic,
   })
   handleDesktopIpc('desktop:backup:fetch-cloud', async (_event, request: CloudBackupRequest) => {
     const session = requireDesktopSession()
@@ -2570,7 +2555,7 @@ app.whenReady().then(async () => {
     // 24.11.2026: keepInDrawer — скільки лишили на розмін; решта записується як «здано власнику».
     const result = requireLocalPos().closeShift(foreign ? cashierId : session.id, actualAmount, comment, shiftId, session.tenant_id, session.role, session.id,
       keepInDrawer === undefined || keepInDrawer === null ? null : Number(keepInDrawer))
-    setImmediate(() => { void shiftBackups?.tick() })
+    setImmediate(() => { void shiftBackups?.tick(); externalBackups?.requestFresh() })
     return result
   })
   handleDesktopIpc('desktop:pos:open-shift', (_event, input: {
@@ -2597,7 +2582,7 @@ app.whenReady().then(async () => {
   handleDesktopIpc('desktop:pos:remote-close-shift', (_event, requestedBy: string, input: { shift_id: string; cashier_id: string; actual_amount: number; comment: string }) => {
     const actor = remoteShiftActor(requestedBy)
     const result = requireLocalPos().closeShift(String(input?.cashier_id ?? ''), Number(input?.actual_amount), String(input?.comment ?? ''), String(input?.shift_id ?? ''), actor.tenant_id, actor.role, actor.id)
-    setImmediate(() => { void shiftBackups?.tick() })
+    setImmediate(() => { void shiftBackups?.tick(); externalBackups?.requestFresh() })
     return result
   })
   handleDesktopIpc('desktop:pos:list-open-shifts', () => requireLocalPos().listOpenShifts(requireDesktopSession().tenant_id))
@@ -2815,6 +2800,10 @@ app.on('before-quit', (event) => {
   if (databaseMaintenance) return
   blackBox?.record('shutdown-start')
   databaseMaintenance = true
+  // 04.12.2026: закривається вікно головної каси — потрібна свіжа копія на флешку. Позначку ставимо одразу:
+  // якщо комп'ютер вимкнуть раніше, ніж копія запишеться, її зробить наступний запуск.
+  const archiveOnClose = restartBackgroundOnQuit(backgroundMode, localNetwork?.getStatus().mode)
+  if (archiveOnClose) { try { externalBackups?.markPending() } catch (error) { writeDesktopDiagnostic('external-backup-failed', error) } }
   disposePrintWarmShell()
   if (lanOrderTimer) clearInterval(lanOrderTimer)
   lanOrderTimer = null
@@ -2830,6 +2819,10 @@ app.on('before-quit', (event) => {
       await lanOrderQueue?.settle()
       cashalot?.stopWorker()
       tillDeviceLink?.stop(); outboxPusher?.stop()
+      // Продажі зупинено, база ще відкрита: свіжа копія на флешку з маленьким вікном «не вимикайте комп'ютер».
+      if (archiveOnClose && externalBackups) await archiveOnTillClose({ service: externalBackups,
+        openNotice: () => openUpdateSplash('Копія на флешку', "Не вимикайте комп'ютер і не виймайте флешку. Вікно закриється саме."),
+        record: (event, details) => blackBox?.record(event, details) })
       await shiftBackups?.stop()
       await externalBackups?.stop()
       await localDatabase?.waitForBackup().catch((error) => writeDesktopDiagnostic('backup-on-quit-failed', error))

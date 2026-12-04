@@ -1,4 +1,5 @@
 import { registerSupplierOffersRelay, type SupplierOffersRelayDeps, type SupplierPriceCopyReader } from '../link/supplierOffersRelay'
+import { adoptRestoredPrices } from './priceCopyRestore'
 import { PURCHASE_ROLES, searchCopy } from './priceCopySearch'
 import { PriceCopyStore } from './priceCopyStore'
 import { copyCheckedAt, copyReady, PriceCopyRunner, type CopyRequest } from './priceCopySync'
@@ -33,7 +34,11 @@ export function wireSupplierOffers(deps: SupplierOffersWiringDeps): { runner: Pr
     if (store || failed) return store
     const root = deps.dataRoot()
     if (!root || !deps.isMainTill()) return null
-    try { store = PriceCopyStore.open(root) } catch (error) {
+    try {
+      // Прайси, повернуті з флешки разом із базою, беремо до відкриття файлу (priceCopyRestore.ts).
+      if (adoptRestoredPrices(root)) deps.onEvent?.('price-copy-restored-from-flash', {})
+      store = PriceCopyStore.open(root)
+    } catch (error) {
       failed = true
       deps.onEvent?.('price-copy-open-failed', { error: error instanceof Error ? error.message : String(error) })
     }

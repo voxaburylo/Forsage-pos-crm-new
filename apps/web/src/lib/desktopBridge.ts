@@ -18,6 +18,10 @@ export interface ExternalBackupStatus {
   stale: boolean
   running: boolean
   copies: Array<{ fileName: string; sizeBytes: number; createdAt: string; sha256: string | null }>
+  /** 04.12.2026: касу закрили, свіжа копія ще чекає флешку. Старі збірки цього поля не мають. */
+  pending?: boolean
+  /** Диски, що з'явились у комп'ютері, — можна вибрати одним натиском (коли флешку не вибрано або її не видно). */
+  candidates?: string[]
 }
 
 /** Public first-run metadata: never contains the LAN key or staff/store data. */
@@ -616,6 +620,8 @@ export interface ForsageDesktopBridge {
   externalBackup?: {
     status: () => Promise<ExternalBackupStatus>
     choose: () => Promise<ExternalBackupStatus>
+    /** Вибрати диск зі списку candidates без вікна вибору папки. */
+    use?: (drive: string) => Promise<ExternalBackupStatus>
     clear: () => Promise<ExternalBackupStatus>
     run: () => Promise<ExternalBackupStatus>
     importCopy: (fileName: string) => Promise<{ fileName: string; sizeBytes: number }>

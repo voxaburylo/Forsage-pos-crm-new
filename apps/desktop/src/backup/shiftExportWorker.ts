@@ -112,7 +112,13 @@ export async function exportShiftSnapshot(input: {
     return { productFile, customerFile, compressed, sha256, size, products: products.length, customers: customers.length }
   } finally { db.close() }
 }
-if (parentPort && workerData?.snapshot) (workerData.excelOnly ? exportExcelOnly(workerData) : exportShiftSnapshot(workerData)).then(
+/** 04.12.2026: фото карток усередину приватного знімка для флешки (backup/fullArchive.ts) — теж поза вікном каси. */
+async function embedOnly(input: { snapshot: string; dataRoot: string }) {
+  await embedBackupPhotos(input.snapshot, input.dataRoot)
+  return { embedded: true }
+}
+const workerJob = () => workerData.embedOnly ? embedOnly(workerData) : workerData.excelOnly ? exportExcelOnly(workerData) : exportShiftSnapshot(workerData)
+if (parentPort && workerData?.snapshot) workerJob().then(
   result => parentPort!.postMessage({ result }),
   error => parentPort!.postMessage({ error: error instanceof Error ? error.message : String(error) }),
 )

@@ -74,6 +74,7 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
     externalBackup: {
       status: () => ipcRenderer.invoke('desktop:backup:external-status'),
       choose: () => ipcRenderer.invoke('desktop:backup:external-choose'),
+      use: (drive: string) => ipcRenderer.invoke('desktop:backup:external-use', drive),
       clear: () => ipcRenderer.invoke('desktop:backup:external-clear'),
       run: () => ipcRenderer.invoke('desktop:backup:external-run'),
       importCopy: (fileName: string) => ipcRenderer.invoke('desktop:backup:external-import', fileName),

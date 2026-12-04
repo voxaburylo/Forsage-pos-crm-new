@@ -12,7 +12,8 @@ const errorText = (error: unknown) => error instanceof Error ? error.message.rep
 
 /**
  * Друга копія бази на флешці або зовнішньому диску (рішення власника 17.11.2026).
- * Раз на добу, коли носій підключено, — стиснена перевірена копія з SHA-256.
+ * 04.12.2026: повний архів (база з фото карток, прайси й фото постачальників) — щоразу, коли закривають касу;
+ * на флешці лишається одна, найсвіжіша копія.
  */
 export function ExternalBackupCard() {
   const bridge = desktopBridge()?.externalBackup
@@ -53,15 +54,25 @@ export function ExternalBackupCard() {
         <h3 className="text-sm font-semibold text-slate-900">Копії на флешку або зовнішній диск</h3>
       </div>
       <p className="text-xs text-slate-600">
-        Раз на добу, коли флешка вставлена, програма записує на неї стиснену перевірену копію бази з контрольною сумою
-        і читає записане назад для звірки. Зберігаються 30 останніх копій. Флешки краще дві: одна в магазині, друга вдома.
-        На флешці — уся база (клієнти, продажі, працівники), зберігайте її як ключі від каси.
+        Щоразу, коли закривають касу (зміну або вікно програми), програма записує на флешку свіжу перевірену копію й читає
+        записане назад для звірки; попередня копія видаляється лише після цього. Флешки не було — копія запишеться сама,
+        щойно її вставите. У копії: уся база (товари з описами, цінами й фото, клієнти зі знижками, продажі, замовлення,
+        працівники), прайси й фото постачальників, а також Excel «Товари» і «Клієнти». Зберігайте флешку як ключі від каси.
       </p>
       {notice && <p role={notice.tone === 'warn' ? 'alert' : undefined} className={`rounded-lg px-3 py-2 text-sm ${tone}`}>{notice.text}</p>}
       {status?.folder && <p className="break-all text-xs text-slate-500">Папка: {status.folder}{status.available ? '' : ' (не підключено)'}</p>}
       {status?.same_drive && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Ця папка на тому ж диску, що й програма: від поломки диска вона не захищає. Оберіть флешку.</p>}
+      {status && !status.available && bridge.use && (status.candidates ?? []).length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" data-flash-candidates>
+          {(status.candidates ?? []).map(drive => (
+            <Button key={drive} type="button" variant="primary" disabled={busy} onClick={() => act(() => bridge.use!(drive), 'Флешку вибрано, копію записано й перевірено')}>
+              Писати копії на диск {drive}
+            </Button>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant={status?.folder ? 'secondary' : 'primary'} loading={busy} onClick={() => act(bridge.choose)}>
+        <Button type="button" variant={status?.folder || (status?.candidates ?? []).length > 0 ? 'secondary' : 'primary'} loading={busy} onClick={() => act(bridge.choose)}>
           {status?.folder ? 'Змінити флешку…' : 'Вибрати флешку…'}
         </Button>
         {status?.folder && <Button type="button" variant="secondary" disabled={busy || !status.available} onClick={() => act(bridge.run, 'Копію записано й перевірено')}>Записати копію зараз</Button>}
