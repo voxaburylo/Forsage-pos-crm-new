@@ -3,10 +3,11 @@ import { api } from '@/lib/api'
 import type { SupplierCrossAnswer } from '@/features/products/SupplierCrossAnalogs'
 import { looksLikeArticle, type SupplierOffer } from './SupplierOfferSuggestions'
 import { isArticleQuery } from './orderArticleLookup'
+import { searchSupplierOffers } from './supplierOfferSearch'
 
 /**
  * Товари постачальників і аналоги за кросами для запиту-артикула (винесено з OrderAvailability.tsx 30.11.2026, пакет Б).
- * Дані — з сервера (потрібен інтернет). Прямий пошук швидкий; кроси можуть чекати Омегу (до 40 с) — показуємо, що вже прийшло.
+ * Дані — з сервера (потрібен інтернет); без інтернету прямий пошук на ПК відповідає з копії прайсів головного ПК. Прямий пошук швидкий; кроси можуть чекати Омегу (до 40 с) — показуємо, що вже прийшло.
  */
 export type SupplierAnswerState = 'idle' | 'loading' | 'done' | 'failed'
 export interface SupplierAnswers {
@@ -18,22 +19,31 @@ export interface SupplierAnswers {
   offline: boolean
   /** Частина кросів ще завантажується з Омеги. */
   pending: boolean
+  /** 04.12.2026: прямий пошук відповів із копії прайсів головного ПК (немає інтернету) — час її звірки; null — відповідь сервера. */
+  copyAt: string | null
+}
+
+/** Стан пошуку для таблиці результатів (винесено з OrderFormPage.tsx 04.12.2026 разом із позначкою копії прайсів). */
+export function searchTableStatus(answers: SupplierAnswers, article: boolean): { loading: boolean; offline: boolean; pending: boolean; article: boolean; copyAt: string | null } {
+  return { loading: answers.loading, offline: answers.offline, pending: answers.pending, article, copyAt: answers.copyAt }
 }
 
 export function useSupplierAnswers(query: string, enabled = true): SupplierAnswers {
   const needle = query.trim()
   const [direct, setDirect] = useState<SupplierOffer[]>([])
   const [crosses, setCrosses] = useState<SupplierCrossAnswer | null>(null)
+  const [copyAt, setCopyAt] = useState<string | null>(null)
   const [state, setState] = useState<{ direct: SupplierAnswerState; crosses: SupplierAnswerState }>({ direct: 'idle', crosses: 'idle' })
   useEffect(() => {
-    setDirect([]); setCrosses(null)
+    setDirect([]); setCrosses(null); setCopyAt(null)
     if (!enabled || !isArticleQuery(needle, looksLikeArticle)) { setState({ direct: 'idle', crosses: 'idle' }); return }
     setState({ direct: 'loading', crosses: 'loading' })
     let cancelled = false
     const q = encodeURIComponent(needle)
+    // Пошук за номером іде через supplierOfferSearch.ts: там і позначка «копія прайсів».
     const fast = window.setTimeout(() => {
-      api.get<{ data: SupplierOffer[] }>('/api/v1/supplier-offers/search?q=' + q, { silent: true, timeoutMs: 10_000 })
-        .then(answer => { if (!cancelled) { setDirect(answer.data); setState(current => ({ ...current, direct: 'done' })) } },
+      searchSupplierOffers(needle)
+        .then(answer => { if (!cancelled) { setDirect(answer.offers); setCopyAt(answer.copyAt); setState(current => ({ ...current, direct: 'done' })) } },
           () => { if (!cancelled) setState(current => ({ ...current, direct: 'failed' })) })
     }, 350)
     const slow = window.setTimeout(() => {
@@ -48,5 +58,6 @@ export function useSupplierAnswers(query: string, enabled = true): SupplierAnswe
     loading: state.direct === 'loading' || state.crosses === 'loading',
     offline: state.direct === 'failed' && state.crosses === 'failed',
     pending: crosses?.pending === true,
+    copyAt,
   }
 }

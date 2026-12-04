@@ -27,7 +27,7 @@ import { OrderPartSuggestions, type OrderPartSuggestion } from './OrderPartSugge
 import { looksLikeArticle, type SupplierOfferPick } from './SupplierOfferSuggestions'
 import { OrderSearchTable, pickSearchRow } from './OrderSearchTable'
 import { buildOrderSearchRows, lineSku, searchSupplierColumns, type OrderSearchRow } from './orderSearchRows'
-import { useSupplierAnswers } from './useSupplierAnswers'
+import { searchTableStatus, useSupplierAnswers } from './useSupplierAnswers'
 import { supplierOfferFields, type AvailabilityOurs } from './orderAvailabilityModel'
 import { useStaffRights } from '@/lib/staffRights'
 import { readOrderItemPhotos } from './orderItemPhotos'
@@ -1728,7 +1728,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
               {/* 30.11.2026 (пакет Б): одна таблиця — наші картки, товари постачальників і аналоги (OrderSearchTable.tsx). */}
               {!searchLoading && (<>
                 <OrderSearchTable query={search} rows={searchRows} columns={searchColumns} activeIndex={keyboardPick.active} replacing={replaceIndex !== null}
-                  showPurchase={canSeeSupplierPurchase} status={{ loading: supplierAnswers.loading, offline: supplierAnswers.offline, pending: supplierAnswers.pending, article: isArticleQuery(search, looksLikeArticle) }}
+                  showPurchase={canSeeSupplierPurchase} status={searchTableStatus(supplierAnswers, isArticleQuery(search, looksLikeArticle))}
                   onPickOurs={ours => { void addAvailableOurs(ours) }} onPickProduct={addProductAsItem} onPickOffer={addSupplierOffer} onPickPlain={addPlainLine} onSearch={setSearch} />
                 {/* 27.11.2026: пошук віддавав рівно 50 товарів і мовчав, що їх більше. */}
                 {searchResults.length >= searchLimit && searchLimit < ORDER_SEARCH_MAX && (

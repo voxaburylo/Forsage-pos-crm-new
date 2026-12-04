@@ -1,5 +1,4 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { api } from '@/lib/api'
 import { toast } from '@/components/ui/Toast'
 import { productApi } from '@/features/products/productApi'
 import type { Product } from '@/types/product'
@@ -7,7 +6,8 @@ import { articleListSummary, createArticleMemory, isBareArticle, noneMessage, of
 import { kopecksToHryvnia } from '@/types/product'
 import { plainLineName, type PlainLine } from './OrderSearchCompact'
 import type { OrderLine } from './OrderLineRow'
-import type { SupplierOffer, SupplierOfferPick } from './SupplierOfferSuggestions'
+import type { SupplierOfferPick } from './SupplierOfferSuggestions'
+import { copySuffix, searchSupplierOffers } from './supplierOfferSearch'
 
 /**
  * Назва за артикулом у бланку замовлення (30.11.2026; окремий файл — OrderFormPage.tsx понад 1 500 рядків).
@@ -15,7 +15,8 @@ import type { SupplierOffer, SupplierOfferPick } from './SupplierOfferSuggestion
  */
 export const articleLookupDeps: ArticleLookupDeps = {
   searchOurs: async query => (await productApi.search(query, 20)).data ?? [],
-  searchOffers: async query => (await api.get<{ data: SupplierOffer[] }>('/api/v1/supplier-offers/search?q=' + encodeURIComponent(query), { silent: true, timeoutMs: 10_000 })).data ?? [],
+  // 04.12.2026: без інтернету на ПК відповідає копія прайсів головного ПК (supplierOfferSearch.ts).
+  searchOffers: async query => (await searchSupplierOffers(query)).offers,
 }
 
 const lineKey = (row: OrderLine) => row.id ?? row.local_key ?? ''
@@ -81,7 +82,7 @@ export function useArticleNames<T extends OrderLine>(input: {
     if (!safeToReplaceName(query, pick)) { memory.skip(query); return }
     if (!input.rows().some(same)) return
     input.setItems(rows => rows.map(item => same(item) ? filledLine(item, pick) : item))
-    toast.success(`Назву підставлено: ${pick.offer.name}`)
+    toast.success(`Назву підставлено: ${pick.offer.name}${copySuffix(pick.offer)}`)
   }
 
   /**
@@ -98,7 +99,7 @@ export function useArticleNames<T extends OrderLine>(input: {
     if (!input.rows().some(same)) return
     if (fill.kind === 'ours') { becomeOurCard(same, fill); return }
     input.setItems(rows => rows.map(item => same(item) ? filledLine(item, fill.pick) : item))
-    toast.success(`Назву підставлено: ${fill.pick.offer.name}`)
+    toast.success(`Назву підставлено: ${fill.pick.offer.name}${copySuffix(fill.pick.offer)}`)
   }
 
   /** Вставили список артикулів — кожен стає позицією. */

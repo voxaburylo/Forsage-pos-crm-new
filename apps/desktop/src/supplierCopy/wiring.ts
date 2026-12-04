@@ -1,0 +1,65 @@
+import { registerSupplierOffersRelay, type SupplierOffersRelayDeps, type SupplierPriceCopyReader } from '../link/supplierOffersRelay'
+import { PURCHASE_ROLES, searchCopy } from './priceCopySearch'
+import { PriceCopyStore } from './priceCopyStore'
+import { copyCheckedAt, copyReady, PriceCopyRunner, type CopyRequest } from './priceCopySync'
+
+/**
+ * Товари постачальників на головному ПК — одне місце підключення (винесено з main.ts 04.12.2026; main.ts понад 1 500 рядків):
+ *  - команда бланка замовлення `desktop:supplier-offers:get` (сервер, а без зв'язку — копія прайсів);
+ *  - фонове завантаження копії прайсів у окремий файл (cache/supplier-prices.db).
+ * На ПК менеджера нічого з цього не працює: команду він передає головному ПК, а завантаження не запускається.
+ */
+export interface SupplierOffersWiringDeps extends Pick<SupplierOffersRelayDeps, 'handle' | 'session' | 'isMainTill'> {
+  link: () => ReturnType<SupplierOffersRelayDeps['link']> & { priceCopy: (query: Record<string, string>) => Promise<unknown> }
+  /** Тека даних програми (%LOCALAPPDATA%\Forsage); null — ще не відома. */
+  dataRoot: () => string | null
+  /** Базу каси зараз не обслуговують (відновлення, перевірка) — тоді фонова робота чекає. */
+  canSync: () => boolean
+  onEvent?: (event: string, details: Record<string, unknown>) => void
+}
+
+/** Запит завантаження → параметри адреси сервера. */
+export function copyQuery(request: CopyRequest): Record<string, string> {
+  if (request.mode === 'head') return { mode: 'head' }
+  if (request.mode === 'full') return { mode: 'full', connection: request.connection, after: request.after }
+  return { mode: 'changes', since: request.since, ...(request.cursor ? { u: request.cursor.u, c: request.cursor.c, e: request.cursor.e } : {}) }
+}
+
+export function wireSupplierOffers(deps: SupplierOffersWiringDeps): { runner: PriceCopyRunner; reader: SupplierPriceCopyReader; close: () => void } {
+  let store: PriceCopyStore | null = null
+  let failed = false
+  // Файл копії відкриваємо лише на головному ПК і лише коли він справді потрібен.
+  const open = (): PriceCopyStore | null => {
+    if (store || failed) return store
+    const root = deps.dataRoot()
+    if (!root || !deps.isMainTill()) return null
+    try { store = PriceCopyStore.open(root) } catch (error) {
+      failed = true
+      deps.onEvent?.('price-copy-open-failed', { error: error instanceof Error ? error.message : String(error) })
+    }
+    return store
+  }
+  const reader: SupplierPriceCopyReader = {
+    search: (query, role) => {
+      try {
+        const current = open()
+        if (!current || !copyReady(current)) return null
+        const at = copyCheckedAt(current)
+        return { offers: searchCopy(current, query, PURCHASE_ROLES.includes(role), at ?? new Date(0).toISOString()), at }
+      } catch (error) {
+        deps.onEvent?.('price-copy-search-failed', { error: error instanceof Error ? error.message : String(error) })
+        return null
+      }
+    },
+  }
+  registerSupplierOffersRelay({ handle: deps.handle, session: deps.session, isMainTill: deps.isMainTill, link: deps.link, copy: () => deps.isMainTill() ? reader : null })
+  const runner = new PriceCopyRunner({
+    get store() { const current = open(); if (!current) throw new Error('Файл копії прайсів недоступний'); return current },
+    fetch: request => deps.link().priceCopy(copyQuery(request)),
+    canRun: () => deps.isMainTill() && deps.canSync() && deps.link().available() && open() !== null,
+    onEvent: deps.onEvent,
+  })
+  // Перший крок — за дві хвилини після запуску: спершу каса відкривається й робить свою роботу.
+  runner.start(2 * 60_000)
+  return { runner, reader, close: () => { runner.stop(); store?.close(); store = null } }
+}

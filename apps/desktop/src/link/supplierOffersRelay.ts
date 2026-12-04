@@ -29,20 +29,77 @@ export function supplierOffersPath(input: unknown): string | null {
   return '/supplier-offers/' + value.kind + '?q=' + encoded
 }
 
+type RelayAnswer = { status: number; content_type: string; text: string }
+
+/**
+ * 04.12.2026 (власник: «номенклатура має підтягуватись без інтернету із завантаженого прайса»): копія прайсів на
+ * головному ПК (supplierCopy/). search — пошук у копії за тим самим запитом; null — копії ще немає.
+ */
+export interface SupplierPriceCopyReader {
+  search: (query: string, role: string) => { offers: unknown[]; at: string | null } | null
+}
+
 export interface SupplierOffersRelayDeps {
   handle: (channel: string, handler: (event: unknown, input: unknown) => unknown) => void
   session: () => { id: string; role: string }
   isMainTill: () => boolean
-  link: () => { available: () => boolean; assistant: (input: { method: string; path: string; role: string; staffId?: string }) => Promise<{ status: number; content_type: string; text: string }> }
+  link: () => { available: () => boolean; assistant: (input: { method: string; path: string; role: string; staffId?: string }) => Promise<RelayAnswer> }
+  copy?: () => SupplierPriceCopyReader | null
+  now?: () => number
+  setTimer?: (run: () => void, ms: number) => unknown
+  clearTimer?: (handle: unknown) => void
 }
+
+/** Скільки чекаємо сервер, перш ніж відповісти з копії (екран чекає 10 с — відповідь має встигнути раніше). */
+export const LIVE_BUDGET_MS = 6_000
+/** Після обриву зв'язку стільки часу відповідаємо одразу з копії, не чекаючи сервер на кожен запит. */
+export const OFFLINE_HOLD_MS = 60_000
+
+const TIMED_OUT = Symbol('timed-out')
 
 /** null — цим шляхом піти не можна (не головний ПК або в нього ще немає ключа зв'язку): екран працює по-старому. */
 export function registerSupplierOffersRelay(deps: SupplierOffersRelayDeps): void {
+  const now = deps.now ?? Date.now
+  let offlineUntil = 0
   deps.handle(SUPPLIER_OFFERS_CHANNEL, async (_event, input) => {
     const session = deps.session()
     const path = supplierOffersPath(input)
     if (!path) throw new Error('Некоректний запит до товарів постачальників')
     if (!deps.isMainTill() || !deps.link().available()) return null
-    return deps.link().assistant({ method: 'GET', path, role: session.role, staffId: session.id })
+    const live = () => deps.link().assistant({ method: 'GET', path, role: session.role, staffId: session.id })
+    const request = input as { kind: string; q: string }
+    // Без інтернету з копії відповідає лише пошук за номером; кроси, опис і штрихкод — як були (потрібен сервер).
+    const fromCopy = (): RelayAnswer | null => {
+      if (request.kind !== 'search') return null
+      const found = deps.copy?.()?.search(request.q.trim(), session.role) ?? null
+      return found ? { status: 200, content_type: 'application/json', text: JSON.stringify({ data: found.offers, copy: { at: found.at } }) } : null
+    }
+    if (request.kind !== 'search' || !deps.copy?.()) return live()
+    if (now() < offlineUntil) { const copied = fromCopy(); if (copied) return copied }
+    let timer: unknown = null
+    const budget = new Promise<typeof TIMED_OUT>(resolve => { timer = (deps.setTimer ?? ((run, ms) => setTimeout(run, ms)))(() => resolve(TIMED_OUT), LIVE_BUDGET_MS) })
+    const asked = live()
+    // Якщо відповіли з копії раніше, пізня помилка сервера нікому не потрібна — але й «необробленою» лишатись не має.
+    asked.catch(() => undefined)
+    try {
+      const answer = await Promise.race([asked, budget])
+      if (answer === TIMED_OUT) {
+        const copied = fromCopy()
+        if (!copied) return await asked
+        // Сервер мовчить (інтернет «є», але не працює): наступну хвилину не змушуємо чекати по 6 с на кожен номер.
+        offlineUntil = now() + OFFLINE_HOLD_MS
+        return copied
+      }
+      // Сервер відповів, але сам не зміг (5xx) — теж беремо копію; відмову (4xx) і звичайну відповідь віддаємо як є.
+      if (answer.status >= 500) return fromCopy() ?? answer
+      offlineUntil = 0
+      return answer
+    } catch (error) {
+      // Зв'язку немає: відповідаємо з копії й хвилину не чекаємо сервер на кожен запит.
+      const copied = fromCopy()
+      if (!copied) throw error
+      offlineUntil = now() + OFFLINE_HOLD_MS
+      return copied
+    } finally { if (timer !== null) (deps.clearTimer ?? (clearTimeout as (handle: unknown) => void))(timer) }
   })
 }

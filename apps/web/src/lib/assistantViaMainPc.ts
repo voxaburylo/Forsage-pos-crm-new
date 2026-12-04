@@ -32,16 +32,29 @@ export function supplierOffersRequest(method: string, path: string): { kind: 'se
   } catch { return null }
 }
 
+/**
+ * 04.12.2026 (власник: «номенклатура має підтягуватись без інтернету із завантаженого прайса»): пошук товарів
+ * постачальників за номером у програмі на ПК спершу питає головний ПК — навіть коли в працівника є свій вхід на сервер.
+ * Головний ПК сам вирішує: відповідь сервера, а без зв'язку (чи коли сервер мовчить понад 6 с) — копія прайсів.
+ */
+export function prefersMainPc(method: string | undefined, path: string): boolean {
+  if (!isDesktopRuntime() || !path.startsWith('/api/v1/')) return false
+  return supplierOffersRequest((method ?? 'GET').toUpperCase(), path.slice('/api/v1'.length))?.kind === 'search'
+}
+
 async function call(input: { method: string; path: string; body?: string }): Promise<Answer | null> {
   if (!isDesktopRuntime()) return null
   const bridge = desktopBridge()
+  const offers = supplierOffersRequest(input.method, input.path)
+  const relay = bridge?.supplierOffers?.get
+  // Пошук за номером — одразу вузькою командою головного ПК: лише вона вміє відповісти з копії прайсів.
+  const relayFirst = offers?.kind === 'search' && !!relay
+  if (relayFirst) { try { const fromRelay = await relay(offers); if (fromRelay) return fromRelay } catch { /* нижче — ключем ПК */ } }
   const send = bridge?.link?.assistant
   let answer: Answer | null = null
   if (send) { try { answer = await send(input) } catch { answer = null } }
   if (answer) return answer
-  const offers = supplierOffersRequest(input.method, input.path)
-  const relay = bridge?.supplierOffers?.get
-  if (!offers || !relay) return null
+  if (!offers || !relay || relayFirst) return null
   try { return await relay(offers) } catch { return null }
 }
 

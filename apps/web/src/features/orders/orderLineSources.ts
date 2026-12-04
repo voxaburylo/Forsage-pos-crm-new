@@ -211,7 +211,8 @@ export function loadLineSources(sku: string, deps: LineSourceDeps): Promise<Line
     deps.searchOurs(sku.trim()).catch(() => [] as Product[]),
   ]).then(([offers, ours]) => {
     // Невдалу відповідь не тримаємо: наступне відкриття списку спробує ще раз.
-    if (offers.failed) cache.delete(key)
+    // 04.12.2026: відповідь із копії прайсів (немає інтернету) теж не тримаємо — зв'язок повернеться, і список стане свіжим.
+    if (offers.failed || offers.offers.some(offer => typeof offer.copy_at === 'string')) cache.delete(key)
     return { offers: offers.offers, ours, offline: offers.failed }
   })
   cache.set(key, { at: now, data })

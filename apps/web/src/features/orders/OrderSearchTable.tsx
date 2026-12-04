@@ -8,6 +8,7 @@ import type { SupplierOfferPick } from './SupplierOfferSuggestions'
 import { sortedStock, type AvailabilityOurs } from './orderAvailabilityModel'
 import { primaryPick, type OrderSearchRow } from './orderSearchRows'
 import { availableStock } from './orderUx'
+import { copyNote, copyTime } from './supplierOfferSearch'
 
 /**
  * Одна таблиця результатів пошуку товару в бланку замовлення (30.11.2026, план замовлень, пакет Б, п. 8).
@@ -28,7 +29,8 @@ interface Props {
   /** Заміна товару в рядку замовлення: лише наші картки. */
   replacing: boolean
   showPurchase: boolean
-  status: { loading: boolean; offline: boolean; pending: boolean; article: boolean }
+  /** copyAt (04.12.2026): немає інтернету — постачальники показані з копії прайсів головного ПК, звіреної в цей час. */
+  status: { loading: boolean; offline: boolean; pending: boolean; article: boolean; copyAt?: string | null }
   onPickOurs: (ours: AvailabilityOurs) => void
   onPickProduct: (product: Product) => void
   onPickOffer: (pick: SupplierOfferPick) => void
@@ -113,6 +115,7 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
   if (!list.length) {
     if (!status.article || replacing) return null
     if (status.loading) return <p className="mt-2 text-xs text-gray-400" data-search-status>Шукаю в постачальників і аналоги…</p>
+    if (typeof status.copyAt === 'string') return <p className="mt-2 text-xs text-amber-700" data-search-status data-search-copy>Немає звʼязку з сервером. У копії прайсів{copyTime(status.copyAt) ? ` від ${copyTime(status.copyAt)}` : ''} такого номера немає.</p>
     if (status.offline) return <p className="mt-2 text-xs text-gray-400" data-search-status>Постачальників зараз не видно (немає інтернету чи звʼязку з сервером).</p>
     return status.pending ? <p className="mt-2 text-xs text-gray-400" data-search-status>Кроси для цього артикула ще завантажуються з Омеги — спробуйте за хвилину.</p> : null
   }
@@ -192,6 +195,9 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
           {!replacing && status.loading ? 'ще шукаю в постачальників… ' : ''}{!replacing && status.offline ? 'постачальників зараз не видно. ' : ''}{!replacing && status.pending ? 'частина кросів ще завантажується з Омеги. ' : ''}
           <span className="hidden md:inline">Enter — {replacing ? 'замінити' : 'додати'} вибраний рядок · ↓↑ — вибір</span>
         </p>
+        {!replacing && typeof status.copyAt === 'string' && (
+          <p className="w-full rounded-md bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800" data-search-copy>{copyNote(status.copyAt)}</p>
+        )}
       </div>
 
       {/* ПК: рядок на товар, колонка на кожного постачальника. */}

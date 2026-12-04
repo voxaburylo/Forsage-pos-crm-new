@@ -61,7 +61,9 @@ describe('supplier goods for the order form reach the manager PC through the mai
 
   it('is wired into the program and the screen falls back to it when the PC has no key of its own', () => {
     const read = (...parts: string[]) => readFileSync(path.join(__dirname, '..', ...parts), 'utf8')
-    expect(read('src', 'main.ts')).toContain('registerSupplierOffersRelay({ handle: handleDesktopIpc, session: requireDesktopSession, isMainTill, link: getTillDeviceLink })')
+    // 04.12.2026: підключення винесено з main.ts у supplierCopy/wiring.ts (разом із копією прайсів для роботи без інтернету).
+    expect(read('src', 'main.ts')).toContain('wireSupplierOffers({ handle: handleDesktopIpc, session: requireDesktopSession, isMainTill, link: getTillDeviceLink,')
+    expect(read('src', 'supplierCopy', 'wiring.ts')).toContain('registerSupplierOffersRelay({ handle: deps.handle, session: deps.session, isMainTill: deps.isMainTill, link: deps.link,')
     expect(read('src', 'desktopApi.ts')).toContain("ipcRenderer.invoke('desktop:supplier-offers:get', input)")
     const web = read('..', 'web', 'src', 'lib', 'assistantViaMainPc.ts')
     expect(web).toContain('const relay = bridge?.supplierOffers?.get')

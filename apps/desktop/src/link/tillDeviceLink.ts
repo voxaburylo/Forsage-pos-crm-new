@@ -172,6 +172,23 @@ export class TillDeviceLink {
     return { status: response.status, content_type: response.headers.get('content-type') ?? '', text: await response.text() }
   }
 
+  /**
+   * 04.12.2026: копія прайсів постачальників для роботи без інтернету (supplierCopy/priceCopySync.ts). Лише читання,
+   * одна адреса; ключ ПК, без працівника. Помилка зв'язку летить далі — завантаження повторить крок пізніше.
+   */
+  async priceCopy(query: Record<string, string>): Promise<unknown> {
+    const key = this.currentKey(), base = this.deps.apiUrl(), deviceId = this.deps.deviceId()
+    if (!key || !base || !deviceId || !this.available() || !this.deps.request) throw new Error('Зв\'язок головного ПК не налаштовано')
+    const response = await this.deps.request(base.replace(/\/$/, '') + '/api/v1/till-device/supplier-price-copy?' + new URLSearchParams(query).toString(), {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json', Authorization: `Device ${deviceId}.${key.token}`, 'X-Forsage-Client': 'desktop' },
+      signal: AbortSignal.timeout(60_000),
+    })
+    if (response.status !== 200) throw Object.assign(new Error('Сервер відповів HTTP ' + response.status), { status: response.status })
+    const payload = JSON.parse(await response.text()) as { data?: unknown } | null
+    return payload?.data ?? null
+  }
+
   private currentKey() {
     if (this.key === undefined) { try { this.key = this.deps.readKey() } catch { this.key = null } }
     return this.key

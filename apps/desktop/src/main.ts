@@ -96,7 +96,7 @@ import { createPortableReleaseSource, readPortableUpdateOutcome } from './update
 import { ManagerUpdateClient } from './updates/managerUpdateClient'
 import { applyStagedMainTillAtStartup, startupUpdateInput } from './updates/mainTillStartup'
 import { markExitingForUpdate, markTillWindowOpened, quitWhenAllWindowsClosed, restartBackgroundOnQuit } from './updates/updateExitGuard'
-import { registerSupplierOffersRelay } from './link/supplierOffersRelay'
+import { wireSupplierOffers } from './supplierCopy/wiring'
 import { finishMainTillUpdate, mainTillFailure } from './updates/mainTillUpdate'
 import { portableNewerThanFolder } from './updates/managerAppFolder'
 import { LanOrderClient } from './lan/orderClient'
@@ -2070,7 +2070,9 @@ app.whenReady().then(async () => {
       body: typeof input?.body === 'string' ? input.body : undefined, role: session.role, staffId: session.id })
   })
   // 30.11.2026: товари постачальників для бланка замовлення — і з ПК менеджера через головний ПК (link/supplierOffersRelay.ts).
-  registerSupplierOffersRelay({ handle: handleDesktopIpc, session: requireDesktopSession, isMainTill, link: getTillDeviceLink })
+  // 04.12.2026: без інтернету — з копії прайсів на головному ПК; команда й завантаження копії підключаються в supplierCopy/wiring.ts.
+  wireSupplierOffers({ handle: handleDesktopIpc, session: requireDesktopSession, isMainTill, link: getTillDeviceLink,
+    dataRoot: () => desktopDataRoot, canSync: () => !databaseMaintenance, onEvent: (event, details) => blackBox?.record(event, details) })
   // Вікно програми просить передати зміни зараз. null — ключа ПК ще немає: тоді вікно надсилає по-старому, своєю сесією.
   handleDesktopIpc('desktop:link:push-outbox', () => getOutboxPusher().pushNow())
   // Ключ видає сервер власнику чи адміністратору; сюди його приносить вікно програми одразу після видачі.
