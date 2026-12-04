@@ -99,14 +99,22 @@ export async function searchCrosses(tenantId: string, query: string, withPurchas
     }
   }
   const offers = (await pool.query(
-    `SELECT o.connection_id, o.external_id, o.crosses_checked_at, c.tenant_id, c.api_key
+    `SELECT o.connection_id, o.external_id, o.crosses_checked_at, c.tenant_id, c.api_key, c.provider
        FROM supplier_offers o JOIN supplier_api_connections c ON c.id = o.connection_id AND c.enabled
       WHERE o.tenant_id = $1 AND o.number_code = $2 ORDER BY o.total_qty DESC LIMIT 3`, [tenantId, needle])).rows
   let pending = false
   for (const offer of offers) {
     if (offer.crosses_checked_at) continue
+    // У GPL методу кросів немає; 04.12.2026 — в Автотехнікса кроси з його пошуку (supplierAutotechnicsCrosses.ts).
+    if (offer.provider !== 'omega' && offer.provider !== 'autotechnics') continue
+    const connection = { id: offer.connection_id, tenant_id: offer.tenant_id, api_key: offer.api_key }
     try {
-      const done = await fetchOfferCrosses({ id: offer.connection_id, tenant_id: offer.tenant_id, api_key: offer.api_key }, String(offer.external_id), deps)
+      let done: boolean
+      if (offer.provider === 'autotechnics') {
+        const [{ fetchAutotechnicsCrosses }, { writeOffers, retailFor }] = await Promise.all([import('./supplierAutotechnicsCrosses.js'), import('./supplierApiService.js')])
+        const retail = await retailFor(offer.tenant_id)
+        done = await fetchAutotechnicsCrosses(connection, String(offer.external_id), (tenant, connectionId, rows) => writeOffers(tenant, connectionId, rows, retail), deps)
+      } else done = await fetchOfferCrosses(connection, String(offer.external_id), deps)
       if (!done) pending = true
     } catch { pending = true }
   }

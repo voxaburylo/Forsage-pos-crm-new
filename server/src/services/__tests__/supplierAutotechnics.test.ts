@@ -163,7 +163,7 @@ describe('Autotechnics live search from the order form', () => {
 describe('Autotechnics: the scheduler refreshes what was found', () => {
   beforeEach(() => { query.mockReset(); forgetAutotechnicsState() })
 
-  it('asks item/list for the oldest 100, zeroes what Autotechnics no longer has, then links to our cards', async () => {
+  it('asks item/list for the oldest 100 of OUR cards, zeroes what Autotechnics no longer has, then links to our cards', async () => {
     let batch = 0
     query.mockImplementation(async (sql: string) => {
       if (/SELECT o.external_id FROM supplier_offers o LEFT JOIN supplier_offer_seen/.test(sql)) return { rows: ++batch === 1 ? [{ external_id: 'UFI 23.440.00' }, { external_id: 'OLD 1' }] : [] }
@@ -175,37 +175,43 @@ describe('Autotechnics: the scheduler refreshes what was found', () => {
     const result = await refreshAutotechnicsStep({ id: 'ad', tenant_id: 't', api_key: SECRET, last_full_sync_at: null }, write, { link, categorize }, { fetchImpl: server.fetchImpl })
     expect(result).toMatchObject({ refreshed: 1, missing: 1, linked: true })
     expect(server.calls[1]).toMatchObject({ url: '/api/v2/ecom/item/list', body: { page: 1, items: ['UFI 23.440.00', 'OLD 1'] } })
+    // 04.12.2026: решту товарів оновлює добовий прайс — тут лише привʼязані до наших карток.
+    const pick = query.mock.calls.find(call => /SELECT o.external_id FROM supplier_offers o LEFT JOIN supplier_offer_seen/.test(String(call[0])))!
+    expect(String(pick[0])).toContain('o.product_id IS NOT NULL')
     const zero = query.mock.calls.find(call => String(call[0]).includes("stock = '[]'::jsonb, total_qty = 0"))!
     expect(zero[1]).toEqual(['ad', ['OLD 1']])
     expect(link).toHaveBeenCalledTimes(1)
     expect(categorize).toHaveBeenCalledTimes(1)
   })
 
-  it('the scheduler never asks Autotechnics for a paged price list (there is none) — only the refresh', async () => {
+  it('between daily price downloads the scheduler asks Autotechnics nothing when nothing is due — no paged price list', async () => {
     query.mockImplementation(async (sql: string) => {
-      if (/FROM supplier_api_connections WHERE enabled/.test(sql)) return { rows: [{ id: 'ad', tenant_id: 't', provider: 'autotechnics', api_key: SECRET, sync_page: 1, sync_started_at: null, last_full_sync_at: new Date().toISOString() }] }
+      if (/FROM supplier_api_connections WHERE enabled/.test(sql)) return { rows: [{ id: 'ad', tenant_id: 't', provider: 'autotechnics', api_key: SECRET, sync_page: 1, sync_started_at: null,
+        last_full_sync_at: new Date().toISOString(), meta: { price_downloaded_at: new Date().toISOString() } }] }
       return { rows: [] }
     })
     const fetchImpl = vi.fn() as unknown as typeof fetch
     const [result] = await runSupplierSync({ fetchImpl })
-    expect(result).toMatchObject({ id: 'ad', refreshed: { refreshed: 0, missing: 0 } })
+    expect(result).toMatchObject({ id: 'ad', refreshed: { refreshed: 0, missing: 0 }, crosses: { fetched: 0 } })
+    expect(result).not.toHaveProperty('price')
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 
-  // 03.12.2026, слово власника: «по всіх складах — наступний день, а якщо вихідні субота й неділя — то в понеділок».
-  it('lead time: next day; ordered on Friday, Saturday or Sunday — Monday; by Kyiv time', () => {
+  // 04.12.2026, слово власника: «з понеділка по пʼятницю доставка 1 день (з пʼятниці на суботу теж 1 день),
+  // у суботу — на понеділок, тобто 2 дні».
+  it('lead time: Monday to Friday 1 day, Saturday 2 days (to Monday), Sunday 1 day; by Kyiv time', () => {
     const at = (iso: string) => nextWorkdayDays(Date.parse(iso))
     expect([at('2026-12-03T10:00:00Z'), at('2026-12-04T10:00:00Z'), at('2026-12-05T10:00:00Z'), at('2026-12-06T10:00:00Z'), at('2026-12-07T10:00:00Z')])
-      .toEqual([1, 3, 2, 1, 1]) // чт, пт, сб, нд, пн
+      .toEqual([1, 1, 2, 1, 1]) // чт, пт, сб, нд, пн
     // Пʼятниця 23:30 за UTC — це вже субота 01:30 у Києві.
     expect(at('2026-12-04T23:30:00Z')).toBe(2)
   })
 
   it('the scheduler puts that number into every Autotechnics warehouse; changed — the site sees it', async () => {
     query.mockImplementation(async (sql: string) => ({ rows: /UPDATE supplier_warehouses SET days_to_ship/.test(sql) ? [{ id: 'w1' }] : [] }))
-    expect(await applyAutotechnicsLeadDays('ad', Date.parse('2026-12-04T10:00:00Z'))).toBe(3)
+    expect(await applyAutotechnicsLeadDays('ad', Date.parse('2026-12-05T10:00:00Z'))).toBe(2)
     const set = query.mock.calls.find(call => String(call[0]).includes('UPDATE supplier_warehouses SET days_to_ship'))!
-    expect(set[1]).toEqual(['ad', 3])
+    expect(set[1]).toEqual(['ad', 2])
     expect(String(set[0])).toContain('days_to_ship IS DISTINCT FROM $2')
     expect(query.mock.calls.some(call => String(call[0]).includes('UPDATE supplier_offers SET updated_at = now() WHERE connection_id = $1 AND total_qty > 0'))).toBe(true)
     query.mockReset()
