@@ -1,6 +1,7 @@
 import { decodeRpcValue, encodeRpcValue } from './rpcCodec'
 import { statusReportDue } from './statusReport'
 import type { SiteReservePush } from './siteReserveFeed'
+import { LAN_RELAY_CHANNEL } from '../lan/internetRelay'
 
 /**
  * Зв'язок головного ПК із сервером власним ключем (22.11.2026, «головний ПК — тимчасовий сервер магазину»).
@@ -36,6 +37,11 @@ export interface TillDeviceLinkDeps {
   statusReport?: () => unknown | null
   /** 27.11.2026: бронь товару для сайту (siteReserveFeed) — іде з «я на зв'язку», сервер передає на сайт. */
   siteReserves?: { next(): SiteReservePush | null; accepted(push: SiteReservePush): void }
+  /**
+   * 04.12.2026: ПК менеджера через інтернет (lan/internetRelay.ts). id — «номер передачі» цього головного ПК (null — не головний),
+   * сервер за ним знаходить магазин; handle — обробити запечатаний пакет ПК менеджера, забраний із сервера.
+   */
+  lanRelay?: { id(): string | null; handle(input: unknown): Promise<unknown> }
   writeKey(key: { token: string; tenant_id: string } | null): void
   /** Виконати запит вебу в базі каси з правами його працівника. Відмова — виняток із зрозумілим текстом. */
   execute(userId: string, channel: string, args: unknown[]): Promise<unknown>
@@ -58,7 +64,9 @@ export interface TillDeviceLinkStatus {
   last_ok_at: string | null
 }
 interface ClaimedRequest { id: string; user_id: string; channel: string; args: unknown }
-interface Beat { rpc?: unknown; commands?: unknown; web_active?: unknown; site_reserves?: unknown }
+interface Beat { rpc?: unknown; commands?: unknown; web_active?: unknown; site_reserves?: unknown; lan_relay?: unknown }
+/** Сервер номера передачі не підтвердив (стара версія сервера, збій) — повторюємо не частіше, ніж раз на стільки. */
+export const LAN_RELAY_RETRY_MS = 10 * 60_000
 
 export class TillDeviceLink {
   private stopped = true
@@ -69,6 +77,9 @@ export class TillDeviceLink {
   private rejected = false
   private commandsPending = false
   private statusSentAt: number | null = null
+  /** Номер передачі, який сервер уже підтвердив (undefined — ще нічого не підтверджував). */
+  private relayAcked: string | null | undefined
+  private relaySentAt: number | null = null
   private lastOkAt: number | null = null
   private key: { token: string; tenant_id: string } | null | undefined
   private readonly now: () => number
@@ -187,7 +198,16 @@ export class TillDeviceLink {
       }
       let siteReserves: SiteReservePush | null = null
       try { siteReserves = this.deps.siteReserves?.next() ?? null } catch { siteReserves = null }
-      const beat = (await this.post('/beat', { ...(outbox ? { outbox } : {}), ...(status ? { status } : {}),
+      // 04.12.2026: номер передачі — лише коли змінився або сервер його ще не підтвердив.
+      let relay: string | null | undefined
+      try {
+        const current = this.deps.lanRelay ? this.deps.lanRelay.id() : undefined
+        // Серверу, який про передачу ще нічого не чув, «не можна» (null) повідомляти нема чого.
+        const news = current !== undefined && current !== this.relayAcked && !(current === null && this.relayAcked === undefined)
+        if (news && (this.relaySentAt === null || this.now() - this.relaySentAt >= LAN_RELAY_RETRY_MS)) relay = current
+      } catch { relay = undefined }
+      if (relay !== undefined) this.relaySentAt = this.now()
+      const beat = (await this.post('/beat', { ...(outbox ? { outbox } : {}), ...(status ? { status } : {}), ...(relay !== undefined ? { lan_relay: relay } : {}),
         // З броню сервер ще й звертається до сайту (до 15 с) — чекаємо довше.
         ...(siteReserves ? { site_reserves: siteReserves } : {}) }, siteReserves ? 30_000 : 10_000)) as Beat | null
       // Наступного разу — за кілька хвилин; не дійшло — повторимо з наступним «я на зв'язку».
@@ -195,6 +215,7 @@ export class TillDeviceLink {
       // Бронь запам'ятовуємо як надіслану лише тоді, коли сервер підтвердив, що сайт її прийняв.
       // «skipped» — звʼязок із сайтом не налаштовано: не шлемо те саме щопівхвилини, повний список піде за 5 хв.
       if (siteReserves && (beat?.site_reserves === 'ok' || beat?.site_reserves === 'skipped')) this.deps.siteReserves?.accepted(siteReserves)
+      if (relay !== undefined && beat?.lan_relay === 'ok') { this.relayAcked = relay; this.relaySentAt = null }
       this.commandsPending = Boolean(beat?.commands)
       if (woken || beat?.web_active) this.fastUntil = this.now() + DEVICE_LINK_FAST_HOLD_MS
       if (woken || beat?.rpc) {
@@ -218,7 +239,12 @@ export class TillDeviceLink {
     let outcome: { status: 'done' | 'failed'; result?: unknown; error?: string }
     try {
       const args = decodeRpcValue(request.args)
-      const result = await this.deps.execute(String(request.user_id), String(request.channel), Array.isArray(args) ? args : [])
+      const list = Array.isArray(args) ? args : []
+      // 04.12.2026: пакет ПК менеджера через інтернет — не запит вебу: працівника й права перевіряє мережевий модуль,
+      // розпечатавши пакет кодом підключення двох ПК (той самий шлях, що й у локальній мережі).
+      const result = String(request.channel) === LAN_RELAY_CHANNEL
+        ? await this.relayed(list[0])
+        : await this.deps.execute(String(request.user_id), String(request.channel), list)
       outcome = { status: 'done', result: encodeRpcValue(result ?? null) }
     } catch (error) {
       outcome = { status: 'failed', error: (error instanceof Error ? error.message : 'Каса не змогла виконати дію').slice(0, 1000) }
@@ -234,6 +260,11 @@ export class TillDeviceLink {
         await this.sleep(DEVICE_ANSWER_RETRY_MS[attempt])
       }
     }
+  }
+
+  private relayed(input: unknown): Promise<unknown> {
+    if (!this.deps.lanRelay) throw new Error('Цей компʼютер не приймає ПК менеджера через інтернет')
+    return this.deps.lanRelay.handle(input)
   }
 
   private async post(path: string, body: Record<string, unknown>, timeoutMs: number): Promise<unknown> {

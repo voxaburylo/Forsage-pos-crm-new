@@ -3,6 +3,7 @@ import { requireAuth, requireRole } from '../middleware/auth.js'
 import { AppError } from '../middleware/errorHandler.js'
 import { authenticateTillDevice, parseDeviceAuthorization, registerTillDevice } from '../services/tillDeviceService.js'
 import { tillBeat } from '../services/tillLinkService.js'
+import { registerLanRelay } from '../services/lanRelayService.js'
 import { claimRpc, finishRpc, rpcResultSchema } from '../services/tillRpcService.js'
 import { exportServerOnlyData } from '../services/serverDataExport.js'
 import { devicePushSchema, pushFromMainPc } from '../services/tillDevicePush.js'
@@ -54,8 +55,12 @@ tillDeviceRouter.post('/beat', requireTillDevice, async (req: DeviceRequest, res
     if (req.body?.status) void saveStatusReport(req.tillDevice!.tenant_id, req.body.status).catch(() => undefined)
     // 27.11.2026: бронь товару з каси — на сайт; каса запам'ятає надіслане лише на «ok».
     const siteReserves = req.body?.site_reserves ? await forwardSiteReserves(req.tillDevice!.tenant_id, req.body.site_reserves) : undefined
+    // 04.12.2026: номер передачі для ПК менеджера через інтернет (lanRelayService). Каса шле його, доки не почує «ok».
+    // Не вдалося записати — звʼязок каси із сервером від цього не страждає: каса повторить пізніше.
+    const lanRelay = req.body && 'lan_relay' in req.body
+      ? await registerLanRelay(req.tillDevice!.tenant_id, req.tillDevice!.device_id, req.body.lan_relay).catch(() => undefined) : undefined
     const beat = await tillBeat(req.tillDevice!.tenant_id, req.tillDevice!.device_id, req.body?.outbox)
-    res.json({ data: siteReserves ? { ...beat, site_reserves: siteReserves } : beat })
+    res.json({ data: { ...beat, ...(siteReserves ? { site_reserves: siteReserves } : {}), ...(lanRelay ? { lan_relay: lanRelay } : {}) } })
   } catch (err) { next(err) }
 })
 

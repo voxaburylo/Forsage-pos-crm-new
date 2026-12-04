@@ -83,9 +83,18 @@ export async function callTill(tenantId: string, userId: string, input: z.infer<
   if (argsJson.length > MAX_RPC_BYTES) throw new AppError('VALIDATION_ERROR', 'Завеликий запит. Зменште фото або кількість рядків.', 413)
   // Запит із вебу — це й позначка «у вебі працюють»: каса переходить на часте опитування.
   if (!(await touchWebPresence(tenantId, async () => undefined)).online) throw new AppError('TILL_OFFLINE', 'Головний ПК не на зв\'язку. Зараз доступний лише перегляд.', 409)
+  return sendToTill(tenantId, userId, input.channel, argsJson, Boolean(input.pending_ok), wake, waitMs, unclaimedMs)
+}
+
+/**
+ * Покласти запит головному ПК і дочекатися відповіді. Спільне для вебу (callTill) і для ПК менеджера, який працює
+ * через інтернет (lanRelayService). Хто і що може просити — перевіряє той, хто викликає; тут лише передача.
+ */
+export async function sendToTill(tenantId: string, userId: string, channel: string, argsJson: string, pendingOk: boolean,
+  wake: TillWake = wakeTill, waitMs = RPC_WAIT_MS, unclaimedMs = RPC_UNCLAIMED_WAIT_MS) {
   const { rows } = await pool.query(
     `INSERT INTO till_rpc (tenant_id, user_id, channel, args) VALUES ($1, $2, $3, $4::jsonb) RETURNING id`,
-    [tenantId, userId, input.channel, argsJson],
+    [tenantId, userId, channel, argsJson],
   )
   const id = rows[0].id as string
   await wake(tenantId)
@@ -104,7 +113,7 @@ export async function callTill(tenantId: string, userId: string, input: z.infer<
   // Не забрали — гасимо, щоб каса вже не виконала. Забрали, але не відповіли — каса ще виконує.
   const expired = await pool.query(`UPDATE till_rpc SET status = 'expired', finished_at = now() WHERE id = $1 AND status = 'pending'`, [id])
   if (expired.rowCount) throw new AppError('TILL_OFFLINE', 'Головний ПК не відповів. Дію не виконано — спробуйте ще раз.', 504)
-  if (input.pending_ok) throw new AppError('TILL_PENDING', 'Головний ПК ще виконує дію.', 202, { request_id: id })
+  if (pendingOk) throw new AppError('TILL_PENDING', 'Головний ПК ще виконує дію.', 202, { request_id: id })
   throw new AppError('TILL_TIMEOUT', 'Головний ПК не встиг відповісти. Перевірте результат на касі, перш ніж повторювати.', 504)
 }
 

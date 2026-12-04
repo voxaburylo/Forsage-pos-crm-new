@@ -20,6 +20,14 @@ export function normalizeConnectCode(value: unknown): string {
   if (!/^[a-f0-9]{32}$/.test(code)) throw new Error('Вкажіть 32-значний код підключення з головного ПК')
   return code
 }
+/**
+ * 04.12.2026: «номер передачі» для роботи ПК менеджера через інтернет (internetRelay.ts). Обидва ПК обчислюють його
+ * з коду підключення; сервер за ним дізнається лише, якому магазину передати запечатаний пакет. Відновити з номера
+ * код чи ключі шифрування не можна: це інша гілка HKDF (своя мітка, без одноразового числа головного ПК).
+ */
+export function lanRelayId(code: string): string {
+  return Buffer.from(hkdfSync('sha256', Buffer.from(normalizeConnectCode(code), 'hex'), Buffer.alloc(0), 'forsage-lan/relay-id/1', 32)).toString('hex')
+}
 function key(code: string, hubNonce: string, direction: Direction) {
   return Buffer.from(hkdfSync('sha256', Buffer.from(normalizeConnectCode(code), 'hex'), Buffer.from(hubNonce, 'hex'), `forsage-lan/bootstrap/1/${direction}`, 32))
 }

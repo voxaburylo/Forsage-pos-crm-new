@@ -43,6 +43,8 @@ export interface DesktopLanStatus {
   discovery?: boolean
   connected: boolean
   lastError: string | null
+  /** 04.12.2026: ПК менеджера працює з головним ПК через інтернет (у локальній мережі головного не видно). */
+  viaInternet?: boolean
 }
 
 export interface DesktopLanCheck {
@@ -572,7 +574,7 @@ export interface ForsageDesktopBridge {
   }
   getRuntimeInfo: () => Promise<DesktopRuntimeInfo>
   /** Збірка й режим ПК без входу (екран входу); у старих програмах немає. */
-  getBuildInfo?: () => Promise<Pick<DesktopRuntimeInfo, 'build' | 'stagedUpdateReleaseId' | 'lanUpdate'> & { lan?: { mode?: string } | null }>
+  getBuildInfo?: () => Promise<Pick<DesktopRuntimeInfo, 'build' | 'stagedUpdateReleaseId' | 'lanUpdate'> & { lan?: { mode?: string; viaInternet?: boolean } | null }>
   /** 22.11.2026: повертає клавіатуру в поля після системного вікна confirm/alert. */
   restoreInputFocus?: () => void
   lan?: {
