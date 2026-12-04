@@ -14,6 +14,15 @@ describe('supplier goods for the order form reach the manager PC through the mai
     expect(supplierOffersPath({ kind: 'search', q: ' ман W79 ' })).toBe('/supplier-offers/search?q=%D0%BC%D0%B0%D0%BD%20W79')
     expect(supplierOffersPath({ kind: 'crosses', q: 'CBKK-10' })).toBe('/supplier-offers/crosses?q=CBKK-10')
     expect(supplierOffersPath({ kind: 'details', q: "W79(1)*!'" })).toBe('/supplier-offers/details?q=W79%281%29%2A%21%27')
+    // 04.12.2026: заводський штрихкод з коробки — і з головного ПК, і з ПК менеджера.
+    expect(supplierOffersPath({ kind: 'by-barcode', q: '4009026510575' })).toBe('/supplier-offers/by-barcode?q=4009026510575')
+    expect(isAssistantRequest('GET', '/supplier-offers/by-barcode?q=4009026510575')).toBe(true)
+    // Артикул і штрихкод для наших карток — лише читання, курсор — код картки.
+    expect(isAssistantRequest('GET', '/supplier-card-codes')).toBe(true)
+    expect(isAssistantRequest('GET', '/supplier-card-codes?after=00000000-0000-4000-8000-000000000001')).toBe(true)
+    expect(isAssistantRequest('POST', '/supplier-card-codes')).toBe(false)
+    expect(isAssistantRequest('GET', '/supplier-card-codes?after=../site-admin')).toBe(false)
+    expect(isAssistantRequest('GET', '/supplier-offers/bulk?q=s')).toBe(false)
     for (const input of [{ kind: 'search', q: 'ман W79' }, { kind: 'crosses', q: 'CBKK-10' }, { kind: 'details', q: "W79(1)*!' s" }, { kind: 'search', q: 'Я'.repeat(26) }]) {
       expect(isAssistantRequest('GET', supplierOffersPath(input)!), JSON.stringify(input)).toBe(true)
     }

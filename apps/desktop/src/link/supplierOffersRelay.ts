@@ -12,7 +12,8 @@
  * З вебу команда закрита (у вебі є свій вхід) — див. webRpcChannels.ts і tillRpcService.ts на сервері.
  */
 export const SUPPLIER_OFFERS_CHANNEL = 'desktop:supplier-offers:get'
-export const SUPPLIER_OFFERS_KINDS = ['search', 'crosses', 'details'] as const
+// 04.12.2026: by-barcode — заводський штрихкод з коробки → артикул постачальника (збірка замовлень сканером).
+export const SUPPLIER_OFFERS_KINDS = ['search', 'crosses', 'details', 'by-barcode'] as const
 export type SupplierOffersKind = typeof SUPPLIER_OFFERS_KINDS[number]
 
 /** Адреса на сервері для запиту; null — запит некоректний (чужий вид, порожній чи задовгий текст). */

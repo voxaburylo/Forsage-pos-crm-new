@@ -4,8 +4,9 @@ import { Button, Card } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { productApi } from '@/features/products/productApi'
 import { pickingApi, type EnrichedCustomerOrder } from './pickingApi'
-import { exactScanProducts, findScanTarget, scanResultText, type ScanTarget } from './pickingScan'
-import { lookupFactoryBarcode } from './factoryBarcode'
+import { playErrorTone, playSuccessBeep, playWarning } from '@/lib/audioService'
+import { alreadyArrived, ambiguousArticles, exactScanProducts, findScanTarget, scanResultText, type ScanTarget } from './pickingScan'
+import { lookupFactoryBarcode, rememberFactoryCode } from './factoryBarcode'
 
 /**
  * 24.11.2026 (слово власника): розкласти прибулий товар сканером — за бажанням. Панель згорнута, доки її не відкриють,
@@ -30,19 +31,34 @@ export function PickingScanPanel({ orders, onChanged }: { orders: EnrichedCustom
       const ids = exactScanProducts(scanned, found)
       let target = findScanTarget(orders, scanned, ids)
       let via = ''
+      let factory: Awaited<ReturnType<typeof lookupFactoryBarcode>> = null
       if (!target) {
         // 04.12.2026: заводський код з коробки → номер товару постачальника з тим самим кодом (factoryBarcode.ts).
-        const factory = await lookupFactoryBarcode(scanned)
+        factory = await lookupFactoryBarcode(scanned)
         if (factory) {
+          // Один код — різні артикули, яких чекають замовлення: не вибираємо самі.
+          const several = ambiguousArticles(orders, factory.articleCodes)
+          if (several.length) {
+            setLast(null); playWarning()
+            setProblem(`«${scanned}» підходить до кількох різних товарів у замовленнях: ${several.join(', ')}. Введіть артикул з коробки і натисніть Enter.`)
+            return
+          }
           target = findScanTarget(orders, scanned, [...ids, ...factory.productIds], factory.articleCodes)
           via = factory.via
+          // Картка позиції з внутрішнім кодом чи артикулом отримує заводський код і артикул виробника.
+          if (target) void rememberFactoryCode(target.item, factory)
         }
       }
       if (!target) {
         setLast(null)
+        // Зайва штука: товар у замовленні є, але вже відмічений прибулим.
+        const extra = alreadyArrived(orders, scanned, [...ids, ...(factory?.productIds ?? [])], factory?.articleCodes ?? [])
+        if (extra) { playWarning(); setProblem(`Уже відмічено прибулим: ${extra}. Це зайва штука — перевірте накладну.`); return }
+        playErrorTone()
         setProblem(`«${scanned}»: такого товару не чекає жодне замовлення. Якщо товар прийшов під замовлення — перевірте артикул у замовленні або відкрийте його зі списку нижче.`)
         return
       }
+      playSuccessBeep()
       await pickingApi.pickItem(target.item.id, 'arrived', target.order.id)
       const orderCell = String(target.order.pickup_cell ?? '').trim()
       setLast({ target, cell: orderCell, via }); setCell(orderCell)

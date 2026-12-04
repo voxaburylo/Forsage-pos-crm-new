@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { exactScanProducts, findScanTarget, scanResultText } from './pickingScan'
+import { alreadyArrived, ambiguousArticles, exactScanProducts, findScanTarget, scanResultText } from './pickingScan'
 import type { EnrichedCustomerOrder } from './pickingApi'
 
 const order = (id: string, created: string, items: Array<Record<string, unknown>>, over: Record<string, unknown> = {}) => ({
@@ -50,9 +50,21 @@ describe('scanning arrived goods in order picking', () => {
     expect(findScanTarget(orders, '4047024520512', [], ['KCF811'])).toBeNull()
   })
 
+  it('one code for different articles that orders wait for — the program does not choose; an extra piece is named as such', () => {
+    const two = [...orders, order('o4', '2026-11-24T10:00:00Z', [{ sku: 'KCF 8113 A', name: 'Фільтр салона вугільний' }])]
+    expect(ambiguousArticles(two, ['KCF8113', 'KCF8113A']).sort()).toEqual(['KCF 8113 A', 'KCF-8113'])
+    expect(ambiguousArticles(two, ['KCF8113'])).toEqual([])
+    // Колодки в o3 уже прибули — ще одна штука зайва.
+    expect(alreadyArrived(orders, '4820001', ['p1'])).toBe('Колодки (замовлення № 3)')
+    expect(alreadyArrived(orders, '4047024520512', [], ['X1'])).toBeNull()
+  })
+
   it('the scanner is optional: the panel is folded until asked for and lives on the picking list', () => {
     const panel = readFileSync(new URL('./PickingScanPanel.tsx', import.meta.url), 'utf8')
-    expect(panel).toContain('const factory = await lookupFactoryBarcode(scanned)')
+    expect(panel).toContain('factory = await lookupFactoryBarcode(scanned)')
+    expect(panel).toContain('const several = ambiguousArticles(orders, factory.articleCodes)')
+    expect(panel).toContain('if (target) void rememberFactoryCode(target.item, factory)')
+    expect(panel).toContain('const extra = alreadyArrived(')
     expect(panel).toContain('findScanTarget(orders, scanned, [...ids, ...factory.productIds], factory.articleCodes)')
     expect(panel).toContain('data-picking-scan-via')
     expect(panel).toContain('const [open, setOpen] = useState(false)')
