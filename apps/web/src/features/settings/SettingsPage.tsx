@@ -359,7 +359,8 @@ export default function SettingsPage() {
   return (
     <Layout title="Налаштування магазину">
       <SettingsTabsProvider>
-      <div className="max-w-2xl">
+      {/* 04.12.2026: блоки розставляє settingsOrder.ts (CSS order), тому контейнер — колонка, а форма «прозора» для розкладки. */}
+      <div className="flex max-w-2xl flex-col" data-settings-body>
         <SettingsTabBar />
         {/* 21.11.2026 (план «порядок у налаштуваннях»): довідники товарів і повідомлення — тут, а не на прихованих сторінках. */}
         <SettingsSection tab="catalog" title="Категорії бренди довідники товарів"
@@ -392,7 +393,7 @@ export default function SettingsPage() {
             note="Хто й коли змінював дані в програмі."
             links={[{ to: '/audit', label: 'Відкрити журнал аудиту' }]} />
         </SettingsSection>
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} className="contents">
           <SettingsSection tab="shop" title="Основна інформація назва магазину адреса телефон чернова номенклатура"
           hint="Назва, адреса й телефон — те, що друкується на чеку й документах.">
           {/* ========== Основна інформація ========== */}
@@ -1126,7 +1127,7 @@ export default function SettingsPage() {
         </SettingsSection>
         )}
         {/* 27.11.2026, слово власника: ключі API (постачальники, Serper для фото) — у «Сайт → Налаштування → Ключі API». */}
-        <SettingsSection tab="api" title="Ключі API постачальники Омега GPL Serper Фото ШІ переїхали в Сайт"
+        <SettingsSection tab="ai" title="Ключі API постачальники Омега GPL Serper Фото ШІ переїхали в Сайт"
           hint="Ключі постачальників з API і пошуку фото тепер в одному місці: «Сайт → Налаштування → Ключі API».">
         {currentRole === 'owner'
           ? <Button type="button" variant="secondary" onClick={() => { try { localStorage.setItem('forsage.site.tab', 'keys') } catch { /* без памʼяті */ } navigate('/site') }}>Відкрити «Сайт → Налаштування → Ключі API»</Button>

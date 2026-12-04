@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { OLD_SETTINGS_TABS, SETTINGS_TABS, resolveSettingsTab, settingsSectionVisible } from './SettingsTabs'
+import { SETTINGS_BLOCK_ORDER, SETTINGS_BLOCK_ORDER_AFTER_SAVE, SETTINGS_RARE_ORDER, SETTINGS_SAVE_ORDER, settingsBlockOrder } from './settingsOrder'
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8')
 
@@ -19,7 +20,37 @@ describe('settings layout: six tabs by meaning', () => {
     .map(match => ({ tab: match[1], rare: Boolean(match[2]), title: match[3], hint: match[4] }))
 
   it('six tabs instead of eight', () => {
-    expect(SETTINGS_TABS.map(tab => tab.label)).toEqual(['Магазин', 'Ціни і знижки', 'Каса і друк', 'Telegram', 'ПК і копії', 'ШІ', 'API-ключі'])
+    // 04.12.2026 (власник: «бардак»): вкладки «API-ключі» з однією кнопкою-вказівником більше немає.
+    expect(SETTINGS_TABS.map(tab => tab.label)).toEqual(['Магазин', 'Ціни і знижки', 'Каса і друк', 'Telegram', 'ПК і копії', 'ШІ і ключі'])
+    expect(sections.find(section => section.title.startsWith('Ключі API'))?.tab).toBe('ai')
+    expect(resolveSettingsTab('api')).toBe('ai')
+  })
+
+  // 04.12.2026: порядок блоків у вкладці — зі списку settingsOrder.ts, а не з порядку в коді сторінки.
+  it('every block has its place: the most used first, the shop save button right under its fields, rare ones last', () => {
+    const order = (start: string) => settingsBlockOrder(sections.find(section => section.title.startsWith(start))!.title)
+    const inOrder = (...starts: string[]) => starts.map(order).every((value, index, all) => index === 0 || all[index - 1] < value)
+    expect(inOrder('Друк чека', 'Швидкі кнопки POS', 'Принтер етикеток', 'Фіскалізація')).toBe(true)
+    expect(inOrder('Правила продажу', 'Матриця націнок', 'Швидкі відсотки', 'Знижка для працівників', 'Правила повернення')).toBe(true)
+    expect(inOrder('Локальна мережа', 'Копії на флешку', 'Резервні копії', 'Копія на сервері', 'Журнал проблем', 'Локальна база')).toBe(true)
+    expect(inOrder('Основна інформація', 'Реквізити продавця')).toBe(true)
+    expect(inOrder('Повідомлення Telegram', 'Канали шаблони')).toBe(true)
+    expect(inOrder('Декодер VIN', 'ШІ-помічник', 'Ключі API')).toBe(true)
+    // Кожен блок сторінки є в одному зі списків — новий блок не стане «десь».
+    const listed = [...SETTINGS_BLOCK_ORDER, ...SETTINGS_BLOCK_ORDER_AFTER_SAVE]
+    for (const section of sections.filter(item => !item.rare)) expect(listed.filter(start => section.title.startsWith(start)), section.title).toHaveLength(1)
+    // Поля форми магазину — над її кнопкою «Зберегти»; блоки зі своєю кнопкою — під нею; рідкісне — в самому низу.
+    for (const start of SETTINGS_BLOCK_ORDER) expect(settingsBlockOrder(start)).toBeLessThan(SETTINGS_SAVE_ORDER)
+    for (const start of SETTINGS_BLOCK_ORDER_AFTER_SAVE) expect(settingsBlockOrder(start)).toBeGreaterThan(SETTINGS_SAVE_ORDER)
+    expect(settingsBlockOrder('Будь-який рідкісний блок', true)).toBeGreaterThan(SETTINGS_RARE_ORDER)
+    expect(settingsBlockOrder('Невідомий блок із літерою s')).toBeLessThan(SETTINGS_SAVE_ORDER)
+    // Блоки над кнопкою «Зберегти» лежать у формі магазину, блоки під нею мають свою кнопку або не мають полів.
+    const form = page.slice(page.indexOf('<form onSubmit={handleSubmit}'), page.indexOf('</form>'))
+    for (const start of ['Основна інформація', 'Правила продажу', 'Матриця націнок', 'Швидкі відсотки', 'Знижка для працівників', 'Правила повернення', 'Друк чека', 'Швидкі кнопки POS', 'Повідомлення Telegram', 'Декодер VIN']) {
+      expect(form.includes(`title="${start}`), start).toBe(true)
+    }
+    expect(page).toContain('<form onSubmit={handleSubmit} className="contents">')
+    expect(page).toContain('className="flex max-w-2xl flex-col" data-settings-body')
   })
 
   it('every block is on a real tab and says in one line what it is for', () => {
@@ -59,7 +90,7 @@ describe('settings layout: six tabs by meaning', () => {
   })
 
   it('old links and bookmarks lead to the new tabs', () => {
-    expect(OLD_SETTINGS_TABS).toEqual({ products: 'prices', sales: 'prices', notifications: 'telegram', network: 'pc', service: 'pc' })
+    expect(OLD_SETTINGS_TABS).toEqual({ products: 'prices', sales: 'prices', notifications: 'telegram', network: 'pc', service: 'pc', api: 'ai' })
     for (const [old, next] of Object.entries(OLD_SETTINGS_TABS)) expect(resolveSettingsTab(old)).toBe(next)
     for (const tab of SETTINGS_TABS) expect(resolveSettingsTab(tab.id)).toBe(tab.id)
     for (const bad of [null, undefined, '', 'nope', '<script>']) expect(resolveSettingsTab(bad)).toBeNull()
