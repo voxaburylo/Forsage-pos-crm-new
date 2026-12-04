@@ -51,7 +51,9 @@ export const cleanupLevelLabels = { exact: 'Імовірний дубль', revi
 export const cleanupFilterLabels: Record<CleanupFilter, string> = {
   merge: 'Можна об’єднувати', exact: 'Лише ймовірні дублі', review: 'Лише схожі', conflict: 'Суперечності', all: 'Усі групи',
 }
-export const canCleanCatalog = (role: unknown) => role === 'owner' || role === 'admin'
+// 03.12.2026 (власник: «у касирів щоб були всі права»): обʼєднання дублів — і касиру й менеджеру (каса пускає ті самі ролі).
+export const CATALOG_CLEANUP_ROLES: readonly string[] = ['owner', 'admin', 'manager', 'cashier']
+export const canCleanCatalog = (role: unknown) => typeof role === 'string' && CATALOG_CLEANUP_ROLES.includes(role)
 const normalized = (value: unknown) => String(value ?? '').normalize('NFKC').toLocaleLowerCase('uk').replace(/\s+/g, ' ').trim()
 const searchable = (p: CleanupProduct) => normalized([p.name, p.brand, p.sku, p.barcode, ...(p.additional_barcodes ?? []), p.unit, p.notes].join(' '))
 const LEVEL_ORDER: Record<CleanupGroup['level'], number> = { exact: 0, review: 1, conflict: 2 }

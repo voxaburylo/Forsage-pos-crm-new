@@ -4,7 +4,9 @@ import { Button, Card } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { productApi } from '@/features/products/productApi'
 import { pickingApi, type EnrichedCustomerOrder } from './pickingApi'
-import { exactScanProducts, findScanTarget, scanResultText, type ScanTarget } from './pickingScan'
+import { playErrorTone, playSuccessBeep, playWarning } from '@/lib/audioService'
+import { alreadyArrived, ambiguousArticles, exactScanProducts, findScanTarget, scanResultText, type ScanTarget } from './pickingScan'
+import { lookupFactoryBarcode, rememberFactoryCode } from './factoryBarcode'
 
 /**
  * 24.11.2026 (слово власника): розкласти прибулий товар сканером — за бажанням. Панель згорнута, доки її не відкриють,
@@ -14,7 +16,7 @@ export function PickingScanPanel({ orders, onChanged }: { orders: EnrichedCustom
   const [open, setOpen] = useState(false)
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
-  const [last, setLast] = useState<{ target: ScanTarget; cell: string } | null>(null)
+  const [last, setLast] = useState<{ target: ScanTarget; cell: string; via: string } | null>(null)
   const [problem, setProblem] = useState('')
   const [cell, setCell] = useState('')
   const input = useRef<HTMLInputElement>(null)
@@ -26,15 +28,40 @@ export function PickingScanPanel({ orders, onChanged }: { orders: EnrichedCustom
     try {
       // Картку шукаємо лише за точним кодом: схожа назва чи шматок артикула не рахуються.
       const found = await productApi.search(scanned, 10).then(answer => answer.data as Array<{ id: string; sku?: string | null; barcode?: string | null; additional_barcodes?: unknown }>, () => [])
-      const target = findScanTarget(orders, scanned, exactScanProducts(scanned, found))
+      const ids = exactScanProducts(scanned, found)
+      let target = findScanTarget(orders, scanned, ids)
+      let via = ''
+      let factory: Awaited<ReturnType<typeof lookupFactoryBarcode>> = null
+      if (!target) {
+        // 04.12.2026: заводський код з коробки → номер товару постачальника з тим самим кодом (factoryBarcode.ts).
+        factory = await lookupFactoryBarcode(scanned)
+        if (factory) {
+          // Один код — різні артикули, яких чекають замовлення: не вибираємо самі.
+          const several = ambiguousArticles(orders, factory.articleCodes)
+          if (several.length) {
+            setLast(null); playWarning()
+            setProblem(`«${scanned}» підходить до кількох різних товарів у замовленнях: ${several.join(', ')}. Введіть артикул з коробки і натисніть Enter.`)
+            return
+          }
+          target = findScanTarget(orders, scanned, [...ids, ...factory.productIds], factory.articleCodes)
+          via = factory.via
+          // Картка позиції з внутрішнім кодом чи артикулом отримує заводський код і артикул виробника.
+          if (target) void rememberFactoryCode(target.item, factory)
+        }
+      }
       if (!target) {
         setLast(null)
+        // Зайва штука: товар у замовленні є, але вже відмічений прибулим.
+        const extra = alreadyArrived(orders, scanned, [...ids, ...(factory?.productIds ?? [])], factory?.articleCodes ?? [])
+        if (extra) { playWarning(); setProblem(`Уже відмічено прибулим: ${extra}. Це зайва штука — перевірте накладну.`); return }
+        playErrorTone()
         setProblem(`«${scanned}»: такого товару не чекає жодне замовлення. Якщо товар прийшов під замовлення — перевірте артикул у замовленні або відкрийте його зі списку нижче.`)
         return
       }
+      playSuccessBeep()
       await pickingApi.pickItem(target.item.id, 'arrived', target.order.id)
       const orderCell = String(target.order.pickup_cell ?? '').trim()
-      setLast({ target, cell: orderCell }); setCell(orderCell)
+      setLast({ target, cell: orderCell, via }); setCell(orderCell)
       await onChanged()
     } catch (reason) {
       setProblem(reason instanceof Error ? reason.message : 'Не вдалося відмітити позицію')
@@ -74,12 +101,13 @@ export function PickingScanPanel({ orders, onChanged }: { orders: EnrichedCustom
           className="w-full flex-1 rounded-lg border border-gray-800 bg-[#242424] px-3 py-2 text-sm font-semibold text-white focus:border-yellow-400 focus:outline-none focus:ring-1 focus:ring-yellow-400" />
         <Button size="sm" variant="secondary" onClick={() => setOpen(false)} className="shrink-0">Згорнути</Button>
       </div>
-      <p className="mt-2 text-xs text-gray-400">Програма сама знайде, для якого замовлення цей товар, відмітить позицію «надійшло» й покаже комірку. Товару без штрихкоду в картці вводьте артикул.</p>
+      <p className="mt-2 text-xs text-gray-400">Програма сама знайде, для якого замовлення цей товар, відмітить позицію «надійшло» й покаже комірку. Заводський штрихкод з коробки теж підходить: програма знайде артикул у прайсах постачальників (потрібен інтернет). Товару без штрихкоду вводьте артикул.</p>
       {problem && <p role="alert" className="mt-3 rounded-lg border border-red-500/50 bg-red-900/25 px-3 py-2 text-sm text-red-200" data-picking-scan-problem>{problem}</p>}
       {last && text && (
         <div className="mt-3 rounded-xl border border-emerald-500/50 bg-emerald-900/20 p-3" data-picking-scan-result>
           <p className="flex items-center gap-2 text-sm font-semibold text-white"><Check size={16} className="shrink-0 text-emerald-400" />{text.title}</p>
           <p className="mt-1 text-sm text-gray-200">{text.where}</p>
+          {last.via && <p className="mt-1 text-xs text-gray-400" data-picking-scan-via>Знайдено {last.via}</p>}
           {last.cell
             ? <p className="mt-2 text-2xl font-bold text-yellow-400" data-picking-scan-cell>Комірка: {last.cell}</p>
             : (

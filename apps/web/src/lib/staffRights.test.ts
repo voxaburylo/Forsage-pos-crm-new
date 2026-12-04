@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { defaultStaffRights, mergeStaffRights, SWITCHABLE_RIGHTS } from './staffRights'
+import { DEFAULT_ON, defaultStaffRights, mergeStaffRights, SWITCHABLE_RIGHTS } from './staffRights'
 
 const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 
@@ -9,14 +9,17 @@ describe('staff rights on the screen', () => {
   it('until the main PC answers, the screen shows only what the role gives', () => {
     expect(defaultStaffRights('owner')).toEqual({ orders: true, purchase_prices: true, reports: true, writeoffs: true, inventory_complete: true, receiving: true })
     // 01.12.2026: прихід менеджер вмів за роллю — перемикач увімкнений, доки власник не вимкне; ревізію завершує лише з перемикачем.
-    expect(defaultStaffRights('manager')).toEqual({ orders: true, purchase_prices: false, reports: true, writeoffs: false, inventory_complete: false, receiving: true })
-    expect(defaultStaffRights('cashier')).toEqual({ orders: false, purchase_prices: false, reports: false, writeoffs: false, inventory_complete: true, receiving: true })
+    // 03.12.2026 (власник: «у касирів щоб були всі права»): касиру й менеджеру всі перемикачі ввімкнені, доки власник не вимкне.
+    const all = { orders: true, purchase_prices: true, reports: true, writeoffs: true, inventory_complete: true, receiving: true }
+    expect(defaultStaffRights('manager')).toEqual(all)
+    expect(defaultStaffRights('cashier')).toEqual(all)
     expect(defaultStaffRights('storekeeper')).toEqual({ orders: false, purchase_prices: true, reports: false, writeoffs: true, inventory_complete: false, receiving: true })
   })
 
   it('an answer from the main PC only adds rights that the owner may switch on for this role', () => {
-    expect(mergeStaffRights('cashier', { orders: true, purchase_prices: false, reports: true })).toEqual({ orders: true, purchase_prices: false, reports: true, writeoffs: false, inventory_complete: true, receiving: true })
-    expect(mergeStaffRights('manager', { orders: false, reports: false, purchase_prices: true })).toEqual({ orders: true, purchase_prices: true, reports: true, writeoffs: false, inventory_complete: false, receiving: true })
+    // Головний ПК відповідає «вимкнено» лише там, де власник сам вимкнув; решта перемикачів касира й менеджера ввімкнені.
+    expect(mergeStaffRights('cashier', { orders: true, purchase_prices: false, reports: true })).toEqual({ orders: true, purchase_prices: false, reports: true, writeoffs: true, inventory_complete: true, receiving: true })
+    expect(mergeStaffRights('manager', { orders: false, reports: false, writeoffs: false })).toEqual({ orders: true, purchase_prices: true, reports: true, writeoffs: false, inventory_complete: true, receiving: true })
     // Власник увімкнув «Завершує ревізію» і вимкнув «Проводить прихід».
     expect(mergeStaffRights('manager', { inventory_complete: true, receiving: false })).toMatchObject({ inventory_complete: true, receiving: false })
     // Чужа чи зіпсована відповідь нічого не відкриває.
@@ -31,7 +34,9 @@ describe('staff rights on the screen', () => {
     expect(SWITCHABLE_RIGHTS).toEqual({ orders: ['cashier', 'storekeeper'], purchase_prices: ['cashier', 'manager'], reports: ['cashier'], writeoffs: ['manager', 'cashier'], inventory_complete: ['manager'], receiving: ['manager'] })
     expect(till).toContain("inventory_complete: ['manager'],\n  receiving: ['manager'],")
     expect(till).toContain("inventory_complete: ['owner', 'admin', 'cashier'],\n  receiving: ['owner', 'admin', 'cashier', 'storekeeper'],")
-    expect(till).toContain("const DEFAULT_ON: Partial<Record<StaffRight, readonly string[]>> = { receiving: ['manager'] }")
+    // 03.12.2026 (власник): касирам і менеджерам усі перемикачі ввімкнені, доки власник не вимкне.
+    expect(till).toContain("const DEFAULT_ON: Partial<Record<StaffRight, readonly string[]>> = {\n  orders: ['cashier'], purchase_prices: ['cashier', 'manager'], reports: ['cashier'], writeoffs: ['manager', 'cashier'],\n  inventory_complete: ['manager'], receiving: ['manager'],\n}")
+    expect(DEFAULT_ON).toEqual({ orders: ['cashier'], purchase_prices: ['cashier', 'manager'], reports: ['cashier'], writeoffs: ['manager', 'cashier'], inventory_complete: ['manager'], receiving: ['manager'] })
     // 27.11.2026: «Списує товар» можна ввімкнути й касиру — на потреби магазину, з коментарем.
     expect(till).toContain("writeoffs: ['manager', 'cashier'],")
   })

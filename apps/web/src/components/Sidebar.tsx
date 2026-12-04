@@ -69,10 +69,12 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/products',            icon: <Package size={18} />,         label: 'Товари' },
       { to: '/suppliers/invoices',  icon: <PackagePlus size={18} />,     label: 'Поступлення товарів',  roles: ['owner','admin','manager','cashier','storekeeper'] },
-      { to: '/invoice-photo',       icon: <PackagePlus size={18} />,     label: 'Накладна з телефона',  roles: ['owner','admin','manager'], webOnly: true },
+      { to: '/invoice-photo',       icon: <PackagePlus size={18} />,     label: 'Накладна з телефона',  roles: ['owner','admin','manager','cashier'], webOnly: true },
       { to: '/inventory',           icon: <Package size={18} />,         label: 'Інвентаризація',       roles: ['owner','admin','manager','storekeeper','cashier','sto_viewer'] },
       { to: '/labels',              icon: <Tag size={18} />,             label: 'Друк етикеток',        roles: ['owner','admin'] },
-      { to: '/suppliers',           icon: <Truck size={18} />,           label: 'Постачальники',        roles: ['owner','admin','manager','storekeeper'] },
+      { to: '/suppliers',           icon: <Truck size={18} />,           label: 'Постачальники',        roles: ['owner','admin','manager','cashier','storekeeper'] },
+      // 03.12.2026 (власник: «касири теж оприходують товар і роблять ревізію»): дублі карток — і касиру, і менеджеру.
+      { to: '/admin/catalog-cleanup', icon: <Package size={18} />,       label: 'Дублі товарів',        roles: ['owner','admin','manager','cashier'] },
       // 21.11.2026 (план «порядок»): раніше відкривались лише за адресою.
       // 24.11.2026 (слово власника: «що це за порожня вкладка, я не просив»): «Автозакупівля» — рідкісні правила «коли товару
       // мало — підготувати накладну постачальнику». Пункт прибрано з меню; сторінка — вкладка всередині «Постачальники».
@@ -86,7 +88,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/customers',           icon: <Users size={18} />,           label: 'Клієнти' },
       { to: '/orders',              icon: <ClipboardList size={18} />,   label: 'Замовлення',           roles: ['owner','admin','manager'], right: 'orders' },
-      { to: '/inventory/picking',   icon: <ClipboardList size={18} />,   label: 'Збірка замовлень',     roles: ['owner','admin','manager','storekeeper'] },
+      { to: '/inventory/picking',   icon: <ClipboardList size={18} />,   label: 'Збірка замовлень',     roles: ['owner','admin','manager','cashier','storekeeper'] },
       // 23.11.2026 (план C3): позиції замовлень, які ще не замовлено, — за постачальниками.
       { to: '/supplier-order',      icon: <Truck size={18} />,           label: 'Замовити постачальникам', roles: ['owner','admin','manager'], right: 'orders' },
       // 28.11.2026 (план замовлень, пакет 6): «Очікування товару» прибрано з меню — активних записів 0, а «чекаємо товар»

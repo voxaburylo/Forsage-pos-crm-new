@@ -70,7 +70,9 @@ describe('local purchase planning', () => {
     purchases.createRule({ product_id: product, min_qty: 5, max_qty: 10 })
     expect(purchases.listRules(randomUUID())).toEqual([])
     expect(purchases.suggestions(DEFAULT_TENANT_ID)).toHaveLength(1)
-    expect(isDesktopChannelAllowed('desktop:purchases:generate-invoices', 'cashier')).toBe(false)
+    // 03.12.2026 (власник): касир теж замовляє товар; комірник — ні.
+    expect(isDesktopChannelAllowed('desktop:purchases:generate-invoices', 'cashier')).toBe(true)
+    expect(isDesktopChannelAllowed('desktop:purchases:generate-invoices', 'storekeeper')).toBe(false)
     expect(isDesktopChannelAllowed('desktop:purchases:generate-invoices', 'manager')).toBe(true)
   })
 })

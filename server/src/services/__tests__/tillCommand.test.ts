@@ -161,6 +161,9 @@ describe('web write through the till', () => {
     for (const role of ['manager', 'cashier', undefined]) expect(commandAllowedForRole('shift.close', role)).toBe(false)
     expect(commandAllowedForRole('shift.list', 'manager')).toBe(false)
     expect(commandAllowedForRole('product.update', 'manager')).toBe(true)
+    // 03.12.2026: касир із вебу — лише накладна з телефона; решту робить через головний ПК.
+    expect(commandAllowedForRole('invoice.draft', 'cashier')).toBe(true)
+    for (const command of ['product.update', 'order.save', 'order.cancel', 'shift.close']) expect(commandAllowedForRole(command, 'cashier'), command).toBe(false)
   })
   it('accepts an order from the web without money and never below the purchase price', () => {
     const order = (payload: Record<string, unknown>) => ({ operation_id: id(7), command: 'order.save', payload })

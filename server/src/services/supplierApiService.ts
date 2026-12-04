@@ -108,14 +108,19 @@ function accessHint(provider: string, stored: string): string {
  */
 export type LoadProgress = { fraction: number | null; eta_ms: number | null; loading: boolean; next_at: string | null; note?: string }
 /** Розмір сторінки прайсу; для GPL — те саме, що GPL_PAGE_SIZE у supplierGpl.ts (перевіряє тест). */
-export const PAGE_SIZE_BY_PROVIDER: Readonly<Record<string, number>> = { omega: OMEGA_PAGE_SIZE, gpl: 100 }
+export const PAGE_SIZE_BY_PROVIDER: Readonly<Record<string, number>> = { omega: OMEGA_PAGE_SIZE, gpl: 100, autotechnics: 5000 }
 
-export function pricePassProgress(row: { provider: string; sync_page: number | null; sync_started_at: string | Date | null; last_full_sync_at: string | Date | null; total_offers: number | null }, now = Date.now()): LoadProgress {
+export function pricePassProgress(row: { provider: string; sync_page: number | null; sync_started_at: string | Date | null; last_full_sync_at: string | Date | null; total_offers: number | null; meta?: Record<string, unknown> | null }, now = Date.now()): LoadProgress {
   const pageSize = PAGE_SIZE_BY_PROVIDER[row.provider] ?? OMEGA_PAGE_SIZE
   const pages = row.total_offers && row.total_offers > 0 ? Math.max(1, Math.ceil(row.total_offers / pageSize)) : null
+  // 04.12.2026: Автотехнікс саме качає повний прайс (до ~15 хв) — так і пишемо, а не «завантажено».
+  const downloading = Date.parse(String(row.meta?.price_downloading_at ?? ''))
+  if (!row.sync_started_at && Number.isFinite(downloading) && now - downloading < 15 * 60_000) return { fraction: null, eta_ms: null, loading: true, next_at: null, note: 'качається прайс' }
   if (!row.sync_started_at) {
     const last = row.last_full_sync_at ? new Date(row.last_full_sync_at).getTime() : null
-    return { fraction: last ? 1 : 0, eta_ms: null, loading: false, next_at: last ? new Date(last + FULL_PASS_EVERY_MS).toISOString() : null }
+    // Автотехнікс качає прайс раз на добу (supplierAutotechnicsPrice.ts, PRICE_EVERY_MS), решта — раз на 3 год.
+    const every = row.provider === 'autotechnics' ? 24 * 3_600_000 : FULL_PASS_EVERY_MS
+    return { fraction: last ? 1 : 0, eta_ms: null, loading: false, next_at: last ? new Date(last + every).toISOString() : null }
   }
   const done = Math.max(0, Number(row.sync_page ?? 1) - 1)
   if (!pages) return { fraction: null, eta_ms: null, loading: true, next_at: null }
@@ -161,6 +166,11 @@ export function photoProgress(row: { photos_enabled?: boolean; photos_total?: nu
 /** Хід усіх завантажень постачальника: прайс і склади; для Омеги ще кроси, опис і фото (у GPL фото й опис — у прайсі). */
 export function connectionProgress(row: any): { overall: LoadProgress; price: LoadProgress; crosses?: LoadProgress; details?: LoadProgress; photos?: LoadProgress } {
   const price = pricePassProgress(row)
+  // 04.12.2026: в Автотехнікса кроси качаються фоном по всіх товарах — показуємо їх хід так само, як в Омеги.
+  if (row.provider === 'autotechnics') {
+    const crosses = queueProgress(row.crosses_done ?? 0, row.offers ?? 0, row.crosses_hour ?? 0)
+    return { overall: overallProgress([price, crosses]), price, crosses }
+  }
   if (row.provider !== 'omega') return { overall: price, price }
   const crosses = queueProgress(row.crosses_done ?? 0, row.offers ?? 0, row.crosses_hour ?? 0)
   const details = queueProgress(row.details_done ?? 0, row.offers ?? 0, row.details_hour ?? 0)
@@ -295,7 +305,7 @@ export async function saveWarehouse(tenantId: string, id: string, input: z.infer
 
 // ── Завантаження прайсу ────────────────────────────────────────────────────────────────────────
 
-async function retailFor(tenantId: string) {
+export async function retailFor(tenantId: string) {
   const settings = (await pool.query('SELECT markup_rules, price_rounding_enabled, price_rounding_step, price_rounding_dir FROM shop_settings WHERE tenant_id = $1 LIMIT 1', [tenantId])).rows[0]
   const rules = (Array.isArray(settings?.markup_rules) ? settings.markup_rules : []) as MarkupRule[]
   const rounding = roundingFromSettings(settings)
@@ -614,17 +624,30 @@ export async function syncConnectionStep(connection: { id: string; tenant_id: st
 
 /** Виклик планувальника: по одній порції для кожного увімкненого підключення. */
 export async function runSupplierSync(deps: OmegaDeps = {}) {
-  const { rows } = await pool.query('SELECT id, tenant_id, provider, api_key, sync_page, sync_started_at, last_full_sync_at, photos_enabled FROM supplier_api_connections WHERE enabled ORDER BY updated_at LIMIT 5')
+  const { rows } = await pool.query('SELECT id, tenant_id, provider, api_key, meta, sync_page, sync_started_at, last_full_sync_at, photos_enabled FROM supplier_api_connections WHERE enabled ORDER BY updated_at LIMIT 5')
   const results = []
   for (const row of rows) {
-    // 03.12.2026: у Автотехнікса прайсу сторінками немає (повний — 50+ МБ одним файлом): товари приходять живим пошуком,
-    // а тут лише оновлюються ціни й залишки вже знайдених, пачками по 100.
+    // 03.12.2026: у Автотехнікса прайсу сторінками немає (повний — 50+ МБ одним файлом).
+    // 04.12.2026 (власник: «хай вантажить увесь прайс»): раз на добу прайс качається у фоні функції (keepAlive — щоб не
+    // тримати планувальник), далі щоразу записується одна частина; товари наших карток оновлюються частіше; кроси — фоном.
     if (row.provider === 'autotechnics') {
       try {
         const { refreshAutotechnicsStep } = await import('./supplierAutotechnics.js')
+        const price = await import('./supplierAutotechnicsPrice.js')
+        const { syncAutotechnicsCrossesStep } = await import('./supplierAutotechnicsCrosses.js')
         const retail = await retailFor(row.tenant_id)
-        results.push({ id: row.id, refreshed: await refreshAutotechnicsStep(row, (tenantId, connectionId, offers) => writeOffers(tenantId, connectionId, offers, retail),
-          { link: () => linkOffers(row.tenant_id, row.id), categorize: () => categorizeOffers(row.tenant_id, row.id) }, deps) })
+        const write = (tenantId: string, connectionId: string, offers: OfferRow[]) => writeOffers(tenantId, connectionId, offers, retail)
+        const after = { link: () => linkOffers(row.tenant_id, row.id), categorize: () => categorizeOffers(row.tenant_id, row.id) }
+        const result: Record<string, unknown> = { id: row.id }
+        if (price.priceDownloadDue(row) && await price.claimPriceDownload(row.id)) {
+          const { keepAlive } = await import('../lib/keepAlive.js')
+          keepAlive(price.downloadAutotechnicsPrice(row, deps))
+          result.price = 'downloading'
+        } else if (row.sync_started_at) result.price = await price.processPriceStep(row, write, after, deps)
+        result.refreshed = await refreshAutotechnicsStep(row, write, after, deps)
+        // Збій кросів не ламає решту (прайс і оновлення вже пройшли); причина — у відповіді планувальника.
+        try { result.crosses = await syncAutotechnicsCrossesStep(row, write, deps) } catch (error) { result.crosses_error = error instanceof Error ? error.message : 'error' }
+        results.push(result)
       } catch (error) {
         const message = error instanceof Error ? error.message : 'error'
         await pool.query('UPDATE supplier_api_connections SET last_error = $2, updated_at = now() WHERE id = $1', [row.id, message.slice(0, 500)]).catch(() => undefined)

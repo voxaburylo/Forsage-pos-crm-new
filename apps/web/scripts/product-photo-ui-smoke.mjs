@@ -17,6 +17,8 @@ const mocks = {
   '@/features/labels/LabelDesigner': 'export const printLabels=()=>{};export const loadProductLabelSettings=()=>({});export const confirmLabelPrices=()=>true;export const DEFAULT_BIN_LABEL={}',
   '@/features/inventory/warehouseApi': 'export const warehouseApi=fixture.warehouse',
   '@/stores/authStore': 'export const useAuthStore=select=>select({session:{user:{app_metadata:{role:fixture.role}}},offlineMode:fixture.offline})',
+  // 03.12.2026 (власник): касиру всі перемикачі ввімкнені, доки власник не вимкне. «Закупівельні ціни» вимкнені — &noPurchase=1.
+  '@/lib/staffRights': "export const useStaffRights=()=>({orders:true,purchase_prices:['owner','admin'].includes(fixture.role)||!fixture.noPurchase,reports:true,writeoffs:true,inventory_complete:true,receiving:true})",
   '@/components/Layout': 'export function Layout({children,title,actions}){return <main><h1>{title}</h1>{actions}{children}</main>}',
 }
 const entry = `import React from 'react';import {createRoot} from 'react-dom/client';import {MemoryRouter,Routes,Route,useNavigate} from 'react-router-dom';import {ProductPhotoUpload} from '/src/features/products/ProductPhotoUpload.tsx';import ProductDetail from '/src/features/products/ProductDetailPage.tsx';import ProductForm from '/src/features/products/ProductFormPage.tsx';
@@ -25,7 +27,7 @@ const root=createRoot(document.getElementById('root'));fixture.render=()=>root.r
 const bootstrap = `
 window.fixture={id:'a',disabled:false,hidden:false,photos:{},success:[],errors:[],writes:[],uploads:[],busy:[],gates:{},hold:{}};
 fixture.mode=new URL(location.href).searchParams.get('mode')||'photo';fixture.web=new URL(location.href).searchParams.has('web');fixture.detailWrites=[];fixture.crosses={a:[],b:[]};
-fixture.role=new URL(location.href).searchParams.get('role')||'owner';fixture.offline=new URL(location.href).searchParams.has('offline');
+fixture.role=new URL(location.href).searchParams.get('role')||'owner';fixture.offline=new URL(location.href).searchParams.has('offline');fixture.noPurchase=new URL(location.href).searchParams.has('noPurchase');
 fixture.failRefs=new URL(location.href).searchParams.has('failRefs');fixture.failLinks=new URL(location.href).searchParams.has('failLinks');fixture.refWrites=[];fixture.barcodeCalls=0;fixture.priceCalls=[];fixture.suggestedPrice=15000;
 fixture.wait=key=>fixture.hold[key]?new Promise((resolve,reject)=>fixture.gates[key]={resolve,reject}):Promise.resolve();
 fixture.admin={
@@ -360,7 +362,10 @@ try{
   assert.equal(await page.evaluate(()=>fixture.writes.length),0)
   console.log('PASS: failed references fail closed; read-only retry restores the form without writes')
 
+  // Касир із перемикачем «Бачить закупівельні ціни» (увімкнений, доки власник не вимкне) бачить поле.
   await reset('form','&role=cashier')
+  assert.equal(await page.getByLabel('Закупівельна ціна (₴)').count(),1)
+  await reset('form','&role=cashier&noPurchase=1')
   assert.equal(await page.getByLabel('Закупівельна ціна (₴)').count(),0)
   assert.equal(await markup().isDisabled(),true)
   await submit();await page.getByText('List',{exact:true}).waitFor()
@@ -470,7 +475,7 @@ try{
     assert.equal(await page.getByRole('button',{name,exact:true}).count(),0)
   }
   assert.equal(await page.evaluate(()=>fixture.detailWrites.length),0)
-  await reset('detail','&role=cashier')
+  await reset('detail','&role=cashier&noPurchase=1')
   assert.equal(await page.getByRole('button',{name:'📌 Резерв',exact:true}).count(),0)
   await page.getByRole('button',{name:'Зберегти зміни',exact:true}).waitFor()
   assert.equal(await page.getByRole('button',{name:'Редагувати',exact:true}).count(),0)

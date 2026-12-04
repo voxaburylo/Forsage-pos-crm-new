@@ -10,6 +10,8 @@ import { writeProductCrossNumbers } from './productCrossNumbersWrite'
 import { codeSearchClauses } from './catalogCodeSearch'
 import { catalogSearchRank } from './catalogSearchRank'
 import { archivedSkuMark, claimSkuFromArchived } from './catalogSkuRelease'
+import { extraBarcodeHolders, primaryBarcodeHolder, takenBarcodeMessage } from './catalogBarcodeOwners'
+import { releaseProductBarcode } from './releaseBarcode'
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -486,30 +488,18 @@ export class LocalCatalogRepository {
       for (const barcode of input.additional_barcodes ?? []) collectBarcode(barcode, false)
       const barcodeValues = [...barcodeEntries.keys()]
 
+      // 03.12.2026 (власник): у товару один штрихкод. Основний код іншої картки — відмова з її назвою й артикулом;
+      // старий прихований код іншої картки не заважає — його забирає картка, що ставить код основним (catalogBarcodeOwners.ts).
+      const primaryBarcode = String(input.barcode ?? '').trim()
       for (const barcode of barcodeValues) {
-        const duplicateFromIndex = this.db.prepare(`
-          SELECT p.name, p.sku
-          FROM product_barcodes b
-          JOIN products p ON p.id = b.product_id AND p.tenant_id = b.tenant_id
-          WHERE b.tenant_id = ?
-            AND b.barcode = ?
-            AND b.deleted_at IS NULL
-            AND b.product_id <> ?
-            AND p.deleted_at IS NULL
-          LIMIT 1
-        `).get(tenantId, barcode, input.id) as { name?: string; sku?: string } | undefined
-        const duplicateFromProduct = duplicateFromIndex ?? this.db.prepare(`
-          SELECT name, sku
-          FROM products
-          WHERE tenant_id = ?
-            AND barcode = ?
-            AND deleted_at IS NULL
-            AND id <> ?
-          LIMIT 1
-        `).get(tenantId, barcode, input.id) as { name?: string; sku?: string } | undefined
-        if (duplicateFromProduct) {
-          const label = duplicateFromProduct.name || duplicateFromProduct.sku || 'іншого товару'
-          throw new Error(`Штрихкод "${barcode}" вже у товару "${label}"`)
+        const holder = primaryBarcodeHolder(this.db, tenantId, barcode, input.id)
+        if (holder) throw new Error(takenBarcodeMessage(barcode, holder))
+        const hidden = extraBarcodeHolders(this.db, tenantId, barcode, input.id)
+        if (!hidden.length) continue
+        if (barcode !== primaryBarcode) throw new Error(takenBarcodeMessage(barcode, hidden[0]))
+        for (const other of hidden) {
+          releaseProductBarcode(this.db, product => this.saveProductInTransaction(product, {}),
+            { productId: other.id, barcode, toName: input.name, source: 'card' }, tenantId, new Date(timestamp))
         }
       }
 

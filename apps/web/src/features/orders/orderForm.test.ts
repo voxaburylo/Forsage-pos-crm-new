@@ -88,7 +88,9 @@ describe('the form on screen', () => {
 
   // 30.11.2026 (пакет Б): рядок позиції — окремий компонент; назва на всю ширину, поля під нею (orderFormOneScreen.test.tsx).
   it('every line is drawn by OrderLineRow; field captions stay for screen readers and the phone', () => {
-    expect(form).toContain('<OrderLineRow key={row.id ?? row.local_key ?? idx} row={row} index={idx}')
+    // 04.12.2026: перелік рядків — OrderLines.tsx (винесено з великого файла бланка).
+    expect(form).toContain('<OrderLines items={items} setItems={setItems}')
+    expect(read('./OrderLines.tsx')).toContain('<OrderLineRow key={row.id ?? row.local_key ?? idx} row={row} index={idx}')
     expect(form).not.toContain('ORDER_ITEM_COLUMNS')
     const line = read('./OrderLineRow.tsx')
     expect(line).toContain('<span className={caption}>Кількість</span>')

@@ -148,7 +148,13 @@ export const createCommandSchema = z.discriminatedUnion('command', [
 ])
 /** Зміни каси з вебу — лише власник або адміністратор. */
 export const SHIFT_COMMAND_ROLES = ['owner', 'admin'] as const
+/**
+ * 03.12.2026 (власник: «касири теж оприходують товар»): касир із вебу надсилає на касу лише накладну з телефона
+ * (вона стає чернеткою, проводить людина на касі). Решту дій касир у вебі робить через головний ПК (till_rpc).
+ */
+export const CASHIER_WEB_COMMANDS: readonly string[] = [INVOICE_DRAFT_COMMAND]
 export function commandAllowedForRole(command: string, role: string | undefined): boolean {
+  if (role === 'cashier') return CASHIER_WEB_COMMANDS.includes(command)
   return !command.startsWith('shift.') || (SHIFT_COMMAND_ROLES as readonly string[]).includes(role ?? '')
 }
 

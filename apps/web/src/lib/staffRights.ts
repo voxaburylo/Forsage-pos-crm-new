@@ -33,8 +33,11 @@ export const SWITCHABLE_RIGHTS: Record<StaffRight, readonly string[]> = {
   inventory_complete: ['manager'],
   receiving: ['manager'],
 }
-/** Прихід менеджер вмів за роллю — перемикач у нього ввімкнений, доки власник не вимкне. */
-const DEFAULT_ON: Partial<Record<StaffRight, readonly string[]>> = { receiving: ['manager'] }
+/** Ввімкнені, доки власник не вимкне (03.12.2026: касирам і менеджерам — усі; тримати однаково з касою, тест звіряє). */
+export const DEFAULT_ON: Partial<Record<StaffRight, readonly string[]>> = {
+  orders: ['cashier'], purchase_prices: ['cashier', 'manager'], reports: ['cashier'], writeoffs: ['manager', 'cashier'],
+  inventory_complete: ['manager'], receiving: ['manager'],
+}
 
 export function defaultStaffRights(role: string): StaffRights {
   return Object.fromEntries(RIGHTS.map(right => [right, BY_ROLE[right].includes(role) || DEFAULT_ON[right]?.includes(role) === true])) as StaffRights

@@ -76,8 +76,9 @@ describe('каталог операцій синхронізації', () => {
       // що перевірка на виході черги тепер стереже.
       expect(isSyncOperationAllowed(role, 'staff_user.created')).toBe(false)
       expect(isSyncOperationAllowed(role, 'settings.updated')).toBe(false)
-      expect(isSyncOperationAllowed(role, 'product.catalog_cleanup')).toBe(false)
     }
+    // 03.12.2026: обʼєднання дублів — робота магазину (касир, менеджер), а не адміністрування.
+    for (const role of ['manager', 'cashier']) expect(isSyncOperationAllowed(role, 'product.catalog_cleanup')).toBe(true)
     // А шинники й спостерігачі не надсилають нічого взагалі.
     for (const role of ['tire_worker', 'sto_viewer']) {
       expect(isSyncOperationAllowed(role, 'sale.completed')).toBe(false)

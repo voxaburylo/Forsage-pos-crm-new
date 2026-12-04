@@ -72,14 +72,18 @@ describe('one search table in the order form', () => {
     expect(lineSku(null)).toBe('')
   })
 
-  it('the main action of a row: our card first (even without stock), otherwise the fastest supplier warehouse', () => {
+  it('the main action of a row: our card first (even without stock), otherwise the cheapest supplier (the faster one at the same price)', () => {
     const [ours, empty] = buildOrderSearchRows({ query: 'фільтр s', local: [product('a', 'A1', 'Фільтр s', 2), product('b', 'B1', 'Фільтр s нуль', 0)], direct: [], crosses: null })
     expect(primaryPick(ours)).toMatchObject({ kind: 'ours', ours: { id: 'a' } })
     expect(primaryPick(empty)).toMatchObject({ kind: 'ours', ours: { id: 'b' } })
     const slow = offer('Омега', 'ZZ-900', 'TEST', 7, 45000, 5), fast = { ...offer('GPL', 'ZZ-900', 'TEST', 3, 47000, 1), external_id: 'g' }
     const [supplierRow] = buildOrderSearchRows({ query: 'ZZ-900', local: [], direct: [slow, fast], crosses: null })
     expect(supplierRow.kind).toBe('supplier')
-    expect(primaryPick(supplierRow)).toMatchObject({ kind: 'offer', pick: { offer: { supplier: 'GPL' }, warehouse: { days_to_ship: 1 } } })
+    // 04.12.2026 (власник: «ціна в пріоритеті менша»): дешевша Омега, хоч GPL і швидший.
+    expect(primaryPick(supplierRow)).toMatchObject({ kind: 'offer', pick: { offer: { supplier: 'Омега' }, warehouse: { days_to_ship: 5 } } })
+    const samePrice = { ...fast, retail_price: 45000 }
+    const [tie] = buildOrderSearchRows({ query: 'ZZ-900', local: [], direct: [slow, samePrice], crosses: null })
+    expect(primaryPick(tie)).toMatchObject({ kind: 'offer', pick: { offer: { supplier: 'GPL' }, warehouse: { days_to_ship: 1 } } })
     // Заміна товару в рядку: лише наші картки.
     expect(primaryPick(supplierRow, true)).toBeNull()
     expect(primaryPick({ ...supplierRow, offers: [] })).toBeNull()

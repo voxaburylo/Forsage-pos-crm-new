@@ -63,7 +63,7 @@ describe('order line: the name takes the whole width, the price follows the mark
     expect(html).toContain('за сіткою')
     expect(html).toContain('180,00')
     // Назва не в сітці колонок: поле тягнеться на всю ширину рядка.
-    expect(html).toMatch(/<label class="min-w-0 flex-1">/)
+    expect(html).toMatch(/<label class="relative min-w-0 flex-1">/)
   })
   it('a stock line shows the source select and has no supplier fields', () => {
     const html = render(line({ product_id: 'p1', source_type: 'warehouse', stock: 4, buy_price: '150', sell_price: '250' }))
@@ -92,7 +92,7 @@ describe('order line: the name takes the whole width, the price follows the mark
     expect(shouldAutoPrice(line({ buy_price: '100', item_type: 'service' }))).toBe(false)
     expect(shouldAutoPrice(line({ buy_price: '100', item_status: 'ordered' }))).toBe(false)
     const form = read('./OrderFormPage.tsx')
-    expect(form).toContain('onBuyCommitted={() => { if (shouldAutoPrice(items[idx])) void applyMarkupTable(idx, true) }}')
+    expect(form).toContain('onBuyCommitted={index => { if (shouldAutoPrice(items[index])) void applyMarkupTable(index, true) }}')
     expect(form).toContain('sell_auto: silent } : item')
     // Ручний вибір націнки — це вже рішення людини.
     expect(form).toContain("return { ...row, sell_price: String(kop / 100), sell_auto: false }")

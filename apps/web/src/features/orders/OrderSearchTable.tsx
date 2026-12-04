@@ -141,7 +141,8 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
   const supplierCell = (row: OrderSearchRow, supplier: string) => {
     const offers = row.offers.filter(offer => offer.supplier === supplier && offer.total_qty > 0)
     if (!offers.length) return <span className="text-gray-300">—</span>
-    const chips = offers.flatMap(offer => sortedStock(offer).map(rest => ({ offer, rest })))
+    // 04.12.2026: ціна в кожній плашці; дешевший товар постачальника — першим.
+    const chips = [...offers].sort((a, b) => a.retail_price - b.retail_price).flatMap(offer => sortedStock(offer).map(rest => ({ offer, rest })))
     const shownChips = open.has(row.key + supplier) ? chips : chips.slice(0, CHIPS_PER_SUPPLIER)
     return (
       <div className="flex flex-wrap gap-1">
@@ -149,7 +150,7 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
           <button key={offer.external_id + rest.warehouse} type="button" data-avail-pick onClick={() => onPickOffer({ offer, warehouse: rest })}
             title={`${supplier}: ${offer.name} — ${formatMoney(offer.retail_price)}${showPurchase && offer.purchase_price ? ', закупка ' + formatMoney(offer.purchase_price) : ''}. Додати під замовлення.`}
             className="rounded-lg bg-white px-2 py-1 text-xs text-emerald-900 ring-1 ring-emerald-300 hover:bg-emerald-50 focus:outline-none focus:ring-2 focus:ring-emerald-500">
-            {rest.warehouse} — {qtyText(rest.qty)}{rest.days_to_ship != null ? ` · ${rest.days_to_ship} дн.` : ''}
+            {rest.warehouse} — {qtyText(rest.qty)}{rest.days_to_ship != null ? ` · ${rest.days_to_ship} дн.` : ''}{offer.retail_price > 0 ? <span className="font-semibold" data-chip-price> · {formatMoney(offer.retail_price)}</span> : null}
           </button>
         ))}
         {chips.length > CHIPS_PER_SUPPLIER && (

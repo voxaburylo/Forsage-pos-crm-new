@@ -122,14 +122,16 @@ describe('wiring of the background mode', () => {
   it('the background opens no window, shows no dialogs and quits gracefully on request', () => {
     expect(main).toContain("if (backgroundMode) {\n    // Фон: вікна немає.")
     expect(main).toContain("if (handoffRequested(dataRoot)) { blackBox?.record('background-handoff'); app.quit() }")
-    expect(main).toContain("app.on('window-all-closed', () => { if (!backgroundMode) app.quit() })")
+    // 03.12.2026: фон не виходить, коли закриваються вікна (quitWhenAllWindowsClosed(true, …) === false, див. updateExitGuard.test.ts).
+    expect(main).toContain("app.on('window-all-closed', () => { if (quitWhenAllWindowsClosed(backgroundMode)) app.quit() })")
     expect(main).toContain("if (!backgroundMode) dialog.showErrorBox('Запущено стару версію Форсажу'")
     expect(main).toContain("if (!backgroundMode) dialog.showErrorBox(\n    'Forsage не запустився'")
   })
 
   it('a closing window of the main PC starts the background again; a manager PC does not', () => {
     const block = main.slice(main.indexOf('// Базу відпущено.'), main.indexOf('quitAfterCleanup = true'))
-    expect(block).toContain("localNetwork?.getStatus().mode !== 'client'")
+    // ПК менеджера ('client') і вихід заради оновлення фон не запускають — правило в updateExitGuard.ts (updateExitGuard.test.ts).
+    expect(block).toContain('restartBackgroundOnQuit(backgroundMode, localNetwork?.getStatus().mode)')
     expect(block).toContain("writeOwner(ownerDataRoot, 'window-closing')")
     expect(block).toContain("['/Run', '/TN', BACKGROUND_TASK]")
     // Запуск фону — лише після того, як базу закрито.

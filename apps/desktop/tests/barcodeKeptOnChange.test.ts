@@ -40,7 +40,19 @@ it('still removes a barcode when the card is saved with an explicit list of barc
   expect(catalog.findByBarcode('2009320428684')?.id).toBe('washer')
 })
 
-it('a kept old barcode still cannot be given to another product', () => {
-  catalog.saveProduct({ id: 'washer', sku: 'GCH-066', name: 'Омивач скла зимовий Гарячий шоколад 5л', barcode: '2009320428684', unit: 'шт' })
-  expect(() => catalog.saveProduct({ id: 'other', sku: 'X-1', name: 'Інший товар', barcode: '2005543129087', unit: 'шт' })).toThrow('вже у товару')
+// 03.12.2026 (власник): «у товару може бути лише один штрихкод». Старий прихований код не тримає іншу картку: картка, що ставить
+// його основним, забирає код (у примітці старої картки — запис). Основний код іншої картки — відмова з її назвою й артикулом.
+it('a kept old barcode is taken by the card that sets it as its main barcode; a main barcode of another card is refused with its name and article', () => {
+  catalog.saveProduct({ id: 'washer', sku: 'GCH-066', name: 'Омивач скла зимовий Гарячий шоколад 5л', barcode: '2009320428684', unit: 'шт', qty_on_hand: 10, retail_price: 25000 })
+  expect(catalog.findByBarcode('2005543129087')?.id).toBe('washer')
+  const other = catalog.saveProduct({ id: 'other', sku: 'X-1', name: 'Інший товар', barcode: '2005543129087', unit: 'шт' })
+  expect(other.barcode).toBe('2005543129087')
+  expect(catalog.findByBarcode('2005543129087')?.id).toBe('other')
+  const washer = catalog.findById('washer')!
+  expect([washer.barcode, washer.qty_on_hand, washer.retail_price]).toEqual(['2009320428684', 10, 25000])
+  expect((db.prepare('SELECT notes FROM products WHERE id=?').get('washer') as { notes: string }).notes)
+    .toContain('старий штрихкод 2005543129087 передано картці «Інший товар»')
+  expect((readProductCatalogSnapshot(db, 'washer', DEFAULT_TENANT_ID) as { additional_barcodes: string[] }).additional_barcodes).not.toContain('2005543129087')
+  expect(() => catalog.saveProduct({ id: 'third', sku: 'Z-9s', name: 'Третій товар', barcode: '2009320428684', unit: 'шт' }))
+    .toThrow('Є ще такий товар з таким штрихкодом 2009320428684: «Омивач скла зимовий Гарячий шоколад 5л», артикул GCH-066.')
 })

@@ -108,7 +108,8 @@ export const SYNC_OPERATIONS: Record<string, SyncOperationSpec> = {
   'order.status_updated': { scope: 'shop' },
   'order.updated': { references: ['customer', 'product'], scope: 'shop' },
   'product.deleted': { scope: 'shop' },
-  'product.catalog_cleanup': { references: ['product'], scope: 'admin' },
+  // 03.12.2026 (власник): дублі карток обʼєднують і касир, і менеджер (на касі — desktop:catalog:cleanup-*).
+  'product.catalog_cleanup': { references: ['product'], scope: 'shop' },
   'product.upsert': { creates: 'product', references: ['brand', 'category'], scope: 'shop' },
   'reserve.created': { references: ['product'], scope: 'shop' },
   'reserve.released': { scope: 'shop' },

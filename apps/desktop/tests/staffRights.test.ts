@@ -26,23 +26,33 @@ describe('staff rights switched on by the owner', () => {
   })
   afterEach(() => { db.close(); rmSync(root, { recursive: true, force: true }) })
 
-  it('without switches every role keeps exactly what it had before', () => {
-    expect(effectiveStaffRights(db, 'owner-1', 'owner')).toEqual({ orders: true, purchase_prices: true, reports: true, writeoffs: true, inventory_complete: true, receiving: true })
-    expect(effectiveStaffRights(db, 'manager-1', 'manager')).toEqual({ orders: true, purchase_prices: false, reports: true, writeoffs: false, inventory_complete: false, receiving: true })
-    expect(effectiveStaffRights(db, 'cashier-1', 'cashier')).toEqual({ orders: false, purchase_prices: false, reports: false, writeoffs: false, inventory_complete: true, receiving: true })
+  // 03.12.2026 (власник: «у касирів щоб були всі права — вони оприбутковують товар, роблять ревізію; і менеджери цю роботу
+  // роблять»): касиру й менеджеру всі перемикачі ввімкнені, доки власник сам не вимкне.
+  const ALL = { orders: true, purchase_prices: true, reports: true, writeoffs: true, inventory_complete: true, receiving: true }
+  it('without switches the owner, the cashier and the manager have every right; the rest keep their role', () => {
+    expect(effectiveStaffRights(db, 'owner-1', 'owner')).toEqual(ALL)
+    expect(effectiveStaffRights(db, 'manager-1', 'manager')).toEqual(ALL)
+    expect(effectiveStaffRights(db, 'cashier-1', 'cashier')).toEqual(ALL)
     expect(effectiveStaffRights(db, 'store-1', 'storekeeper')).toEqual({ orders: false, purchase_prices: true, reports: false, writeoffs: true, inventory_complete: false, receiving: true })
     expect(effectiveStaffRights(db, 'tire-1', 'tire_worker')).toEqual({ orders: false, purchase_prices: false, reports: false, writeoffs: false, inventory_complete: false, receiving: false })
   })
 
-  it('a switch adds the right to this employee only, survives a reread, and can be turned off', () => {
-    expect(setStaffRight(db, 'cashier-1', 'orders', true)).toEqual({ orders: true, purchase_prices: false, reports: false, writeoffs: false, inventory_complete: true, receiving: true })
-    expect(setStaffRight(db, 'cashier-1', 'reports', true)).toEqual({ orders: true, purchase_prices: false, reports: true, writeoffs: false, inventory_complete: true, receiving: true })
-    expect(effectiveStaffRights(db, 'cashier-2', 'cashier').orders).toBe(false)
-    expect(allStaffRights(db)['cashier-1']).toEqual({ orders: true, purchase_prices: false, reports: true, writeoffs: false, inventory_complete: true, receiving: true })
+  it('the owner switches a right off for this employee only; it survives a reread and can be switched back on', () => {
+    expect(setStaffRight(db, 'cashier-1', 'orders', false)).toEqual({ ...ALL, orders: false })
+    expect(setStaffRight(db, 'cashier-1', 'reports', false)).toEqual({ ...ALL, orders: false, reports: false })
+    expect(effectiveStaffRights(db, 'cashier-2', 'cashier').orders).toBe(true)
+    expect(allStaffRights(db)['cashier-1']).toEqual({ ...ALL, orders: false, reports: false })
+    expect(setStaffRight(db, 'manager-1', 'purchase_prices', false).purchase_prices).toBe(false)
     expect(allStaffRights(db)['manager-1'].purchase_prices).toBe(false)
-    expect(setStaffRight(db, 'manager-1', 'purchase_prices', true).purchase_prices).toBe(true)
-    expect(setStaffRight(db, 'cashier-1', 'orders', false)).toEqual({ orders: false, purchase_prices: false, reports: true, writeoffs: false, inventory_complete: true, receiving: true })
-    expect(setStaffRight(db, 'cashier-1', 'reports', false)).toEqual({ orders: false, purchase_prices: false, reports: false, writeoffs: false, inventory_complete: true, receiving: true })
+    expect(setStaffRight(db, 'cashier-1', 'orders', true)).toEqual({ ...ALL, reports: false })
+    expect(setStaffRight(db, 'cashier-1', 'reports', true)).toEqual(ALL)
+  })
+
+  it('a right switched on before 03.12 stays on; a switch never opens anything to a role it does not fit', () => {
+    const now = new Date().toISOString()
+    db.prepare(`INSERT INTO app_meta(key,value_json,updated_at) VALUES('staff-rights:v1',?,?)`).run('{"users":{"cashier-1":{"orders":true,"reports":true}}}', now)
+    expect(effectiveStaffRights(db, 'cashier-1', 'cashier')).toEqual(ALL)
+    expect(effectiveStaffRights(db, 'store-1', 'storekeeper').orders).toBe(false)
   })
 
   it('a stored switch stops working when the role no longer allows it', () => {
@@ -64,11 +74,12 @@ describe('staff rights switched on by the owner', () => {
 
   // 26.11.2026, власник: «зробити доступ до списання в картці менеджера».
   it('write-off: the owner switches it on for a manager or a cashier (27.11.2026); the main PC refuses a write-off without it', () => {
+    // 03.12.2026: увімкнено, доки власник не вимкне.
+    expect(effectiveStaffRights(db, 'manager-1', 'manager').writeoffs).toBe(true)
+    expect(setStaffRight(db, 'manager-1', 'writeoffs', false).writeoffs).toBe(false)
     expect(effectiveStaffRights(db, 'manager-1', 'manager').writeoffs).toBe(false)
     expect(setStaffRight(db, 'manager-1', 'writeoffs', true).writeoffs).toBe(true)
-    expect(effectiveStaffRights(db, 'manager-1', 'manager').writeoffs).toBe(true)
-    expect(effectiveStaffRights(db, 'cashier-1', 'cashier').writeoffs).toBe(false)
-    expect(setStaffRight(db, 'cashier-1', 'writeoffs', true).writeoffs).toBe(true)
+    expect(effectiveStaffRights(db, 'cashier-1', 'cashier').writeoffs).toBe(true)
     expect(() => setStaffRight(db, 'store-1', 'writeoffs', true)).toThrow('уже має за своєю роллю')
     expect(WRITEOFF_CREATE_CHANNELS.has('desktop:warehouse:create-writeoff')).toBe(true)
     const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
@@ -80,10 +91,13 @@ describe('staff rights switched on by the owner', () => {
   it('revision and receiving switches of a manager: completion only when switched on; receiving on until the owner switches it off', async () => {
     const { rightRefusal, RIGHT_CHANNELS } = await import('../src/security/staffRights')
     const manager = () => effectiveStaffRights(db, 'manager-1', 'manager')
-    expect(manager()).toMatchObject({ inventory_complete: false, receiving: true })
-    expect(rightRefusal('desktop:inventory:complete', 'manager', manager())).toContain('Завершує ревізію')
+    // 03.12.2026: обидва ввімкнені, доки власник не вимкне.
+    expect(manager()).toMatchObject({ inventory_complete: true, receiving: true })
+    expect(rightRefusal('desktop:inventory:complete', 'manager', manager())).toBe('')
     expect(rightRefusal('desktop:supply:commit-receiving', 'manager', manager())).toBe('')
-    // Власник раз увімкнув — і це зберігається.
+    // Власник вимкнув «Завершує ревізію» — відмова з підказкою; увімкнув знову — можна.
+    expect(setStaffRight(db, 'manager-1', 'inventory_complete', false).inventory_complete).toBe(false)
+    expect(rightRefusal('desktop:inventory:complete', 'manager', manager())).toContain('Завершує ревізію')
     expect(setStaffRight(db, 'manager-1', 'inventory_complete', true).inventory_complete).toBe(true)
     expect(rightRefusal('desktop:inventory:complete', 'manager', manager())).toBe('')
     // Власник вимкнув прихід — вимкнено й після перечитування; чернетку зберегти можна, провести — ні.
@@ -100,11 +114,12 @@ describe('staff rights switched on by the owner', () => {
     expect(main).toContain("if (RIGHT_CHANNELS.has(channel) && localNetwork?.getStatus().mode !== 'client') {")
   })
 
-  it('damaged stored data never grants anything', () => {
+  it('damaged stored data never grants anything beyond the defaults', () => {
     const now = new Date().toISOString()
-    for (const value of ['not json', '{"users":[]}', '{"users":{"cashier-1":{"orders":"yes","reports":1}}}', '{"users":{"cashier-1":null}}']) {
+    for (const value of ['not json', '{"users":[]}', '{"users":{"store-1":{"orders":"yes","reports":1}}}', '{"users":{"store-1":null}}']) {
       db.prepare(`INSERT INTO app_meta(key,value_json,updated_at) VALUES('staff-rights:v1',?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json`).run(value, now)
-      expect(effectiveStaffRights(db, 'cashier-1', 'cashier')).toEqual({ orders: false, purchase_prices: false, reports: false, writeoffs: false, inventory_complete: true, receiving: true })
+      expect(effectiveStaffRights(db, 'store-1', 'storekeeper')).toEqual({ orders: false, purchase_prices: true, reports: false, writeoffs: true, inventory_complete: false, receiving: true })
+      expect(effectiveStaffRights(db, 'cashier-1', 'cashier')).toEqual(ALL)
     }
   })
 
@@ -136,7 +151,9 @@ describe('write-off by switch: the cashier too, and always with a comment', () =
   it('the till lets a cashier reach the write-off actions; the switch itself is checked in main.ts', () => {
     for (const channel of ['desktop:warehouse:create-writeoff', 'desktop:warehouse:list-writeoffs', 'desktop:warehouse:get-writeoff'])
       expect(isDesktopChannelAllowed(channel, 'cashier'), channel).toBe(true)
-    expect(isDesktopChannelAllowed('desktop:warehouse:create-consumption', 'cashier')).toBe(false)
+    // 03.12.2026 (власник: «у касирів щоб були всі права»): «Для потреб магазину» — і касиру; комірнику — ні.
+    expect(isDesktopChannelAllowed('desktop:warehouse:create-consumption', 'cashier')).toBe(true)
+    expect(isDesktopChannelAllowed('desktop:warehouse:create-consumption', 'storekeeper')).toBe(false)
     const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
     expect(main).toContain('writeoffRefusal(session.role, effectiveStaffRights(requireLocalDatabase(), session.id, session.role).writeoffs, args[0])')
   })

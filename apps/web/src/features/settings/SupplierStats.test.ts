@@ -24,12 +24,18 @@ describe('supplier tiles: goods, photos, crosses, description', () => {
     expect(tiles[2].note).toContain('з Омеги')
   })
 
-  // 03.12.2026: Автотехнікс — живий пошук; фото й опису API не дає, аналоги — пошуком за OE-номером.
-  it('Autotechnics: goods found by searching in orders; no photo, cross or description numbers to pretend', () => {
-    const tiles = supplierTiles({ ...base, provider: 'autotechnics', offers: 42, total_offers: 42, linked: 5, progress: undefined })
-    expect(tiles.map(tile => [tile.key, tile.value])).toEqual([['goods', 42], ['photos', null], ['crosses', null], ['details', null]])
-    expect(tiles[0].note).toBe('знайдені пошуком у замовленні · у вас є 5')
-    expect(tiles[2].note).toContain('OE-номером')
+  // 04.12.2026: Автотехнікс — увесь прайс у базі (раз на добу) і кроси фоном; фото й опису API не дає.
+  it('Autotechnics: the whole price and the crosses are counted; no photo or description numbers to pretend', () => {
+    const tiles = supplierTiles({ ...base, provider: 'autotechnics', offers: 42, total_offers: 42, linked: 5, crosses_done: 7, progress: undefined })
+    expect(tiles.map(tile => [tile.key, tile.value])).toEqual([['goods', 42], ['photos', null], ['crosses', 7], ['details', null]])
+    expect(tiles[0].note).toBe('увесь прайс · у вас є 5')
+    expect(tiles[2].note).toBe('з пошуку за артикулом')
+    const downloading = supplierTiles({ ...base, provider: 'autotechnics', offers: 0, total_offers: 0, linked: 0,
+      progress: { price: { fraction: null, eta_ms: null, loading: true, next_at: null, note: 'качається прайс' } } })
+    expect(downloading[0].note).toBe('качається прайс · у вас є 0')
+    const writing = supplierTiles({ ...base, provider: 'autotechnics', offers: 10000, total_offers: 40000, linked: 3, syncing: true, sync_page: 3,
+      progress: { price: { fraction: 0.5, eta_ms: null, loading: true, next_at: null } } })
+    expect(writing[0].note).toBe('записується в базу · 50 % · у вас є 3')
   })
 
   it('loading line: done, idle and switched-off states read plainly (letter «s» check: «вимкнено»)', () => {

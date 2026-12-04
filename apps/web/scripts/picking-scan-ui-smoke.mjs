@@ -39,7 +39,8 @@ const modules = {
   '@/features/labels/LabelDesigner': `export const DEFAULT_BIN_LABEL={};export const loadProductLabelSettings=async()=>({});export const printLabels=async()=>{window.fx.prints.push('label')}`,
   '@/features/products/productApi': `const CARDS=${JSON.stringify(CARDS)};const key=v=>String(v??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
     export const productApi={search:async q=>{window.fx.searches.push(q);await new Promise(done=>setTimeout(done,150));return{data:CARDS.filter(c=>[c.sku,c.barcode,...c.additional_barcodes].some(v=>key(v).includes(key(q))))}},
-      get:async id=>({data:CARDS.find(c=>c.id===id)??null})};export const requestDesktopSync=()=>{}`,
+      get:async id=>({data:CARDS.find(c=>c.id===id)??null}),
+      update:async(id,patch)=>{window.fx.updates.push([id,patch]);return{data:{}}},addCrossNumbers:async(id,numbers)=>{window.fx.updates.push([id,numbers]);return{data:[]}}};export const requestDesktopSync=()=>{}`,
   '@/features/inventory/pickingApi': `export const PICKING_STATUSES=['new'];export const inPickingQueue=()=>true;
     const clone=()=>JSON.parse(JSON.stringify(window.fx.order));
     export const pickingApi={listOrders:async()=>({data:[clone()]}),getOrderDetails:async()=>({data:clone()}),
@@ -48,7 +49,7 @@ const modules = {
 }
 const entry = `
 import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter}from'react-router-dom';import'/src/index.css';
-window.fx={order:${JSON.stringify(ORDER)},picks:[],cells:[],messages:[],warnings:[],errors:[],sounds:[],prints:[],searches:[]};
+window.fx={order:${JSON.stringify(ORDER)},picks:[],cells:[],messages:[],warnings:[],errors:[],sounds:[],prints:[],searches:[],updates:[]};
 const{default:WarehousePicking}=await import('/src/features/inventory/WarehousePicking.tsx');
 createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/inventory/picking?orderId=o1']}><WarehousePicking/></MemoryRouter>);
 `
@@ -86,7 +87,20 @@ try {
       const errors = []
       page.on('pageerror', error => errors.push(error.message))
       const blocked = []
-      await page.route('**/*', route => { const url = route.request().url(); return url.startsWith('data:') || new URL(url).origin === new URL(base).origin ? route.continue() : (blocked.push(url), route.abort()) })
+      // 04.12.2026: заводський код, якого немає в картках, програма питає в сервера (база постачальників) — тут
+      // вигадана відповідь; будь-який інший зовнішній запит — помилка.
+      const barcodeAsked = []
+      await page.route('**/*', route => {
+        const url = route.request().url()
+        if (url.startsWith('data:') || new URL(url).origin === new URL(base).origin) return route.continue()
+        const asked = /\/api\/v1\/supplier-offers\/by-barcode\?q=(\d+)$/.exec(url)
+        if (asked) {
+          barcodeAsked.push(asked[1])
+          const articles = asked[1] === '5900000000017' ? [{ number: 'BKR 6E', number_code: 'BKR6E', brand: 'NGK', name: 'Свічка запалювання', supplier: 'Автотехнікс' }] : []
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { barcode: asked[1], articles, product_ids: [] } }) })
+        }
+        blocked.push(url); return route.abort()
+      })
       await page.goto(base + 'picking-scan-test')
       const scan = page.locator('input[data-picking-scan]')
       await scan.waitFor({ timeout: 30000 })
@@ -155,6 +169,13 @@ try {
       await line('i2').getByRole('button', { name: /скасувати/ }).click()
       await page.waitForFunction(() => document.querySelector('[data-picking-item="i2"]')?.getAttribute('data-picked') === 'no')
       assert.equal(await line('i2').locator('[data-picking-progress]').count(), 0)
+      // 6. Заводський код з коробки, якого немає в картці (у ній інший заводський), — через базу постачальників
+      // знаходиться артикул BKR 6E і рахується штука. Справжній артикул і код картки не перезаписуються.
+      await send('5900000000017')
+      await page.waitForFunction(() => document.querySelector('[data-picking-item="i2"] [data-picking-progress]')?.textContent === 'Відскановано 1 з 3')
+      assert.deepEqual(barcodeAsked, ['4820000000001', '5900000000017'], view.name + ': сервер питали лише про коди, яких немає в картках')
+      await page.waitForTimeout(300)
+      assert.deepEqual((await fx()).updates, [], view.name + ': справжній артикул і код картки лишились')
 
       assert.deepEqual(errors, [], view.name + ': помилки сторінки')
       assert.deepEqual(blocked, [], view.name + ': жодних зовнішніх запитів')

@@ -262,12 +262,15 @@ export function isAssistantRequest(method: string, path: string): boolean {
   if (method === 'PUT' && /^\/ai\/chat-state\?kind=(?:assistant|invoice)$/.test(path)) return true
   // 24.11.2026: товари постачальників під замовлення (пошук) і налаштування ключів постачальників.
   // 25.11.2026: і аналоги з крос-номерів постачальника (Омега).
-  if (method === 'GET' && /^\/supplier-offers\/(?:search|crosses|details)\?q=[A-Za-z0-9%._~-]{1,240}$/.test(path)) return true
+  // 04.12.2026: і заводський штрихкод → артикул постачальника (by-barcode), для збірки замовлень сканером.
+  if (method === 'GET' && /^\/supplier-offers\/(?:search|crosses|details|by-barcode)\?q=[A-Za-z0-9%._~-]{1,240}$/.test(path)) return true
   if (['GET', 'PUT', 'POST', 'DELETE'].includes(method) && /^\/supplier-api(?:\/[A-Za-z0-9-]{1,60}){0,2}$/.test(path)) return true
   // 24.11.2026: фото, знайдені сайтом, — головний ПК забирає список своїм ключем.
   if (method === 'GET' && /^\/(?:site|supplier)-photos(?:\?since=[A-Za-z0-9%._:-]{1,60})?$/.test(path)) return true
   // 25.11.2026: кроси й OE-номери постачальника для наших карток — тим самим ключем.
   if (method === 'GET' && /^\/supplier-crosses(?:\?since=[A-Za-z0-9%._:-]{1,60})?$/.test(path)) return true
+  // 04.12.2026: артикул виробника й заводський штрихкод для наших карток (supplierCardCodeImport.ts).
+  if (method === 'GET' && /^\/supplier-card-codes(?:\?after=[0-9a-fA-F-]{36})?$/.test(path)) return true
   if (!['GET', 'POST', 'DELETE'].includes(method)) return false
   if (path === '/assistant-upload') return method === 'POST'
   // 02.12.2026: фото картки товару — у хмарне сховище (link/cardPhotoUpload.ts).

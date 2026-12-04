@@ -106,10 +106,11 @@ export const FINANCE_TABS = [
 ]
 
 export const SUPPLIERS_TABS = [
-  { to: '/suppliers', label: 'Постачальники', roles: ['owner', 'admin', 'manager'] },
+  { to: '/suppliers', label: 'Постачальники', roles: ['owner', 'admin', 'manager', 'cashier'] },
   { to: '/suppliers/pos', label: 'Замовлення постачальникам', serverOnly: true },
   // 24.11.2026: раніше окремий пункт меню; правила «коли товару мало — підготувати накладну постачальнику».
-  { to: '/auto-purchase', label: 'Автозакупівля', roles: ['owner', 'admin'] },
+  // 03.12.2026 (власник): касир і менеджер теж замовляють товар, тож «Автозакупівля» відкрита й їм.
+  { to: '/auto-purchase', label: 'Автозакупівля', roles: ['owner', 'admin', 'manager', 'cashier'] },
 ]
 
 // Поступлення товарів — єдиний дім для приходу, щоб не дублювати
@@ -120,11 +121,11 @@ export const RECEIVING_TABS = [
 
 export const INVENTORY_TABS = [
   { to: '/inventory', label: 'Ревізія залишків', roles: ['owner', 'admin', 'manager', 'cashier', 'storekeeper', 'sto_viewer'] },
-  { to: '/inventory/movements', label: 'Між комірками', roles: ['owner', 'admin', 'storekeeper'] },
-  { to: '/inventory/reserves', label: 'Резерви замовлень', roles: ['owner', 'admin', 'manager', 'storekeeper'] },
+  { to: '/inventory/movements', label: 'Між комірками', roles: ['owner', 'admin', 'manager', 'cashier', 'storekeeper'] },
+  { to: '/inventory/reserves', label: 'Резерви замовлень', roles: ['owner', 'admin', 'manager', 'cashier', 'storekeeper'] },
   { to: '/inventory/writeoffs', label: 'Списання', roles: ['owner', 'admin', 'storekeeper'], right: 'writeoffs' },
   // 24.11.2026: товар, узятий зі складу для потреб самого магазину (раніше — окремий пункт меню «Внутрішнє споживання»).
-  { to: '/internal', label: 'Для потреб магазину', roles: ['owner', 'admin', 'manager'] },
+  { to: '/internal', label: 'Для потреб магазину', roles: ['owner', 'admin', 'manager', 'cashier'] },
 ]
 
 export const ANALYTICS_TABS = [
