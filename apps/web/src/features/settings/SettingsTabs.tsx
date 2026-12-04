@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import { ChevronDown, Search } from 'lucide-react'
 import { chipClass } from '@/components/ui/tabStyles'
+import { SETTINGS_RARE_ORDER, SETTINGS_SAVE_ORDER, settingsBlockOrder } from './settingsOrder'
 
 /**
  * 21.11.2026 (план зручності, «Налаштування»): була одна довга сторінка з ~20 блоків уперемішку.
@@ -18,9 +19,9 @@ export const SETTINGS_TABS = [
   { id: 'till', label: 'Каса і друк' },
   { id: 'telegram', label: 'Telegram' },
   { id: 'pc', label: 'ПК і копії' },
-  { id: 'ai', label: 'ШІ' },
-  // 24.11.2026 (слово власника): постачальники, що дають товари за ключем API (Омега).
-  { id: 'api', label: 'API-ключі' },
+  // 04.12.2026 (власник: «бардак»): окрема вкладка «API-ключі» містила одну кнопку-вказівник на «Сайт» — тепер це
+  // останній блок цієї вкладки; старе посилання ?tab=api веде сюди ж.
+  { id: 'ai', label: 'ШІ і ключі' },
 ] as const
 type VisibleTabId = (typeof SETTINGS_TABS)[number]['id']
 /**
@@ -31,7 +32,7 @@ export type SettingsTabId = VisibleTabId | 'catalog' | 'audit'
 
 /** Куди ведуть вкладки, яких більше немає. */
 export const OLD_SETTINGS_TABS: Readonly<Record<string, SettingsTabId>> = {
-  products: 'prices', sales: 'prices', notifications: 'telegram', network: 'pc', service: 'pc',
+  products: 'prices', sales: 'prices', notifications: 'telegram', network: 'pc', service: 'pc', api: 'ai',
 }
 const HIDDEN_TABS: readonly SettingsTabId[] = ['catalog', 'audit']
 
@@ -95,7 +96,7 @@ function useSettingsTabs(): State {
 export function SettingsTabBar() {
   const { active, setActive, query, setQuery } = useSettingsTabs()
   return (
-    <div className="app-sticky-bar -mx-1 mb-4 space-y-2 px-1 pb-2" data-settings-tabbar>
+    <div className="app-sticky-bar -mx-1 space-y-2 px-1 pb-2" data-settings-tabbar>
       <div role="tablist" aria-label="Розділи налаштувань" className="flex flex-wrap gap-1.5">
         {SETTINGS_TABS.map(tab => (
           <button key={tab.id} type="button" role="tab" aria-selected={!query && active === tab.id}
@@ -121,7 +122,9 @@ export function SettingsTabBar() {
 export function SettingsSection({ tab, title, hint, rare, children }: { tab: SettingsTabId; title: string; hint?: string; rare?: boolean; children: ReactNode }) {
   const { active, query, showRare } = useSettingsTabs()
   return (
-    <div hidden={!settingsSectionVisible({ tab, title, rare }, active, query, showRare)} data-settings-tab={tab} data-settings-rare={rare ? 'true' : undefined}>
+    <div hidden={!settingsSectionVisible({ tab, title, rare }, active, query, showRare)} data-settings-tab={tab} data-settings-rare={rare ? 'true' : undefined}
+      style={{ order: settingsBlockOrder(title, rare) }}
+      className="[&:has(>:not([data-settings-hint]))]:mt-6 [&>*:first-child]:mt-0 [&>#pos-quick-settings>*]:mt-0">
       {children}
       {hint && <p className="mt-1.5 px-1 text-xs text-gray-500 only:hidden" data-settings-hint>{hint}</p>}
     </div>
@@ -133,7 +136,7 @@ export function SettingsRareToggle({ tabs }: { tabs: readonly SettingsTabId[] })
   const { active, query, showRare, setShowRare } = useSettingsTabs()
   if (query.trim() || !tabs.includes(active)) return null
   return (
-    <button type="button" aria-expanded={showRare} onClick={() => setShowRare(!showRare)} data-settings-rare-toggle
+    <button type="button" aria-expanded={showRare} onClick={() => setShowRare(!showRare)} data-settings-rare-toggle style={{ order: SETTINGS_RARE_ORDER }}
       className="mt-6 flex w-full items-center justify-between rounded-lg border border-dashed border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
       <span>Рідко потрібне <span className="font-normal text-gray-500">— відновлення з копії, режим для старого ПК</span></span>
       <ChevronDown size={16} className={showRare ? 'rotate-180' : ''} aria-hidden="true" />
@@ -144,5 +147,5 @@ export function SettingsRareToggle({ tabs }: { tabs: readonly SettingsTabId[] })
 /** Кнопка «Зберегти» потрібна лише там, де є поля форми магазину. */
 export function SettingsFormOnly({ tabs, children }: { tabs: readonly SettingsTabId[]; children: ReactNode }) {
   const { active, query } = useSettingsTabs()
-  return <div hidden={!query.trim() && !tabs.includes(active)}>{children}</div>
+  return <div hidden={!query.trim() && !tabs.includes(active)} style={{ order: SETTINGS_SAVE_ORDER }} data-settings-save>{children}</div>
 }

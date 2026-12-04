@@ -39,9 +39,9 @@ import React from 'react';import{createRoot}from'react-dom/client';import{Memory
 import{Layout}from'/src/components/Layout.tsx';import'/src/index.css';
 import{SettingsTabsProvider,SettingsTabBar,SettingsSection}from'/src/features/settings/SettingsTabs.tsx';
 import{SupplierApiCard}from'/src/features/settings/SupplierApiCard.tsx';
-localStorage.setItem('forsage.settings.tab','api');
+localStorage.setItem('forsage.settings.tab','ai');
 function Page(){return <Layout title="Налаштування магазину"><SettingsTabsProvider><SettingsTabBar/>
-  <SettingsSection tab="api" title="API-ключі постачальників"><div className="rounded-xl bg-white p-4"><p className="mb-3 font-semibold">Постачальники за API</p><SupplierApiCard/></div></SettingsSection>
+  <SettingsSection tab="ai" title="API-ключі постачальників"><div className="rounded-xl bg-white p-4"><p className="mb-3 font-semibold">Постачальники за API</p><SupplierApiCard/></div></SettingsSection>
   <div style={{height:1500}} data-filler/></SettingsTabsProvider></Layout>}
 createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/settings']}><Page/></MemoryRouter>);
 `
