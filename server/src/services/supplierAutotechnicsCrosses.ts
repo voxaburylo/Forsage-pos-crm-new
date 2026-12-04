@@ -1,4 +1,5 @@
 import { pool, runTransaction } from '../db/pg.js'
+import { AppError } from '../middleware/errorHandler.js'
 import { namesConflict } from './partKind.js'
 import { code, takeCall, type OfferRow, type OmegaDeps } from './supplierApiService.js'
 import type { OfferCross } from './supplierCrosses.js'
@@ -16,8 +17,14 @@ import { autotechnicsOffer, autotechnicsSearch, withAutotechnicsToken } from './
  * Далі все як в Омеги: «Аналоги» в бланку (searchCrosses) і кроси для наших карток (linkedOfferCrossNumbers → головний ПК).
  */
 export const AUTOTECHNICS_CROSS_TYPE = 'аналог (Автотехнікс)'
-/** Скільки товарів, привʼязаних до наших карток, отримують кроси за прохід планувальника (запит на кожен — із ліміту takeCall). */
-export const AUTOTECHNICS_CROSSES_PER_RUN = 6
+/**
+ * Скільки товарів отримують кроси за прохід планувальника (раз на 5 хв; запит на кожен — із спільного ліміту takeCall:
+ * ≤20/хв, ≤250/год). 04.12.2026, слово власника: «вмикаємо викачування кросів — програма йде по артикулах, але так, щоб
+ * не отримати бан». 10 за прохід ≈ 120 запитів/год: ще ~24/год — оновлення цін наших карток, решта — живий пошук менеджерів.
+ */
+export const AUTOTECHNICS_CROSSES_PER_RUN = 10
+/** Автотехнікс сказав «зачекайте» чи заблокував — кроси стоять стільки (живий пошук і прайс не зупиняються). */
+export const AUTOTECHNICS_CROSSES_PAUSE_MS = 60 * 60_000
 
 export interface AutotechnicsCrossSet { crosses: Map<string, OfferCross[]>; oe: Array<{ external_id: string; code: string; code_key: string }> }
 
@@ -96,14 +103,30 @@ export async function fetchAutotechnicsCrosses(connection: Connection, externalI
   return true
 }
 
-/** Фоном — кроси товарів, привʼязаних до НАШИХ карток (решта — на вимогу, коли шукають артикул). */
-export async function syncAutotechnicsCrossesStep(connection: Connection, write: Write, deps: OmegaDeps = {}, max = AUTOTECHNICS_CROSSES_PER_RUN) {
+/**
+ * Фоном — кроси ВСІХ товарів Автотехнікса, по черзі: спершу привʼязані до НАШИХ карток, далі ті, що є в наявності
+ * (більше штук — раніше), далі решта. Один пошук дає кроси всім товарам із цим номером (різних брендів) — вони теж
+ * позначаються перевіреними. Автотехнікс просить зачекати (429) чи блокує (423) — пауза на годину, запис у last_error.
+ */
+export async function syncAutotechnicsCrossesStep(connection: Connection & { meta?: Record<string, unknown> | null }, write: Write, deps: OmegaDeps & { now?: number } = {}, max = AUTOTECHNICS_CROSSES_PER_RUN) {
+  const now = deps.now ?? Date.now()
+  const paused = Date.parse(String(connection.meta?.crosses_paused_until ?? ''))
+  if (Number.isFinite(paused) && paused > now) return { fetched: 0, stopped: 'paused' as const }
   const { rows } = await pool.query(
-    `SELECT external_id FROM supplier_offers WHERE connection_id = $1 AND product_id IS NOT NULL AND crosses_checked_at IS NULL
-      ORDER BY total_qty DESC, external_id LIMIT $2`, [connection.id, max])
+    `SELECT external_id FROM supplier_offers WHERE connection_id = $1 AND crosses_checked_at IS NULL
+      ORDER BY (product_id IS NOT NULL) DESC, (total_qty > 0) DESC, total_qty DESC, external_id LIMIT $2`, [connection.id, max])
   let fetched = 0
   for (const row of rows) {
-    if (!await fetchAutotechnicsCrosses(connection, String(row.external_id), write, deps)) return { fetched, stopped: 'limit' as const }
+    try {
+      if (!await fetchAutotechnicsCrosses(connection, String(row.external_id), write, deps)) return { fetched, stopped: 'limit' as const }
+    } catch (error) {
+      const refused = error instanceof AppError && (error.code === 'SUPPLIER_LIMIT' || /заблокував/.test(error.message))
+      if (!refused) throw error
+      await pool.query(`UPDATE supplier_api_connections SET last_error = $2, updated_at = now(),
+          meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('crosses_paused_until', $3::text) WHERE id = $1`,
+        [connection.id, ('Кроси на паузі на годину: ' + error.message).slice(0, 500), new Date(now + AUTOTECHNICS_CROSSES_PAUSE_MS).toISOString()])
+      return { fetched, stopped: 'paused' as const }
+    }
     fetched += 1
   }
   return { fetched, stopped: null }

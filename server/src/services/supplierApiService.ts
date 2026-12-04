@@ -166,6 +166,11 @@ export function photoProgress(row: { photos_enabled?: boolean; photos_total?: nu
 /** Хід усіх завантажень постачальника: прайс і склади; для Омеги ще кроси, опис і фото (у GPL фото й опис — у прайсі). */
 export function connectionProgress(row: any): { overall: LoadProgress; price: LoadProgress; crosses?: LoadProgress; details?: LoadProgress; photos?: LoadProgress } {
   const price = pricePassProgress(row)
+  // 04.12.2026: в Автотехнікса кроси качаються фоном по всіх товарах — показуємо їх хід так само, як в Омеги.
+  if (row.provider === 'autotechnics') {
+    const crosses = queueProgress(row.crosses_done ?? 0, row.offers ?? 0, row.crosses_hour ?? 0)
+    return { overall: overallProgress([price, crosses]), price, crosses }
+  }
   if (row.provider !== 'omega') return { overall: price, price }
   const crosses = queueProgress(row.crosses_done ?? 0, row.offers ?? 0, row.crosses_hour ?? 0)
   const details = queueProgress(row.details_done ?? 0, row.offers ?? 0, row.details_hour ?? 0)
@@ -640,7 +645,8 @@ export async function runSupplierSync(deps: OmegaDeps = {}) {
           result.price = 'downloading'
         } else if (row.sync_started_at) result.price = await price.processPriceStep(row, write, after, deps)
         result.refreshed = await refreshAutotechnicsStep(row, write, after, deps)
-        result.crosses = await syncAutotechnicsCrossesStep(row, write, deps)
+        // Збій кросів не ламає решту (прайс і оновлення вже пройшли); причина — у відповіді планувальника.
+        try { result.crosses = await syncAutotechnicsCrossesStep(row, write, deps) } catch (error) { result.crosses_error = error instanceof Error ? error.message : 'error' }
         results.push(result)
       } catch (error) {
         const message = error instanceof Error ? error.message : 'error'

@@ -3,7 +3,7 @@ const query = vi.hoisted(() => vi.fn())
 vi.mock('../../db/pg.js', () => ({ pool: { query }, runTransaction: async (work: (client: { query: typeof query }) => unknown) => work({ query }) }))
 import { forgetAutotechnicsState, liveAutotechnics, normalizeStock, warehouseLookup } from '../supplierAutotechnics.js'
 import {
-  AUTOTECHNICS_CROSS_TYPE, autotechnicsCrossSet, fetchAutotechnicsCrosses, saveAutotechnicsCrosses, syncAutotechnicsCrossesStep,
+  AUTOTECHNICS_CROSSES_PER_RUN, AUTOTECHNICS_CROSS_TYPE, autotechnicsCrossSet, fetchAutotechnicsCrosses, saveAutotechnicsCrosses, syncAutotechnicsCrossesStep,
 } from '../supplierAutotechnicsCrosses.js'
 import { searchCrosses } from '../supplierCrosses.js'
 import type { OfferRow } from '../supplierApiService.js'
@@ -99,15 +99,42 @@ describe('Autotechnics crosses: saved like Omega crosses', () => {
     expect(query.mock.calls.some(call => String(call[0]).includes('SET crosses_checked_at = now()') && call[1][1] === 'UFI 23.440.00')).toBe(true)
   })
 
-  it('in the background — only items linked to OUR cards; no permit — stops', async () => {
+  // 04.12.2026, слово власника: «вмикаємо викачування кросів — програма йде по артикулах, але так, щоб не отримати бан».
+  it('in the background — ALL items: our cards first, then in stock, then the rest; at most 10 per run; no permit — stops', async () => {
     query.mockImplementation(async (sql: string) => {
-      if (/product_id IS NOT NULL AND crosses_checked_at IS NULL/.test(sql)) return { rows: [{ external_id: 'UFI 23.440.00' }] }
+      if (/AND crosses_checked_at IS NULL\s+ORDER BY/.test(sql)) return { rows: [{ external_id: 'UFI 23.440.00' }] }
       if (/SELECT number FROM supplier_offers/.test(sql)) return { rows: [{ number: '23.440.00' }] }
       return { rows: [] } // takeCall: ліміт вичерпано
     })
     const fetchImpl = vi.fn() as unknown as typeof fetch
     expect(await syncAutotechnicsCrossesStep({ id: 'ad', tenant_id: 't', api_key: SECRET }, vi.fn(), { fetchImpl })).toEqual({ fetched: 0, stopped: 'limit' })
     expect(fetchImpl).not.toHaveBeenCalled()
+    const pick = query.mock.calls.find(call => /AND crosses_checked_at IS NULL\s+ORDER BY/.test(String(call[0])))!
+    expect(String(pick[0])).not.toContain('product_id IS NOT NULL AND')
+    expect(String(pick[0])).toContain('ORDER BY (product_id IS NOT NULL) DESC, (total_qty > 0) DESC')
+    expect(pick[1]).toEqual(['ad', AUTOTECHNICS_CROSSES_PER_RUN])
+    expect(AUTOTECHNICS_CROSSES_PER_RUN * 12).toBeLessThanOrEqual(120) // запитів на годину — менше половини ліміту 250
+  })
+
+  it('Autotechnics says «wait» or blocks — crosses pause for an hour; while paused nothing is asked', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (/AND crosses_checked_at IS NULL\s+ORDER BY/.test(sql)) return { rows: [{ external_id: 'A' }, { external_id: 'B' }] }
+      if (/SELECT number FROM supplier_offers/.test(sql)) return { rows: [{ number: '23.440.00' }] }
+      if (/calls_hour_count/.test(sql)) return { rows: [{ id: 'ad' }] }
+      return { rows: [] }
+    })
+    const fetchImpl = vi.fn(async (url: string) => url.endsWith('/auth/login')
+      ? new Response(JSON.stringify({ data: { token: jwt(Math.floor(Date.now() / 1000) + 3600) } }))
+      : new Response('{}', { status: 429 })) as unknown as typeof fetch
+    const now = Date.parse('2026-12-04T10:00:00Z')
+    expect(await syncAutotechnicsCrossesStep({ id: 'ad', tenant_id: 't', api_key: SECRET }, vi.fn(), { fetchImpl, now })).toEqual({ fetched: 0, stopped: 'paused' })
+    const pause = query.mock.calls.find(call => String(call[0]).includes('crosses_paused_until'))!
+    expect(pause[1][1]).toContain('Кроси на паузі на годину')
+    expect(pause[1][2]).toBe('2026-12-04T11:00:00.000Z')
+    const calls = (fetchImpl as unknown as { mock: { calls: unknown[] } }).mock.calls.length
+    expect(await syncAutotechnicsCrossesStep({ id: 'ad', tenant_id: 't', api_key: SECRET, meta: { crosses_paused_until: '2026-12-04T11:00:00.000Z' } }, vi.fn(), { fetchImpl, now: now + 30 * 60_000 }))
+      .toEqual({ fetched: 0, stopped: 'paused' })
+    expect((fetchImpl as unknown as { mock: { calls: unknown[] } }).mock.calls.length).toBe(calls)
   })
 })
 
