@@ -3,6 +3,7 @@ import { PickingScanPanel } from './PickingScanPanel'
 import { PickingWarehouseItems, usePickingPhotos } from './PickingWarehouseItems'
 import { countAfterScan, findPickLine } from './pickingCount'
 import { exactScanProducts } from './pickingScan'
+import { lookupFactoryBarcode, rememberFactoryCode } from './factoryBarcode'
 import { productApi } from '@/features/products/productApi'
 import { LiveCameraButton } from '@/components/LiveCameraButton'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
@@ -247,7 +248,17 @@ export default function WarehousePicking() {
     // Замовлення читаємо ПІСЛЯ пошуку: попередній скан із черги міг уже відмітити позицію.
     const order = orderRef.current
     if (!order) return
-    const result = findPickLine(order.items, scanned, exactScanProducts(scanned, found))
+    const ids = exactScanProducts(scanned, found)
+    let result = findPickLine(order.items, scanned, ids)
+    if (result.kind === 'unknown') {
+      // 04.12.2026: заводський код з коробки → номер товару постачальника з тим самим кодом (factoryBarcode.ts).
+      const factory = await lookupFactoryBarcode(scanned)
+      if (factory && orderRef.current) {
+        result = findPickLine(orderRef.current.items, scanned, [...ids, ...factory.productIds], factory.articleCodes)
+        // Картка позиції з внутрішнім кодом чи артикулом отримує заводський код і артикул виробника.
+        if (result.kind === 'line') void rememberFactoryCode(result.item, factory)
+      }
+    }
     if (result.kind === 'unknown') {
       playErrorTone()
       toast.error(`«${scanned}»: такого товару немає серед складських позицій цього замовлення`)

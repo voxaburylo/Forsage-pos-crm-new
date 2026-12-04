@@ -538,7 +538,7 @@ export interface TillLinkStatus {
 export interface ForsageDesktopBridge {
   /** 30.11.2026: товари постачальників (лише читання) — і з ПК менеджера, через головний ПК. null — цим шляхом не можна. */
   supplierOffers?: {
-    get: (input: { kind: 'search' | 'crosses' | 'details'; q: string }) => Promise<{ status: number; content_type: string; text: string } | null>
+    get: (input: { kind: 'search' | 'crosses' | 'details' | 'by-barcode'; q: string }) => Promise<{ status: number; content_type: string; text: string } | null>
   }
   link?: {
     status: () => Promise<TillLinkStatus>

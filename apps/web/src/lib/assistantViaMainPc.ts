@@ -21,13 +21,14 @@ type Answer = { status: number; content_type: string; text: string }
  * 30.11.2026: товари постачальників для бланка замовлення. На ПК менеджера ключа зв'язку немає (запит вище повертає
  * null) — тоді той самий запит-читання передає головний ПК окремою вузькою командою (supplierOffersRelay.ts у касі).
  */
-export function supplierOffersRequest(method: string, path: string): { kind: 'search' | 'crosses' | 'details'; q: string } | null {
+export function supplierOffersRequest(method: string, path: string): { kind: 'search' | 'crosses' | 'details' | 'by-barcode'; q: string } | null {
   if (method !== 'GET') return null
-  const match = /^\/supplier-offers\/(search|crosses|details)\?q=([^&#]{1,400})$/.exec(path)
+  // 04.12.2026: by-barcode — заводський штрихкод з коробки → артикул постачальника (збірка замовлень сканером).
+  const match = /^\/supplier-offers\/(search|crosses|details|by-barcode)\?q=([^&#]{1,400})$/.exec(path)
   if (!match) return null
   try {
     const q = decodeURIComponent(match[2]).trim()
-    return q && q.length <= 80 ? { kind: match[1] as 'search' | 'crosses' | 'details', q } : null
+    return q && q.length <= 80 ? { kind: match[1] as 'search' | 'crosses' | 'details' | 'by-barcode', q } : null
   } catch { return null }
 }
 

@@ -54,7 +54,8 @@ describe('supplier cross numbers (Omega /product/getAllCrosses)', () => {
     expect(service.indexOf('syncCrossesStep(row, deps,')).toBeGreaterThan(service.indexOf('syncConnectionStep({ ...row'))
     expect(service.indexOf('syncCrossesStep(row, deps,')).toBeLessThan(service.indexOf('syncPhotosStep(row, deps,'))
     const till = readFileSync(new URL('../../../../apps/desktop/src/link/tillDeviceLink.ts', import.meta.url), 'utf8')
-    expect(till).toContain('supplier-offers\\/(?:search|crosses|details)')
+    // 04.12.2026: і заводський штрихкод → артикул постачальника (збірка замовлень сканером).
+    expect(till).toContain('supplier-offers\\/(?:search|crosses|details|by-barcode)')
   })
 })
 

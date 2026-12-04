@@ -155,6 +155,17 @@ tillDeviceRouter.get('/supplier-crosses', requireTillDevice, async (req: DeviceR
     res.json({ data: await linkedOfferCrossNumbers(req.tillDevice!.tenant_id, since) })
   } catch (err) { next(err) }
 })
+// 04.12.2026: артикул виробника й заводський штрихкод для НАШИХ карток, привʼязаних до товарів постачальників.
+// Головний ПК пише їх у картки замість внутрішніх (supplierCardCodeImport.ts у вебі).
+const CARD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+tillDeviceRouter.get('/supplier-card-codes', requireTillDevice, async (req: DeviceRequest, res, next) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store')
+    const after = typeof req.query.after === 'string' && CARD_ID.test(req.query.after) ? req.query.after : null
+    const { linkedOfferCardCodes } = await import('../services/supplierCardCodes.js')
+    res.json({ data: await linkedOfferCardCodes(req.tillDevice!.tenant_id, after) })
+  } catch (err) { next(err) }
+})
 // 24.11.2026: розділ «Сайт» на головному ПК — тим самим ключем; пускає лише власника (requireRole у самому розділі).
 tillDeviceRouter.use('/site-admin', requireTillDevice, actAsTillStaff, siteAdminRouter)
 // 24.11.2026: товари постачальників під замовлення — на головному ПК тим самим ключем.
