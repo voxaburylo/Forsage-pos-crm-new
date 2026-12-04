@@ -12,7 +12,7 @@ const {createServer,transformWithEsbuild}=await import(pathToFileURL(require.res
 const {default:tailwindcss}=await import(pathToFileURL(require.resolve('@tailwindcss/vite')).href)
 const mocks={
   '@/features/orders/orderApi':'export const orderApi=window.fixture.orders',
-  '@/features/products/productApi':'export const productApi={search:async q=>({data:q==="oc-90"?[{id:"p1",name:"Фільтр оливи KNECHT OC90",sku:"OC 90",retail_price:32000,purchase_price:21000,qty_on_hand:5}]:[]})}',
+  '@/features/products/productApi':'export const productApi={search:async q=>({data:q==="oc-90"?[{id:"p1",name:"Фільтр оливи KNECHT OC90",sku:"OC 90",retail_price:32000,purchase_price:21000,qty_on_hand:5}]:q==="20011244B"?[{id:"p79025",name:"Сальник распредвала Lanos Elring 505.730",sku:"79025",retail_price:18000,purchase_price:9000,qty_on_hand:7},{id:"pc2001",name:"Сальник распредвала Ланос Corteco 20011244B",sku:"20011244B",retail_price:15000,purchase_price:8000,qty_on_hand:0}]:[]})}',
   // 25.11.2026: вставка з буфера — розпізнавання без платного ШІ, лише запис, що саме йому передали.
   '@/features/orders/orderCartScreenshot':'export const CART_TEXT_INSTRUCTION="TEXT";export async function recognizeCartScreenshot(file,instruction){fixture.recognized.push({type:file.type,size:file.size,instruction:instruction??"IMAGE"});return{rows:[{name:"Фільтр оливи",sku:"oc-90",qty:"2",buy_price:"150"},{name:"Колодки дискові",sku:"XYZ-77",qty:"1",buy_price:"900"}],skipped:0}}',
   '@/features/customers/customerApi':'export const customerApi=window.fixture.customers',
@@ -285,6 +285,14 @@ try{
   const named=keys.locator('[data-order-line]').last()
   assert.equal(await named.getByLabel(/^Продаж, грн/).inputValue(),'315.00')
   assert.ok(await keys.evaluate(()=>fixture.messages.some(m=>m.includes('Назву підставлено'))))
+  // 04.12.2026 (власник про сальник Corteco: «має брати інформацію з каси, не з сервера»): наша картка без залишку
+  // стає рядком одразу — не товар постачальника і не аналог, що лежить на складі; про аналог програма каже.
+  await keys.evaluate(()=>{const before=fixture.offersFor;fixture.offersFor=q=>/20011244/i.test(q)?[{supplier:'Омега',supplier_id:null,external_id:'c2001',number:'20011244B',brand:'CORTECO',name:'Ущільнювач вала ПОСТАЧАЛЬНИКА',image_url:null,retail_price:19900,purchase_price:12000,total_qty:9,product_id:null,stock:[{warehouse:'Київ 6',city:'Київ',qty:9,days_to_ship:2}]}]:before(q)})
+  await keys.getByRole('button',{name:'Новий рядок'}).click();await keys.keyboard.type('Corteco 20011244B');await keys.keyboard.press('Enter')
+  await keys.waitForFunction(()=>[...document.querySelectorAll('input[data-order-line-name]')].some(i=>i.value==='Сальник распредвала Ланос Corteco 20011244B'))
+  const cardNames=await keys.locator('input[data-order-line-name]').evaluateAll(nodes=>nodes.map(n=>n.value))
+  assert.equal(cardNames.some(n=>n.includes('ПОСТАЧАЛЬНИКА')||n.includes('Elring')),false,'neither the supplier row nor the analog replaces our card: '+JSON.stringify(cardNames))
+  assert.ok(await keys.evaluate(()=>fixture.messages.some(m=>m.includes('Наша картка, під замовлення: Сальник распредвала Ланос Corteco 20011244B')&&m.includes('Аналог є на нашому складі (7 шт): Сальник распредвала Lanos Elring 505.730'))),'the shelf analog is named')
   // Звичайна назва словами нічого не шукає (рядок «Пильник s» вище лишився як був).
   assert.equal(await keys.evaluate(()=>fixture.offerQueries.some(q=>q.includes('Пильник'))),false)
   // Список артикулів, вставлений у поле пошуку: наш склад, постачальник і не знайдений — три позиції, без платного розпізнавання.

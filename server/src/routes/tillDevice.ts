@@ -171,6 +171,20 @@ tillDeviceRouter.get('/supplier-card-codes', requireTillDevice, async (req: Devi
     res.json({ data: await linkedOfferCardCodes(req.tillDevice!.tenant_id, after) })
   } catch (err) { next(err) }
 })
+// 04.12.2026: копія прайсів постачальників для головного ПК — щоб бланк замовлення знаходив їх товари без інтернету
+// (supplierPriceCopy.ts). Лише читання, частинами; працівник для цього не потрібен.
+tillDeviceRouter.get('/supplier-price-copy', requireTillDevice, async (req: DeviceRequest, res, next) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store')
+    const { parseCopyRequest, priceCopyChanges, priceCopyHead, priceCopyPage } = await import('../services/supplierPriceCopy.js')
+    const request = parseCopyRequest(req.query as Record<string, unknown>)
+    if (!request) throw new AppError('VALIDATION_ERROR', 'Некоректний запит копії прайсів', 422)
+    const tenant = req.tillDevice!.tenant_id
+    if (request.mode === 'head') res.json({ data: await priceCopyHead(tenant) })
+    else if (request.mode === 'full') res.json({ data: await priceCopyPage(tenant, request.connection, request.after) })
+    else res.json({ data: await priceCopyChanges(tenant, request.since, request.after) })
+  } catch (err) { next(err) }
+})
 // 24.11.2026: розділ «Сайт» на головному ПК — тим самим ключем; пускає лише власника (requireRole у самому розділі).
 tillDeviceRouter.use('/site-admin', requireTillDevice, actAsTillStaff, siteAdminRouter)
 // 24.11.2026: товари постачальників під замовлення — на головному ПК тим самим ключем.

@@ -19,7 +19,11 @@ const { default: tailwindcss } = await import(pathToFileURL(require.resolve('@ta
 const shots = process.argv[2] ? path.resolve(process.argv[2]) : null
 if (shots) mkdirSync(shots, { recursive: true })
 
-const DIRECT = [{ supplier: 'Омега', supplier_id: 's1', external_id: '1', number: 'W712/95', brand: 'MANN-FILTER', name: 'Фільтр масляний MANN W712/95', image_url: null,
+// 04.12.2026 («всі фото від Омеги також на головному ПК»): фото цього товару лежить на диску головного ПК — таблиця бере
+// його звідти (вигаданий місток нижче), а не з мережі: зовнішніх запитів не має бути жодного.
+const PHOTO_URL = 'https://storage.example/storage/v1/object/public/supplier-photos/t/c/-1s.jpg'
+const PHOTO_DATA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+const DIRECT = [{ supplier: 'Омега', supplier_id: 's1', external_id: '1', number: 'W712/95', brand: 'MANN-FILTER', name: 'Фільтр масляний MANN W712/95', image_url: PHOTO_URL,
   retail_price: 37000, total_qty: 105, product_id: null, stock: [{ warehouse: 'Київ 1', city: 'Київ', qty: 80, days_to_ship: 3 }, { warehouse: 'Львів 2', city: 'Львів', qty: 25, days_to_ship: null }] }]
 const CROSSES = { query: 'W71295', pending: false, crosses: [
   { code: 'OC 90', brand: 'KNECHT', replacement_type: null, ours: [], supplier: [
@@ -35,11 +39,19 @@ const LOCAL = [
   { id: 'p1', name: 'Фільтр масляний MANN W712/95', sku: 'W712/95', qty_on_hand: 14, qty_available: 14, retail_price: 37000, unit: 'шт', barcode: null, storage_bin: 'А-3', is_service: false },
   { id: 'p2', name: 'Фільтр масляний MANN W712/95 (стара партія)', sku: '89834', qty_on_hand: 0, qty_available: 0, retail_price: 35000, unit: 'шт', barcode: null, storage_bin: null, is_service: false },
 ]
+// Відповідь із копії прайсів головного ПК (немає інтернету): час — за годинником цього ПК.
+const COPY_AT = new Date(2026, 11, 4, 10, 5).toISOString()
+const COPIED = [{ supplier: 'Автотехнікс', supplier_id: 's2', external_id: 'c1', number: 'W79COPY', brand: 'MANN-FILTER', name: 'Фільтр масляний з копії прайсу', image_url: null,
+  retail_price: 31500, total_qty: 5, product_id: null, stock: [{ warehouse: 'Київ', city: 'Київ', qty: 5, days_to_ship: 1 }] }]
 const ANALOG = { id: 'pa', name: 'Фільтр масляний BOSCH 0451103314', sku: '0451103314', qty_on_hand: 3, qty_available: 3, retail_price: 31000, unit: 'шт' }
 
 const modules = {
   '@/lib/api': `const DIRECT=${JSON.stringify(DIRECT)};const CROSSES=${JSON.stringify(CROSSES)};
-    export const api={get:async p=>{window.reads.push(p);if(p.includes('/supplier-offers/search'))return{data:DIRECT};if(p.includes('/supplier-offers/crosses'))return{data:CROSSES};throw Error('Unexpected read '+p)},
+    const COPIED=${JSON.stringify(COPIED)};const COPY_AT=${JSON.stringify(COPY_AT)};
+    export const api={get:async p=>{window.reads.push(p);
+        // 04.12.2026: немає інтернету — головний ПК відповідає з копії прайсів (позначка copy.at), кроси недоступні.
+        if(p.includes('W79COPY')||p.includes('NONE404')){if(p.includes('/supplier-offers/search'))return{data:p.includes('W79COPY')?COPIED:[],copy:{at:COPY_AT}};throw Error('offline')}
+        if(p.includes('/supplier-offers/search'))return{data:DIRECT};if(p.includes('/supplier-offers/crosses'))return{data:CROSSES};throw Error('Unexpected read '+p)},
       post:()=>{throw Error('Unexpected write')},patch:()=>{throw Error('Unexpected write')},put:()=>{throw Error('Unexpected write')},delete:()=>{throw Error('Unexpected write')}};`,
   // Аналоги у власній базі є лише в першої картки.
   '@/features/products/productApi': `export const productApi={getAnalogs:async id=>({analogs:id==='p1'?[${JSON.stringify(ANALOG)}]:[]})};`,
@@ -48,14 +60,14 @@ const entry = `
 import React,{useMemo,useState} from 'react';import{createRoot}from'react-dom/client';import'/src/index.css';
 import{OrderSearchTable}from'/src/features/orders/OrderSearchTable.tsx';
 import{buildOrderSearchRows,searchSupplierColumns}from'/src/features/orders/orderSearchRows.ts';
-import{useSupplierAnswers}from'/src/features/orders/useSupplierAnswers.ts';
+import{searchTableStatus,useSupplierAnswers}from'/src/features/orders/useSupplierAnswers.ts';
 window.reads=[];window.picks=[];window.searches=[];window.plains=[];
 const LOCAL=${JSON.stringify(LOCAL)};
 function App(){const[q,setQ]=useState('W712/95');const answers=useSupplierAnswers(q);
   const rows=useMemo(()=>buildOrderSearchRows({query:q,local:q==='W712/95'?LOCAL:[],direct:answers.direct,crosses:answers.crosses}),[q,answers.direct,answers.crosses]);
   return <div className="p-4"><input aria-label="Пошук" value={q} onChange={e=>setQ(e.target.value)} className="border"/>
     <OrderSearchTable query={q} rows={rows} columns={searchSupplierColumns(rows)} activeIndex={0} replacing={false} showPurchase={false}
-      status={{loading:answers.loading,offline:answers.offline,pending:answers.pending,article:true}}
+      status={searchTableStatus(answers,true)}
       onPickOffer={pick=>window.picks.push({kind:'offer',supplier:pick.offer.supplier,warehouse:pick.warehouse?.warehouse})}
       onPickOurs={ours=>window.picks.push({kind:'ours',id:ours.id,local:!!ours.product})}
       onPickProduct={product=>window.picks.push({kind:'analog',id:product.id})}
@@ -97,6 +109,8 @@ try {
       page.on('pageerror', error => errors.push(error.message))
       const blocked = []
       await page.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : (blocked.push(route.request().url()), route.abort()))
+      // Місток до головного ПК уміє лише одне — віддати фото з диска.
+      await page.addInitScript(photo => { window.photoAsks = []; window.forsageDesktop = { supplierOffers: { photo: async input => { window.photoAsks.push(input.url); return { data_url: photo } } } } }, PHOTO_DATA)
       await page.goto(base + 'search-table-test')
       const box = page.locator('[data-order-search-table]')
       await box.waitFor({ timeout: 30000 })
@@ -152,6 +166,13 @@ try {
         const heights = await page.locator(`${layout} tbody > tr`).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().height)))
         assert.ok(Math.max(...heights) <= 84, 'рядок таблиці компактний: ' + JSON.stringify(heights))
       }
+      // Фото від постачальника — з диска головного ПК, одне (у товару з фото), і за ним не ходили в мережу.
+      const photo = page.locator(layout).locator('img[data-supplier-photo]')
+      await photo.first().waitFor({ timeout: 10000 })
+      assert.equal(await photo.count(), 1, view.name + ': фото лише в рядку товару з фото')
+      assert.equal(await photo.first().getAttribute('data-supplier-photo'), 'main-pc', view.name + ': фото взято з головного ПК')
+      assert.equal(await photo.first().getAttribute('src'), PHOTO_DATA)
+      assert.deepEqual([...new Set(await page.evaluate(() => window.photoAsks))], [PHOTO_URL], view.name + ': головний ПК питали саме про це фото')
       // Аналоги з власної бази: посилання лише в картки, де вони є.
       await page.locator(layout).locator('[data-search-analogs]').first().waitFor({ timeout: 10000 })
       assert.equal(await page.locator(layout).locator('[data-search-analogs]').count(), 1, view.name + ': посилання на аналоги — одне')
@@ -177,6 +198,21 @@ try {
       // «шукати цей номер» підставляє аналог у пошук.
       await page.locator(layout).getByRole('button', { name: 'шукати цей номер' }).first().click()
       assert.deepEqual(await page.evaluate(() => window.searches), ['WL7168'])
+      // 04.12.2026 (власник: «номенклатура має підтягуватись без інтернету із завантаженого прайса»): немає інтернету —
+      // товар постачальника приходить із копії прайсів головного ПК, і таблиця прямо каже, що це копія й від якого часу.
+      assert.equal(await page.locator('[data-search-copy]').count(), 0, 'з інтернетом позначки копії немає')
+      await page.getByRole('textbox', { name: 'Пошук' }).fill('W79COPY')
+      const note = page.locator('[data-order-search-table] [data-search-copy]')
+      await note.waitFor({ timeout: 10000 })
+      assert.equal((await note.innerText()).trim(), 'Немає звʼязку з сервером — це копія прайсів від 04.12 10:05: ціни й залишки на той час, аналоги за кросами недоступні.')
+      await page.locator(`${layout} button[data-avail-pick]`, { hasText: 'Київ — 5' }).first().click()
+      assert.deepEqual((await page.evaluate(() => window.picks)).at(-1), { kind: 'offer', supplier: 'Автотехнікс', warehouse: 'Київ' })
+      if (shots) await page.screenshot({ path: path.join(shots, 'order-search-table-price-copy.png'), fullPage: true })
+      // Номера в копії немає — так і сказано, а не «постачальників не видно».
+      await page.getByRole('textbox', { name: 'Пошук' }).fill('NONE404')
+      const empty = page.locator('[data-search-status][data-search-copy]')
+      await empty.waitFor({ timeout: 10000 })
+      assert.equal((await empty.innerText()).trim(), 'Немає звʼязку з сервером. У копії прайсів від 04.12 10:05 такого номера немає.')
       assert.deepEqual(errors, [], view.name + ': помилки сторінки')
       assert.deepEqual(blocked, [], view.name + ': жодних зовнішніх запитів')
       cases.push(view.name)

@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
-import { api } from '@/lib/api'
 import { productApi } from '@/features/products/productApi'
 import type { Product } from '@/types/product'
-import type { SupplierOffer } from './SupplierOfferSuggestions'
+import { copyLabel, offersCopyAt, searchSupplierOffers } from './supplierOfferSearch'
 import {
   currentSourceKey, lineSourceOptions, loadLineSources, ourCardForLine, shownSources, sourceHint, sourceLabel, sourcePatch,
   type LineSourceData, type LineSourceDeps, type LineSourceOption, type LineSourceRow,
@@ -15,7 +14,8 @@ import { availableStock } from './orderUx'
  * Звичайний список браузера: стрілки й Enter працюють з клавіатури, на телефоні — рідне колесо вибору.
  */
 export const lineSourceDeps: LineSourceDeps = {
-  searchOffers: async query => (await api.get<{ data: SupplierOffer[] }>('/api/v1/supplier-offers/search?q=' + encodeURIComponent(query), { silent: true, timeoutMs: 10_000 })).data ?? [],
+  // 04.12.2026: без інтернету на ПК відповідає копія прайсів головного ПК (supplierOfferSearch.ts).
+  searchOffers: async query => (await searchSupplierOffers(query)).offers,
   searchOurs: async query => (await productApi.search(query, 20)).data ?? [],
 }
 
@@ -48,7 +48,8 @@ export function OrderLineSourcePicker({ row, index, showPurchase, onPatch, onPic
   const current = currentSourceKey(row, options)
   const shown = shownSources(options, current, all)
   const hidden = options.length - shown.length
-  const manyBrands = new Set(options.map(option => option.brand)).size > 1
+  const copyAt = offersCopyAt(data.offers)
+  const manyBrands =new Set(options.map(option => option.brand)).size > 1
   const hint = sourceHint(current, options, row.product_id ? (current === 'warehouse' ? 0 : row.stock ?? 0) : ourCard ? availableStock(ourCard) : 0)
 
   function choose(value: string) {
@@ -72,6 +73,9 @@ export function OrderLineSourcePicker({ row, index, showPurchase, onPatch, onPic
         <option value="supplier">Під замовлення{options.length ? ' — постачальника вкажу сам' : ''}</option>
       </select>
       {hint && <span className="mt-0.5 max-w-[19rem] truncate text-[11px] text-blue-700" title={hint} data-order-line-source-hint>{hint}</span>}
+      {copyAt !== null && options.length > 0 && (
+        <span className="mt-0.5 max-w-[19rem] truncate text-[11px] text-amber-700" title="Немає звʼязку з сервером: ціни й залишки постачальників — на час цієї копії" data-order-line-source-copy>{copyLabel(copyAt)}</span>
+      )}
     </span>
   )
 }

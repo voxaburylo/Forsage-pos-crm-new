@@ -103,6 +103,7 @@ const EXACT_RULES = new Map<string, readonly DesktopRole[]>([
   // Копії на флешку: вибір носія, запис і повернення копії з носія — тільки власник.
   ['desktop:backup:external-status', OWNER_ROLES],
   ['desktop:backup:external-choose', OWNER_ROLES],
+  ['desktop:backup:external-use', OWNER_ROLES],
   ['desktop:backup:external-clear', OWNER_ROLES],
   ['desktop:backup:external-run', OWNER_ROLES],
   ['desktop:backup:external-import', OWNER_ROLES],

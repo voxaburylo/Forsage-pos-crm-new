@@ -10,6 +10,8 @@ export interface SupplierOffer {
   /** 25.11.2026: опис і категорія від постачальника (GPL дає їх у прайсі). */
   description?: string | null; category_name?: string | null
   stock: Array<{ warehouse: string; city: string | null; qty: number; days_to_ship: number | null }>
+  /** 04.12.2026: товар прийшов не з сервера, а з копії прайсів на головному ПК (немає інтернету); час звірки копії. */
+  copy_at?: string
 }
 export interface SupplierOfferPick { offer: SupplierOffer; warehouse: SupplierOffer['stock'][number] | null }
 

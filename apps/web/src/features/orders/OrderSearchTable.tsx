@@ -8,6 +8,8 @@ import type { SupplierOfferPick } from './SupplierOfferSuggestions'
 import { sortedStock, type AvailabilityOurs } from './orderAvailabilityModel'
 import { primaryPick, type OrderSearchRow } from './orderSearchRows'
 import { availableStock } from './orderUx'
+import { copyNote, copyTime } from './supplierOfferSearch'
+import { SupplierPhotoThumb } from './SupplierPhotoThumb'
 
 /**
  * Одна таблиця результатів пошуку товару в бланку замовлення (30.11.2026, план замовлень, пакет Б, п. 8).
@@ -28,7 +30,8 @@ interface Props {
   /** Заміна товару в рядку замовлення: лише наші картки. */
   replacing: boolean
   showPurchase: boolean
-  status: { loading: boolean; offline: boolean; pending: boolean; article: boolean }
+  /** copyAt (04.12.2026): немає інтернету — постачальники показані з копії прайсів головного ПК, звіреної в цей час. */
+  status: { loading: boolean; offline: boolean; pending: boolean; article: boolean; copyAt?: string | null }
   onPickOurs: (ours: AvailabilityOurs) => void
   onPickProduct: (product: Product) => void
   onPickOffer: (pick: SupplierOfferPick) => void
@@ -113,6 +116,7 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
   if (!list.length) {
     if (!status.article || replacing) return null
     if (status.loading) return <p className="mt-2 text-xs text-gray-400" data-search-status>Шукаю в постачальників і аналоги…</p>
+    if (typeof status.copyAt === 'string') return <p className="mt-2 text-xs text-amber-700" data-search-status data-search-copy>Немає звʼязку з сервером. У копії прайсів{copyTime(status.copyAt) ? ` від ${copyTime(status.copyAt)}` : ''} такого номера немає.</p>
     if (status.offline) return <p className="mt-2 text-xs text-gray-400" data-search-status>Постачальників зараз не видно (немає інтернету чи звʼязку з сервером).</p>
     return status.pending ? <p className="mt-2 text-xs text-gray-400" data-search-status>Кроси для цього артикула ще завантажуються з Омеги — спробуйте за хвилину.</p> : null
   }
@@ -164,6 +168,9 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
   const title = (row: OrderSearchRow) => {
     const head = [row.brand, row.code].filter(Boolean).join(' ')
     return (
+      <div className="flex min-w-0 items-start gap-2">
+      {/* 04.12.2026: фото від постачальника — спершу з диска головного ПК (працює без інтернету). */}
+      {!replacing && <SupplierPhotoThumb url={row.offers.find(offer => offer.image_url)?.image_url} title={row.name} />}
       <div className="min-w-0">
         <p className="break-words text-sm leading-snug">
           {row.mark === 'exact' && <span className="mr-1 rounded bg-yellow-100 px-1 text-[11px] font-semibold text-yellow-800">шукали</span>}
@@ -180,6 +187,7 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
         {row.kind === 'ours' && row.ours?.product && <OurAnalogs product={row.ours.product} detail={row.detail} replacing={replacing} onPick={onPickProduct} />}
         {row.kind === 'analog' && !replacing && <button type="button" onClick={() => onSearch(row.code)} className="text-[11px] text-blue-700 hover:underline">шукати цей номер</button>}
       </div>
+      </div>
     )
   }
   const rowClass = (row: OrderSearchRow, index: number) => (index === activeIndex ? 'bg-yellow-50 ring-2 ring-inset ring-yellow-300 ' : '') + (row.inStock || row.kind === 'ours' ? '' : 'opacity-60')
@@ -192,6 +200,9 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
           {!replacing && status.loading ? 'ще шукаю в постачальників… ' : ''}{!replacing && status.offline ? 'постачальників зараз не видно. ' : ''}{!replacing && status.pending ? 'частина кросів ще завантажується з Омеги. ' : ''}
           <span className="hidden md:inline">Enter — {replacing ? 'замінити' : 'додати'} вибраний рядок · ↓↑ — вибір</span>
         </p>
+        {!replacing && typeof status.copyAt === 'string' && (
+          <p className="w-full rounded-md bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800" data-search-copy>{copyNote(status.copyAt)}</p>
+        )}
       </div>
 
       {/* ПК: рядок на товар, колонка на кожного постачальника. */}

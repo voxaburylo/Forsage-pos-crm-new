@@ -16,6 +16,8 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
     // 30.11.2026: товари постачальників для бланка замовлення — і з ПК менеджера (через головний ПК).
     supplierOffers: {
       get: (input: { kind: 'search' | 'crosses' | 'details'; q: string }) => ipcRenderer.invoke('desktop:supplier-offers:get', input),
+      // 04.12.2026: фото товару постачальника з диска головного ПК (працює без інтернету).
+      photo: (input: { url: string }) => ipcRenderer.invoke('desktop:supplier-offers:photo', input),
     },
     auth: {
       login: (phone: string, password: string) => ipcRenderer.invoke('desktop:auth:login', phone, password),
@@ -74,6 +76,7 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
     externalBackup: {
       status: () => ipcRenderer.invoke('desktop:backup:external-status'),
       choose: () => ipcRenderer.invoke('desktop:backup:external-choose'),
+      use: (drive: string) => ipcRenderer.invoke('desktop:backup:external-use', drive),
       clear: () => ipcRenderer.invoke('desktop:backup:external-clear'),
       run: () => ipcRenderer.invoke('desktop:backup:external-run'),
       importCopy: (fileName: string) => ipcRenderer.invoke('desktop:backup:external-import', fileName),
