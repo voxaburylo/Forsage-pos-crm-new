@@ -178,8 +178,8 @@ export function SupplierApiCard() {
       <div className="mt-4 border-t border-gray-100 pt-3" data-supplier-warehouses-block>
         <p className="text-sm font-semibold text-gray-900">Склади <span className="font-normal text-gray-500">· {conn.warehouses.length}, увімкнено {conn.warehouses.filter(w => w.is_active).length}</span></p>
         <p className="mb-1 text-xs text-gray-500">«Днів до відправки клієнту» бачать менеджер у бланку замовлення й сайт. Вимкнений склад не показується ніде.</p>
-        {/* 03.12.2026, слово власника: Автотехнікс — по всіх складах наступний день, а з пт/сб/нд — понеділок; число ставить сервер. */}
-        {conn.provider === 'autotechnics' && <p className="mb-1 text-xs text-gray-700" data-autotechnics-lead>Строк ставиться сам: <b>наступний день</b>, а в пʼятницю, суботу й неділю — <b>понеділок</b>.</p>}
+        {/* 04.12.2026, слово власника: Автотехнікс — пн–пт доставка 1 день, у суботу — на понеділок (2 дні); число ставить сервер. */}
+        {conn.provider === 'autotechnics' && <p className="mb-1 text-xs text-gray-700" data-autotechnics-lead>Строк ставиться сам: <b>з понеділка по пʼятницю — 1 день</b>, у суботу — <b>2 дні</b> (на понеділок), у неділю — 1 день.</p>}
           <ul className="divide-y divide-gray-100" data-supplier-warehouses>
             {conn.warehouses.map(w => (
               <li key={w.id} className="flex items-center gap-2 py-1.5 text-sm">

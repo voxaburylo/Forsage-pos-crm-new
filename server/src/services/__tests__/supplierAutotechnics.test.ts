@@ -192,20 +192,21 @@ describe('Autotechnics: the scheduler refreshes what was found', () => {
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 
-  // 03.12.2026, слово власника: «по всіх складах — наступний день, а якщо вихідні субота й неділя — то в понеділок».
-  it('lead time: next day; ordered on Friday, Saturday or Sunday — Monday; by Kyiv time', () => {
+  // 04.12.2026, слово власника: «з понеділка по пʼятницю доставка 1 день (з пʼятниці на суботу теж 1 день),
+  // у суботу — на понеділок, тобто 2 дні».
+  it('lead time: Monday to Friday 1 day, Saturday 2 days (to Monday), Sunday 1 day; by Kyiv time', () => {
     const at = (iso: string) => nextWorkdayDays(Date.parse(iso))
     expect([at('2026-12-03T10:00:00Z'), at('2026-12-04T10:00:00Z'), at('2026-12-05T10:00:00Z'), at('2026-12-06T10:00:00Z'), at('2026-12-07T10:00:00Z')])
-      .toEqual([1, 3, 2, 1, 1]) // чт, пт, сб, нд, пн
+      .toEqual([1, 1, 2, 1, 1]) // чт, пт, сб, нд, пн
     // Пʼятниця 23:30 за UTC — це вже субота 01:30 у Києві.
     expect(at('2026-12-04T23:30:00Z')).toBe(2)
   })
 
   it('the scheduler puts that number into every Autotechnics warehouse; changed — the site sees it', async () => {
     query.mockImplementation(async (sql: string) => ({ rows: /UPDATE supplier_warehouses SET days_to_ship/.test(sql) ? [{ id: 'w1' }] : [] }))
-    expect(await applyAutotechnicsLeadDays('ad', Date.parse('2026-12-04T10:00:00Z'))).toBe(3)
+    expect(await applyAutotechnicsLeadDays('ad', Date.parse('2026-12-05T10:00:00Z'))).toBe(2)
     const set = query.mock.calls.find(call => String(call[0]).includes('UPDATE supplier_warehouses SET days_to_ship'))!
-    expect(set[1]).toEqual(['ad', 3])
+    expect(set[1]).toEqual(['ad', 2])
     expect(String(set[0])).toContain('days_to_ship IS DISTINCT FROM $2')
     expect(query.mock.calls.some(call => String(call[0]).includes('UPDATE supplier_offers SET updated_at = now() WHERE connection_id = $1 AND total_qty > 0'))).toBe(true)
     query.mockReset()
