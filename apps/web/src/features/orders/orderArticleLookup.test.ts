@@ -6,7 +6,7 @@ vi.mock('@/components/ui/Toast', () => ({ toast: Object.assign(vi.fn(), { succes
 vi.mock('@/features/products/productApi', () => ({ productApi: { search: vi.fn() } }))
 import type { Product } from '@/types/product'
 import { articleQuery, brandMatches } from './articleQuery'
-import { articleLines, articleListSummary, crossOurs, exactOurs, nameOurs, pickOurs, isArticleQuery, isBareArticle, mentionsArticle, offerPick, resolveArticle, safeToReplaceName, shouldFillFromSku, shouldFillName } from './orderArticleLookup'
+import { articleLines, articleListSummary, createArticleMemory, crossOurs, exactOurs, gluedNumber, nameOurs, noneMessage, oursMessage, pickOurs, isArticleQuery, isBareArticle, mentionsArticle, offerPick, resolveArticle, safeToReplaceName, shelfAnalog, shouldFillFromSku, shouldFillName } from './orderArticleLookup'
 import { looksLikeArticle, type SupplierOffer } from './SupplierOfferSuggestions'
 import { filledLine } from './useArticleNames'
 
@@ -52,26 +52,109 @@ describe('an article typed or pasted into the order form brings its name from th
     expect(offerPick([offer({ total_qty: 0, stock: [] })])?.warehouse).toBeNull()
   })
 
-  it('order of sources: our shelf, then suppliers, then our card without stock, then nothing', async () => {
+  it('order of sources: our card from the till (in stock or not), then suppliers, then nothing', async () => {
     const deps = (ours: Product[], offers: SupplierOffer[]) => ({ searchOurs: vi.fn(async () => ours), searchOffers: vi.fn(async () => offers) })
     const onShelf = deps([product({ qty_available: 2 })], [offer()])
     expect((await resolveArticle('ман W79', onShelf)).kind).toBe('ours')
     // У нашій базі шукаємо сам номер, постачальників не питаємо — товар лежить на полиці.
     expect(onShelf.searchOurs).toHaveBeenCalledWith('W79')
     expect(onShelf.searchOffers).not.toHaveBeenCalled()
-    expect((await resolveArticle('W79', deps([product({ qty_available: 0 })], [offer()]))).kind).toBe('offer')
-    expect((await resolveArticle('W79', deps([product({ qty_available: 0 })], []))).kind).toBe('ours')
+    // 04.12.2026 (власник: «має брати інформацію з каси, не з сервера»): наша картка без залишку — теж одразу з каси;
+    // раніше спершу чекали сервер і ставили товар постачальника замість своєї картки.
+    const noStock = deps([product({ qty_available: 0 })], [offer()])
+    expect(await resolveArticle('W79', noStock)).toMatchObject({ kind: 'ours', product: { id: 'p1' } })
+    expect(noStock.searchOffers).not.toHaveBeenCalled()
+    // Нашої картки немає — тоді постачальники.
+    const supplierOnly = deps([], [offer()])
+    expect((await resolveArticle('W79', supplierOnly)).kind).toBe('offer')
+    expect(supplierOnly.searchOffers).toHaveBeenCalledWith('W79')
     expect(await resolveArticle('W79', deps([], []))).toEqual({ kind: 'none', query: 'W79' })
     // Номер із пробілами шукаємо в нашій базі цілим.
     const spaced = deps([], [])
     await resolveArticle('0 986 452 041', spaced)
     expect(spaced.searchOurs).toHaveBeenCalledWith('0 986 452 041')
-    // Немає зв'язку — позиція не губиться і не зупиняє решту.
+    // Не відповіла каса — це не «не знайдено»: наш склад не перевірено, позиція не губиться і не зупиняє решту.
     const offline = { searchOurs: vi.fn(async () => { throw new Error('offline') }), searchOffers: vi.fn(async () => { throw new Error('offline') }) }
-    expect(await resolveArticle('W79', offline)).toEqual({ kind: 'none', query: 'W79', offline: true })
-    // …і в підсумку це названо «немає зв'язку», а не «не знайдено».
-    expect(articleListSummary([{ kind: 'none', query: 'W79', offline: true }, { kind: 'none', query: 'QQ-404' }]))
-      .toBe("Додано позицій: 2. не знайдено — 1 (лишились артикулом, допишіть назву), немає зв'язку з базою постачальників — 1 (лишились артикулом).")
+    expect(await resolveArticle('W79', offline)).toEqual({ kind: 'none', query: 'W79', offline: true, noTill: true })
+    expect(await resolveArticle('W79', { searchOurs: async () => { throw new Error('lan') }, searchOffers: async () => [] })).toEqual({ kind: 'none', query: 'W79', offline: true, noTill: true })
+    // Каса відповіла «немає», а сервер постачальників мовчить — «немає зв'язку з базою постачальників».
+    expect(await resolveArticle('W79', { searchOurs: async () => [], searchOffers: async () => { throw new Error('offline') } })).toEqual({ kind: 'none', query: 'W79', offline: true })
+    // …і в підсумку це названо як є, а не «не знайдено».
+    expect(articleListSummary([{ kind: 'none', query: 'W79', offline: true }, { kind: 'none', query: 'QQ-404' }, { kind: 'none', query: 'OC90', offline: true, noTill: true }]))
+      .toBe("Додано позицій: 3. не знайдено — 1 (лишились артикулом, допишіть назву), немає зв'язку з базою постачальників — 1 (лишились артикулом), каса не відповіла — 1 (лишились артикулом, наш склад не перевірено).")
+    expect(noneMessage({ query: 'W79', offline: true, noTill: true }, 'в базі постачальників')).toBe('Каса не відповіла на пошук «W79» — наш склад не перевірено. Спробуйте ще раз.')
+    expect(noneMessage({ query: 'W79', offline: true }, 'в базі постачальників')).toContain("Немає зв'язку з базою постачальників")
+    expect(noneMessage({ query: 'W79' }, 'ні на складі, ні в базі постачальників')).toBe('«W79» не знайдено ні на складі, ні в базі постачальників — допишіть назву вручну.')
+  })
+
+  // 04.12.2026 (власник: «в замовленнях за артикулом не підтягує нічого… там був сальник Кортеко. Він має брати
+  // інформацію з каси, не з сервера»). Картки — як у базі каси (перевірено на копії): назви й артикули справжні.
+  describe('Corteco seals: the card of the till is taken by its own number', () => {
+    const c87823 = product({ id: 'c87823', sku: '87823', name: 'Сальник коленвала Перед 2101-07/2121 (56*40*7) Corteco12011455', qty_on_hand: 0, qty_available: 0 })
+    const elring059 = product({ id: 'e059', sku: '059.790', name: 'Сальник коленвала Перед 2101-07/2121 (56*40*7) Elring 059.790', qty_on_hand: 1, qty_available: 1 })
+    const c20011244 = product({ id: 'c2001', sku: '20011244B', name: 'Сальник распредвала Ланос 1.5, Лачетти, Нубира, Эванда 1.8-2.0 Corteco 20011244B', qty_on_hand: 0, qty_available: 0 })
+    const elring79025 = product({ id: 'e79025', sku: '79025', name: 'Сальник распредвала Lanos 1.5/Lacetti 1.5 (35*48*7 ) Elring 505.730', qty_on_hand: 7, qty_available: 7 })
+    const c87514 = product({ id: 'c87514', sku: '87514', name: 'Сальник коленвала Зад 2108-2170 (80*100*10) CORTECO 12011299B', qty_on_hand: 3, qty_available: 3 })
+    const never = { searchOffers: vi.fn(async () => { throw new Error('the server must not be asked') }) }
+
+    it('a card with the exact article and no stock is not replaced by an analog that is on the shelf', async () => {
+      // Було: «20011244B» ставало рядком Elring 79025 (знайдений за кросом, 7 шт на складі).
+      expect(pickOurs('20011244B', [elring79025, c20011244])?.id).toBe('c2001')
+      const fill = await resolveArticle('Corteco 20011244B', { searchOurs: async () => [elring79025, c20011244], ...never })
+      expect(fill).toMatchObject({ kind: 'ours', product: { id: 'c2001' }, analog: { id: 'e79025' } })
+      expect(never.searchOffers).not.toHaveBeenCalled()
+      // Про аналог на полиці людині кажемо — щоб не замовляти те, що можна продати зі складу.
+      expect(oursMessage(c20011244, elring79025)).toBe('Наша картка, під замовлення: ' + c20011244.name + '. Аналог є на нашому складі (7 шт): ' + elring79025.name)
+      expect(oursMessage(c87514)).toBe('З нашого складу (3 шт): ' + c87514.name)
+      // Аналог називаємо лише коли своєї картки на складі немає і аналог один.
+      expect(shelfAnalog('12011299B', [c87514, elring059], c87514)).toBeNull()
+      expect(shelfAnalog('20011244B', [c20011244, elring79025, elring059], c20011244)).toBeNull()
+    })
+
+    it('a number glued to the maker in the card name («Corteco12011455») still finds that card', async () => {
+      // Було: бралась картка Elring 059.790, знайдена за кросом; своя (87823) не розпізнавалась.
+      expect(nameOurs('12011455', [elring059, c87823])?.id).toBe('c87823')
+      for (const text of ['12011455', 'Corteco 12011455', 'сальник кортеко 12011455']) {
+        const searchOurs = vi.fn(async () => [elring059, c87823])
+        expect(await resolveArticle(text, { searchOurs, ...never }), text).toMatchObject({ kind: 'ours', product: { id: 'c87823' }, analog: { id: 'e059' } })
+        // У касі шукаємо сам номер — без слів «сальник», «кортеко».
+        expect(searchOurs).toHaveBeenCalledWith('12011455')
+      }
+      // Приклеєним вважаємо лише довгий номер із цифри після самих літер: «1330» не бере «GDB1330», «W79» — «MANNW790».
+      expect(gluedNumber('CORTECO12011455', '12011455')).toBe(true)
+      expect(gluedNumber('GDB1330', '1330')).toBe(false)
+      expect(gluedNumber('A112011455', '12011455')).toBe(false)
+      expect(gluedNumber('12011455', '12011455')).toBe(false)
+      expect(nameOurs('1330', [product({ id: 'trw', sku: '70011', name: 'Колодки гальмівні передні TRW GDB1330 s' })])).toBeNull()
+    })
+
+    it('the number in the card name, with an inner code in the article field, brings the card that is on the shelf', async () => {
+      const fill = await resolveArticle('сальник кортеко 12011299B', { searchOurs: async () => [c87514], ...never })
+      expect(fill).toEqual({ kind: 'ours', query: 'сальник кортеко 12011299B', product: c87514 })
+    })
+
+    it('a lookup that was dropped or failed is not remembered as «not found»', async () => {
+      const memory = createArticleMemory()
+      let answer: Product[] | Error = new Error('lan')
+      const deps = { searchOurs: vi.fn(async () => { if (answer instanceof Error) throw answer; return answer }), searchOffers: vi.fn(async () => [] as SupplierOffer[]) }
+      // Каса не відповіла — запит можна повторити, і вдруге картка знаходиться.
+      expect(await memory.find('12011299B', 'row-1', '12011299B', deps)).toMatchObject({ kind: 'none', noTill: true })
+      answer = [c87514]
+      expect(await memory.find('12011299B', 'row-1', '12011299B', deps)).toMatchObject({ kind: 'ours', product: { id: 'c87514' } })
+      // Знайдене теж не запам'ятовується: той самий номер у новому рядку шукається знову (раніше — мовчки нічого).
+      expect(await memory.find('12011299B', 'row-2', '12011299B', deps)).toMatchObject({ kind: 'ours' })
+      // Справжнє «не знайдено» — один раз; далі сервер не турбуємо.
+      answer = []
+      expect(await memory.find('QQ-404s', 'row-3', 'QQ-404s', deps)).toEqual({ kind: 'none', query: 'QQ-404s' })
+      expect(await memory.find('QQ-404s', 'row-4', 'QQ-404s', deps)).toBeNull()
+      // Два виходи з поля поспіль — один запит.
+      const calls = deps.searchOurs.mock.calls.length
+      const [first, second] = await Promise.all([memory.find('W79', 'row-5', 'W79', deps), memory.find('W79', 'row-5', 'W79', deps)])
+      expect([first === null, second === null].filter(Boolean)).toHaveLength(1)
+      expect(deps.searchOurs.mock.calls.length).toBe(calls + 1)
+      memory.skip('H7s')
+      expect(await memory.find('H7s', 'row-6', 'H7s', deps)).toBeNull()
+    })
   })
 
   it('fills a line from the supplier’s row: name with maker and number, supplier, prices; quantity and a typed price stay', () => {
@@ -117,8 +200,8 @@ describe('an article typed or pasted into the order form brings its name from th
   })
 
   it('tells what was added and what needs a name', () => {
-    expect(articleListSummary([{ kind: 'ours', query: 'a', product: product({}) }, { kind: 'offer', query: 'b', pick: offerPick([offer()])! }, { kind: 'none', query: 'c' }]))
-      .toBe('Додано позицій: 3. з нашого складу — 1, від постачальників — 1, не знайдено — 1 (лишились артикулом, допишіть назву).')
+    expect(articleListSummary([{ kind: 'ours', query: 'a', product: product({ qty_available: 2 }) }, { kind: 'ours', query: 'a2', product: product({}) }, { kind: 'offer', query: 'b', pick: offerPick([offer()])! }, { kind: 'none', query: 'c' }]))
+      .toBe('Додано позицій: 4. з нашого складу — 1, наші картки під замовлення — 1, від постачальників — 1, не знайдено — 1 (лишились артикулом, допишіть назву).')
   })
 
   it('the rule for reading an article is the same in the program and on the server', () => {

@@ -68,16 +68,49 @@ export function crossOurs(query: string, products: readonly Product[]): Product 
  */
 export function nameOurs(query: string, products: readonly Product[]): Product | null {
   const { needles } = articleQuery(query)
-  const hits = products.filter(product => product.name.split(/\s+/).some(word => { const key = codeKey(word); return key.length >= 3 && needles.includes(key) }))
+  const hits = products.filter(product => product.name.split(/\s+/).some(word => {
+    const key = codeKey(word)
+    return key.length >= 3 && (needles.includes(key) || needles.some(needle => gluedNumber(key, needle)))
+  }))
   if (hits.length === 1) return hits[0]
   const inStock = hits.filter(product => availableStock(product) > 0)
   return inStock.length === 1 ? inStock[0] : null
 }
 
-/** Наша картка за номером: спершу та, що є на складі (артикул → назва → крос), інакше будь-яка знайдена. */
+/**
+ * 04.12.2026: номер у назві картки приклеєний до виробника без пробілу («… Corteco12011455», картка 87823) — окремим
+ * словом він не збігався, і замість цієї картки бралась чужа, знайдена за кросом. Беремо лише довгий номер, що
+ * починається з цифри, а перед ним — самі літери: «1330» не бере «GDB1330» (там літери — частина артикула).
+ */
+export function gluedNumber(wordKey: string, needle: string): boolean {
+  if (needle.length < 6 || !/^\d/.test(needle) || !wordKey.endsWith(needle)) return false
+  const prefix = wordKey.slice(0, wordKey.length - needle.length)
+  return prefix.length >= 2 && !/\d/.test(prefix)
+}
+
+/**
+ * Наша картка за номером. Картка, що НЕСЕ цей номер (в артикулі або в назві), — це той товар, який назвали: з таких
+ * спершу та, що є на складі. Картка, знайдена лише за крос-номером, — аналог: її беремо, коли своєї з таким номером
+ * немає. 04.12.2026 (сальник Corteco 20011244B без залишку): раніше аналог на складі перебивав картку з точним
+ * артикулом, і в рядок ставав інший товар (Elring).
+ */
 export function pickOurs(query: string, products: readonly Product[]): Product | null {
-  const found = [exactOurs(query, products), nameOurs(query, products), crossOurs(query, products)]
-  return found.find(product => product && availableStock(product) > 0) ?? found.find(Boolean) ?? null
+  const own = [exactOurs(query, products), nameOurs(query, products)].filter((product): product is Product => product !== null)
+  return own.find(product => availableStock(product) > 0) ?? own[0] ?? crossOurs(query, products)
+}
+
+/** Аналог на нашому складі для картки без залишку: одна інша картка, знайдена за цим номером як крос, і вона є. */
+export function shelfAnalog(query: string, products: readonly Product[], picked: Product): Product | null {
+  if (availableStock(picked) > 0) return null
+  const cross = crossOurs(query, products)
+  return cross && cross.id !== picked.id && availableStock(cross) > 0 ? cross : null
+}
+
+/** Що сказати людині, коли рядок став нашою карткою. */
+export function oursMessage(product: Product, analog?: Product | null): string {
+  const left = availableStock(product)
+  if (left > 0) return `З нашого складу (${left} шт): ${product.name}`
+  return `Наша картка, під замовлення: ${product.name}` + (analog ? `. Аналог є на нашому складі (${availableStock(analog)} шт): ${analog.name}` : '')
 }
 
 /** Товар постачальника для рядка: сервер уже поставив точний номер і названого виробника першими. Найшвидший склад із залишком. */
@@ -88,10 +121,14 @@ export function offerPick(offers: readonly SupplierOffer[]): SupplierOfferPick |
 }
 
 export type ArticleFill =
-  | { kind: 'ours'; query: string; product: Product }
+  /** analog — картки немає на складі, а її аналог (за крос-номером) на нашому складі є: кажемо про це людині. */
+  | { kind: 'ours'; query: string; product: Product; analog?: Product }
   | { kind: 'offer'; query: string; pick: SupplierOfferPick }
-  /** offline — постачальників спитати не вдалося (немає зв'язку): це не «не знайдено». */
-  | { kind: 'none'; query: string; offline?: boolean }
+  /**
+   * offline — спитати не вдалося (немає зв'язку): це не «не знайдено». noTill — не відповіла сама каса (наш склад
+   * не перевірено), інакше — база постачальників.
+   */
+  | { kind: 'none'; query: string; offline?: boolean; noTill?: boolean }
 
 export interface ArticleLookupDeps {
   searchOurs: (query: string) => Promise<Product[]>
@@ -99,32 +136,73 @@ export interface ArticleLookupDeps {
 }
 
 /**
- * Що підставити за одним артикулом. Наш товар на складі — перший (не замовляти те, що лежить на полиці);
- * далі товар постачальника; далі наша картка без залишку; інакше — нічого.
- * Збій пошуку (немає зв'язку) не зупиняє решту: така позиція повертається як «не знайдено».
+ * Що підставити за одним артикулом. 04.12.2026 (власник про сальник Corteco на ПК менеджера: «він має брати інформацію
+ * з каси, не з сервера»): наша картка — з каси й ОДРАЗУ, є вона на складі чи ні; сервер постачальників не питаємо.
+ * Раніше для картки без залишку спершу чекали сервер (до 10 с, а з ПК менеджера — через головний ПК) і брали товар
+ * постачальника замість своєї картки. Постачальника для такого рядка вибирають у списку «Де взяти».
+ * Товар постачальника — лише коли нашої картки з таким номером немає. Збій пошуку не зупиняє решту списку.
  */
 export async function resolveArticle(query: string, deps: ArticleLookupDeps): Promise<ArticleFill> {
   // У нашій базі шукаємо сам номер, без слова-виробника («ман W79» → W79); без такого слова — як набрали
   // (пошук каси сам розуміє пробіли й дефіси: «0 986 452 041», «OC-90»).
   const { needles, brands } = articleQuery(query)
   const needle = brands.length ? (needles[1] ?? needles[0] ?? query) : query.trim()
-  const found = await deps.searchOurs(needle).catch(() => [] as Product[])
+  let noTill = false
+  const found = await deps.searchOurs(needle).catch(() => { noTill = true; return [] as Product[] })
   const ours = pickOurs(query, found)
-  if (ours && availableStock(ours) > 0) return { kind: 'ours', query, product: ours }
+  if (ours) {
+    const analog = shelfAnalog(query, found, ours)
+    return analog ? { kind: 'ours', query, product: ours, analog } : { kind: 'ours', query, product: ours }
+  }
   let offline = false
   const pick = offerPick(await deps.searchOffers(query).catch(() => { offline = true; return [] }))
   if (pick) return { kind: 'offer', query, pick }
-  if (ours) return { kind: 'ours', query, product: ours }
+  // Каса не відповіла — це теж не «не знайдено»: наш склад не перевірено, запит можна повторити.
+  if (noTill) return { kind: 'none', query, offline: true, noTill: true }
   return offline ? { kind: 'none', query, offline: true } : { kind: 'none', query }
+}
+
+/**
+ * Пам'ять пошуків бланка: один пошук на рядок і номер, і запам'ятовуємо лише справжнє «не знайдено».
+ * 04.12.2026: раніше «вже шуканим» ставав КОЖЕН номер ще до відповіді. Якщо рядок встигали змінити, поки йшов пошук
+ * (а з ПК менеджера він чекав сервер), або зв'язок із касою обривався, — вдруге за цим номером не підтягувалось нічого.
+ */
+export function createArticleMemory() {
+  const missed = new Set<string>(), pending = new Set<string>()
+  return {
+    /** mark — що шукаємо («W79» чи «sku:W79»), key — рядок бланка. null — такий пошук уже йде або номера точно немає. */
+    async find(mark: string, key: string, query: string, deps: ArticleLookupDeps): Promise<ArticleFill | null> {
+      const flight = key + '|' + mark
+      if (missed.has(mark) || pending.has(flight)) return null
+      pending.add(flight)
+      try {
+        const fill = await resolveArticle(query, deps)
+        if (fill.kind === 'none' && !fill.offline) missed.add(mark)
+        return fill
+      } finally { pending.delete(flight) }
+    },
+    /** Більше не шукати (номера немає або знайдене не підходить рядку). */
+    skip(mark: string) { missed.add(mark) },
+  }
+}
+
+/** Що сказати, коли за номером нічого не підставлено. bare — вписано самий номер (для «Лампа H7» про «не знайдено» мовчимо). */
+export function noneMessage(fill: { query: string; offline?: boolean; noTill?: boolean }, where: string): string {
+  if (fill.noTill) return `Каса не відповіла на пошук «${fill.query}» — наш склад не перевірено. Спробуйте ще раз.`
+  if (fill.offline) return `Немає зв'язку з базою постачальників — назву для «${fill.query}» не підставлено. Допишіть вручну або спробуйте пізніше.`
+  return `«${fill.query}» не знайдено ${where} — допишіть назву вручну.`
 }
 
 /** Підсумок для людини після вставки списку. */
 export function articleListSummary(fills: readonly ArticleFill[]): string {
   const count = (kind: ArticleFill['kind']) => fills.filter(fill => fill.kind === kind).length
-  const offline = fills.filter(fill => fill.kind === 'none' && fill.offline).length, missing = count('none') - offline
-  const parts = [count('ours') ? `з нашого складу — ${count('ours')}` : '', count('offer') ? `від постачальників — ${count('offer')}` : '',
+  const noTill = fills.filter(fill => fill.kind === 'none' && fill.noTill).length
+  const offline = fills.filter(fill => fill.kind === 'none' && fill.offline && !fill.noTill).length, missing = count('none') - offline - noTill
+  const shelf = fills.filter(fill => fill.kind === 'ours' && availableStock(fill.product) > 0).length, cards = count('ours') - shelf
+  const parts = [shelf ? `з нашого складу — ${shelf}` : '', cards ? `наші картки під замовлення — ${cards}` : '', count('offer') ? `від постачальників — ${count('offer')}` : '',
     missing ? `не знайдено — ${missing} (лишились артикулом, допишіть назву)` : '',
-    offline ? `немає зв'язку з базою постачальників — ${offline} (лишились артикулом)` : ''].filter(Boolean)
+    offline ? `немає зв'язку з базою постачальників — ${offline} (лишились артикулом)` : '',
+    noTill ? `каса не відповіла — ${noTill} (лишились артикулом, наш склад не перевірено)` : ''].filter(Boolean)
   return `Додано позицій: ${fills.length}. ${parts.join(', ')}.`
 }
 
