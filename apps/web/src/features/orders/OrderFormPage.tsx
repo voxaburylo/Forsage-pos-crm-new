@@ -45,7 +45,8 @@ import { OrderStepChips } from './OrderStepChips'
 import { useVehicleRefresh, vinFromText } from './orderVehicleRefresh'
 import { OrderFormHeader, orderVehicleText } from './OrderFormHeader'
 import { CustomerOpenOrders } from './CustomerOpenOrders'
-import { OrderLineRow, shouldAutoPrice, type OrderLine } from './OrderLineRow'
+import { shouldAutoPrice, type OrderLine } from './OrderLineRow'
+import { OrderLines } from './OrderLines'
 import { focusLastLineName, pickSearchFallback } from './orderFormKeys'
 import { articleLines, isArticleQuery } from './orderArticleLookup'
 import { useArticleNames } from './useArticleNames'
@@ -1767,19 +1768,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   Почніть із пошуку товару вгорі або додайте замовлену запчастину вручну кнопкою внизу.
                 </p>
               ) : (
-                <div className="divide-y divide-gray-100" data-order-items-table>
-                  {/* 30.11.2026 (пакет Б, п. 9 і 11): рядок позиції — OrderLineRow.tsx (назва на всю ширину; на телефоні — два рядки й «ще»). */}
-                  {items.map((row, idx) => (
-                    <OrderLineRow key={row.id ?? row.local_key ?? idx} row={row} index={idx} suppliers={suppliers} markupOptions={markupOptions}
-                      onPatch={patch => setItems(rows => rows.map((item, index) => index === idx ? { ...item, ...patch } : item))}
-                      onRemove={() => removeItem(idx)} onReplace={() => startReplacement(idx)}
-                      onMarkup={percent => applyMarkup(idx, percent)} onMarkupTable={() => { void applyMarkupTable(idx) }}
-                      onBuyCommitted={() => { if (shouldAutoPrice(items[idx])) void applyMarkupTable(idx, true) }}
-                      onNameCommitted={() => { void articleNames.fillLineName(items[idx]) }}
-                      onSkuCommitted={() => { void articleNames.fillFromSku(items[idx]) }}
-                      onCreateSupplier={createSupplierFromName} />
-                  ))}
-                </div>
+                <OrderLines items={items} setItems={setItems} suppliers={suppliers} markupOptions={markupOptions} showPurchase={canSeeSupplierPurchase}
+                  onRemove={removeItem} onReplace={startReplacement} onMarkup={applyMarkup} onMarkupTable={index => { void applyMarkupTable(index) }}
+                  onBuyCommitted={index => { if (shouldAutoPrice(items[index])) void applyMarkupTable(index, true) }}
+                  onNameCommitted={row => { void articleNames.fillLineName(row) }} onSkuCommitted={row => { void articleNames.fillFromSku(row) }}
+                  onCreateSupplier={createSupplierFromName} />
               )}
 
               {/* Підсумок під таблицею позицій (23.11.2026, план 4.3): разом, внесено, до сплати.

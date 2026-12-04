@@ -133,7 +133,7 @@ describe('an article typed or pasted into the order form brings its name from th
     const read = (name: string) => readFileSync(path.join(__dirname, name), 'utf8')
     expect(read('OrderLineRow.tsx')).toMatch(/onBlur=\{\(\) => onNameCommitted\?\.\(\)\}/)
     const page = read('OrderFormPage.tsx')
-    expect(page).toContain('onNameCommitted={() => { void articleNames.fillLineName(items[idx]) }}')
+    expect(page).toContain('onNameCommitted={row => { void articleNames.fillLineName(row) }}')
     expect(page).toContain('if (list && !replacingRef.current && (!isEditableTarget(event.target) || event.target === searchInputRef.current)) {')
     // Платного розпізнавання для списку артикулів немає.
     expect(read('useArticleNames.ts')).not.toMatch(/\/ai\//)
@@ -193,7 +193,7 @@ describe('an article typed or pasted into the order form brings its name from th
     expect(shouldFillFromSku(row({ sku: 'фільтр масляний' }))).toBe(false)
     const read = (name: string) => readFileSync(path.join(__dirname, name), 'utf8')
     expect(read('OrderLineRow.tsx')).toContain('onBlur={() => onSkuCommitted?.()}')
-    expect(read('OrderFormPage.tsx')).toContain('onSkuCommitted={() => { void articleNames.fillFromSku(items[idx]) }}')
+    expect(read('OrderFormPage.tsx')).toContain('onSkuCommitted={row => { void articleNames.fillFromSku(row) }}')
     expect(read('useArticleNames.ts')).toContain('async function fillFromSku(row: T)')
   })
 })

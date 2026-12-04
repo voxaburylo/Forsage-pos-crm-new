@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import { chromium } from 'playwright'
+const shots = process.argv[2] ? path.resolve(process.argv[2]) : null
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../..')
 const require=createRequire(path.join(root,'apps/web/package.json'))
 const {createServer,transformWithEsbuild}=await import(pathToFileURL(require.resolve('vite')).href)
@@ -37,7 +38,7 @@ fixture.vehicles={list:id=>id==='a'?new Promise(resolve=>fixture.resolveOldVehic
 fixture.orders={get:async()=>({data:structuredClone(fixture.base)}),create:body=>fixture.save(undefined,body),update:(id,body)=>fixture.save(id,body),updateStatus:async()=>{throw Error('Unexpected activation')},getSaveResult:async(op,id)=>{fixture.lookups.push({op,id});if(fixture.mode==='offline')throw Error('Hub unavailable');return JSON.parse(localStorage.getItem('test:saved')??'null')}};
 fixture.save=async(id,body)=>{fixture.writes.push({id,body});await new Promise(r=>setTimeout(r,40));if(fixture.mode==='conflict')throw Error('Замовлення змінив інший працівник');if(fixture.mode==='offline')throw Error('Reply unavailable');const saved={...fixture.base,...body,id:id??'created',updated_at:'r2'};localStorage.setItem('test:saved',JSON.stringify(saved));if(fixture.mode==='lost')throw Error('Reply lost');return {data:saved}};
 fixture.key='forsage:order-form:v1:test:staff:'+(fixture.route.includes('/edit')?'order':'new')+':';
-if(window.testMode==='keys'){localStorage.setItem('test:seeded','1');fixture.offers=[{supplier:'Омега',supplier_id:null,external_id:'1',number:'ZZ-900',brand:'TESTBRAND',name:'Сайлентблок тестовий ZZ-900',image_url:null,retail_price:45000,total_qty:7,product_id:null,stock:[{warehouse:'Київ 1',city:'Київ',qty:7,days_to_ship:2}]}]}
+if(window.testMode==='keys'){localStorage.setItem('test:seeded','1');fixture.offers=[{supplier:'GPL',supplier_id:'s2',external_id:'g1',number:'ZZ-900',brand:'TESTBRAND',name:'Сайлентблок тестовий ZZ-900',image_url:null,retail_price:41000,purchase_price:30000,total_qty:3,product_id:null,stock:[{warehouse:'ПЛТВ',city:null,qty:3,days_to_ship:5}]},{supplier:'Омега',supplier_id:'s1',external_id:'1',number:'ZZ-900',brand:'TESTBRAND',name:'Сайлентблок тестовий ZZ-900',image_url:null,retail_price:45000,total_qty:7,product_id:null,stock:[{warehouse:'Київ 1',city:'Київ',qty:7,days_to_ship:2}]}]}
 if(!localStorage.getItem('test:seeded')){localStorage.setItem('test:seeded','1');if(window.testCorrupt)localStorage.setItem(fixture.key,'broken');else if(!fixture.route.includes('/edit'))localStorage.setItem(fixture.key,JSON.stringify({version:1,data:{items:[{name:'Фільтр тестовий',sku:'W67',qty:'2',sell_price:'50',buy_price:'30',supplier_id:'',source_type:'supplier'}],step:3}}));}
 if(fixture.mode==='vehicle') {const draft=JSON.parse(localStorage.getItem(fixture.key));Object.assign(draft.data,{step:2,selectedCustomer:a,customerId:'a',showAddVehicle:true,newVehVin:'WVWZZZ1JZXW000001',newVehBrand:'Volkswagen',newVehModel:'Original',newVehYear:'2001',loadedVehicleInfo:{make:'Before',model:'Photo',vin:'BEFOREPHOTO'}});localStorage.setItem(fixture.key,JSON.stringify(draft));}
 `
@@ -224,6 +225,29 @@ try{
   await keys.keyboard.press('Enter')
   await keys.waitForFunction(()=>[...document.querySelectorAll('input[data-order-line-name]')].some(i=>i.value.includes('Сайлентблок тестовий')))
   assert.equal(await keys.evaluate(()=>document.activeElement?.getAttribute('placeholder')?.startsWith('Артикул')),true,'the cursor stays in the search for the next part')
+  // 04.12.2026: Enter кладе найдешевшого постачальника (GPL 410 грн, хоч Омега й швидша); у рядку — список «Де взяти»
+  // від найменшої ціни й підказка про швидший склад; вибір Омеги міняє ціну, дату й хвіст назви; хрестик стирає назву.
+  const first=keys.locator('[data-order-line]').nth(0), src=first.locator('[data-order-line-source] select').first(), hint=first.locator('[data-order-line-source-hint]').first()
+  assert.equal(await first.getByLabel(/^Продаж, грн/).inputValue(),'410.00')
+  await keys.waitForFunction(()=>document.querySelectorAll('[data-order-line-source] select option').length>=3)
+  const labels=await src.locator('option').allInnerTexts()
+  assert.deepEqual(labels,['GPL · ПЛТВ · 3 шт · 5 дн. · 410 грн · закупка 300 грн','Омега · Київ 1 · 7 шт · 2 дн. · 450 грн','Під замовлення — постачальника вкажу сам'],'sources: '+JSON.stringify(labels))
+  assert.equal(await src.evaluate(el=>el.selectedOptions[0].textContent.startsWith('GPL')),true,'the chosen source is GPL')
+  assert.equal(await hint.innerText(),'Є швидше на 3 дн.: Омега Київ 1, дорожче на 40 грн')
+  await src.selectOption({index:1})
+  assert.equal(await first.getByLabel(/^Продаж, грн/).inputValue(),'450.00')
+  assert.equal((await first.locator('input[data-order-line-name]').inputValue()).endsWith(' ZZ-900 (Омега, Київ 1)'),true)
+  assert.equal(await hint.innerText(),'Є дешевше на 40 грн: GPL ПЛТВ, довше на 3 дн.')
+  await src.selectOption({index:0})
+  assert.equal((await first.locator('input[data-order-line-name]').inputValue()).endsWith(' ZZ-900 (GPL, ПЛТВ)'),true)
+  if(shots)await keys.screenshot({path:path.join(shots,'order-line-source-pc.png')})
+  await first.locator('[data-order-line-name-clear]').first().click()
+  assert.equal(await first.locator('input[data-order-line-name]').inputValue(),'')
+  assert.equal(await keys.evaluate(()=>document.activeElement===document.querySelectorAll('input[data-order-line-name]')[0]),true,'the cursor is in the cleared name')
+  await keys.keyboard.type('Сайлентблок тестовий вручну s')
+  await src.selectOption({index:1})
+  assert.equal(await first.locator('input[data-order-line-name]').inputValue(),'Сайлентблок тестовий вручну s','a manual name is not rewritten')
+  await keys.locator('input[placeholder^="Артикул"]').first().focus()
   // «Новий рядок» — курсор у назві нового рядка.
   await keys.getByRole('button',{name:'Новий рядок'}).click()
   await keys.waitForFunction(()=>{const all=[...document.querySelectorAll('input[data-order-line-name]')];return all.length===2&&document.activeElement===all[1]})
