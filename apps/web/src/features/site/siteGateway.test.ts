@@ -137,7 +137,11 @@ describe('site section is readable and the menu is not cluttered', () => {
     const page = read('./SitePage.tsx')
     expect(page).toContain('className="w-full space-y-3" data-site-body')
     // 29.11.2026 (аудит, телефон): вкладки переносяться в другий рядок і на телефоні — нічого не ховається за краєм.
-    expect(page).toContain('className="flex flex-wrap gap-1" data-site-subtabs')
+    expect(page).toContain('className="flex flex-wrap gap-x-5 border-b border-gray-200" data-site-subtabs')
+    // 04.12.2026 (власник): розділи й вкладки — два окремі рядки, жовтою кнопкою виділено лише розділ.
+    expect(page).not.toContain('lg:flex-row')
+    expect(page).not.toContain('bg-yellow-100')
+    expect(page.match(/bg-yellow-400/g)).toHaveLength(1)
     expect(page).not.toContain('max-lg:overflow-x-auto')
     expect(page).not.toContain('max-w-4xl')
     expect(read('../../components/Sidebar.tsx')).not.toMatch(/to: '\/internal'/)

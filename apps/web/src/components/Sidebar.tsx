@@ -140,7 +140,8 @@ function SidebarLink({ item, badge, onClose }: { item: NavItem; badge?: number; 
     }
 
     if (item.to === '/inventory') {
-      return location.pathname === '/inventory'
+      // «Для потреб магазину» (/internal) — вкладка «Інвентаризації»: пункт меню лишається виділеним і там.
+      return location.pathname === '/inventory' || location.pathname === '/internal'
         || (location.pathname.startsWith('/inventory/') && location.pathname !== '/inventory/picking')
     }
 
