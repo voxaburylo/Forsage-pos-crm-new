@@ -16,15 +16,17 @@ export interface ScanTarget { order: EnrichedCustomerOrder; item: EnrichedOrderI
 /**
  * Для якого замовлення цей товар. productIds — картки, чий штрихкод або артикул ТОЧНО дорівнює відсканованому.
  * Якщо товару чекає кілька замовлень — найстаріше; moreWaiting — скільки ще позицій чекає на такий самий товар.
+ * articleCodes (04.12.2026) — номери товарів постачальників із тим самим заводським штрихкодом (factoryBarcode.ts).
  */
-export function findScanTarget(orders: EnrichedCustomerOrder[], scanned: string, productIds: readonly string[]): ScanTarget | null {
+export function findScanTarget(orders: EnrichedCustomerOrder[], scanned: string, productIds: readonly string[], articleCodes: readonly string[] = []): ScanTarget | null {
   const wanted = code(scanned)
   if (wanted.length < 3) return null
   const ids = new Set(productIds)
+  const articles = new Set(articleCodes.map(code).filter(Boolean))
   const hits: Array<{ order: EnrichedCustomerOrder; item: EnrichedOrderItem }> = []
   for (const order of orders) for (const item of order.items) {
     if (!waiting(item)) continue
-    if ((item.product_id && ids.has(item.product_id)) || (item.sku && code(item.sku) === wanted)) hits.push({ order, item })
+    if ((item.product_id && ids.has(item.product_id)) || (item.sku && (code(item.sku) === wanted || articles.has(code(item.sku))))) hits.push({ order, item })
   }
   if (!hits.length) return null
   hits.sort((a, b) => String(a.order.created_at ?? '').localeCompare(String(b.order.created_at ?? '')))

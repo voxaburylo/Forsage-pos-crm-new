@@ -12,8 +12,8 @@ import type { EnrichedOrderItem } from './pickingApi'
  */
 const code = (value: unknown) => String(value ?? '').normalize('NFKC').toUpperCase().replace(/[^A-ZА-ЯІЇЄҐ0-9]/g, '')
 const picked = (item: EnrichedOrderItem) => item.item_status === 'arrived' || item.item_status === 'handed'
-const matches = (item: EnrichedOrderItem, wanted: string, ids: ReadonlySet<string>) =>
-  Boolean((item.product_id && ids.has(item.product_id)) || (item.sku && code(item.sku) === wanted))
+const matches = (item: EnrichedOrderItem, wanted: string, ids: ReadonlySet<string>, articles: ReadonlySet<string>) =>
+  Boolean((item.product_id && ids.has(item.product_id)) || (item.sku && (code(item.sku) === wanted || articles.has(code(item.sku)))))
 
 export type PickScan =
   | { kind: 'line'; item: EnrichedOrderItem }
@@ -24,12 +24,14 @@ export type PickScan =
 /**
  * Якої позиції замовлення стосується відсканований код. productIds — картки, чий штрихкод або артикул ТОЧНО дорівнює
  * коду (exactScanProducts). Той самий товар двома рядками — беремо перший незібраний.
+ * articleCodes (04.12.2026) — номери товарів постачальників із тим самим заводським штрихкодом (factoryBarcode.ts).
  */
-export function findPickLine(items: readonly EnrichedOrderItem[], scanned: string, productIds: readonly string[]): PickScan {
+export function findPickLine(items: readonly EnrichedOrderItem[], scanned: string, productIds: readonly string[], articleCodes: readonly string[] = []): PickScan {
   const wanted = code(scanned)
   if (wanted.length < 3) return { kind: 'unknown' }
   const ids = new Set(productIds)
-  const lines = items.filter(item => item.source_type === 'warehouse' && item.item_status !== 'canceled' && matches(item, wanted, ids))
+  const articles = new Set(articleCodes.map(code).filter(Boolean))
+  const lines = items.filter(item => item.source_type === 'warehouse' && item.item_status !== 'canceled' && matches(item, wanted, ids, articles))
   const open = lines.find(item => !picked(item))
   if (open) return { kind: 'line', item: open }
   return lines.length ? { kind: 'already', item: lines[0] } : { kind: 'unknown' }

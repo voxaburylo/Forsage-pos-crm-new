@@ -37,6 +37,18 @@ describe('picking one order with a scanner', () => {
     expect(findPickLine([done, item({ id: 'i2' })], 'W79', [])).toMatchObject({ kind: 'line', item: { id: 'i2' } })
   })
 
+  // 04.12.2026: «Підвʼяжи штрихкоди до товарів… збирати замовлення за штрихкодами».
+  it('a factory code unknown to our cards finds the line through the supplier article or the card linked to it', () => {
+    // Картка на наклейці має внутрішній код — заводського з коробки в ній немає.
+    const items = [item({ product_id: 'p7', sku: 'W 79 s' }), item({ id: 'i2', product_id: 'p8', sku: 'OC-100' })]
+    expect(findPickLine(items, '4011558700508', [])).toEqual({ kind: 'unknown' })
+    expect(findPickLine(items, '4011558700508', [], ['W79S'])).toMatchObject({ kind: 'line', item: { id: 'i1' } })
+    expect(findPickLine(items, '4011558700508', ['p8'], [])).toMatchObject({ kind: 'line', item: { id: 'i2' } })
+    // Номер постачальника пишеться як завгодно — порівнюється без знаків.
+    expect(findPickLine(items, '4011558700508', [], ['oc 100'])).toMatchObject({ kind: 'line', item: { id: 'i2' } })
+    expect(findPickLine(items, '4011558700508', [], ['W7'])).toEqual({ kind: 'unknown' })
+  })
+
   it('every scan is one piece; the line is complete only when the whole quantity is counted', () => {
     const four = item({ qty: 4 })
     expect(countAfterScan(four, {})).toEqual({ count: 1, need: 4, complete: false })
@@ -55,7 +67,11 @@ describe('picking one order with a scanner', () => {
   it('the screen uses it: barcode search, camera icon, photos, a dialog of the program instead of the browser one', () => {
     const read = (name: string) => readFileSync(new URL('./' + name, import.meta.url), 'utf8')
     const page = read('WarehousePicking.tsx')
-    expect(page).toContain('findPickLine(order.items, scanned, exactScanProducts(scanned, found))')
+    expect(page).toContain('const ids = exactScanProducts(scanned, found)')
+    expect(page).toContain('let result = findPickLine(order.items, scanned, ids)')
+    // 04.12.2026: немає прямого збігу — заводський код через базу постачальників, на свіжому замовленні.
+    expect(page).toContain('const factory = await lookupFactoryBarcode(scanned)')
+    expect(page).toContain('findPickLine(orderRef.current.items, scanned, [...ids, ...factory.productIds], factory.articleCodes)')
     // Сканер шле коди один за одним: поле звільняється одразу, коди обробляються чергою.
     expect(page).toContain('scanQueue.current = scanQueue.current.then(() => processScan(scanned))')
     expect(page).toContain("pickingApi.pickItem(item.id, newStatus, currentOrder.id)")

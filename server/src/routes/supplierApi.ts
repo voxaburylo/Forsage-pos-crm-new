@@ -54,6 +54,15 @@ supplierOffersRouter.get('/details', async (req, res, next) => {
     res.json({ data: await searchDetails(req.user!.tenant_id, q) })
   } catch (err) { next(err) }
 })
+/** 04.12.2026: заводський штрихкод → номер і бренд товару в базі постачальників (збірка замовлень сканером). */
+supplierOffersRouter.get('/by-barcode', async (req, res, next) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store')
+    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 40) : ''
+    const { articlesByBarcode } = await import('../services/supplierBarcode.js')
+    res.json({ data: await articlesByBarcode(req.user!.tenant_id, q) })
+  } catch (err) { next(err) }
+})
 supplierOffersRouter.get('/search', async (req, res, next) => {
   try {
     res.setHeader('Cache-Control', 'no-store')
