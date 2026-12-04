@@ -140,8 +140,8 @@ export function SupplierApiCard() {
           </>
         )}
       </Fold>
-      {/* 03.12.2026: Автотехнікс — живий пошук: номер із бланка замовлення питаємо в нього; знайдене оновлюється раз на 3 години. */}
-      <Fold open={!ad} title="Автотехнікс" hint="api.ad.ua · ціна й залишки по складах за номером — під час пошуку в замовленні (артикул, OE-номер)"
+      {/* 04.12.2026 (власник): увесь прайс — у нашій базі (раз на добу); за артикулом у бланку — свіжа ціна з Автотехнікса, без звʼязку — з бази. */}
+      <Fold open={!ad} title="Автотехнікс" hint="api.ad.ua · увесь прайс у нашій базі (раз на добу) · за артикулом у замовленні — свіжа ціна й залишок, без звʼязку — з бази · кроси"
         aside={ad && <ConnectionAside conn={ad} />} data="autotechnics">
         {ad && <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" className="h-5 w-5 rounded border-gray-300 text-accent" checked={ad.enabled} onChange={event => void toggleOf(ad, event.target.checked)} />Увімкнено</label>}
         <div className="mt-3 flex flex-wrap items-end gap-2">

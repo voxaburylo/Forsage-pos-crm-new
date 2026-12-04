@@ -10,10 +10,12 @@ import { code, restQty, takeCall, warehouseCity, type OfferRow, type OmegaDeps }
  *    рядок — itemNo, itemNo2, brand, description, price (ціна клієнта = наша закупка), retail, stock[{location, quantity}];
  *  - POST /api/v2/ecom/item/list {page, items:[itemNo…]} — ті самі рядки за переліком номерів (до 100);
  *  - POST /api/v2/ecom/location/list {page} — склади, доступні клієнту (code, name2).
- * Повний прайс (item/item-data) — понад 50 МБ і ~4 хв завантаження: у хмарну функцію з межею часу він надійно не вкладається.
- * Тому товари Автотехнікса приходять ЖИВИМ ПОШУКОМ: номер із бланка замовлення питаємо в Автотехнікса, відповідь пишемо в
- * supplier_offers тим самим записом, що й Омегу та GPL (ціна продажу — за сіткою націнок, не нижче закупки). Те, що вже
- * знайдено, планувальник оновлює пачками по 100 (ціни й залишки), раз на 3 год.
+ * 04.12.2026 (слово власника: «хай вантажить увесь прайс, він має бути в нас у базі»): повний прайс (item/item-data,
+ * 50+ МБ) раз на добу качається потоком і пишеться в базу частинами — supplierAutotechnicsPrice.ts.
+ * Живий пошук лишається: номер із бланка замовлення питаємо в Автотехнікса (свіжа ціна й залишок), відповідь пишемо в
+ * supplier_offers тим самим записом, що й Омегу та GPL (ціна продажу — за сіткою націнок, не нижче закупки). Не відповів —
+ * бланк показує те, що є в базі з прайсу. Товари, привʼязані до наших карток, планувальник оновлює частіше (раз на 3 год).
+ * Кроси (аналоги з відповіді пошуку) — supplierAutotechnicsCrosses.ts.
  */
 export const AUTOTECHNICS_BASE = 'https://api.ad.ua'
 export const AUTOTECHNICS_COMPANY = 'autotechnics'
@@ -107,6 +109,36 @@ async function withToken<T>(connection: { id: string; api_key: string }, deps: O
     }
   }
 }
+
+/** Той самий вхід (з памʼяттю й одним повтором) — для прайсу й кросів в окремих модулях. */
+export const withAutotechnicsToken = withToken
+
+/** Назва чи код складу → код складу з location/list (у прайсі ключі — назви складів: «Київ1», «ДНП1»). */
+export function warehouseLookup(rows: ReadonlyArray<{ code: string; name: string }>): Map<string, string> {
+  const map = new Map<string, string>()
+  for (const row of rows) {
+    map.set(code(row.code), row.code)
+    if (row.name) map.set(code(row.name), row.code)
+  }
+  return map
+}
+
+/** Склад у рядках товару — завжди код зі списку складів (бланк і сайт шукають строк саме за кодом). */
+export function normalizeStock(offers: OfferRow[], lookup: Map<string, string>): OfferRow[] {
+  if (!lookup.size) return offers
+  return offers.map(offer => {
+    const stock: Array<{ w: string; q: number }> = []
+    for (const rest of offer.stock) {
+      const w = lookup.get(code(rest.w)) ?? rest.w
+      const same = stock.find(item => item.w === w)
+      if (same) same.q += rest.q; else stock.push({ w, q: rest.q })
+    }
+    return { ...offer, stock }
+  })
+}
+
+const loadLookup = async (connectionId: string) =>
+  warehouseLookup((await pool.query('SELECT code, name FROM supplier_warehouses WHERE connection_id = $1', [connectionId])).rows)
 
 const rowsOf = (answer: AdAnswer<{ rows?: unknown }>) => (Array.isArray(answer.data?.rows) ? answer.data.rows : []) as AutotechnicsItem[]
 
@@ -212,12 +244,17 @@ export async function liveAutotechnics(tenantId: string, needles: readonly strin
       if (!await takeCall(connection.id)) break
       recent.set(key, Date.now())
       const items = await withToken(connection, deps, token => autotechnicsSearch(token, needle, deps, left(deadline)), deadline)
-      const offers = items.map(autotechnicsOffer).filter((offer): offer is OfferRow => Boolean(offer))
+      const offers = normalizeStock(items.map(autotechnicsOffer).filter((offer): offer is OfferRow => Boolean(offer)), await loadLookup(connection.id))
       if (offers.length) {
         await write(tenantId, connection.id, offers)
         // Новий склад із цієї відповіді одразу отримує строк «наступний робочий день».
         await applyAutotechnicsLeadDays(connection.id)
         externalIds.push(...offers.map(offer => offer.external_id))
+        // 04.12.2026: аналоги з цієї ж відповіді — кросами (лише той самий вид деталі); збій тут пошуку не ламає.
+        try {
+          const { autotechnicsCrossSet, saveAutotechnicsCrosses } = await import('./supplierAutotechnicsCrosses.js')
+          await saveAutotechnicsCrosses(connection, autotechnicsCrossSet(needle, offers))
+        } catch { /* кроси — доповнення */ }
         break
       }
     }
@@ -229,11 +266,13 @@ export async function liveAutotechnics(tenantId: string, needles: readonly strin
 }
 
 /**
- * Планувальник: оновити ціни й залишки товарів, які вже знайдено (найдавніше бачені першими; привʼязані до наших карток —
- * раніше за інших). Рядок, якого Автотехнікс у відповіді не дав, — залишок 0 (рядок лишається). Коли черга порожня —
- * раз на 3 год привʼязка до наших карток і категорії (як наприкінці проходу прайсу Омеги й GPL).
+ * Планувальник: оновити ціни й залишки товарів, привʼязаних до НАШИХ карток (найдавніше бачені першими) — їх продаємо
+ * найчастіше, тож вони свіжіші за добовий прайс. Решту оновлює прайс (supplierAutotechnicsPrice.ts). Рядок, якого
+ * Автотехнікс у відповіді не дав, — залишок 0 (рядок лишається). Привʼязка до карток і категорії — наприкінці проходу
+ * прайсу; тут — лише якщо прайсу понад добу не було (наприклад, завантаження не вдається), і не під час проходу.
  */
-export async function refreshAutotechnicsStep(connection: Connection & { last_full_sync_at?: string | Date | null }, write: Write,
+export const AUTOTECHNICS_LINK_EVERY_HOURS = 24
+export async function refreshAutotechnicsStep(connection: Connection & { last_full_sync_at?: string | Date | null; sync_started_at?: string | Date | null }, write: Write,
   after: { link: () => Promise<unknown>; categorize: () => Promise<unknown> }, deps: OmegaDeps & { now?: number } = {}) {
   const now = deps.now ?? Date.now()
   // Строк по складах — щоразу (раз на 5 хв): опівночі за Києвом п'ятниця стає суботою, і строк має змінитись.
@@ -242,13 +281,13 @@ export async function refreshAutotechnicsStep(connection: Connection & { last_fu
   for (let batch = 0; batch < AUTOTECHNICS_REFRESH_BATCHES; batch++) {
     const { rows } = await pool.query(
       `SELECT o.external_id FROM supplier_offers o LEFT JOIN supplier_offer_seen s ON s.connection_id = o.connection_id AND s.external_id = o.external_id
-        WHERE o.connection_id = $1 AND GREATEST(o.seen_at, s.seen_at) < now() - make_interval(hours => $2)
-        ORDER BY (o.product_id IS NOT NULL) DESC, GREATEST(o.seen_at, s.seen_at), o.external_id LIMIT $3`,
+        WHERE o.connection_id = $1 AND o.product_id IS NOT NULL AND GREATEST(o.seen_at, s.seen_at) < now() - make_interval(hours => $2)
+        ORDER BY GREATEST(o.seen_at, s.seen_at), o.external_id LIMIT $3`,
       [connection.id, AUTOTECHNICS_REFRESH_AFTER_HOURS, AUTOTECHNICS_LIST_SIZE])
     if (!rows.length) break
     if (!await takeCall(connection.id)) return { refreshed, missing, stopped: 'limit' as const }
     const asked = rows.map((row: any) => String(row.external_id))
-    const offers = (await withToken(connection, deps, token => autotechnicsList(token, asked, deps))).map(autotechnicsOffer).filter((offer): offer is OfferRow => Boolean(offer))
+    const offers = normalizeStock((await withToken(connection, deps, token => autotechnicsList(token, asked, deps))).map(autotechnicsOffer).filter((offer): offer is OfferRow => Boolean(offer)), await loadLookup(connection.id))
     await write(connection.tenant_id, connection.id, offers)
     const got = new Set(offers.map(offer => offer.external_id))
     const gone = asked.filter(id => !got.has(id))
@@ -260,7 +299,7 @@ export async function refreshAutotechnicsStep(connection: Connection & { last_fu
     refreshed += offers.length; missing += gone.length
   }
   const last = connection.last_full_sync_at ? new Date(connection.last_full_sync_at).getTime() : 0
-  if (now - last < AUTOTECHNICS_REFRESH_AFTER_HOURS * 3_600_000) return { refreshed, missing, stopped: null }
+  if (connection.sync_started_at || now - last < AUTOTECHNICS_LINK_EVERY_HOURS * 3_600_000) return { refreshed, missing, stopped: null }
   let afterError: string | null = null
   try { await after.link() } catch (error) { afterError = 'Привʼязка до карток: ' + (error instanceof Error ? error.message : 'помилка') }
   try { await after.categorize() } catch (error) { afterError = (afterError ? afterError + '; ' : '') + 'Категорії: ' + (error instanceof Error ? error.message : 'помилка') }
