@@ -140,8 +140,8 @@ export function SupplierApiCard() {
           </>
         )}
       </Fold>
-      {/* 03.12.2026: Автотехнікс — живий пошук: номер із бланка замовлення питаємо в нього; знайдене оновлюється раз на 3 години. */}
-      <Fold open={!ad} title="Автотехнікс" hint="api.ad.ua · ціна й залишки по складах за номером — під час пошуку в замовленні (артикул, OE-номер)"
+      {/* 04.12.2026 (власник): увесь прайс — у нашій базі (раз на добу); за артикулом у бланку — свіжа ціна з Автотехнікса, без звʼязку — з бази. */}
+      <Fold open={!ad} title="Автотехнікс" hint="api.ad.ua · увесь прайс у нашій базі (раз на добу) · за артикулом у замовленні — свіжа ціна й залишок, без звʼязку — з бази · кроси"
         aside={ad && <ConnectionAside conn={ad} />} data="autotechnics">
         {ad && <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" className="h-5 w-5 rounded border-gray-300 text-accent" checked={ad.enabled} onChange={event => void toggleOf(ad, event.target.checked)} />Увімкнено</label>}
         <div className="mt-3 flex flex-wrap items-end gap-2">
@@ -178,8 +178,8 @@ export function SupplierApiCard() {
       <div className="mt-4 border-t border-gray-100 pt-3" data-supplier-warehouses-block>
         <p className="text-sm font-semibold text-gray-900">Склади <span className="font-normal text-gray-500">· {conn.warehouses.length}, увімкнено {conn.warehouses.filter(w => w.is_active).length}</span></p>
         <p className="mb-1 text-xs text-gray-500">«Днів до відправки клієнту» бачать менеджер у бланку замовлення й сайт. Вимкнений склад не показується ніде.</p>
-        {/* 03.12.2026, слово власника: Автотехнікс — по всіх складах наступний день, а з пт/сб/нд — понеділок; число ставить сервер. */}
-        {conn.provider === 'autotechnics' && <p className="mb-1 text-xs text-gray-700" data-autotechnics-lead>Строк ставиться сам: <b>наступний день</b>, а в пʼятницю, суботу й неділю — <b>понеділок</b>.</p>}
+        {/* 04.12.2026, слово власника: Автотехнікс — пн–пт доставка 1 день, у суботу — на понеділок (2 дні); число ставить сервер. */}
+        {conn.provider === 'autotechnics' && <p className="mb-1 text-xs text-gray-700" data-autotechnics-lead>Строк ставиться сам: <b>з понеділка по пʼятницю — 1 день</b>, у суботу — <b>2 дні</b> (на понеділок), у неділю — 1 день.</p>}
           <ul className="divide-y divide-gray-100" data-supplier-warehouses>
             {conn.warehouses.map(w => (
               <li key={w.id} className="flex items-center gap-2 py-1.5 text-sm">

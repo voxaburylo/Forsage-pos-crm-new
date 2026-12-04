@@ -24,13 +24,19 @@ export function loadingNote(progress: LoadProgress | undefined): string {
 
 export function supplierTiles(conn: SupplierStatsSource): StatTile[] {
   const progress = conn.progress
-  // 03.12.2026: Автотехнікс прайсу сторінками не має — товари з'являються, коли їх шукають у бланку замовлення.
-  if (conn.provider === 'autotechnics') return [
-    { key: 'goods', label: 'Товари', value: conn.offers, note: `знайдені пошуком у замовленні · у вас є ${n(conn.linked)}` },
-    { key: 'photos', label: 'Фото', value: null, note: 'API фото не дає' },
-    { key: 'crosses', label: 'Кроси', value: null, note: 'аналоги — пошуком за OE-номером' },
-    { key: 'details', label: 'Опис', value: null, note: 'API опису не дає' },
-  ]
+  // 04.12.2026 (власник: «хай вантажить увесь прайс» і «вмикаємо викачування кросів»): прайс — раз на добу частинами,
+  // кроси — фоном по артикулах у межах ліміту запитів.
+  if (conn.provider === 'autotechnics') {
+    const priceNote = progress?.price?.note === 'качається прайс' ? 'качається прайс'
+      : conn.syncing ? `записується в базу${progress?.price?.fraction == null ? '' : ' · ' + Math.floor(progress.price.fraction * 100) + ' %'}`
+      : conn.total_offers > conn.offers ? `з ${n(conn.total_offers)} у прайсі` : 'увесь прайс'
+    return [
+      { key: 'goods', label: 'Товари', value: conn.offers, note: `${priceNote} · у вас є ${n(conn.linked)}` },
+      { key: 'photos', label: 'Фото', value: null, note: 'API фото не дає' },
+      { key: 'crosses', label: 'Кроси', value: conn.crosses_done ?? 0, note: loadingNote(progress?.crosses) || 'з пошуку за артикулом' },
+      { key: 'details', label: 'Опис', value: null, note: 'API опису не дає' },
+    ]
+  }
   const goodsNote = conn.syncing ?`вантажиться (сторінка ${conn.sync_page})` : conn.total_offers > conn.offers ? `з ${n(conn.total_offers)} у прайсі` : 'увесь прайс'
   return [
     { key: 'goods', label: 'Товари', value: conn.offers, note: `${goodsNote} · у вас є ${n(conn.linked)}` },
