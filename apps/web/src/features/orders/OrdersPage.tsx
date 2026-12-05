@@ -33,6 +33,7 @@ import { isDesktopAccessLocked } from '@/lib/desktopAccessState'
 import { isDraftOrder as isDraft } from './orderQueues'
 import { DraftsGrid } from './DraftsGrid'
 import { OrderStatusTabs, orderTabFromUrl } from './OrderStatusTabs'
+import { OptionSelect } from '@/components/OptionSelect'
 import { orderStageOr } from './orderStage'
 import { allItemsReadyToIssue } from './orderWorkflow'
 import { LoadingCards } from './OrderLoadingCards'
@@ -1744,23 +1745,8 @@ export default function OrdersPage() {
           {/* ── Ліва панель — на мобільному на всю ширину ── */}
           <aside className={`w-full md:w-80 shrink-0 border-r border-gray-200 bg-white flex flex-col ${selection ? 'hidden md:flex' : 'flex'}`}>
             <div className="px-3 pt-3 pb-2 border-b border-gray-100 space-y-2">
-              <div className="flex gap-1 overflow-x-auto md:flex-wrap pb-1.5 md:pb-0 scrollbar-none whitespace-nowrap scroll-smooth -mx-3 px-3 md:mx-0 md:px-0">
-                {TABS.map((t) => (
-                  <button key={t.id} onClick={() => setTab(t.id)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors shrink-0 ${
-                      tab === t.id
-                        ? t.accent ? 'bg-green-500 text-white' : 'bg-yellow-400 text-black'
-                        : 'bg-gray-50 text-gray-600 hover:bg-gray-100'
-                    }`}>
-                    {t.label}
-                    {t.count > 0 && (
-                      <span className={`ml-1 text-[9px] px-1 py-0.5 rounded-full ${
-                        tab === t.id ? 'bg-black/20' : 'bg-white text-gray-500'
-                      }`}>{t.count}</span>
-                    )}
-                  </button>
-                ))}
-              </div>
+              {/* 05.12.2026 (власник: «вибір — випадаючим меню»): ряд кнопок, що прокручувався вбік, — один список. */}
+              <OptionSelect value={tab} options={TABS} onChange={setTab} label="Які замовлення показати" className="w-full" data-orders-list-tabs />
               <div className="relative flex items-center gap-1">
                 <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
                 <input value={search} onChange={(e) => setSearch(e.target.value)}

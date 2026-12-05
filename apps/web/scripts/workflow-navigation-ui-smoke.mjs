@@ -94,7 +94,8 @@ try {
   assert.equal(await invoices.evaluate(()=>fixture.writes.length),0);await invoices.close()
 
   const orders=await setup('/orders')
-  await orders.getByRole('button',{name:'Виконані',exact:true}).click();await orders.getByPlaceholder('Пошук: № замовлення, клієнт, телефон, авто…').fill('Target')
+  // 05.12.2026: вкладки списку замовлень — випадний список.
+  await orders.locator('[data-order-status-tabs]').selectOption('completed');await orders.getByPlaceholder('Пошук: № замовлення, клієнт, телефон, авто…').fill('Target')
   await waitRead(orders,'orders','search','Target');await orders.getByRole('button',{name:'Наступна сторінка',exact:true}).click();await waitRead(orders,'orders','offset',50)
   await orders.getByRole('button',{name:'Відкрити',exact:true}).click();await orders.getByRole('button',{name:'Test back',exact:true}).waitFor();await back(orders)
   await orders.getByRole('button',{name:'Відкрити',exact:true}).waitFor()

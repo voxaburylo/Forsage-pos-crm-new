@@ -6,6 +6,7 @@ import { toast } from '@/components/ui/Toast'
 import { SITE_URL, errorText, siteCall, useSiteUnseenCount } from './siteGateway'
 import { SiteOrdersTab } from './SiteOrdersTab'
 import { SiteHomeTab, SiteReviewsTab, SiteSettingsTab } from './SiteSimpleTabs'
+import { OptionSelect } from '@/components/OptionSelect'
 import { BANNERS, CATEGORIES, PAGES, PROMOS, SiteCrudTab } from './SiteCrudTab'
 import { SitePhotosPage } from './SitePhotosPage'
 import { SiteAllProductsTab } from './SiteAllProductsTab'
@@ -84,7 +85,13 @@ export default function SitePage() {
             налаштувань». Розділи й вкладки стояли в одному рядку, обидва рівні — жовтими кнопками: читалось як дев'ять кнопок із
             двома натиснутими. Тепер це два окремі рядки: зверху розділи (єдина жовта кнопка), під ними — сторінки вибраного
             розділу простими підкресленими написами, як вкладки в усій програмі. */}
-        <div className="space-y-1" data-site-nav>
+        {/* 05.12.2026 (власник: «вибір — випадаючим меню»): на телефоні розділи й сторінки переносились у кілька рядків
+            кнопок — там один список «Розділ · Сторінка». На ПК — як було. */}
+        <div className="sm:hidden">
+          <OptionSelect value={current} onChange={setTab} label="Сторінка сайту" className="h-10 w-full text-sm" data-site-phone-nav
+            options={SITE_SECTIONS.flatMap(item => item.tabs.filter(allowed).map(page => ({ id: page.id, label: `${item.label} · ${page.label}`, count: page.id === 'orders' ? unseen : undefined })))} />
+        </div>
+        <div className="space-y-1 max-sm:hidden" data-site-nav>
           <div className="flex items-center gap-3">
           <div role="tablist" aria-label="Розділи сайту" className="flex w-max max-w-full flex-wrap gap-0.5 rounded-lg bg-gray-100 p-0.5 lg:flex-nowrap" data-site-sections>
             {SITE_SECTIONS.map(item => (

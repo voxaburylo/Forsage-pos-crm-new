@@ -1,3 +1,4 @@
+import { OptionSelect } from '@/components/OptionSelect'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Truck } from 'lucide-react'
@@ -63,14 +64,9 @@ export default function SupplierPOsPage() {
           Позиції локальних замовлень клієнтів, згруповані за постачальником. Статус змінюється в картці замовлення. Для складського товару прихід оформлюється накладною.
         </p>
         <div className="flex items-center gap-2">
-          <div className="flex border border-gray-200 rounded-lg overflow-hidden">
-            {(['active', 'all'] as const).map((f) => (
-              <button key={f} onClick={() => setFilter(f)}
-                className={`px-3 py-1.5 text-sm font-medium transition-colors ${filter === f ? 'bg-yellow-400 text-gray-900' : 'bg-white text-gray-500 hover:bg-gray-50'}`}>
-                {f === 'active' ? 'Активні' : 'Всі'}
-              </button>
-            ))}
-          </div>
+          {/* 05.12.2026 (власник: «вибір — випадаючим меню»). */}
+          <OptionSelect value={filter} onChange={setFilter} label="Які замовлення показати" className="h-9 text-sm" data-supplier-pos-filter
+            options={[{ id: 'active', label: 'Активні' }, { id: 'all', label: 'Всі' }]} />
         </div>
       </div>
 

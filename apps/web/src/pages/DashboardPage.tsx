@@ -1,3 +1,4 @@
+import { OptionSelect } from '@/components/OptionSelect'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, ClipboardList, Receipt, TrendingUp } from 'lucide-react'
@@ -140,14 +141,12 @@ export default function DashboardPage() {
       {/* Period selector */}
       <div className="flex gap-2 mb-6 flex-wrap">
         {/* 21.11.2026: менеджер бачить продажі за день, без виручки за тиждень/місяць. */}
-        {(Object.keys(PERIOD_LABELS) as QuickPeriod[]).filter((p) => canSeeProfit || p === 'today').map((p) => (
-          <button key={p} onClick={() => setPeriod(p)}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              period === p ? 'bg-yellow-400 text-black' : 'bg-white border border-gray-200 text-gray-600 hover:border-gray-300'
-            }`}>
-            {PERIOD_LABELS[p]}
-          </button>
-        ))}
+        {/* 05.12.2026 (власник: «вибір — випадаючим меню»): період — список; день обирається датою поруч. */}
+        <OptionSelect value={period} onChange={setPeriod} label="Період" className="h-9 text-sm" data-dashboard-period
+          options={[
+            ...(Object.keys(PERIOD_LABELS) as QuickPeriod[]).filter((p) => canSeeProfit || p === 'today').map((p) => ({ id: p as Period, label: PERIOD_LABELS[p] })),
+            { id: 'date' as Period, label: 'Обраний день' },
+          ]} />
         <label className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium ${
           period === 'date' ? 'border-yellow-400 bg-yellow-50 text-black' : 'border-gray-200 bg-white text-gray-600'
         }`}>

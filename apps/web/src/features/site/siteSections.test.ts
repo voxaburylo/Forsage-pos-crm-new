@@ -20,9 +20,9 @@ describe('«Сайт» after the tidy-up: 13 pages instead of 17', () => {
     // Сховані сторінки — перша сторінка їхнього розділу.
     expect(resolveSiteTab('catalog')).toBe('settings')
     expect(resolveSiteTab('customers')).toBe('orders')
-    // «Налаштування → ШІ і ключі» програми веде сюди саме цим словом.
+    // 05.12.2026: вказівник із «Налаштувань» прибрано (слово власника), слово 'keys' лишається адресою сторінки.
     expect(resolveSiteTab('keys')).toBe('keys')
-    expect(read('../settings/SettingsPage.tsx')).toContain("localStorage.setItem('forsage.site.tab', 'keys')")
+    expect(read('../settings/SettingsPage.tsx')).not.toContain("localStorage.setItem('forsage.site.tab', 'keys')")
     for (const tab of SITE_TABS) expect(resolveSiteTab(tab.id)).toBe(tab.id)
     for (const junk of [null, undefined, '', 'products', 'toString', '__proto__']) expect(resolveSiteTab(junk), String(junk)).toBe('orders')
   })

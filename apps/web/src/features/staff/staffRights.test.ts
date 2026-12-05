@@ -5,7 +5,9 @@ import { roleRights, roleSwitches } from './staffRights'
 // 24.11.2026: блок «Права» в картці працівника має казати правду — звіряємо його з меню програми.
 describe('rights block in the staff card', () => {
   const sidebar = readFileSync(new URL('../../components/Sidebar.tsx', import.meta.url), 'utf8')
-  const menuRoles = (label: string) => sidebar.split('\n').find(line => line.includes(`label: '${label}'`)) ?? ''
+  // 05.12.2026: частина пунктів меню стала вкладками розділів (SubNavTabs) — шукаємо і там.
+  const tabs = readFileSync(new URL('../../components/SubNavTabs.tsx', import.meta.url), 'utf8')
+  const menuRoles = (label: string) => `${sidebar}\n${tabs}`.split('\n').find(line => line.includes(`label: '${label}'`)) ?? ''
 
   it('every role with a login has a description, and the tire worker is told there is no login', () => {
     for (const role of ['owner', 'admin', 'manager', 'cashier', 'storekeeper', 'sto_viewer']) expect(roleRights(role).can.length).toBeGreaterThan(0)

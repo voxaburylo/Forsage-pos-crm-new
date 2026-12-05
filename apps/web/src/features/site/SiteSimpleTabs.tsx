@@ -4,6 +4,7 @@ import { Button, Card, Input } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { errorText, siteCall, useSiteData } from './siteGateway'
 import { SitePager } from './SitePager'
+import { OptionSelect } from '@/components/OptionSelect'
 
 function Problem({ text }: { text: string }) {
   return text ? <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{text}</p> : null
@@ -64,9 +65,9 @@ export function SiteReviewsTab() {
   return (
     <Card>
       <div className="mb-3 flex flex-wrap gap-2">
-        {([['wait', 'Чекають перевірки'], ['shown', 'Показані'], ['all', 'Усі']] as const).map(([value, label]) => (
-          <Button key={value} size="sm" variant={filter === value ? 'primary' : 'secondary'} onClick={() => setFilter(value)}>{label}</Button>
-        ))}
+        {/* 05.12.2026 (власник: «вибір — випадаючим меню»). */}
+        <OptionSelect value={filter} onChange={setFilter} label="Які відгуки показати" data-site-reviews-filter
+          options={[{ id: 'wait', label: 'Чекають перевірки' }, { id: 'shown', label: 'Показані' }, { id: 'all', label: 'Усі' }]} />
       </div>
       <Problem text={error} />
       {!error && !loading && rows.length === 0 && <p data-site-empty className="mx-auto max-w-xl py-8 text-center text-sm text-gray-500">{filter === 'wait' ? 'Нових відгуків, що чекають вашої перевірки, немає. Коли покупець залишить відгук, він зʼявиться тут.' : 'Відгуків за цим відбором немає.'}</p>}
