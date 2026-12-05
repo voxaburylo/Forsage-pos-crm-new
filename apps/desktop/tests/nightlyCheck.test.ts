@@ -55,6 +55,15 @@ describe('nightly check of the till database', () => {
     expect(finding.detail).toContain('нічого не виправляє сама')
   })
 
+  // 05.12.2026: старі рухи синхронізації з сервером записані заднім числом — за датою вони «останні», хоча записані
+  // раніше. Останній рух — за порядком запису; інакше нічна перевірка показувала 267 хибних товарів замість 1.
+  it('the last movement is the last one written, not the one with the latest date', () => {
+    product('backdated', 3)
+    movement('m-b-1', 'backdated', 5, 5, 10) // записано першим, але з новішою датою
+    movement('m-b-2', 'backdated', -2, 3, 500) // записано пізніше заднім числом — це і є чинний стан
+    expect(check().findings.find(item => item.code === 'nightly-stock-ledger')).toBeUndefined()
+  })
+
   it('a shift left open for more than a day and a half is reported; today’s shift is not', () => {
     shift('forgotten', STALE_SHIFT_HOURS + 5); shift('today', 6)
     const findings = check().findings
