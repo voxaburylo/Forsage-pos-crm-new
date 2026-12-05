@@ -12,6 +12,7 @@ import { BulkEditModal } from '@/features/products/BulkEditModal'
 import { canDeleteCatalog } from '@/features/products/catalogDeletePermissions'
 import { ProductEditor } from './SiteProductsTab'
 import { SiteCategoryPanel } from './SiteCategoryPanel'
+import { SiteCategorySortPanel } from './SiteCategorySortPanel'
 import { categoryPath, type CatalogCategoryTree, type CatalogSource } from './siteCategoryTree'
 import { ourStockText, StockCell, type StockLine } from './siteStock'
 
@@ -135,6 +136,9 @@ export function SiteAllProductsTab() {
     <div className="flex flex-col gap-3 md:flex-row md:items-start" data-site-all-products>
       <SiteCategoryPanel tree={tree} source={(source.startsWith('conn:') ? 'supplier' : source) as CatalogSource} value={category} onChange={setCategory} />
       <div className="min-w-0 flex-1 space-y-3">
+      {/* 05.12.2026 (пакет 168): розкладка товарів постачальників по категоріях — тут, поруч із категоріями (була в
+          «Просування → Тексти й SEO»). Згорнута, доки не потрібне рішення; коли все розкладено — один рядок. */}
+      <SiteCategorySortPanel />
       <nav aria-label="Де ви зараз" className="flex flex-wrap items-center gap-1 text-sm text-gray-500" data-site-breadcrumb>
         <button type="button" onClick={() => setCategory('')} className={category ? 'hover:text-gray-900 hover:underline' : 'font-semibold text-gray-900'}>Усі товари</button>
         {category === 'none' && <><span aria-hidden="true">›</span><span className="font-semibold text-gray-900">Без категорії</span></>}

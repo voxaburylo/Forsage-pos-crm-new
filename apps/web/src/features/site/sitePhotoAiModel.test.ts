@@ -34,9 +34,11 @@ describe('Site → Photo AI gallery', () => {
 
   it('the tab is in «Сайт → Товари», starts by category, asks before a paid run and never starts from the web', () => {
     const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8')
-    const page = read('./SitePage.tsx')
-    expect(page).toContain("{ id: 'photo_ai', label: 'Фото ШІ' }")
-    expect(page).toContain("{current === 'photo_ai' && <Suspense")
+    // 05.12.2026 (пакет 168): пошук фото — перший блок сторінки «Товари → Фото», підвантажується лише розкритим.
+    const page = read('./SitePhotosPage.tsx')
+    expect(read('./siteSections.ts')).toContain("{ id: 'photos', label: 'Фото' }")
+    expect(read('./SitePage.tsx')).toContain("{current === 'photos' && <SitePhotosPage />}")
+    expect(page).toContain("open={open.ai} onToggle={toggle('ai')} lazy>")
     expect(page).toContain("const SitePhotoAiTab = lazy(() => import('./SitePhotoAiTab')")
     const tab = read('./SitePhotoAiTab.tsx')
     expect(tab).toContain('collectTillBatch(size, category || undefined)')

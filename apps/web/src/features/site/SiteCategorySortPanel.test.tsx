@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { newCategoriesText, sortHeadline, sortLineText, sortTiles, type SortState } from './SiteCategorySortPanel'
+import { isSortState, newCategoriesText, sortHeadline, sortLineText, sortTiles, type SortState } from './SiteCategorySortPanel'
 
 // 26.11.2026, власник: «товари, що прийшли по API й ще прийдуть, не розсортовані».
 const state = (over: Partial<SortState>): SortState => ({ enabled: false, waiting: 62937, sorted: 0, unsure: 0, with_category: 48948, total: 111885, cost_usd: 0, last_error: null, ...over })
@@ -41,5 +41,18 @@ describe('numbers in tiles, one short sentence above them', () => {
     expect(sortHeadline(state({ enabled: true }))).toBe('Розкладаю. Екран можна закрити.')
     expect(sortHeadline(state({ enabled: true, waiting: 0 }))).toMatch(/розкладатимуться самі/)
     expect(sortHeadline(state({}))).toMatch(/не потрапляють у жоден розділ/)
+  })
+})
+
+// 05.12.2026 (пакет 168): смужка переїхала в «Товари → Каталог» і стоїть над списком товарів.
+describe('a strange server answer never breaks the catalogue', () => {
+  it('only an answer with all the counters is taken as the sorting state', () => {
+    expect(isSortState(state({}))).toBe(true)
+    expect(isSortState(state({ enabled: true, waiting: 0 }))).toBe(true)
+    // Чужа відповідь (сторінка каталогу, помилка, порожньо) — смужки просто немає.
+    expect(isSortState({ rows: [], total: 12, ours_total: 6, page: 1, pages: 1 })).toBe(false)
+    expect(isSortState({ ...state({}), waiting: undefined })).toBe(false)
+    expect(isSortState({ ...state({}), total: 'багато' })).toBe(false)
+    for (const junk of [null, undefined, '', 0, [], 'state']) expect(isSortState(junk), String(junk)).toBe(false)
   })
 })

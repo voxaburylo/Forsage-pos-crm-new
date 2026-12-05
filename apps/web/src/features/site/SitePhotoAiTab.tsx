@@ -125,7 +125,7 @@ export function SitePhotoAiTab() {
   const keysReady = Boolean(status?.keys.serper && status.keys.ai)
   const worst = worstCaseCalls(size)
   const counts = galleryCounts(review, checked)
-  const startHint = !status ? '' : !status.keys.serper ? 'Немає ключа Serper: Сайт → Налаштування → «Ключі API».'
+  const startHint = !status ? '' : !status.keys.serper ? 'Немає ключа Serper: Сайт → Налаштування → «Ключі й доступ».'
     : !status.keys.ai ? 'Помічник ШІ вимкнений або без ключа (Налаштування → ШІ).'
     : !canStart ? (link.state === 'checking' ? 'Підключаюсь до головного ПК…' : 'Головний ПК не на зв’язку — запустити пошук зараз не можна.')
     : ''

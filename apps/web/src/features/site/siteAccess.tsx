@@ -72,7 +72,7 @@ export function SiteAccessTab() {
   return (
     <Card>
       <h2 className="mb-1 text-base font-semibold text-gray-900">Кому відкрито розділ «Сайт»</h2>
-      <p className="mb-3 text-xs text-gray-500">Ви бачите розділ завжди. Відмічений працівник керує замовленнями сайту, описами й фото товарів, банерами, акціями, сторінками й налаштуваннями сайту. Ключ сайту, «Каталог для сайту» і цей список лишаються лише вам.</p>
+      <p className="mb-3 text-xs text-gray-500">Ви бачите розділ завжди. Відмічений працівник керує замовленнями сайту, описами й фото товарів, банерами, акціями, сторінками й налаштуваннями сайту. Ключі й цей список лишаються лише вам.</p>
       {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{error}</p>}
       {!users && !error && <p role="status" className="py-6 text-center text-sm text-gray-500">Завантажуємо…</p>}
       {users && (
