@@ -171,3 +171,11 @@ describe('customer discount card scanned into the product search', () => {
     expect(customerByCard(list, '2000477838558')).toBeNull()
   })
 })
+
+describe('menu: no separate «Накладна з телефона» (it is the same as «Поступлення товарів»)', () => {
+  it('the web menu has no item leading to the phone invoice page', () => {
+    const sidebar = read('../../components/Sidebar.tsx')
+    expect(sidebar).not.toContain("to: '/invoice-photo'")
+    expect(sidebar).toContain("label: 'Поступлення товарів'")
+  })
+})

@@ -69,7 +69,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/products',            icon: <Package size={18} />,         label: 'Товари' },
       { to: '/suppliers/invoices',  icon: <PackagePlus size={18} />,     label: 'Поступлення товарів',  roles: ['owner','admin','manager','cashier','storekeeper'] },
-      { to: '/invoice-photo',       icon: <PackagePlus size={18} />,     label: 'Накладна з телефона',  roles: ['owner','admin','manager','cashier'], webOnly: true },
+      // 05.12.2026 (власник: «прибери, у нас і так є Поступлення товарів — це одне й те саме»): пункт «Накладна з телефона» прибрано з меню.
       { to: '/inventory',           icon: <Package size={18} />,         label: 'Інвентаризація',       roles: ['owner','admin','manager','storekeeper','cashier','sto_viewer'] },
       { to: '/labels',              icon: <Tag size={18} />,             label: 'Друк етикеток',        roles: ['owner','admin'] },
       { to: '/suppliers',           icon: <Truck size={18} />,           label: 'Постачальники',        roles: ['owner','admin','manager','cashier','storekeeper'] },
