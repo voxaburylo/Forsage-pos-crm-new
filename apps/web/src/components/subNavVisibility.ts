@@ -15,6 +15,11 @@ export function isOpenRevision(pathname: string): boolean {
   return parts.length === 2 && parts[0] === 'inventory' && parts[1] !== 'picking' && !INVENTORY_LISTS.has(parts[1])
 }
 
+/** Бланк, картка й дозамовлення (/orders/<…>): вкладок «Замовлення / Замовити постачальникам» там не було й не треба. */
+export function isOrderPage(pathname: string): boolean {
+  return pathname.startsWith('/orders/')
+}
+
 export function subNavHidden(pathname: string): boolean {
-  return OWN_MENU_PAGES.has(pathname) || isOpenRevision(pathname)
+  return OWN_MENU_PAGES.has(pathname) || isOpenRevision(pathname) || isOrderPage(pathname)
 }

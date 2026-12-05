@@ -90,7 +90,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: '/orders',              icon: <ClipboardList size={18} />,   label: 'Замовлення',           roles: ['owner','admin','manager'], right: 'orders' },
       { to: '/inventory/picking',   icon: <ClipboardList size={18} />,   label: 'Збірка замовлень',     roles: ['owner','admin','manager','cashier','storekeeper'] },
       // 23.11.2026 (план C3): позиції замовлень, які ще не замовлено, — за постачальниками.
-      { to: '/supplier-order',      icon: <Truck size={18} />,           label: 'Замовити постачальникам', roles: ['owner','admin','manager'], right: 'orders' },
+      // 05.12.2026: «Замовити постачальникам» — вкладка в «Замовленнях» (ORDERS_TABS у SubNavTabs.tsx), тут пункту немає.
       // 28.11.2026 (план замовлень, пакет 6): «Очікування товару» прибрано з меню — активних записів 0, а «чекаємо товар»
       // ведеться позиціями замовлення. Сторінка лишилась (/waitlist, картка «Лист очікування» на «Потребує уваги»).
     ],
@@ -143,6 +143,11 @@ function SidebarLink({ item, badge, onClose }: { item: NavItem; badge?: number; 
       // «Для потреб магазину» (/internal) — вкладка «Інвентаризації»: пункт меню лишається виділеним і там.
       return location.pathname === '/inventory' || location.pathname === '/internal'
         || (location.pathname.startsWith('/inventory/') && location.pathname !== '/inventory/picking')
+    }
+
+    // 05.12.2026: «Замовити постачальникам» — вкладка «Замовлень»: пункт «Замовлення» лишається виділеним і там.
+    if (item.to === '/orders') {
+      return location.pathname === '/orders' || location.pathname.startsWith('/orders/') || location.pathname === '/supplier-order'
     }
 
     if (item.to === '/suppliers') {

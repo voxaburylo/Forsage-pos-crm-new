@@ -37,3 +37,13 @@ describe('the stock tab strip is not shown where it only confuses', () => {
     expect(anchor('/products')).not.toContain('aria-current')
   })
 })
+
+describe('order pages (05.12.2026)', () => {
+  it('the order form, card and add-on pages have no «Замовлення / Замовити постачальникам» tabs', async () => {
+    const { subNavHidden } = await import('./subNavVisibility')
+    expect(subNavHidden('/orders/new')).toBe(true)
+    expect(subNavHidden('/orders/abc')).toBe(true)
+    expect(subNavHidden('/orders')).toBe(false)
+    expect(subNavHidden('/supplier-order')).toBe(false)
+  })
+})

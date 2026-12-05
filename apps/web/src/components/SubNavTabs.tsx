@@ -94,8 +94,10 @@ export const PRODUCTS_TABS = [
   { to: '/products', label: 'Товари' }
 ]
 
+// 05.12.2026 (власник: «Замовити постачальнику — роби»): «Замовити постачальникам» — вкладка «Замовлень», а не окремий пункт меню.
 export const ORDERS_TABS = [
-  { to: '/orders', label: 'Замовлення' }
+  { to: '/orders', label: 'Замовлення' },
+  { to: '/supplier-order', label: 'Замовити постачальникам', roles: ['owner', 'admin', 'manager'], right: 'orders' as const },
 ]
 
 export const FINANCE_TABS = [
