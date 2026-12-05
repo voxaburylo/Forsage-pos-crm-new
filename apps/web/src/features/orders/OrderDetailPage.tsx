@@ -27,7 +27,7 @@ import { loadSellerRequisites, loadOrderThumbnails, printOrderForm } from './ord
 import { isTerminalOrderStatus } from './orderStatus'
 import { allItemsReadyToIssue, allowedOrderStatusTransitions } from './orderWorkflow'
 import { itemReadyToHandOver } from './orderReadiness'
-import { orderStage } from './orderStage'
+import { isPickedStock, orderStage } from './orderStage'
 import { canUseOrderCash, orderEditPath } from './orderUx'
 import { useAuthStore } from '@/stores/authStore'
 import { OrderLanBadge, OrderLanNotice } from './OrderLanNotice'
@@ -122,6 +122,8 @@ function itemStatusLabel(item: CustomerOrder['items'][number], localState?: Cust
   if (item.item_status === 'pending' && item.source_type === 'supplier') return 'Під замовлення'
   // 30.11.2026 (пакет А): складський товар оформленого замовлення заброньований і готовий до видачі; чернетка броні не тримає.
   if (item.item_status === 'pending' && item.source_type === 'warehouse') return itemReadyToHandOver(item, orderStatus) ? 'На складі · заброньовано' : 'Є на складі'
+  // 05.12.2026 (огляд зручності): зібраний зі складу товар — «Зібрано», а не «Прийшло» (то для постачальника).
+  if (isPickedStock(item)) return 'Зібрано'
   return ITEM_STATUS_LABEL[item.item_status]
 }
 
@@ -358,7 +360,8 @@ export default function OrderDetailPage() {
             </Button>
           )}
           {/* 25.11.2026: видає менеджер (або касир) — неоплачене одразу борг клієнта, гроші приймає каса. */}
-          {serverActionsReady && !terminal && <HandOverOrderButton order={order} onDone={() => { void load() }} />}
+          {/* 05.12.2026 (огляд зручності): одна зелена кнопка — на касі головна «Оплата / видача в касі». */}
+          {serverActionsReady && !terminal && <HandOverOrderButton order={order} onDone={() => { void load() }} secondary={canUseCash && canComplete} />}
           {serverActionsReady && hasPendingWarehouseItems && !terminal && (
             // 29.11.2026: одна головна кнопка в шапці — «Видати клієнту» (зелена); «Зібрати» — звичайна, поруч.
             <Button variant="secondary" onClick={() => navigate(`/inventory/picking?orderId=${id}`)} data-order-pick>
@@ -519,7 +522,8 @@ export default function OrderDetailPage() {
                   </select>
                 ) : <Badge color={conf.color}>{conf.label}</Badge>}
                 {/* 30.11.2026 (пакет А): що з замовленням зараз — з позицій («Замовлено 1 з 2», «Прибуло — подзвонити»). */}
-                {stage && <span title={stage.hint} data-order-stage><Badge color={stage.color}>{stage.label}</Badge></span>}
+                {/* 05.12.2026 (огляд зручності): той самий напис двічі поруч не показуємо. */}
+                {stage && stage.label !== conf.label && <span title={stage.hint} data-order-stage><Badge color={stage.color}>{stage.label}</Badge></span>}
                 {order.source === 'messenger' && <MessageSquare size={14} className="text-blue-400" />}
                 {order.source === 'phone' && <Phone size={14} className="text-green-400" />}
                 <span className="text-xs text-gray-400">{formatDate(order.created_at)}</span>

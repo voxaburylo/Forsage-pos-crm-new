@@ -41,6 +41,7 @@ import { isEditableTarget, isRecognizableText, placeRecognizedRow, readClipboard
 import { readOrderFormDraft, readOrderFormDraftSavedAt, writeOrderFormDraft, removeOrderFormDraft, orderFormHasInput } from './orderFormDraft'
 import { RestoredOrderFormNotice } from './RestoredOrderFormNotice'
 import { useAbandonedFormDraft, useOpenCleanForm } from './useAbandonedFormDraft'
+import { OrderNoVehicleRow } from './OrderNoVehicleRow'
 import { missingPurchaseError } from './orderPriceView'
 import { beginOrderSaveAttempt, checkOrderSaveAttempt, clearOrderSaveAttempt, readOrderSaveAttempt } from './orderSaveAttempt'
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
@@ -1519,6 +1520,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             {isDesktop && step > 2 ? (
               // Вибране авто — теж у шапці бланка.
               null
+            ) : isDesktop && !customerVehiclesLoading && !customerVehiclesError && vehicles.length === 0 && !showAddVehicle ? (
+              <OrderNoVehicleRow onAdd={() => setShowAddVehicle(true)} onSkip={() => handleVehicleSelect(null)} />
             ) : (
             <Card>
               <div className="flex items-center gap-3 border-b border-gray-100 pb-4 mb-4">
@@ -1790,8 +1793,9 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   <Button disabled={!hasValidItems} onClick={() => setStep(4)}>Далі</Button>
                 </div>
               )}
-              {!isDesktop && !hasValidItems && (
-                <p className="px-4 pb-3 text-xs text-orange-600">
+              {/* 05.12.2026 (огляд зручності): на порожньому бланку не лаємо наперед — підказка «Почніть із пошуку» вже є. */}
+              {!isDesktop && !hasValidItems && items.length > 0 && (
+                <p className="px-4 pb-3 text-xs text-orange-600" data-order-need-line>
                   Додайте хоча б одну позицію, щоб перейти далі.
                 </p>
               )}

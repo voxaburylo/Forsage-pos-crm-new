@@ -18,6 +18,7 @@ import { printPickingList } from '@/features/orders/PickingListPrint'
 import { DEFAULT_BIN_LABEL, loadProductLabelSettings, printLabels } from '@/features/labels/LabelDesigner'
 import { playSuccessBeep, playWarning, playErrorTone } from '@/lib/audioService'
 import { formatOrderNo } from '@/features/orders/orderActions'
+import { PickingIntro } from './PickingIntro'
 
 function PickingSteps({ active }: { active: 1 | 2 | 3 }) {
   const steps = [
@@ -405,7 +406,8 @@ export default function WarehousePicking() {
         }
       >
         <div className="max-w-4xl space-y-6">
-          <PickingSteps active={isFinished ? 3 : 2} />
+          {/* 05.12.2026: на телефоні кроки не показуємо — одразу замовлення й сканер. */}
+          <div className="max-sm:hidden"><PickingSteps active={isFinished ? 3 : 2} /></div>
 
           {/* Картка замовлення */}
           <Card>
@@ -592,22 +594,21 @@ export default function WarehousePicking() {
   return (
     <Layout title="Збірка замовлень">
       <div className="max-w-5xl space-y-4">
-        <div className="flex items-center justify-between">
+        {/* 05.12.2026: на телефоні пояснення згорнуті (PickingIntro.tsx). */}
+        <PickingIntro>
           <p className="text-sm text-gray-500">
             Черга для комірника: взяти товари зі складу, скласти одне замовлення разом і передати його в зону видачі.
           </p>
-        </div>
-
-        <PickingSteps active={1} />
+          <PickingSteps active={1} />
+          <div className="rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-3 text-xs leading-relaxed text-blue-900">
+            <strong>Важливо:</strong> товари постачальника тут не потрібно шукати на складі.
+            Якщо замовлення «очікує постачальника», складську частину можна підготувати, але завершити комплектацію —
+            лише після надходження всіх позицій.
+          </div>
+        </PickingIntro>
 
         {/* 24.11.2026: розкласти прибулий товар сканером — за бажанням, панель згорнута. */}
         <PickingScanPanel orders={orders} onChanged={loadOrders} />
-
-        <div className="rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-3 text-xs leading-relaxed text-blue-900">
-          <strong>Важливо:</strong> товари постачальника тут не потрібно шукати на складі.
-          Якщо замовлення «очікує постачальника», складську частину можна підготувати, але завершити комплектацію —
-          лише після надходження всіх позицій.
-        </div>
 
         <Card className="shadow-sm border border-gray-100 bg-white">
           <div className="flex flex-col md:flex-row gap-4 items-center justify-between">

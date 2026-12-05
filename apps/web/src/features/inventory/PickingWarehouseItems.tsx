@@ -68,9 +68,8 @@ export function PickingWarehouseItems({ items, counted, photos, onPick, onPickAl
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold leading-snug text-gray-900 md:text-base">{item.name}</p>
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
-                      {item.storage_bin
-                        ? <span className="rounded bg-yellow-100 px-2 py-0.5 text-sm font-bold text-yellow-900" data-picking-bin>Комірка: {item.storage_bin}</span>
-                        : <span className="rounded bg-red-50 px-2 py-0.5 italic text-red-700">Комірка не вказана</span>}
+                      {/* 05.12.2026 (огляд зручності): місце на полиці не заповнене в картках — це не помилка, червоним не лякаємо. */}
+                      {item.storage_bin && <span className="rounded bg-yellow-100 px-2 py-0.5 text-sm font-bold text-yellow-900" data-picking-bin>Комірка: {item.storage_bin}</span>}
                       {item.sku && <span>Артикул: <strong className="font-mono text-gray-700">{item.sku}</strong></span>}
                       <span>Кількість: <strong className="text-base text-gray-900">{item.qty} шт</strong></span>
                       {progress && <span data-picking-progress className="rounded bg-blue-50 px-2 py-0.5 font-semibold text-blue-800">{progress}</span>}
