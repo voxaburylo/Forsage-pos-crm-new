@@ -6,8 +6,11 @@
  */
 const INVENTORY_LISTS = new Set(['movements', 'reserves', 'writeoffs'])
 
-/** Сторінки зі своїм пунктом у боковому меню: вкладки іншого розділу їм не потрібні. */
-const OWN_MENU_PAGES = new Set(['/inventory/picking'])
+/**
+ * Сторінки зі своїм пунктом у боковому меню: вкладки іншого розділу їм не потрібні.
+ * 05.12.2026: «Збірка замовлень» стала вкладкою «Замовлень» (SubNavTabs.ORDERS_TABS) — вкладки там тепер показуються.
+ */
+const OWN_MENU_PAGES = new Set<string>()
 
 /** Відкрита ревізія: /inventory/<номер ревізії> (не список переміщень, резервів чи списань). */
 export function isOpenRevision(pathname: string): boolean {

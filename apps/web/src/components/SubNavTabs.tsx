@@ -11,6 +11,8 @@ interface TabItem {
   /** Право з картки працівника відкриває вкладку понад роль. */
   right?: StaffRight
   serverOnly?: boolean
+  /** Лише у вебі (на касі для цього є свій екран). */
+  webOnly?: boolean
 }
 
 interface SubNavTabsProps {
@@ -25,7 +27,7 @@ export function SubNavTabs({ tabs, currentRole }: SubNavTabsProps) {
 
   const visibleTabs = tabs.filter(
     (tab) => navigationAllowed(tab.to.split('?')[0], isDesktopRuntime())
-      && (!tab.serverOnly || !offlineMode) && (!tab.roles || !currentRole || tab.roles.includes(currentRole) || Boolean(tab.right && rights[tab.right]))
+      && (!tab.serverOnly || !offlineMode) && (!tab.webOnly || !isDesktopRuntime()) && (!tab.roles || !currentRole || tab.roles.includes(currentRole) || Boolean(tab.right && rights[tab.right]))
   )
 
   if (visibleTabs.length <= 1) return null
@@ -90,13 +92,18 @@ export const CUSTOMERS_TABS = [
   { to: '/customers', label: 'Клієнти' }
 ]
 
+// 05.12.2026 (власник: «роби всі рекомендації» щодо меню): «Дублі товарів» і «Друк етикеток» — вкладки «Товарів», не пункти меню.
 export const PRODUCTS_TABS = [
-  { to: '/products', label: 'Товари' }
+  { to: '/products', label: 'Товари' },
+  { to: '/admin/catalog-cleanup', label: 'Дублі товарів', roles: ['owner', 'admin', 'manager', 'cashier'] },
+  { to: '/labels', label: 'Друк етикеток', roles: ['owner', 'admin'] },
 ]
 
 // 05.12.2026 (власник: «Замовити постачальнику — роби»): «Замовити постачальникам» — вкладка «Замовлень», а не окремий пункт меню.
+// 05.12.2026 (те саме слово): «Збірка замовлень» — теж вкладка. Касир і комірник «Замовлень» не бачать — їм «Збірка» лишається в меню.
 export const ORDERS_TABS = [
-  { to: '/orders', label: 'Замовлення' },
+  { to: '/orders', label: 'Замовлення', roles: ['owner', 'admin', 'manager'], right: 'orders' as const },
+  { to: '/inventory/picking', label: 'Збірка замовлень', roles: ['owner', 'admin', 'manager', 'cashier', 'storekeeper'] },
   { to: '/supplier-order', label: 'Замовити постачальникам', roles: ['owner', 'admin', 'manager'], right: 'orders' as const },
 ]
 
@@ -144,6 +151,8 @@ export const STAFF_TABS = [
   { to: '/analytics/payroll', label: 'Зарплата', roles: ['owner', 'admin'] },
 ]
 
+// 05.12.2026 (те саме слово): «Стан системи» (лише у вебі) — вкладка «Налаштувань», не пункт меню.
 export const SETTINGS_TABS = [
-  { to: '/settings', label: 'Налаштування', roles: ['owner', 'admin'] }
+  { to: '/settings', label: 'Налаштування', roles: ['owner', 'admin'] },
+  { to: '/system', label: 'Стан системи', roles: ['owner', 'admin'], webOnly: true },
 ]

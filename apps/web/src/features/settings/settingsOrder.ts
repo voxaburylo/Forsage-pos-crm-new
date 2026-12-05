@@ -40,7 +40,6 @@ export const SETTINGS_BLOCK_ORDER_AFTER_SAVE: readonly string[] = [
   'Фіскалізація',
   'Канали шаблони',
   'ШІ-помічник',
-  'Ключі API',
   'Категорії бренди',
   'Журнал аудиту',
 ]

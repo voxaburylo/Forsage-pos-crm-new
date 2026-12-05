@@ -469,7 +469,7 @@ export default function SettingsPage() {
           )}
           </SettingsSection>
 
-          <SettingsSection tab="pc" title="Копія на сервері синхронізація відправка"
+          <SettingsSection tab="copies" title="Копія на сервері синхронізація відправка"
           hint="Чи дійшли зміни каси до сервера (звідти їх бачить веб і телефон). Дивіться, якщо у вебі застарілі дані.">
           {isDesktopRuntime() && <ServerCopyStatusCard />}
           </SettingsSection>
@@ -479,12 +479,12 @@ export default function SettingsPage() {
           {isDesktopRuntime() && <ProblemLogCard />}
           </SettingsSection>
 
-          <SettingsSection tab="pc" title="Резервні копії бази копія зміни хмара"
+          <SettingsSection tab="copies" title="Резервні копії бази копія зміни хмара"
           hint="Копії бази в хмару — щодня й після закриття зміни. Перевіряйте, що остання копія свіжа.">
           {isDesktopRuntime() && <BackupSettingsCard />}
           </SettingsSection>
 
-          <SettingsSection tab="pc" title="Копії на флешку зовнішній диск"
+          <SettingsSection tab="copies" title="Копії на флешку зовнішній диск"
           hint="Друга копія бази — на флешку чи зовнішній диск, на випадок поломки комп’ютера.">
           {isDesktopRuntime() && <ExternalBackupCard />}
           </SettingsSection>
@@ -495,7 +495,8 @@ export default function SettingsPage() {
           </SettingsSection>
 
 
-          <SettingsSection tab="till" title="Фіскалізація ПРРО каса чек"
+          {/* 05.12.2026 (власник: «роби всі рекомендації»): ПРРО вимкнене — блок у «Рідко потрібне». */}
+          <SettingsSection tab="till" rare title="Фіскалізація ПРРО каса чек"
           hint="Зв’язок із податковою (ПРРО) для фіскальних чеків.">
           {isDesktopRuntime() && <FiscalSettingsCard />}
           </SettingsSection>
@@ -960,7 +961,8 @@ export default function SettingsPage() {
           </div>
           </SettingsSection>
 
-          <SettingsSection tab="ai" title="Декодер VIN інтеграція"
+          {/* 05.12.2026: декодер VIN до ШІ стосунку не має — вкладка «Магазин». */}
+          <SettingsSection tab="shop" title="Декодер VIN інтеграція"
           hint="Ключ сервісу, який за VIN-кодом визначає марку й модель авто. Без ключа VIN вводиться вручну.">
           {/* ========== Декодер VIN (інтеграція) ========== */}
           <Card className="mt-6 space-y-4">
@@ -1111,8 +1113,8 @@ export default function SettingsPage() {
         </SettingsSection>
 
         {/* План B4: рідкісне й небезпечне — внизу вкладки, за окремою кнопкою. */}
-        <SettingsRareToggle tabs={['pc']} />
-        <SettingsSection tab="pc" rare title="Відновлення з хмарної копії"
+        <SettingsRareToggle tabs={['copies', 'pc', 'till']} />
+        <SettingsSection tab="copies" rare title="Відновлення з хмарної копії"
         hint="Повертає базу з копії. Потрібно лише після поломки комп’ютера або переїзду на новий.">
         {isDesktopRuntime() && <CloudRestoreCard />}
         </SettingsSection>
@@ -1126,13 +1128,8 @@ export default function SettingsPage() {
         <OutboxJournalCard />
         </SettingsSection>
         )}
-        {/* 27.11.2026, слово власника: ключі API (постачальники, Serper для фото) — у «Сайт → Налаштування → Ключі API». */}
-        <SettingsSection tab="ai" title="Ключі API постачальники Омега GPL Serper Фото ШІ переїхали в Сайт"
-          hint="Ключі постачальників з API і пошуку фото тепер в одному місці: «Сайт → Налаштування → Ключі й доступ».">
-        {currentRole === 'owner'
-          ? <Button type="button" variant="secondary" onClick={() => { try { localStorage.setItem('forsage.site.tab', 'keys') } catch { /* без памʼяті */ } navigate('/site') }}>Відкрити «Сайт → Налаштування → Ключі й доступ»</Button>
-          : <p className="text-sm text-gray-500">Ключі вставляє власник у розділі «Сайт».</p>}
-        </SettingsSection>
+        {/* 27.11.2026, слово власника: ключі API (постачальники, Serper для фото) — у «Сайт → Налаштування → Ключі й доступ».
+            05.12.2026 (власник: «роби всі рекомендації»): блок-вказівник туди прибрано — ключі там і лишились. */}
       </div>
 
 

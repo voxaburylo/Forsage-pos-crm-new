@@ -18,10 +18,12 @@ export const SETTINGS_TABS = [
   { id: 'prices', label: 'Ціни і знижки' },
   { id: 'till', label: 'Каса і друк' },
   { id: 'telegram', label: 'Telegram' },
-  { id: 'pc', label: 'ПК і копії' },
-  // 04.12.2026 (власник: «бардак»): окрема вкладка «API-ключі» містила одну кнопку-вказівник на «Сайт» — тепер це
-  // останній блок цієї вкладки; старе посилання ?tab=api веде сюди ж.
-  { id: 'ai', label: 'ШІ і ключі' },
+  // 05.12.2026 (власник: «роби всі рекомендації»): «ПК і копії» (9 блоків) розділено на «Копії» й «Цей ПК і мережа»;
+  // вказівник «Ключі API» прибрано (ключі — у «Сайт → Налаштування → Ключі й доступ»), декодер VIN — у «Магазин»,
+  // тож остання вкладка — лише помічник. Старі посилання ?tab=api і ?tab=ai ведуть сюди ж.
+  { id: 'copies', label: 'Копії' },
+  { id: 'pc', label: 'Цей ПК і мережа' },
+  { id: 'ai', label: 'ШІ-помічник' },
 ] as const
 type VisibleTabId = (typeof SETTINGS_TABS)[number]['id']
 /**
@@ -32,7 +34,7 @@ export type SettingsTabId = VisibleTabId | 'catalog' | 'audit'
 
 /** Куди ведуть вкладки, яких більше немає. */
 export const OLD_SETTINGS_TABS: Readonly<Record<string, SettingsTabId>> = {
-  products: 'prices', sales: 'prices', notifications: 'telegram', network: 'pc', service: 'pc', api: 'ai',
+  products: 'prices', sales: 'prices', notifications: 'telegram', network: 'pc', service: 'pc', api: 'ai', backup: 'copies', backups: 'copies',
 }
 const HIDDEN_TABS: readonly SettingsTabId[] = ['catalog', 'audit']
 

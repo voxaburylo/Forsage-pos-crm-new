@@ -14,16 +14,18 @@ it('shows a block on its own tab, and anywhere when the search matches', () => {
 })
 
 // 23.11.2026 (план B4, слово власника: «багато підвкладок… упорядкувати»).
-describe('settings layout: six tabs by meaning', () => {
+describe('settings layout: seven tabs by meaning', () => {
   const page = read('./SettingsPage.tsx')
   const sections = [...page.matchAll(/<SettingsSection tab="([a-z]+)"( rare)? title="([^"]*)"\s+hint="([^"]*)">/g)]
     .map(match => ({ tab: match[1], rare: Boolean(match[2]), title: match[3], hint: match[4] }))
 
-  it('six tabs instead of eight', () => {
+  it('seven tabs: copies apart from this computer, no «Ключі API» pointer', () => {
     // 04.12.2026 (власник: «бардак»): вкладки «API-ключі» з однією кнопкою-вказівником більше немає.
-    expect(SETTINGS_TABS.map(tab => tab.label)).toEqual(['Магазин', 'Ціни і знижки', 'Каса і друк', 'Telegram', 'ПК і копії', 'ШІ і ключі'])
-    expect(sections.find(section => section.title.startsWith('Ключі API'))?.tab).toBe('ai')
+    // 05.12.2026 (власник: «роби всі рекомендації»): «ПК і копії» розділено, вказівник «Ключі API» прибрано.
+    expect(SETTINGS_TABS.map(tab => tab.label)).toEqual(['Магазин', 'Ціни і знижки', 'Каса і друк', 'Telegram', 'Копії', 'Цей ПК і мережа', 'ШІ-помічник'])
+    expect(sections.find(section => section.title.startsWith('Ключі API'))).toBeUndefined()
     expect(resolveSettingsTab('api')).toBe('ai')
+    expect(resolveSettingsTab('backup')).toBe('copies')
   })
 
   // 04.12.2026: порядок блоків у вкладці — зі списку settingsOrder.ts, а не з порядку в коді сторінки.
@@ -35,7 +37,7 @@ describe('settings layout: six tabs by meaning', () => {
     expect(inOrder('Локальна мережа', 'Копії на флешку', 'Резервні копії', 'Копія на сервері', 'Журнал проблем', 'Локальна база')).toBe(true)
     expect(inOrder('Основна інформація', 'Реквізити продавця')).toBe(true)
     expect(inOrder('Повідомлення Telegram', 'Канали шаблони')).toBe(true)
-    expect(inOrder('Декодер VIN', 'ШІ-помічник', 'Ключі API')).toBe(true)
+    expect(inOrder('Основна інформація', 'Декодер VIN', 'Реквізити продавця')).toBe(true)
     // Кожен блок сторінки є в одному зі списків — новий блок не стане «десь».
     const listed = [...SETTINGS_BLOCK_ORDER, ...SETTINGS_BLOCK_ORDER_AFTER_SAVE]
     for (const section of sections.filter(item => !item.rare)) expect(listed.filter(start => section.title.startsWith(start)), section.title).toHaveLength(1)
@@ -54,8 +56,8 @@ describe('settings layout: six tabs by meaning', () => {
   })
 
   it('every block is on a real tab and says in one line what it is for', () => {
-    expect(sections).toHaveLength(27)
-    expect(page.match(/<SettingsSection /g)).toHaveLength(27)
+    expect(sections).toHaveLength(26)
+    expect(page.match(/<SettingsSection /g)).toHaveLength(26)
     const known = new Set<string>([...SETTINGS_TABS.map(tab => tab.id), 'catalog', 'audit'])
     for (const section of sections) {
       expect(known.has(section.tab), section.title).toBe(true)
@@ -70,27 +72,29 @@ describe('settings layout: six tabs by meaning', () => {
     const tabOf = (start: string) => sections.find(section => section.title.startsWith(start))?.tab
     expect(tabOf('Повідомлення Telegram')).toBe('telegram')
     expect(tabOf('Канали шаблони')).toBe('telegram')
-    for (const start of ['Резервні копії', 'Копії на флешку', 'Копія на сервері', 'Локальна мережа', 'Журнал проблем', 'Локальна база', 'Відновлення з хмарної', 'Полегшений режим']) expect(tabOf(start), start).toBe('pc')
+    for (const start of ['Резервні копії', 'Копії на флешку', 'Копія на сервері', 'Відновлення з хмарної']) expect(tabOf(start), start).toBe('copies')
+    for (const start of ['Локальна мережа', 'Журнал проблем', 'Локальна база', 'Полегшений режим', 'Журнал відправлених']) expect(tabOf(start), start).toBe('pc')
     for (const start of ['Матриця націнок', 'Правила продажу', 'Правила повернення', 'Швидкі відсотки', 'Знижка для працівників']) expect(tabOf(start), start).toBe('prices')
-    expect(tabOf('Декодер VIN')).toBe('ai')
+    expect(tabOf('Декодер VIN')).toBe('shop')
     expect(tabOf('Основна інформація')).toBe('shop')
     expect(tabOf('Реквізити продавця')).toBe('shop')
   })
 
   it('rare and dangerous blocks stay folded until asked for, but the search finds them', () => {
-    expect(sections.filter(section => section.rare).map(section => section.title.slice(0, 20))).toEqual(['Відновлення з хмарно', 'Полегшений режим ста', 'Журнал відправлених '])
-    const restore = { tab: 'pc' as const, title: 'Відновлення з хмарної копії', rare: true }
-    expect(settingsSectionVisible(restore, 'pc', '')).toBe(false)
-    expect(settingsSectionVisible(restore, 'pc', '', true)).toBe(true)
+    expect(sections.filter(section => section.rare).map(section => section.title.slice(0, 20))).toEqual(['Фіскалізація ПРРО ка', 'Відновлення з хмарно', 'Полегшений режим ста', 'Журнал відправлених '])
+    const restore = { tab: 'copies' as const, title: 'Відновлення з хмарної копії', rare: true }
+    expect(settingsSectionVisible(restore, 'copies', '')).toBe(false)
+    expect(settingsSectionVisible(restore, 'copies', '', true)).toBe(true)
     expect(settingsSectionVisible(restore, 'shop', 'відновлення')).toBe(true)
     expect(settingsSectionVisible(restore, 'shop', '', true)).toBe(false)
     // Кнопка «Рідко потрібне» стоїть перед рідкісними блоками — тобто внизу вкладки.
-    expect(page.indexOf("<SettingsRareToggle tabs={['pc']} />")).toBeGreaterThan(page.indexOf('title="Локальна мережа'))
-    expect(page.indexOf("<SettingsRareToggle tabs={['pc']} />")).toBeLessThan(page.indexOf('title="Відновлення з хмарної'))
+    const toggle = "<SettingsRareToggle tabs={['copies', 'pc', 'till']} />"
+    expect(page.indexOf(toggle)).toBeGreaterThan(page.indexOf('title="Локальна мережа'))
+    expect(page.indexOf(toggle)).toBeLessThan(page.indexOf('title="Відновлення з хмарної'))
   })
 
   it('old links and bookmarks lead to the new tabs', () => {
-    expect(OLD_SETTINGS_TABS).toEqual({ products: 'prices', sales: 'prices', notifications: 'telegram', network: 'pc', service: 'pc', api: 'ai' })
+    expect(OLD_SETTINGS_TABS).toEqual({ products: 'prices', sales: 'prices', notifications: 'telegram', network: 'pc', service: 'pc', api: 'ai', backup: 'copies', backups: 'copies' })
     for (const [old, next] of Object.entries(OLD_SETTINGS_TABS)) expect(resolveSettingsTab(old)).toBe(next)
     for (const tab of SETTINGS_TABS) expect(resolveSettingsTab(tab.id)).toBe(tab.id)
     for (const bad of [null, undefined, '', 'nope', '<script>']) expect(resolveSettingsTab(bad)).toBeNull()

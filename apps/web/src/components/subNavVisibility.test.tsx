@@ -19,7 +19,8 @@ describe('the stock tab strip is not shown where it only confuses', () => {
       expect(isOpenRevision(path), path).toBe(true)
       expect(subNavHidden(path), path).toBe(true)
     }
-    expect(subNavHidden('/inventory/picking')).toBe(true)
+    // 05.12.2026: «Збірка замовлень» — вкладка «Замовлень», смуга вкладок там є.
+    expect(subNavHidden('/inventory/picking')).toBe(false)
     expect(isOpenRevision('/inventory/picking')).toBe(false)
     for (const path of ['/inventory', '/inventory/', '/inventory/movements', '/inventory/reserves', '/inventory/writeoffs',
       '/inventory/writeoffs/new', '/inventory/writeoffs/abc', '/internal', '/products', '/sales', '/suppliers/invoices/1']) {
