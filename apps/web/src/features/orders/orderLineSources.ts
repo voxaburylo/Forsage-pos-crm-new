@@ -182,7 +182,8 @@ export function sourcePatch(row: LineSourceRow, option: LineSourceOption, option
  */
 export function autoSourceOption(row: LineSourceRow & { id?: string }, options: readonly LineSourceOption[], currentKey: string): LineSourceOption | null {
   if (row.id || row.source_type !== 'supplier' || currentKey !== 'supplier' || row.supplier_id) return null
-  if ((orderNumber(row.buy_price ?? '0') || 0) > 0) return null
+  // Закупка нашої картки — від минулого приходу, а не від постачальника цього замовлення: її не вважаємо вписаною людиною.
+  if (!row.product_id && (orderNumber(row.buy_price ?? '0') || 0) > 0) return null
   return options[0] ?? null
 }
 

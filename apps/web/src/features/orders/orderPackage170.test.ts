@@ -79,7 +79,10 @@ describe('form recommendations', () => {
   it('1: a new backorder line without a supplier takes the cheapest one; saved, priced or chosen lines are left alone', () => {
     expect(autoSourceOption(row, options, 'supplier')?.supplier).toBe('Автотехнікс')
     expect(autoSourceOption({ ...row, id: 'saved' }, options, 'supplier')).toBeNull()
-    expect(autoSourceOption({ ...row, buy_price: '250' }, options, 'supplier')).toBeNull()
+    // Наша картка без залишку (OC90, перевірено на копії каси): закупка з картки не заважає вибрати постачальника.
+    expect(autoSourceOption({ ...row, buy_price: '160' }, options, 'supplier')?.supplier).toBe('Автотехнікс')
+    // Рядок без картки з уже вписаною закупкою — не чіпаємо.
+    expect(autoSourceOption({ ...row, product_id: null, buy_price: '250' }, options, 'supplier')).toBeNull()
     expect(autoSourceOption({ ...row, supplier_id: 's1' }, options, 'supplier')).toBeNull()
     expect(autoSourceOption({ ...row, source_type: 'warehouse' }, options, 'warehouse')).toBeNull()
     expect(autoSourceOption(row, [], 'supplier')).toBeNull()
