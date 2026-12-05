@@ -39,7 +39,8 @@ import { assertLocalDataAuthority } from './security/localDataAuthority'
 import { fetchCloudBackup, type CloudBackupRequest } from './backup/cloudRestore'
 import { ExternalBackupService, readExternalConfig } from './backup/externalBackup'
 import { createExternalBackups, registerExternalBackupIpc } from './backup/externalBackupIpc'
-import { archiveOnTillClose } from './backup/tillCloseArchive'
+import { finishFlashCopyOnQuit, tillCloseCopyMode } from './backup/tillCloseArchive'
+import { backgroundTaskInstalled } from './background/backgroundTask'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { DEFAULT_TENANT_ID } from './db/localTypes'
 import type {
@@ -2821,12 +2822,13 @@ app.on('before-quit', (event) => {
       await lanOrderQueue?.settle()
       cashalot?.stopWorker()
       tillDeviceLink?.stop(); outboxPusher?.stop()
-      // Продажі зупинено, база ще відкрита: свіжа копія на флешку з маленьким вікном «не вимикайте комп'ютер».
-      if (archiveOnClose && externalBackups) await archiveOnTillClose({ service: externalBackups,
+      // Продажі зупинено, база ще відкрита. Копія на флешку: є фоновий режим — її допише фон, вікно закривається
+      // одразу; немає — пишемо зараз із маленьким вікном «не вимикайте комп'ютер» (backup/tillCloseArchive.ts).
+      if (externalBackups) await finishFlashCopyOnQuit({ service: externalBackups,
+        mode: tillCloseCopyMode({ mainTillWindow: archiveOnClose, backgroundMode, backgroundInstalled: backgroundTaskInstalled }),
         openNotice: () => openUpdateSplash('Копія на флешку', "Не вимикайте комп'ютер і не виймайте флешку. Вікно закриється саме."),
         record: (event, details) => blackBox?.record(event, details) })
       await shiftBackups?.stop()
-      await externalBackups?.stop()
       await localDatabase?.waitForBackup().catch((error) => writeDesktopDiagnostic('backup-on-quit-failed', error))
       await localDatabase?.waitForBackgroundWrite().catch((error) => writeDesktopDiagnostic('copy-on-quit-failed', error))
       localDatabase?.close()

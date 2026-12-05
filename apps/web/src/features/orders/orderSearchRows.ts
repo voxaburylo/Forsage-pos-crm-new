@@ -1,8 +1,8 @@
 import type { Product } from '@/types/product'
 import type { SupplierCrossAnswer } from '@/features/products/SupplierCrossAnalogs'
 import { looksLikeArticle, type SupplierOffer, type SupplierOfferPick } from './SupplierOfferSuggestions'
-import { isArticleQuery } from './orderArticleLookup'
-import { buildAvailability, codeKey, sortedStock, type AvailabilityOurs } from './orderAvailabilityModel'
+import { gluedNumber, isArticleQuery } from './orderArticleLookup'
+import { buildAvailability, codeKey, makerWords, sortedStock, type AvailabilityOurs } from './orderAvailabilityModel'
 import { availableStock } from './orderUx'
 
 /**
@@ -49,14 +49,8 @@ export function lineSku(sku: string | null | undefined): string {
   return /^AUTO-/i.test(text) ? '' : text
 }
 
-/**
- * Слова бренду постачальника, за якими впізнаємо того самого виробника в нашій картці: «MANN-FILTER» → MANN,
- * «KNECHT/MAHLE» → KNECHT, MAHLE. Загальні слова (FILTER, PARTS…) виробника не означають.
- */
-const GENERIC_BRAND_WORDS = new Set(['FILTER', 'FILTERS', 'PARTS', 'AUTO', 'AUTOMOTIVE', 'GROUP', 'GMBH', 'THE'])
-export function makerWords(brand: string | null | undefined): string[] {
-  return String(brand ?? '').split(/[^\p{L}\p{N}]+/u).map(word => codeKey(word)).filter(word => word.length >= 3 && !GENERIC_BRAND_WORDS.has(word))
-}
+/** Слова бренду постачальника (правило — orderAvailabilityModel.ts; тут лишилось ім'я для тих, хто його брав звідси). */
+export { makerWords }
 
 function oursRow(product: Product, needle: string, article: boolean): OrderSearchRow {
   const qty = availableStock(product)
@@ -90,8 +84,14 @@ export function buildOrderSearchRows(input: { query: string; local: readonly Pro
 
   // Товар постачальника з номером нашої картки — у її рядок; решта — окремими рядками. Той самий номер в іншого
   // виробника — інший товар: бренд має збігатися з брендом картки (або, коли бренд у картці не вказано, бути в її назві).
-  const byCode = new Map<string, number>()
-  rows.forEach((row, index) => { const key = codeKey(row.code); if (key.length >= 3 && !byCode.has(key)) byCode.set(key, index) })
+  const byCode = new Map<string, number[]>()
+  const index = (key: string, at: number) => { if (key.length >= 3) byCode.set(key, [...(byCode.get(key) ?? []), at]) }
+  rows.forEach((row, at) => {
+    index(codeKey(row.code), at)
+    // 05.12.2026: у більшості карток в артикулі — внутрішній код, а номер виробника стоїть словом у назві («… MANN W67»).
+    // Така картка — той самий товар, що й у постачальника: його склади йдуть у її рядок, а не окремим рядком поруч.
+    if (!row.code && row.name.split(/\s+/).some(word => { const key = codeKey(word); return key === needle || gluedNumber(key, needle) })) index(needle, at)
+  })
   const sameMaker = (row: OrderSearchRow, offer: SupplierOffer) => {
     const words = makerWords(offer.brand)
     if (!words.length) return true
@@ -100,8 +100,8 @@ export function buildOrderSearchRows(input: { query: string; local: readonly Pro
   }
   const loose: SupplierOffer[] = []
   for (const offer of input.direct) {
-    const at = byCode.get(codeKey(offer.number))
-    if (at === undefined || !sameMaker(rows[at], offer)) loose.push(offer)
+    const at = (byCode.get(codeKey(offer.number)) ?? []).find(candidate => sameMaker(rows[candidate], offer))
+    if (at === undefined) loose.push(offer)
     else rows[at] = withOffers(rows[at], [offer])
   }
 

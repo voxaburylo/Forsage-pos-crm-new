@@ -86,11 +86,14 @@ const money = (kopecks: number) => {
 }
 const qtyText = (qty: number) => Number.isInteger(qty) ? String(qty) : qty.toFixed(2)
 
-/** Підпис пункту: «Омега · Київ 1 · 80 шт · 3 дн. · 450 грн». Закупку бачить лише той, кому дозволено. */
+/**
+ * Підпис пункту: «Омега · Київ 1 · 80 шт · 450 грн». Закупку бачить лише той, кому дозволено.
+ * 05.12.2026 (власник: «склад, на якому є запчастина, без строків поставки — ми їх і так знаємо»): строку в підписі немає.
+ */
 export function sourceLabel(option: LineSourceOption, showPurchase = false, manyBrands = false): string {
   return [
     option.supplier + (manyBrands && option.brand ? ' ' + option.brand : ''), option.warehouse, qtyText(option.qty) + ' шт',
-    option.days != null ? option.days + ' дн.' : '', option.sell > 0 ? money(option.sell) : 'ціну не вказано',
+    option.sell > 0 ? money(option.sell) : 'ціну не вказано',
     showPurchase && option.buy ? 'закупка ' + money(option.buy) : '',
   ].filter(Boolean).join(' · ')
 }
@@ -137,23 +140,15 @@ export function sourcePatch(row: LineSourceRow, option: LineSourceOption, option
 }
 
 /**
- * Підказка біля вибраного пункту — щоб вибір між ціною і строком було видно, не відкриваючи список:
- * «є дешевше на 40 грн: GPL, довше на 2 дн.» або «є швидше на 2 дн.: Омега, дорожче на 40 грн».
+ * Підказка біля вибраного пункту — щоб дешевший склад було видно, не відкриваючи список: «є дешевше на 40 грн: GPL ПЛТВ».
+ * 05.12.2026: про строки («довше на 2 дн.», «є швидше…») не пишемо — власник: «без строків поставки, ми їх і так знаємо».
  */
 export function sourceHint(currentKey: string, options: readonly LineSourceOption[], ourStock = 0): string {
   if (currentKey !== 'warehouse' && ourStock > 0) return 'Є на нашому складі: ' + qtyText(ourStock) + ' шт'
   const current = options.find(option => option.key === currentKey)
   if (!current || !(current.sell > 0)) return ''
   const cheapest = options.find(option => option.sell > 0 && option.sell < current.sell)
-  if (cheapest) {
-    const longer = (cheapest.days ?? NO_DAYS) - (current.days ?? NO_DAYS)
-    const days = cheapest.days == null || current.days == null ? '' : longer > 0 ? ', довше на ' + longer + ' дн.' : longer < 0 ? ', швидше на ' + -longer + ' дн.' : ', той самий строк'
-    return 'Є дешевше на ' + money(current.sell - cheapest.sell) + ': ' + cheapest.supplier + ' ' + cheapest.warehouse + days
-  }
-  if (current.days == null) return ''
-  const fastest = [...options].filter(option => option.days != null && option.days < current.days! && option.sell > 0).sort((a, b) => a.days! - b.days! || a.sell - b.sell)[0]
-  if (!fastest) return ''
-  return 'Є швидше на ' + (current.days - fastest.days!) + ' дн.: ' + fastest.supplier + ' ' + fastest.warehouse + (fastest.sell > current.sell ? ', дорожче на ' + money(fastest.sell - current.sell) : '')
+  return cheapest ? 'Є дешевше на ' + money(current.sell - cheapest.sell) + ': ' + cheapest.supplier + ' ' + cheapest.warehouse : ''
 }
 
 /** Пункти, які показуємо одразу: перші п'ять і вибраний зараз (щоб він не зник під «показати ще»). */

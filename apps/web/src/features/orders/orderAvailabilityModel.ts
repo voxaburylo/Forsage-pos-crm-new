@@ -28,6 +28,17 @@ export interface AvailabilityRow {
 export const codeKey = (value: unknown) => String(value ?? '').normalize('NFKC').toLocaleUpperCase('uk-UA').replace(/[^A-ZА-ЯІЇЄҐ0-9]/g, '')
 const brandKey = (value: unknown) => codeKey(value)
 
+/**
+ * Слова бренду постачальника, за якими впізнаємо того самого виробника в нашій картці: «MANN-FILTER» → MANN,
+ * «KNECHT/MAHLE» → KNECHT, MAHLE. Загальні слова (FILTER, PARTS…) виробника не означають.
+ */
+const GENERIC_BRAND_WORDS = new Set(['FILTER', 'FILTERS', 'PARTS', 'AUTO', 'AUTOMOTIVE', 'GROUP', 'GMBH', 'THE'])
+export function makerWords(brand: string | null | undefined): string[] {
+  return String(brand ?? '').split(/[^\p{L}\p{N}]+/u).map(word => codeKey(word)).filter(word => word.length >= 3 && !GENERIC_BRAND_WORDS.has(word))
+}
+/** Один виробник у різному написанні — один товар: «MANN-FILTER» і «MANN» з тим самим номером не стають двома рядками (05.12.2026). */
+const makerKey = (brand: unknown) => makerWords(typeof brand === 'string' ? brand : '')[0] ?? brandKey(brand)
+
 /** Склади постачальника для показу: найшвидші першими, потім де більше. */
 export function sortedStock(offer: Pick<SupplierOffer, 'stock'>) {
   return [...offer.stock].filter(rest => rest.qty > 0).sort((a, b) => (a.days_to_ship ?? 99) - (b.days_to_ship ?? 99) || b.qty - a.qty)
@@ -62,7 +73,7 @@ export function buildAvailability(input: { query: string; direct: readonly Suppl
   // 1) Сам артикул: наші картки з таким артикулом і товари постачальників з таким номером (за брендом — окремі рядки).
   const groups = new Map<string, SupplierOffer[]>()
   for (const offer of input.direct) {
-    const key = codeKey(offer.number) + '|' + brandKey(offer.brand)
+    const key = codeKey(offer.number) + '|' + makerKey(offer.brand)
     groups.set(key, [...(groups.get(key) ?? []), offer])
   }
   const ownExact = input.local.filter(product => codeKey(product.sku) === needle).map(fromProduct)

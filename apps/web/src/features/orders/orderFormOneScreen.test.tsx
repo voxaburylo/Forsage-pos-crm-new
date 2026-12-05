@@ -136,12 +136,35 @@ describe('one search table on screen', () => {
     expect(html).toContain('Знайдено: 3<span class="hidden md:inline"> · наш склад, Омега</span>')
     expect(html).toContain('3 шт · 250,00')
     expect(html).toContain('немає · під замовлення')
-    expect(html).toContain('Київ 1 — 7 · 2 дн.')
+    // 05.12.2026 (власник: «без строків поставки»): у плашці складу — кількість і ціна, строку немає.
+    expect(html).toContain('Київ 1 — 7<span')
+    expect(html).not.toContain('дн.')
     expect(html).toContain('код 89834')
     expect(html).not.toContain('AUTO-1')
     expect(html).not.toContain('Аналоги (')
     expect(html.match(/data-search-active="true"/g)).toHaveLength(1)   // лише таблиця ПК: на телефоні — короткий перелік без клавіатурного вибору (30.11.2026)
     expect(html).toContain('Enter — додати вибраний рядок')
+  })
+  // 05.12.2026, власник: «занадто багато інформації, перевантажено… вбив каталожний номер — саме він і підтягується».
+  it('a search by number: one short row with the item itself, the rest behind the button', () => {
+    const rows = buildOrderSearchRows({ query: 'ZZ-900', local: [product('a', 'ZZ-900', 'Сайлентблок наш s', 3)], direct: [{ ...offer, brand: '' }], crosses: null })
+    const focused = (focus: { focused: boolean; hidden: number; waiting: boolean }, list = rows) => renderToStaticMarkup(
+      <OrderSearchTable query="ZZ-900" rows={list} columns={searchSupplierColumns(list)} activeIndex={0} replacing={false} showPurchase={false} status={status}
+        focus={{ ...focus, onExpand: noop }} onPickOurs={noop} onPickProduct={noop} onPickOffer={noop} onPickPlain={noop} onSearch={noop} />)
+    const html = focused({ focused: true, hidden: 4, waiting: false })
+    expect(html).toContain('data-search-focus="exact"')
+    expect(html).toContain('За номером «ZZ-900»: 1')
+    expect(html).toContain('у нас 3 шт')
+    expect(html).toContain('Показати схожі й аналоги (4)')
+    expect(html).toContain('data-search-compact')   // телефон — той самий короткий перелік
+    for (const noise of ['Київ 1', 'дн.', 'Наш склад', 'шукати цей номер']) expect(html).not.toContain(noise)
+    // Постачальники ще не відповіли, свого товару з таким номером немає — чекаємо, схоже не пропонуємо.
+    const waiting = focused({ focused: true, hidden: 2, waiting: true }, [])
+    expect(waiting).toContain('Шукаю «ZZ-900» у постачальників…')
+    expect(waiting).toContain('Показати схожі й аналоги (2)')
+    expect(waiting).not.toContain('data-avail-pick')
+    // Кнопку натиснули (або номера ніде немає) — повна таблиця, як раніше.
+    expect(focused({ focused: false, hidden: 0, waiting: false })).toContain('Знайдено: 1')
   })
   it('while replacing a line only our cards are offered', () => {
     const rows = buildOrderSearchRows({ query: 'ZZ-900', local: [product('b', '89834', 'Сайлентблок без залишку', 0)], direct: [offer], crosses: null }).filter(row => row.kind === 'ours')

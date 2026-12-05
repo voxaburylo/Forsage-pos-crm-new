@@ -26,8 +26,10 @@ import { toast } from '@/components/ui/Toast'
 import { OrderPartSuggestions, type OrderPartSuggestion } from './OrderPartSuggestions'
 import { looksLikeArticle, type SupplierOfferPick } from './SupplierOfferSuggestions'
 import { OrderSearchTable, pickSearchRow } from './OrderSearchTable'
-import { buildOrderSearchRows, lineSku, searchSupplierColumns, type OrderSearchRow } from './orderSearchRows'
-import { searchTableStatus, useSupplierAnswers } from './useSupplierAnswers'
+import { cardLineSku } from './orderLineArticle'
+import type { OrderSearchRow } from './orderSearchRows'
+import { useOrderSearchRows } from './useOrderSearchRows'
+import { searchTableStatus } from './useSupplierAnswers'
 import { supplierOfferFields, type AvailabilityOurs } from './orderAvailabilityModel'
 import { useStaffRights } from '@/lib/staffRights'
 import { readOrderItemPhotos } from './orderItemPhotos'
@@ -830,7 +832,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         local_key: crypto.randomUUID(),
         name: p.name,
         // 30.11.2026 (пакет Б): службовий код «AUTO-…» у рядок замовлення не кладемо — людині він нічого не каже.
-        sku: lineSku(p.sku),
+        // 05.12.2026: у картки внутрішній код, а шукали номер виробника з її назви — у рядок стає цей номер.
+        sku: cardLineSku(p, search),
         sell_price: kopecksToHryvnia(p.retail_price),
         buy_price: p.purchase_price ? kopecksToHryvnia(p.purchase_price) : '0',
         product_id: p.id,
@@ -848,13 +851,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   }
   // 30.11.2026 (пакет Б, п. 8): одна таблиця результатів — наші картки, товари постачальників і аналоги (orderSearchRows.ts).
   // Під час заміни товару в рядку — лише наші картки, постачальників не питаємо.
-  const supplierAnswers = useSupplierAnswers(search, replaceIndex === null)
-  const searchRows = useMemo(() => {
-    const rows = buildOrderSearchRows({ query: search, local: searchResults, direct: supplierAnswers.direct, crosses: supplierAnswers.crosses })
-    return replaceIndex !== null ? rows.filter(row => row.kind === 'ours') : rows
-  }, [search, searchResults, supplierAnswers.direct, supplierAnswers.crosses, replaceIndex])
-  const searchColumns = useMemo(() => searchSupplierColumns(searchRows), [searchRows])
-  const keyboardPick = useKeyboardPick({ query: search, settledQuery, loading: searchLoading, items: searchRows,
+  // 05.12.2026: за номером показуємо сам товар, решта — за кнопкою (useOrderSearchRows.ts, orderSearchFocus.ts).
+  const { supplierAnswers, searchRows, searchColumns, searchFocus } = useOrderSearchRows({ search, searchResults, replacing: replaceIndex !== null })
+  // Enter, натиснутий, поки постачальники ще відповідають, чекає сам товар, а не бере схожий.
+  const keyboardPick = useKeyboardPick({ query: search, settledQuery, loading: searchLoading || searchFocus.waiting, items: searchRows,
     onPick: (row: OrderSearchRow) => { pickSearchRow(row, replaceIndex !== null, ours => { void addAvailableOurs(ours) }, addSupplierOffer) } })
 
   // 23.11.2026 (план B1b): «У замовлення» з аналогів у «Товарах» відкриває нове замовлення з ?product=<товар>.
@@ -1728,7 +1728,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
               {/* 30.11.2026 (пакет Б): одна таблиця — наші картки, товари постачальників і аналоги (OrderSearchTable.tsx). */}
               {!searchLoading && (<>
                 <OrderSearchTable query={search} rows={searchRows} columns={searchColumns} activeIndex={keyboardPick.active} replacing={replaceIndex !== null}
-                  showPurchase={canSeeSupplierPurchase} status={searchTableStatus(supplierAnswers, isArticleQuery(search, looksLikeArticle))}
+                  showPurchase={canSeeSupplierPurchase} status={searchTableStatus(supplierAnswers, isArticleQuery(search, looksLikeArticle))} focus={searchFocus}
                   onPickOurs={ours => { void addAvailableOurs(ours) }} onPickProduct={addProductAsItem} onPickOffer={addSupplierOffer} onPickPlain={addPlainLine} onSearch={setSearch} />
                 {/* 27.11.2026: пошук віддавав рівно 50 товарів і мовчав, що їх більше. */}
                 {searchResults.length >= searchLimit && searchLimit < ORDER_SEARCH_MAX && (
@@ -1744,7 +1744,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
               </div>
 
               {/* Не знайдено → пропонуємо додати під замовлення */}
-              {replaceIndex === null && !searchLoading && !searchError && search.trim().length >= 2 && searchRows.length === 0 && (
+              {replaceIndex === null && !searchLoading && !searchError && search.trim().length >= 2 && searchRows.length === 0 && !searchFocus.waiting && (
                 <button
                   type="button"
                   onClick={openBackorder}

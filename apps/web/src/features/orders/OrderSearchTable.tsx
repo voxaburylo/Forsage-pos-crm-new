@@ -1,4 +1,5 @@
 import { OrderSearchCompact, type PlainLine } from './OrderSearchCompact'
+import { OrderSearchFocusList, type SearchFocusView } from './OrderSearchFocusList'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Product } from '@/types/product'
 import { productApi } from '@/features/products/productApi'
@@ -38,6 +39,8 @@ interface Props {
   /** Телефон: позиція «під замовлення» лише з назвою й номером — постачальника менеджер вибере сам. */
   onPickPlain: (line: PlainLine) => void
   onSearch: (code: string) => void
+  /** 05.12.2026: за номером показано лише сам товар (решта — за кнопкою); без цього — повна таблиця. */
+  focus?: SearchFocusView
 }
 
 /** Стрілки ↑↓ (і ←→) — між кнопками таблиці, коли курсор уже в ній. */
@@ -102,7 +105,7 @@ function OurAnalogs({ product, detail, replacing, onPick }: { product: Product; 
   )
 }
 
-export function OrderSearchTable({ query, rows, columns, activeIndex, replacing, showPurchase, status, onPickOurs, onPickProduct, onPickOffer, onPickPlain, onSearch }: Props) {
+export function OrderSearchTable({ query, rows, columns, activeIndex, replacing, showPurchase, status, onPickOurs, onPickProduct, onPickOffer, onPickPlain, onSearch, focus }: Props) {
   const needle = query.trim()
   const [all, setAll] = useState(false)
   const [open, setOpen] = useState<Set<string>>(new Set())
@@ -113,6 +116,11 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
 
   const list = replacing ? rows.filter(row => row.kind === 'ours') : rows
   const suppliers = replacing ? [] : columns
+  // 05.12.2026: за номером — сам товар одним стислим рядком (OrderSearchFocusList.tsx); повна таблиця — за кнопкою.
+  if (focus && (focus.waiting || (focus.focused && list.length > 0))) {
+    return <OrderSearchFocusList query={query} rows={list} activeIndex={activeIndex} replacing={replacing} focus={focus} status={status}
+      onPick={row => { pickSearchRow(row, replacing, onPickOurs, onPickOffer) }} onPickPlain={onPickPlain} />
+  }
   if (!list.length) {
     if (!status.article || replacing) return null
     if (status.loading) return <p className="mt-2 text-xs text-gray-400" data-search-status>Шукаю в постачальників і аналоги…</p>
@@ -154,7 +162,8 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
           <button key={offer.external_id + rest.warehouse} type="button" data-avail-pick onClick={() => onPickOffer({ offer, warehouse: rest })}
             title={`${supplier}: ${offer.name} — ${formatMoney(offer.retail_price)}${showPurchase && offer.purchase_price ? ', закупка ' + formatMoney(offer.purchase_price) : ''}. Додати під замовлення.`}
             className="rounded-lg bg-white px-2 py-1 text-xs text-emerald-900 ring-1 ring-emerald-300 hover:bg-emerald-50 focus:outline-none focus:ring-2 focus:ring-emerald-500">
-            {rest.warehouse} — {qtyText(rest.qty)}{rest.days_to_ship != null ? ` · ${rest.days_to_ship} дн.` : ''}{offer.retail_price > 0 ? <span className="font-semibold" data-chip-price> · {formatMoney(offer.retail_price)}</span> : null}
+            {/* 05.12.2026 (власник: «без строків поставки, ми їх і так знаємо»): у плашці — склад, кількість і ціна. */}
+            {rest.warehouse} — {qtyText(rest.qty)}{offer.retail_price > 0 ? <span className="font-semibold" data-chip-price> · {formatMoney(offer.retail_price)}</span> : null}
           </button>
         ))}
         {chips.length > CHIPS_PER_SUPPLIER && (

@@ -167,11 +167,25 @@ const money = (value: unknown) => {
  * імпортера, він же код рядка (external_id): за ним item/list оновлює ціну й залишок.
  */
 export function autotechnicsNumber(item: AutotechnicsItem): string {
-  const second = String(item.itemNo2 ?? '').trim()
-  if (second && code(second)) return second.slice(0, 120)
-  const first = String(item.itemNo ?? '').trim()
-  const brand = String(item.brand ?? '').trim()
+  return autotechnicsPartNumber(item.itemNo2, item.itemNo, item.brand)
+}
+
+/**
+ * 04.12.2026 (знімок власника: аналоги «CHAMPION 0», «WIXFILTRON 0», «MAHLE 0»): у 12 036 товарів Автотехнікс віддає
+ * каталожний номер «0» — це «номера немає», а не номер. Тоді номер беремо з коду рядка: без бренду попереду
+ * («UFI 23.440.00» → «23.440.00») або без коду імпортера («AJ 12021100» → «12021100», «DL SS21689-12B1» → «SS21689-12B1»).
+ * Спільне для пошуку (itemNo2) і добового прайсу (CatItemNo).
+ */
+export function autotechnicsPartNumber(catalog: unknown, itemNo: unknown, brandName: unknown): string {
+  const second = String(catalog ?? '').trim()
+  // Номер має містити літеру або цифру, відмінну від нуля: «0», «00», «-» — порожньо.
+  if (/[1-9\p{L}]/u.test(code(second))) return second.slice(0, 120)
+  const first = String(itemNo ?? '').trim()
+  const brand = String(brandName ?? '').trim()
   if (brand && first.toLocaleUpperCase('uk-UA').startsWith(brand.toLocaleUpperCase('uk-UA') + ' ') && code(first.slice(brand.length))) return first.slice(brand.length).trim().slice(0, 120)
+  // Код імпортера перед номером — від двох до шести літер і пробіл («AJ », «ASH », «DL »). Одна літера — частина номера («H 7»).
+  const space = first.indexOf(' ')
+  if (space >= 2 && space <= 6 && /^\p{L}+$/u.test(first.slice(0, space)) && code(first.slice(space))) return first.slice(space).trim().slice(0, 120)
   return first.slice(0, 120)
 }
 

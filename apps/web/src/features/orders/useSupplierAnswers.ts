@@ -15,6 +15,8 @@ export interface SupplierAnswers {
   crosses: SupplierCrossAnswer | null
   /** Ще шукаємо (хоч один із двох запитів у дорозі). */
   loading: boolean
+  /** 05.12.2026: пошук за самим номером ще в дорозі (кроси можуть іти довше — на них сам товар не чекає). */
+  directLoading: boolean
   /** Обидва запити не вдалися — немає інтернету чи зв'язку з сервером. */
   offline: boolean
   /** Частина кросів ще завантажується з Омеги. */
@@ -56,6 +58,7 @@ export function useSupplierAnswers(query: string, enabled = true): SupplierAnswe
   return {
     direct, crosses,
     loading: state.direct === 'loading' || state.crosses === 'loading',
+    directLoading: state.direct === 'loading',
     offline: state.direct === 'failed' && state.crosses === 'failed',
     pending: crosses?.pending === true,
     copyAt,

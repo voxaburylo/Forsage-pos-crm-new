@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
 import type { Product } from '@/types/product'
 import { OrderLineRow, type OrderLine } from './OrderLineRow'
+import { linesWithAnalogCard } from './orderLineAnalogs'
 import { lineWithOurCard } from './orderLineSources'
 import type { Supplier } from './SupplierQuickPicker'
 
@@ -37,7 +38,8 @@ export function OrderLines<T extends OrderLine>({ items, setItems, suppliers, ma
           onNameCommitted={() => onNameCommitted(items[idx])}
           onSkuCommitted={() => onSkuCommitted(items[idx])}
           onCreateSupplier={onCreateSupplier} showPurchase={showPurchase}
-          onPickOurCard={(product: Product) => setItems(rows => lineWithOurCard(rows, idx, product))} />
+          onPickOurCard={(product: Product) => setItems(rows => lineWithOurCard(rows, idx, product))}
+          onPickAnalogCard={(product: Product, code: string) => setItems(rows => linesWithAnalogCard(rows, idx, product, code))} />
       ))}
     </div>
   )

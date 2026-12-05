@@ -15,7 +15,8 @@ import {
   copyPricesToFlash, FLASH_PHOTOS_DIR, FLASH_PRICES_FILE, FLASH_README_FILE, flashExtras, mirrorPhotos, prepareFullSnapshot,
   stagePricesFromFlash, SUPPLIER_PHOTOS_DIR, syncSupplierPhotos,
 } from '../src/backup/fullArchive'
-import { archiveOnTillClose } from '../src/backup/tillCloseArchive'
+import { backgroundTaskInstalled } from '../src/background/backgroundTask'
+import { archiveOnTillClose, finishFlashCopyOnQuit, tillCloseCopyMode } from '../src/backup/tillCloseArchive'
 import { LocalDatabase } from '../src/db/localDatabase'
 import { LocalCatalogRepository } from '../src/repositories/catalogRepository'
 import { adoptRestoredPrices } from '../src/supplierCopy/priceCopyRestore'
@@ -153,6 +154,70 @@ describe('the full archive on a flash drive, rewritten every time the till is cl
     expect(await archiveOnTillClose({ service: { tillClosed: async () => { throw new Error('boom') } }, openNotice: async () => notice })).toBe('failed')
     expect(await archiveOnTillClose({ service: { tillClosed: async (_cap, onStart) => { onStart?.(); return 'done' } },
       openNotice: async () => { throw new Error('no display') }, wait: async () => undefined })).toBe('done')
+  })
+
+  // 04.12.2026 (власник: «часто виходжу й заходжу, щоразу чекати копію по 30 секунд — довго»).
+  it('does not hold the till window when the background mode will write the copy', async () => {
+    const yes = () => true, no = () => false
+    expect(tillCloseCopyMode({ mainTillWindow: true, backgroundMode: false, backgroundInstalled: yes })).toBe('leave')
+    expect(tillCloseCopyMode({ mainTillWindow: true, backgroundMode: false, backgroundInstalled: no })).toBe('wait')
+    // Сам фон завершується (відкривають вікно каси) — теж не чекає: копію допише вікно.
+    expect(tillCloseCopyMode({ mainTillWindow: false, backgroundMode: true, backgroundInstalled: no })).toBe('leave')
+    // ПК менеджера або вихід заради оновлення: лише дочекатись копії, що вже йде.
+    expect(tillCloseCopyMode({ mainTillWindow: false, backgroundMode: false, backgroundInstalled: yes })).toBe('finish')
+
+    const calls: string[] = []
+    const fake = (outcome: 'done' | 'failed' = 'done') => ({
+      tillClosed: async (_cap: number, onStart?: () => void) => { calls.push('tillClosed'); onStart?.(); return outcome },
+      stop: async () => { calls.push('stop') }, abandon: () => { calls.push('abandon') },
+    })
+    const notice = { progress: () => undefined, close: () => { calls.push('notice-closed') } }
+    const base = { openNotice: async () => { calls.push('notice'); return notice }, wait: async () => undefined }
+    expect(await finishFlashCopyOnQuit({ ...base, service: fake(), mode: 'leave' })).toBe('leave')
+    expect(calls).toEqual(['abandon'])
+    calls.length = 0
+    await finishFlashCopyOnQuit({ ...base, service: fake(), mode: 'wait' })
+    expect(calls).toEqual(['tillClosed', 'notice', 'notice-closed', 'stop'])
+    calls.length = 0
+    await finishFlashCopyOnQuit({ ...base, service: fake(), mode: 'finish' })
+    expect(calls).toEqual(['stop'])
+    // Флешка чи служба кинули помилку — завершення програми триває.
+    const broken = { tillClosed: async () => 'done' as const, stop: async () => { throw new Error('usb s gone') }, abandon: () => { throw new Error('boom') } }
+    expect(await finishFlashCopyOnQuit({ ...base, service: broken, mode: 'leave' })).toBe('leave')
+    expect(await finishFlashCopyOnQuit({ ...base, service: broken, mode: 'finish' })).toBe('finish')
+  })
+
+  it('an abandoned copy stays queued and is not reported as a failure', async () => {
+    setExternalFolder(dataRoot, usb)
+    const errors: unknown[] = []
+    let release: (() => void) | null = null
+    const slow = new ExternalBackupService(dataRoot, {
+      listBackups: () => [],
+      backupNow: () => new Promise<string>((_resolve, reject) => { release = () => reject(new Error('database is closed')) }),
+    }, error => { errors.push(error) })
+    expect(slow.markPending()).toBe(true)
+    const attempt = slow.runIfDue()
+    slow.abandon()
+    release!()
+    expect(await attempt).toBeNull()
+    expect(errors).toEqual([])
+    const config = readExternalConfig(dataRoot)
+    expect(config.pending_since).not.toBeNull()
+    expect(config.last_error).toBeNull()
+    // Наступний запуск (фон або вікно) бачить позначку й пише копію.
+    expect(await service().runIfDue()).not.toBeNull()
+    expect(readExternalConfig(dataRoot).pending_since).toBeNull()
+  })
+
+  it('asks the Windows scheduler whether the background mode is installed; any doubt means «no»', () => {
+    const seen: string[][] = []
+    const run = (status: number | null) => (_command: string, args: string[]) => { seen.push(args); return { status } }
+    expect(backgroundTaskInstalled(run(0), 'win32')).toBe(true)
+    expect(seen[0]).toEqual(['/Query', '/TN', '\\Forsage\\TillBackground'])
+    expect(backgroundTaskInstalled(run(1), 'win32')).toBe(false)
+    expect(backgroundTaskInstalled(run(null), 'win32')).toBe(false)
+    expect(backgroundTaskInstalled(run(0), 'linux')).toBe(false)
+    expect(backgroundTaskInstalled(() => { throw new Error('no scheduler') }, 'win32')).toBe(false)
   })
 
   it('finds the same flash drive under another letter and offers newly inserted drives', () => {
@@ -326,8 +391,11 @@ describe('the full archive on a flash drive, rewritten every time the till is cl
     const quit = main.slice(main.indexOf("app.on('before-quit'"))
     expect(quit.indexOf('externalBackups?.markPending()')).toBeGreaterThan(0)
     expect(quit.indexOf('externalBackups?.markPending()')).toBeLessThan(quit.indexOf('void (async () => {'))
-    expect(quit.indexOf('archiveOnTillClose({')).toBeLessThan(quit.indexOf('localDatabase?.close()'))
-    expect(quit.indexOf('archiveOnTillClose({')).toBeGreaterThan(quit.indexOf('Promise.allSettled([...activeDesktopCommands])'))
+    expect(quit.indexOf('finishFlashCopyOnQuit({')).toBeLessThan(quit.indexOf('localDatabase?.close()'))
+    expect(quit.indexOf('finishFlashCopyOnQuit({')).toBeGreaterThan(quit.indexOf('Promise.allSettled([...activeDesktopCommands])'))
+    // 04.12.2026: чи чекати копію — вирішує tillCloseCopyMode; є фон — вікно каси закривається одразу.
+    expect(quit).toContain('mode: tillCloseCopyMode({ mainTillWindow: archiveOnClose, backgroundMode, backgroundInstalled: backgroundTaskInstalled })')
+    expect(quit).not.toContain('await externalBackups?.stop()')
     // Лише вікно головної каси: не фон, не ПК менеджера, не вихід заради оновлення.
     expect(quit).toContain('const archiveOnClose = restartBackgroundOnQuit(backgroundMode, localNetwork?.getStatus().mode)')
     const ipc = readFileSync(path.join(__dirname, '..', 'src', 'backup', 'externalBackupIpc.ts'), 'utf8')

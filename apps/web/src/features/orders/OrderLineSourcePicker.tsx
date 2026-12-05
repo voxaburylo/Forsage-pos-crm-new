@@ -6,6 +6,7 @@ import {
   currentSourceKey, lineSourceOptions, loadLineSources, ourCardForLine, shownSources, sourceHint, sourceLabel, sourcePatch,
   type LineSourceData, type LineSourceDeps, type LineSourceOption, type LineSourceRow,
 } from './orderLineSources'
+import { supplierNumberOfLine } from './orderLineArticle'
 import { availableStock } from './orderUx'
 
 /**
@@ -34,7 +35,8 @@ const EMPTY: LineSourceData = { offers: [], ours: [], offline: false }
 export function OrderLineSourcePicker({ row, index, showPurchase, onPatch, onPickOurCard, deps = lineSourceDeps }: Props) {
   const [data, setData] = useState<LineSourceData>(EMPTY)
   const [all, setAll] = useState(false)
-  const sku = row.sku.trim()
+  // За внутрішнім кодом нашої картки постачальників не питаємо: для них це число — інший товар (orderLineArticle.ts).
+  const sku = supplierNumberOfLine(row)
   useEffect(() => {
     let active = true
     setData(EMPTY); setAll(false)
