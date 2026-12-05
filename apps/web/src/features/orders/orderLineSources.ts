@@ -1,6 +1,6 @@
 import { kopecksToHryvnia, type Product } from '@/types/product'
 import { expectedDate, type SupplierOffer } from './SupplierOfferSuggestions'
-import { codeKey } from './orderAvailabilityModel'
+import { codeKey, makerKey } from './orderAvailabilityModel'
 import { makerWords } from './orderSearchRows'
 import { availableStock, orderNumber } from './orderUx'
 import { sameSupplierName, supplierRank } from './orderSupplierRank'
@@ -71,9 +71,15 @@ export function lineSourceOptions(row: Pick<LineSourceRow, 'name' | 'sku'>, offe
   // 05.12.2026 (пакет 167): строк більше не вирішує — він стоїть на всіх складах Автотехнікса й лише на одному складі
   // Омеги, тож за однакової ціни Омега завжди опинялась унизу. Тепер: ціна → Омега → де більше товару.
   const sorted = options.sort((a, b) => priceOrder(a.sell) - priceOrder(b.sell) || supplierRank(a.supplier) - supplierRank(b.supplier) || b.qty - a.qty || a.key.localeCompare(b.key))
-  // Спершу — найкращий склад кожного постачальника (щоб Омегу, GPL й Автотехнікс було видно одразу), далі решта складів.
-  const leaders = sorted.filter((option, at) => sorted.findIndex(item => item.supplier === option.supplier) === at)
-  return [...leaders, ...sorted.filter(option => !leaders.includes(option))]
+  // 05.12.2026 (пакет 169, власник: «вибір складу Автотехнікс, Омега чи свій — це один пункт, Київ, Дніпро додавати не
+  // треба… просто ціну Омеги чи Автотехнікса»): один пункт на постачальника — його найдешевший склад. Склад програма
+  // запамʼятовує сама (ключ пункту), людині показуємо лише постачальника й ціни.
+  return sorted.filter((option, at) => sorted.findIndex(item => item.supplier === option.supplier) === at)
+}
+
+/** Чи різні виробники серед пунктів: «MANN» і «MANN-FILTER» — той самий, марку тоді в підписі не пишемо. */
+export function manyMakers(options: readonly LineSourceOption[]): boolean {
+  return new Set(options.map(option => makerKey(option.brand))).size > 1
 }
 
 /** Скільки пунктів показати одразу, коли складів багато: найкращий склад кожного постачальника, і не менше п'яти пунктів. */
@@ -92,17 +98,19 @@ export function ourCardForLine(row: Pick<LineSourceRow, 'sku' | 'product_id'>, p
 
 const money = (kopecks: number) => {
   const value = kopecks / 100
-  return (Number.isInteger(value) ? String(value) : value.toFixed(2)) + ' грн'
+  // Копійки — через кому, як скрізь у програмі («243,21 грн»).
+  return (Number.isInteger(value) ? String(value) : value.toFixed(2).replace('.', ',')) + ' грн'
 }
 const qtyText = (qty: number) => Number.isInteger(qty) ? String(qty) : qty.toFixed(2)
 
 /**
- * Підпис пункту: «Омега · Київ 1 · 80 шт · 450 грн». Закупку бачить лише той, кому дозволено.
- * 05.12.2026 (власник: «склад, на якому є запчастина, без строків поставки — ми їх і так знаємо»): строку в підписі немає.
+ * Підпис пункту: «Омега · 450 грн · закупка 380 грн». Закупку бачить лише той, кому дозволено.
+ * 05.12.2026 (власник: «без строків поставки»; пакет 169: «Київ, Дніпро не треба… просто ціну»): ні складу, ні кількості,
+ * ні строку — лише постачальник і ціни.
  */
 export function sourceLabel(option: LineSourceOption, showPurchase = false, manyBrands = false): string {
   return [
-    option.supplier + (manyBrands && option.brand ? ' ' + option.brand : ''), option.warehouse, qtyText(option.qty) + ' шт',
+    option.supplier + (manyBrands && option.brand ? ' ' + option.brand : ''),
     option.sell > 0 ? money(option.sell) : 'ціну не вказано',
     showPurchase && option.buy ? 'закупка ' + money(option.buy) : '',
   ].filter(Boolean).join(' · ')
@@ -114,24 +122,30 @@ export function currentSourceKey(row: Pick<LineSourceRow, 'source_type' | 'suppl
   // 05.12.2026 (пакет 167): склад, який програма дописала до назви («… (Омега, Київ 3)»), — це і є вибраний пункт.
   // Раніше вибір не тримався: підключення постачальників не прив'язані до карток постачальників програми, і список
   // одразу повертався на «постачальника вкажу сам».
-  const name = (row.name ?? '').trimEnd()
-  const noted = options.find(option => name.endsWith(' (' + option.supplier + ', ' + option.warehouse + ')'))
-  if (noted) return noted.key
+  // 05.12.2026 (пакет 169): пункт — постачальник, тож і хвіст назви — лише постачальник («… (Омега)»). Старі рядки
+  // з містом («… (Омега, Київ 3)») теж упізнаємо.
+  const noted = notedSupplier(row.name ?? '', options.map(option => option.supplier))
+  if (noted) return options.find(option => option.supplier === noted)?.key ?? 'supplier'
   if (!row.supplier_id && !supplierName) return 'supplier'
-  const mine = options.filter(option => (!!row.supplier_id && option.supplier_id === row.supplier_id) || sameSupplierName(option.supplier, supplierName))
-  const exact = mine.find(option => expectedDate(option.days, now) === (row.expected_date ?? ''))
-  return (exact ?? (row.expected_date ? null : mine[0]))?.key ?? 'supplier'
+  const mine = options.find(option => (!!row.supplier_id && option.supplier_id === row.supplier_id) || sameSupplierName(option.supplier, supplierName))
+  void now
+  return mine?.key ?? 'supplier'
 }
 
-/** Хвіст назви «(Омега, Київ 1)», який програма дописала при виборі складу: при зміні складу міняємо і його. */
-function withWarehouseNote(name: string, option: LineSourceOption, suppliers: readonly string[]): string {
-  let base = name.trimEnd()
+/** Постачальник із хвоста назви, який дописала програма: «(Омега)» або старий «(Омега, Київ 1)». */
+function notedSupplier(name: string, suppliers: readonly string[]): string | null {
+  const base = name.trimEnd()
   const at = base.lastIndexOf(' (')
-  if (at > 0 && base.endsWith(')')) {
-    const inner = base.slice(at + 2, -1)
-    if (suppliers.some(supplier => inner === supplier || inner.startsWith(supplier + ', '))) base = base.slice(0, at)
-  }
-  return (base + ' (' + option.supplier + ', ' + option.warehouse + ')').slice(0, 300)
+  if (!(at > 0 && base.endsWith(')'))) return null
+  const inner = base.slice(at + 2, -1)
+  return suppliers.find(supplier => inner === supplier || inner.startsWith(supplier + ', ')) ?? null
+}
+
+/** Хвіст назви «(Омега)», який програма дописала при виборі постачальника: при зміні постачальника міняємо і його. */
+function withSupplierNote(name: string, option: LineSourceOption, suppliers: readonly string[]): string {
+  let base = name.trimEnd()
+  if (notedSupplier(base, suppliers)) base = base.slice(0, base.lastIndexOf(' ('))
+  return (base + ' (' + option.supplier + ')').slice(0, 300)
 }
 
 /**
@@ -156,7 +170,7 @@ export function sourcePatch(row: LineSourceRow, option: LineSourceOption, option
     ...(option.buy ? { buy_price: kopecksToHryvnia(option.buy) } : {}),
     // Ціна від постачальника — це ціна за сіткою: зміна закупки її перерахує (orderLineAutoPrice.ts).
     ...(keepCardPrice || !(sell > 0) ? {} : { sell_price: kopecksToHryvnia(sell), sell_auto: !row.product_id }),
-    ...(row.name_manual || row.product_id || !row.name.trim() ? {} : { name: withWarehouseNote(row.name, option, suppliers) }),
+    ...(row.name_manual || row.product_id || !row.name.trim() ? {} : { name: withSupplierNote(row.name, option, suppliers) }),
   }
 }
 
@@ -169,7 +183,7 @@ export function sourceHint(currentKey: string, options: readonly LineSourceOptio
   const current = options.find(option => option.key === currentKey)
   if (!current || !(current.sell > 0)) return ''
   const cheapest = options.find(option => option.sell > 0 && option.sell < current.sell)
-  return cheapest ? 'Є дешевше на ' + money(current.sell - cheapest.sell) + ': ' + cheapest.supplier + ' ' + cheapest.warehouse : ''
+  return cheapest ? 'Є дешевше на ' + money(current.sell - cheapest.sell) + ': ' + cheapest.supplier : ''
 }
 
 /**

@@ -248,15 +248,16 @@ try{
   await keys.waitForFunction(()=>document.querySelectorAll('[data-order-line-source] select option').length>=3)
   const labels=await src.locator('option').allInnerTexts()
   // 05.12.2026 (власник: «склад, на якому є запчастина, без строків поставки — ми їх і так знаємо»): строків немає ні в списку, ні в підказці.
-  assert.deepEqual(labels,['GPL · ПЛТВ · 3 шт · 410 грн · закупка 300 грн','Омега · Київ 1 · 7 шт · 450 грн','Під замовлення — постачальника вкажу сам'],'sources: '+JSON.stringify(labels))
+  // 05.12.2026 (пакет 169, власник: «Автотехнікс, Омега чи свій — один пункт, Київ, Дніпро не треба»): постачальник і ціни.
+  assert.deepEqual(labels,['GPL · 410 грн · закупка 300 грн','Омега · 450 грн','Під замовлення — постачальника вкажу сам'],'sources: '+JSON.stringify(labels))
   assert.equal(await src.evaluate(el=>el.selectedOptions[0].textContent.startsWith('GPL')),true,'the chosen source is GPL')
   assert.equal(await hint.count(),0,'the cheapest source needs no hint')
   await src.selectOption({index:1})
   assert.equal(await first.getByLabel(/^Продаж, грн/).inputValue(),'450.00')
-  assert.equal((await first.locator('input[data-order-line-name]').inputValue()).endsWith(' ZZ-900 (Омега, Київ 1)'),true)
-  assert.equal(await hint.innerText(),'Є дешевше на 40 грн: GPL ПЛТВ')
+  assert.equal((await first.locator('input[data-order-line-name]').inputValue()).endsWith(' ZZ-900 (Омега)'),true)
+  assert.equal(await hint.innerText(),'Є дешевше на 40 грн: GPL')
   await src.selectOption({index:0})
-  assert.equal((await first.locator('input[data-order-line-name]').inputValue()).endsWith(' ZZ-900 (GPL, ПЛТВ)'),true)
+  assert.equal((await first.locator('input[data-order-line-name]').inputValue()).endsWith(' ZZ-900 (GPL)'),true)
   if(shots)await keys.screenshot({path:path.join(shots,'order-line-source-pc.png')})
   await first.locator('[data-order-line-name-clear]').first().click()
   assert.equal(await first.locator('input[data-order-line-name]').inputValue(),'')
@@ -306,7 +307,7 @@ try{
   const named=keys.locator('[data-order-line]').last()
   assert.equal(await named.getByLabel(/^Продаж, грн/).inputValue(),'315.00')
   // 05.12.2026 (пакет 167): рядок за номером отримує ще й склад найдешевшого постачальника та закупку.
-  assert.equal(await named.locator('input[data-order-line-name]').inputValue(),'Фільтр оливний двигуна RENAULT LOGAN MANN-FILTER W79 (Омега, Київ 6)')
+  assert.equal(await named.locator('input[data-order-line-name]').inputValue(),'Фільтр оливний двигуна RENAULT LOGAN MANN-FILTER W79 (Омега)')
   assert.equal(await named.getByLabel('Закупка, грн').inputValue(),'220.00')
   assert.ok(await keys.evaluate(()=>fixture.messages.some(m=>m.includes('Підставлено: Фільтр оливний двигуна RENAULT LOGAN'))))
   // 04.12.2026 (власник про сальник Corteco: «має брати інформацію з каси, не з сервера»): наша картка без залишку
@@ -336,7 +337,7 @@ try{
   const swap=keys.locator('[data-order-line]').nth(0), arrow=swap.locator('[data-order-line-analogs] > button')
   // 05.12.2026 (пакет 167): рядок вище очищено хрестиком; номер, вписаний в «Артикул / OEM», знову робить його товаром.
   await swap.locator('[data-order-line-sku]').fill('ZZ-900');await swap.getByLabel('Кількість',{exact:true}).focus()
-  await keys.waitForFunction(()=>document.querySelector('input[data-order-line-name]').value.endsWith(' ZZ-900 (GPL, ПЛТВ)'))
+  await keys.waitForFunction(()=>document.querySelector('input[data-order-line-name]').value.endsWith(' ZZ-900 (GPL)'))
   assert.equal(await swap.getByLabel(/^Продаж, грн/).inputValue(),'410.00','the number typed into the article field fills the cleared line again')
   await swap.getByLabel('Кількість',{exact:true}).fill('3')
   const arrowAt=await swap.evaluate(row=>{const a=row.querySelector('[data-order-line-analogs] > button').getBoundingClientRect(),n=row.querySelector('input[data-order-line-name]').getBoundingClientRect();return{right:Math.round(a.right),nameLeft:Math.round(n.left),dy:Math.round(Math.abs(a.top+a.height/2-n.top-n.height/2))}})
@@ -351,7 +352,7 @@ try{
   if(shots)await keys.screenshot({path:path.join(shots,'order-line-analogs-pc.png')})
   await analogList.locator('[data-order-line-analog]').first().click()
   assert.equal(await analogList.count(),0,'the list closes after the choice')
-  assert.equal(await swap.locator('input[data-order-line-name]').inputValue(),'Сайлентблок аналог s ANALOGBRAND YY-100 (Омега, Львів 2)')
+  assert.equal(await swap.locator('input[data-order-line-name]').inputValue(),'Сайлентблок аналог s ANALOGBRAND YY-100 (Омега)')
   assert.equal(await swap.locator('[data-order-line-sku]').inputValue(),'YY-100')
   assert.equal(await swap.getByLabel(/^Продаж, грн/).inputValue(),'380.00')
   assert.equal(await swap.getByLabel('Закупка, грн').inputValue(),'270.00')

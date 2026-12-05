@@ -6,7 +6,9 @@ import { productApi } from '@/features/products/productApi'
 import { normalizeAnalogs, queueAnalogLookup } from '@/features/pos/analogLookup'
 import { formatMoney } from '@/lib/utils'
 import type { SupplierOfferPick } from './SupplierOfferSuggestions'
-import { sortedStock, type AvailabilityOurs } from './orderAvailabilityModel'
+import type { AvailabilityOurs } from './orderAvailabilityModel'
+import { purchaseText, rowPurchase } from './orderPriceView'
+import { bestWarehouse } from './orderSupplierRank'
 import { primaryPick, type OrderSearchRow } from './orderSearchRows'
 import { availableStock } from './orderUx'
 import { copyNote, copyTime } from './supplierOfferSearch'
@@ -118,7 +120,7 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
   const suppliers = replacing ? [] : columns
   // 05.12.2026: за номером — сам товар одним стислим рядком (OrderSearchFocusList.tsx); повна таблиця — за кнопкою.
   if (focus && (focus.waiting || (focus.focused && list.length > 0))) {
-    return <OrderSearchFocusList query={query} rows={list} activeIndex={activeIndex} replacing={replacing} focus={focus} status={status}
+    return <OrderSearchFocusList query={query} rows={list} activeIndex={activeIndex} replacing={replacing} showPurchase={showPurchase} focus={focus} status={status}
       onPick={row => { pickSearchRow(row, replacing, onPickOurs, onPickOffer) }} onPickPlain={onPickPlain} />
   }
   if (!list.length) {
@@ -154,16 +156,19 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
     const offers = row.offers.filter(offer => offer.supplier === supplier && offer.total_qty > 0)
     if (!offers.length) return <span className="text-gray-300">—</span>
     // 04.12.2026: ціна в кожній плашці; дешевший товар постачальника — першим.
-    const chips = [...offers].sort((a, b) => a.retail_price - b.retail_price).flatMap(offer => sortedStock(offer).map(rest => ({ offer, rest })))
+    // 05.12.2026 (пакет 169, власник: «Київ, Дніпро не треба… просто ціну Омеги чи Автотехнікса»): плашка — товар
+    // постачальника, а не його склад; склад програма вибирає сама (де товару найбільше).
+    const chips = [...offers].sort((a, b) => a.retail_price - b.retail_price).flatMap(offer => { const rest = bestWarehouse(offer); return rest ? [{ offer, rest }] : [] })
     const shownChips = open.has(row.key + supplier) ? chips : chips.slice(0, CHIPS_PER_SUPPLIER)
     return (
       <div className="flex flex-wrap gap-1">
         {shownChips.map(({ offer, rest }) => (
-          <button key={offer.external_id + rest.warehouse} type="button" data-avail-pick onClick={() => onPickOffer({ offer, warehouse: rest })}
-            title={`${supplier}: ${offer.name} — ${formatMoney(offer.retail_price)}${showPurchase && offer.purchase_price ? ', закупка ' + formatMoney(offer.purchase_price) : ''}. Додати під замовлення.`}
-            className="rounded-lg bg-white px-2 py-1 text-xs text-emerald-900 ring-1 ring-emerald-300 hover:bg-emerald-50 focus:outline-none focus:ring-2 focus:ring-emerald-500">
-            {/* 05.12.2026 (власник: «без строків поставки, ми їх і так знаємо»): у плашці — склад, кількість і ціна. */}
-            {rest.warehouse} — {qtyText(rest.qty)}{offer.retail_price > 0 ? <span className="font-semibold" data-chip-price> · {formatMoney(offer.retail_price)}</span> : null}
+          <button key={offer.external_id} type="button" data-avail-pick onClick={() => onPickOffer({ offer, warehouse: rest })}
+            title={`${supplier}: ${offer.name} — є ${qtyText(offer.total_qty)} шт. Додати під замовлення.`}
+            className="rounded-lg bg-white px-2 py-1 text-left text-xs text-emerald-900 ring-1 ring-emerald-300 hover:bg-emerald-50 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            {/* 05.12.2026 (пакет 169): у плашці — ціна продажу й закупка; без складу, кількості й строку. */}
+            {offer.retail_price > 0 ? <span className="font-semibold" data-chip-price>{formatMoney(offer.retail_price)}</span> : 'ціну не вказано'}
+            {purchaseText(offer.purchase_price, showPurchase) && <span className="block text-[11px] text-gray-500" data-chip-purchase>{purchaseText(offer.purchase_price, showPurchase)}</span>}
           </button>
         ))}
         {chips.length > CHIPS_PER_SUPPLIER && (
@@ -221,7 +226,7 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
             <th className="px-3 py-1.5 font-semibold">Товар</th>
             <th className="px-2 py-1.5 font-semibold">Наш склад</th>
             {suppliers.map(supplier => <th key={supplier} className="px-2 py-1.5 font-semibold">{supplier}</th>)}
-            <th className="px-3 py-1.5 text-right font-semibold">Ціна{suppliers.length ? ' від' : ''}</th>
+            <th className="px-3 py-1.5 text-right font-semibold">Ціна{suppliers.length ? ' від' : ''}{showPurchase ? ' / закупка' : ''}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-gray-100 align-top">
@@ -230,7 +235,8 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
               <td className="px-3 py-1.5">{title(row)}</td>
               <td className="px-2 py-1.5">{oursCell(row)}</td>
               {suppliers.map(supplier => <td key={supplier} className="px-2 py-1.5">{supplierCell(row, supplier)}</td>)}
-              <td className="whitespace-nowrap px-3 py-1.5 text-right text-sm font-semibold tabular-nums">{row.price != null ? formatMoney(row.price) : '—'}</td>
+              <td className="whitespace-nowrap px-3 py-1.5 text-right text-sm font-semibold tabular-nums">{row.price != null ? formatMoney(row.price) : '—'}
+                {purchaseText(rowPurchase(row), showPurchase) && <span className="block text-[11px] font-normal text-gray-500" data-search-purchase>{purchaseText(rowPurchase(row), showPurchase)}</span>}</td>
             </tr>
           ))}
         </tbody>

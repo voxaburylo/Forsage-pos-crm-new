@@ -32,6 +32,8 @@ import { OrderLanBadge, OrderLanNotice } from './OrderLanNotice'
 import { SitePaidOrderNotice } from './SitePaidOrderNotice'
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { HandOverOrderButton } from './HandOverOrderButton'
+import { useStaffRights } from '@/lib/staffRights'
+import { itemPurchaseText } from './orderPriceView'
 
 interface Payment {
   id: string
@@ -143,6 +145,8 @@ export default function OrderDetailPage() {
   const [itemLabelModal, setItemLabelModal] = useState(false)
   const [selectedOrderItem, setSelectedOrderItem] = useState<any | null>(null)
   const supplierNames = useSupplierNames()
+  // 05.12.2026 (пакет 169): закупка під ціною продажу позиції — тим, кому дозволено.
+  const showPurchase = useStaffRights().purchase_prices
   const [itemLabelCopies, setItemLabelCopies] = useState(1)
   const [printingLabel, setPrintingLabel] = useState(false)
 
@@ -659,7 +663,8 @@ export default function OrderDetailPage() {
                       </div>
                     </div>
                     <div className="flex items-center justify-between md:justify-end gap-3 shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-gray-200/60">
-                      <span className="text-gray-950 text-sm font-semibold">{item.qty} × {formatMoney(item.sell_price)}</span>
+                      <span className="text-right text-gray-950 text-sm font-semibold">{item.qty} × {formatMoney(item.sell_price)}
+                        {itemPurchaseText(item, showPurchase) && <span className="block text-[11px] font-normal text-gray-500" data-order-item-purchase>{itemPurchaseText(item, showPurchase)}</span>}</span>
                       <OrderItemActions actions={actions ?? []} onAction={status => void handleItemStatus(item.id, status as ItemStatus)}
                         onLabel={() => { setSelectedOrderItem(item); setItemLabelCopies(Math.ceil(item.qty)); setItemLabelModal(true) }} />
                     </div>

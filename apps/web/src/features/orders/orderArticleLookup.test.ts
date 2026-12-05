@@ -188,11 +188,11 @@ describe('an article typed or pasted into the order form brings its name from th
 
   // 05.12.2026 (пакет 167): рядок за номером отримує товар постачальника цілком — зі складом, закупкою й ціною за
   // сіткою (раніше — лише назву й орієнтовну ціну, закупка лишалась 0).
-  it('fills a line from the supplier’s row: name with warehouse, number, purchase and grid price; the quantity stays', () => {
+  it('fills a line from the supplier’s row: name with the supplier (no city), number, purchase and grid price; the quantity stays', () => {
     const now = new Date(2026, 10, 30)
     const empty = { local_key: 'k', name: 'W79', sku: '', qty: '4', sell_price: '0', supplier_id: '', buy_price: '0', source_type: 'supplier' as const }
     const filled = { ...empty, ...refillOfferPatch(offerPick([offer()])!, now) }
-    expect(filled).toMatchObject({ name: 'Фільтр оливний двигуна RENAULT LOGAN s MANN-FILTER W79 (Омега, Київ 6)', sku: 'W79', supplier_id: 'sup-1',
+    expect(filled).toMatchObject({ name: 'Фільтр оливний двигуна RENAULT LOGAN s MANN-FILTER W79 (Омега)', sku: 'W79', supplier_id: 'sup-1',
       qty: '4', sell_price: '315.00', buy_price: '220.00', source_type: 'supplier', sell_auto: true, product_id: null, expected_date: '2026-12-02' })
     // Підключення без картки постачальника: рядок несе назву постачальника — бланк сам знайде чи створить картку.
     expect(refillOfferPatch(offerPick([offer({ supplier_id: null })])!, now)).toMatchObject({ supplier_id: '', supplier_hint: 'Омега' })

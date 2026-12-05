@@ -26,23 +26,25 @@ describe('«Де взяти» in an order line', () => {
   const gpl = offer('GPL', 'g1', 41000, [['ПЛТВ', 6, 5]])
   const options = lineSourceOptions(row, [omega, gpl, offer('GPL', 'g2', 39000, [['ПЛТВ', 9, 1]], { number: 'OC 90' }), offer('Омега', 'o3', 30000, [], { total_qty: 0 })])
 
-  it('lists warehouses of the same number only, the cheapest first, then where there is more', () => {
-    // 05.12.2026 (пакет 167): строк не вирішує — у того самого постачальника першим іде склад, де товару більше.
-    expect(options.map(option => option.supplier + ' ' + option.warehouse)).toEqual(['GPL ПЛТВ', 'Омега Київ 1', 'Омега Харків'])
-    // 05.12.2026 (власник: «без строків поставки, ми їх і так знаємо»): у підписі складу строку немає.
-    expect(sourceLabel(options[0])).toBe('GPL · ПЛТВ · 6 шт · 410 грн')
-    expect(sourceLabel(options[0], true)).toBe('GPL · ПЛТВ · 6 шт · 410 грн · закупка 287 грн')
+  it('one point per supplier with the same number, the cheapest first; no city, no stock count, no delivery term', () => {
+    // 05.12.2026 (пакет 169, власник: «Автотехнікс, Омега чи свій — це один пункт, Київ, Дніпро не треба»).
+    // Склад постачальника програма вибирає сама: найдешевший, за рівної ціни — де товару більше.
+    expect(options.map(option => option.supplier + ' ' + option.warehouse)).toEqual(['GPL ПЛТВ', 'Омега Київ 1'])
+    expect(sourceLabel(options[0])).toBe('GPL · 410 грн')
+    // Менеджер бачить і продаж, і закупку.
+    expect(sourceLabel(options[0], true)).toBe('GPL · 410 грн · закупка 287 грн')
+    for (const option of options) expect(sourceLabel(option, true, true)).not.toMatch(/Київ|ПЛТВ|шт|дн\./)
     for (const option of options) expect(sourceLabel(option, true, true)).not.toContain('дн.')
     expect(lineSourceOptions({ name: 'x', sku: 'W7' }, [omega])).toEqual([])
   })
 
   it('the same number of another maker is another product: with several makers only the one named in the line stays', () => {
     const other = offer('GPL', 'g9', 20000, [['ПЛТВ', 3, 1]], { brand: 'SASIC' })
-    expect(lineSourceOptions(row, [omega, other]).map(option => option.supplier)).toEqual(['Омега', 'Омега'])
+    expect(lineSourceOptions(row, [omega, other]).map(option => option.supplier)).toEqual(['Омега'])
     // Виробника в назві немає — показуємо всіх, з маркою в підписі.
     const both = lineSourceOptions({ name: 'Фільтр s', sku: 'W712/75' }, [omega, other])
-    expect(both.map(option => option.brand)).toEqual(['SASIC', 'MANN-FILTER', 'MANN-FILTER'])
-    expect(sourceLabel(both[0], false, true)).toContain('GPL SASIC · ПЛТВ')
+    expect(both.map(option => option.brand)).toEqual(['SASIC', 'MANN-FILTER'])
+    expect(sourceLabel(both[0], false, true)).toBe('GPL SASIC · 200 грн')
   })
 
   it('never offers a selling price below the purchase price', () => {
@@ -51,24 +53,22 @@ describe('«Де взяти» in an order line', () => {
   })
 
   // 05.12.2026 (пакет 167, власник: «підтягує все з Автотехнікса, Омегу не дає»).
-  it('at the same price Omega goes first, and the best warehouse of every supplier is shown before the rest', () => {
+  it('at the same price Omega goes first; every supplier is one point, whatever the number of its warehouses', () => {
     const autotech = offer('Автотехнікс', 'a1', 32000, [['КИЕВ1', 40, 2], ['ДНЕПР2', 12, 2], ['ЛЬВОВ', 9, 2], ['ОДЕССА', 7, 2], ['ХАРЬКОВ', 5, 2]])
     const omegaSame = offer('Омега', 'o1', 32000, [['Київ 3', 3, null], ['Київ 1', 2, 3]])
     const dear = offer('GPL', 'g1', 36000, [['ПЛТВ', 6, 5]])
     const list = lineSourceOptions(row, [autotech, dear, omegaSame])
     // Раніше перші п'ять пунктів займали склади Автотехнікса (у них стоїть строк), Омега ховалась під «показати ще».
-    expect(list.slice(0, 3).map(option => option.supplier + ' ' + option.warehouse)).toEqual(['Омега Київ 3', 'Автотехнікс КИЕВ1', 'GPL ПЛТВ'])
-    expect(list).toHaveLength(8)
-    const shown = shownSources(list, 'supplier', false)
-    expect(shown).toHaveLength(5)
-    expect(new Set(shown.map(option => option.supplier))).toEqual(new Set(['Омега', 'Автотехнікс', 'GPL']))
+    expect(list.map(option => option.supplier + ' ' + option.warehouse)).toEqual(['Омега Київ 3', 'Автотехнікс КИЕВ1', 'GPL ПЛТВ'])
+    expect(shownSources(list, 'supplier', false)).toHaveLength(3)
   })
 
-  it('choosing a warehouse sets the supplier, the date, the purchase and the selling price, and renames the warehouse note', () => {
+  it('choosing a supplier sets it, the date, the purchase and the selling price, and renames the supplier note', () => {
     // Ціна від постачальника — ціна за сіткою: зміна закупки її перерахує (sell_auto).
     expect(sourcePatch(row, options[0], options, now)).toEqual({
       source_type: 'supplier', supplier_id: 'sup-GPL', supplier_hint: '', expected_date: '2026-12-09', buy_price: '287.00', sell_price: '410.00', sell_auto: true,
-      name: 'Фільтр масляний s MANN-FILTER W 712/75 (GPL, ПЛТВ)',
+      // Стара примітка «(Омега, Київ 1)» замінюється короткою — лише постачальник.
+      name: 'Фільтр масляний s MANN-FILTER W 712/75 (GPL)',
     })
     // Підключення без картки постачальника в програмі: рядок несе назву — бланк сам знайде чи створить картку.
     expect(sourcePatch(row, { ...options[0], supplier_id: null }, options, now)).toMatchObject({ supplier_id: '', supplier_hint: 'GPL' })
@@ -97,26 +97,28 @@ describe('«Де взяти» in an order line', () => {
     expect(currentSourceKey({ source_type: 'supplier', supplier_id: '' }, options, now)).toBe('supplier')
     const kyiv = currentSourceKey({ source_type: 'supplier', supplier_id: 'sup-Омега', expected_date: '2026-12-07' }, options, now)
     expect(kyiv).toBe('offer:Омега|o1|Київ 1')
-    expect(currentSourceKey({ source_type: 'supplier', supplier_id: 'sup-Омега', expected_date: '2026-12-20' }, options, now)).toBe('supplier')
-    expect(sourceHint(kyiv, options)).toBe('Є дешевше на 40 грн: GPL ПЛТВ')
+    // Один пункт на постачальника: дата, поставлена вручну, вибір не скидає.
+    expect(currentSourceKey({ source_type: 'supplier', supplier_id: 'sup-Омега', expected_date: '2026-12-20' }, options, now)).toBe(kyiv)
+    expect(sourceHint(kyiv, options)).toBe('Є дешевше на 40 грн: GPL')
     expect(sourceHint(options[0].key, options)).toBe('')
-    expect(sourceHint(options[1].key, options)).toBe('Є дешевше на 40 грн: GPL ПЛТВ')
+    expect(sourceHint(options[1].key, options)).toBe('Є дешевше на 40 грн: GPL')
     expect(sourceHint('supplier', options)).toBe('')
     expect(sourceHint(kyiv, options, 3)).toBe('Є на нашому складі: 3 шт')
     // 05.12.2026 (пакет 167): підключення не прив'язані до карток постачальників — вибраний склад упізнаємо за
     // приміткою в назві рядка, а без неї — за назвою постачальника («GPL» = «Гпл»). Раніше список одразу
     // повертався на «постачальника вкажу сам».
     const free = options.map(option => ({ ...option, supplier_id: null }))
-    expect(currentSourceKey({ source_type: 'supplier', supplier_id: '', name: 'Фільтр s (Омега, Харків)' }, free, now)).toBe('offer:Омега|o1|Харків')
+    expect(currentSourceKey({ source_type: 'supplier', supplier_id: '', name: 'Фільтр s (Омега)' }, free, now)).toBe('offer:Омега|o1|Київ 1')
+    // Рядки, збережені до 05.12.2026, з містом у примітці.
+    expect(currentSourceKey({ source_type: 'supplier', supplier_id: '', name: 'Фільтр s (Омега, Харків)' }, free, now)).toBe('offer:Омега|o1|Київ 1')
     expect(currentSourceKey({ source_type: 'supplier', supplier_id: 'card-7', name: 'Картка s', expected_date: '2026-12-09' }, free, now, 'Гпл')).toBe('offer:GPL|g1|ПЛТВ')
     expect(currentSourceKey({ source_type: 'supplier', supplier_id: '', name: 'Картка s' }, free, now)).toBe('supplier')
   })
 
-  it('shows five points and the chosen one; the rest hide under «show more»', () => {
+  it('eight warehouses of one supplier are one point', () => {
     const many = lineSourceOptions(row, [offer('Омега', 'o1', 45000, Array.from({ length: 8 }, (_, at) => ['Склад s' + at, 8 - at, at] as [string, number, number]))])
-    expect(shownSources(many, 'supplier', false)).toHaveLength(5)
-    expect(shownSources(many, many[7].key, false).map(option => option.key)).toContain(many[7].key)
-    expect(shownSources(many, 'supplier', true)).toHaveLength(8)
+    expect(many.map(option => option.warehouse)).toEqual(['Склад s0'])
+    expect(shownSources(many, 'supplier', false)).toHaveLength(1)
   })
 
   it('our card with the same article and stock turns a free line into a stock line', () => {

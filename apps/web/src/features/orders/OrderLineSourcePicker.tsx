@@ -3,7 +3,7 @@ import { productApi } from '@/features/products/productApi'
 import type { Product } from '@/types/product'
 import { copyLabel, offersCopyAt, searchSupplierOffers } from './supplierOfferSearch'
 import {
-  currentSourceKey, lineSourceOptions, loadLineSources, ourCardForLine, shownSources, sourceHint, sourceLabel, sourcePatch,
+  currentSourceKey, lineSourceOptions, loadLineSources, manyMakers, ourCardForLine, shownSources, sourceHint, sourceLabel, sourcePatch,
   type LineSourceData, type LineSourceDeps, type LineSourceOption, type LineSourceRow,
 } from './orderLineSources'
 import { supplierNumberOfLine } from './orderLineArticle'
@@ -53,7 +53,7 @@ export function OrderLineSourcePicker({ row, index, showPurchase, supplierName =
   const shown = shownSources(options, current, all)
   const hidden = options.length - shown.length
   const copyAt = offersCopyAt(data.offers)
-  const manyBrands =new Set(options.map(option => option.brand)).size > 1
+  const manyBrands = manyMakers(options)
   const hint = sourceHint(current, options, row.product_id ? (current === 'warehouse' ? 0 : row.stock ?? 0) : ourCard ? availableStock(ourCard) : 0)
 
   function choose(value: string) {
@@ -67,7 +67,7 @@ export function OrderLineSourcePicker({ row, index, showPurchase, supplierName =
 
   return (
     <span className="flex min-w-0 flex-col" data-order-line-source>
-      <select aria-label={`Джерело позиції ${index + 1}`} title="Де взяти товар: наш склад або склад постачальника (найдешевший — першим)"
+      <select aria-label={`Джерело позиції ${index + 1}`} title="Де взяти товар: наш склад або постачальник (найдешевший — першим)"
         value={current} onChange={event => choose(event.target.value)}
         className="max-w-[19rem] rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-300">
         {row.product_id && <option value="warehouse">Зі складу</option>}

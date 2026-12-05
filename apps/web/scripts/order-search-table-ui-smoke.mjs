@@ -155,7 +155,9 @@ try {
       // Порядок: наші картки (з артикулом і з внутрішнім кодом), потім аналоги.
       const rowsText = await page.locator(view.phone ? `${layout} > li` : `${layout} tbody > tr`).evaluateAll(nodes => nodes.map(node => node.textContent ?? ''))
       assert.equal(rowsText.length, 5, view.name + ': пʼять рядків, наша картка не дублюється: ' + JSON.stringify(rowsText.map(text => text.slice(0, 70))))
-      assert.match(rowsText[0], /шукали[\s\S]*W712\/95[\s\S]*14 шт[\s\S]*Київ 1 — 80/, view.name + ': наша картка і склади Омеги в одному рядку')
+      // 05.12.2026 (пакет 169, власник: «Київ, Дніпро не треба… просто ціну»): у плашці постачальника — ціна, без складу.
+      assert.match(rowsText[0], /шукали[\s\S]*W712\/95[\s\S]*14 шт · 370,00[\s\S]*370,00/, view.name + ': наша картка і ціна Омеги в одному рядку')
+      assert.equal(rowsText.some(text => /Київ|Львів|Житомир|ПЛТВ/.test(text)), false, view.name + ': без міст і складів постачальників')
       assert.match(rowsText[1], /стара партія[\s\S]*код 89834[\s\S]*немає · під замовлення/, view.name + ': картка без залишку з внутрішнім кодом')
       assert.deepEqual(rowsText.slice(2).map(text => (text.match(/WL7168|OC 90|H 14 W/) ?? [''])[0]), ['WL7168', 'OC 90', 'H 14 W'], view.name + ': аналоги')
       assert.equal(rowsText.filter(text => text.includes('Аналоги (')).length, 0)
@@ -179,18 +181,18 @@ try {
       if (shots) await page.screenshot({ path: path.join(shots, `order-search-table-${view.name}.png`), fullPage: true })
 
       // Натиск складу → рядок «під замовлення» з цим складом; наш залишок → картка каси.
-      await page.locator(`${layout} button[data-avail-pick]`, { hasText: 'Київ 1 — 80' }).first().click()
+      const chip = (price) => page.locator(`${layout} button[data-avail-pick]:has([data-chip-price])`, { hasText: price }).first()
+      await chip('370,00').click()
       await page.locator(`${layout} button[data-avail-pick]`, { hasText: '14 шт' }).first().click()
-      await page.locator(`${layout} button[data-avail-pick]`, { hasText: 'ПЛТВ — 6' }).first().click()
+      await chip('290,00').click()
       await page.locator(`${layout} button[data-avail-pick]`, { hasText: 'немає · під замовлення' }).first().click()
       await page.locator(layout).locator('[data-search-analogs]').first().click()
       await page.locator(layout).getByRole('button', { name: 'Додати', exact: true }).first().click()
       assert.deepEqual(await page.evaluate(() => window.picks), [
         { kind: 'offer', supplier: 'Омега', warehouse: 'Київ 1' }, { kind: 'ours', id: 'p1', local: true }, { kind: 'offer', supplier: 'GPL', warehouse: 'ПЛТВ' },
         { kind: 'ours', id: 'p2', local: true }, { kind: 'analog', id: 'pa' }])
-      // «ще N» складів Омеги розгортає решту.
-      await page.locator(layout).getByRole('button', { name: 'ще 1' }).first().click()
-      assert.equal(await page.locator(`${layout} button[data-avail-pick]`, { hasText: 'Житомир 1 — 10' }).count(), 1)
+      // Чотири склади Омеги з товаром OC 90 — одна плашка (склад програма вибирає сама).
+      assert.equal(await page.locator(`${layout} button[data-avail-pick]:has([data-chip-price])`, { hasText: '285,00' }).count(), 1)
       // Стрілка вниз — наступна кнопка таблиці.
       const first = page.locator(`${layout} button[data-avail-pick]`).first()
       await first.focus(); await page.keyboard.press('ArrowDown')
@@ -205,7 +207,7 @@ try {
       const note = page.locator('[data-order-search-table] [data-search-copy]')
       await note.waitFor({ timeout: 10000 })
       assert.equal((await note.innerText()).trim(), 'Немає звʼязку з сервером — це копія прайсів від 04.12 10:05: ціни й залишки на той час, аналоги за кросами недоступні.')
-      await page.locator(`${layout} button[data-avail-pick]`, { hasText: 'Київ — 5' }).first().click()
+      await chip('315,00').click()
       assert.deepEqual((await page.evaluate(() => window.picks)).at(-1), { kind: 'offer', supplier: 'Автотехнікс', warehouse: 'Київ' })
       if (shots) await page.screenshot({ path: path.join(shots, 'order-search-table-price-copy.png'), fullPage: true })
       // Номера в копії немає — так і сказано, а не «постачальників не видно».

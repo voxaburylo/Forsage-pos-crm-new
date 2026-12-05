@@ -146,7 +146,8 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
           <span className={caption}>Кількість</span>
           <input type="number" min="0" step="1" value={row.qty} onChange={(event) => onPatch({ qty: event.target.value })} className={field} aria-invalid={shortage} />
         </label>
-        <div className={`col-span-4 -order-1 lg:order-3 ${extra}`}>
+        {/* 05.12.2026 (пакет 169, власник: «менеджер має бачити ціну закупки й ціну продажу»): закупка видна й на телефоні. */}
+        <div className="col-span-4 -order-1 lg:order-3" data-order-line-buy-block>
           <label>
             <span className={caption}>Закупка, грн</span>
             <span className="flex gap-1">
