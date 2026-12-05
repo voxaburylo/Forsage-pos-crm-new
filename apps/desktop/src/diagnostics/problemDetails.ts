@@ -100,7 +100,8 @@ export function safeProblemContext(value: unknown): Record<string, unknown> | nu
   const diagnostic = safeDiagnosticDetails(value)
   const data: Record<string, unknown> = {}
   // Context is auxiliary: do not retain free-form strings from old SDK payloads.
-  for (const key of ['sequence', 'attempt', 'attempts', 'duration_ms', 'exitCode', 'schemaVersion']) {
+  // count — скільки знайшла нічна перевірка (05.12.2026), лише число.
+  for (const key of ['sequence', 'attempt', 'attempts', 'duration_ms', 'exitCode', 'schemaVersion', 'count']) {
     if (diagnostic[key] !== undefined) data[key] = diagnostic[key]
   }
   const error = diagnostic.error

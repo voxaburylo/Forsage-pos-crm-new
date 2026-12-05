@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges'
 import { Save, Store, MapPin, Percent, RotateCcw, CreditCard, Ban, Plus, Trash2, ArrowUp, ArrowDown, Pencil, X, Zap, Users, Printer, Sparkles, Database, Bell, Package } from 'lucide-react'
 import { adminApi } from '@/features/admin/adminApi'
@@ -45,7 +44,6 @@ const COLOR_OPTIONS = [
 ]
 
 export default function SettingsPage() {
-  const navigate = useNavigate()
   const currentRole = useAuthStore((state) => String(state.session?.user?.app_metadata?.role ?? ''))
   const offlineMode = useAuthStore((state) => state.offlineMode)
   const [form, setForm]     = useState<Partial<ShopSettings>>({})
@@ -403,17 +401,8 @@ export default function SettingsPage() {
               <h3 className="text-sm font-semibold text-gray-800">Основна інформація</h3>
             </div>
 
-            {!offlineMode && (
-            <div className="pt-2 pb-2 border-b border-gray-100 flex items-center justify-between">
-              <div>
-                <p className="text-sm font-semibold text-gray-700">Чернова номенклатура</p>
-                <p className="text-xs text-gray-400">Переглянути, додати вручную або імпортувати прайс-листи постачальників</p>
-              </div>
-              <Button type="button" variant="secondary" onClick={() => navigate('/settings/draft-nomenclature')} className="text-xs">
-                Керувати
-              </Button>
-            </div>
-            )}
+            {/* 05.12.2026 (власник: «так, роби»): кнопку «Чернова номенклатура» прибрано з основної інформації магазину —
+                сторінка та сама, відкривається з «Товарів» (довідники). */}
             <Input label="Назва магазину *" value={form.shop_name ?? ''}
               onChange={(e) => set('shop_name', e.target.value)}
               placeholder="Форсаж Авто" required />
@@ -883,7 +872,8 @@ export default function SettingsPage() {
           </Card>
           </SettingsSection>
 
-          <SettingsSection tab="till" title="Швидкі кнопки POS каса"
+          {/* 05.12.2026 (власник: «так, роби»): список кнопок порожній — блок у «Рідко потрібне». */}
+          <SettingsSection tab="till" rare title="Швидкі кнопки POS каса"
           hint="Кнопки частих товарів і послуг на екрані каси.">
           {/* ========== Швидкі кнопки POS ========== */}
           <div id="pos-quick-settings" className="scroll-mt-6">
@@ -962,7 +952,8 @@ export default function SettingsPage() {
           </SettingsSection>
 
           {/* 05.12.2026: декодер VIN до ШІ стосунку не має — вкладка «Магазин». */}
-          <SettingsSection tab="shop" title="Декодер VIN інтеграція"
+          {/* 05.12.2026 (власник: «декодер поки не потрібен»): у «Рідко потрібне». */}
+          <SettingsSection tab="shop" rare title="Декодер VIN інтеграція"
           hint="Ключ сервісу, який за VIN-кодом визначає марку й модель авто. Без ключа VIN вводиться вручну.">
           {/* ========== Декодер VIN (інтеграція) ========== */}
           <Card className="mt-6 space-y-4">
@@ -986,7 +977,7 @@ export default function SettingsPage() {
           </Card>
           </SettingsSection>
 
-          <SettingsFormOnly tabs={['shop', 'prices', 'till', 'telegram', 'ai']}>
+          <SettingsFormOnly tabs={['shop', 'prices', 'till', 'telegram', 'ai']} rareTabs={['shop', 'till']}>
           {/* ========== Зберегти ========== */}
           <div className="mt-6">
             <Button type="submit" loading={saving} icon={<Save size={16} />}>
@@ -1113,7 +1104,7 @@ export default function SettingsPage() {
         </SettingsSection>
 
         {/* План B4: рідкісне й небезпечне — внизу вкладки, за окремою кнопкою. */}
-        <SettingsRareToggle tabs={['copies', 'pc', 'till']} />
+        <SettingsRareToggle tabs={['shop', 'copies', 'pc', 'till']} />
         <SettingsSection tab="copies" rare title="Відновлення з хмарної копії"
         hint="Повертає базу з копії. Потрібно лише після поломки комп’ютера або переїзду на новий.">
         {isDesktopRuntime() && <CloudRestoreCard />}

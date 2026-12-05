@@ -133,6 +133,14 @@ export function SettingsSection({ tab, title, hint, rare, children }: { tab: Set
   )
 }
 
+/** Що сховано під «Рідко потрібне» у кожній вкладці (05.12.2026: туди пішли декодер VIN і швидкі кнопки каси). */
+const RARE_HINTS: Partial<Record<SettingsTabId, string>> = {
+  shop: 'декодер VIN',
+  till: 'фіскалізація, швидкі кнопки каси',
+  copies: 'відновлення з копії',
+  pc: 'режим для старого ПК, журнал відправлених',
+}
+
 /** Унизу вкладки: розгорнути рідкісні й небезпечні блоки цієї вкладки. */
 export function SettingsRareToggle({ tabs }: { tabs: readonly SettingsTabId[] }) {
   const { active, query, showRare, setShowRare } = useSettingsTabs()
@@ -140,14 +148,18 @@ export function SettingsRareToggle({ tabs }: { tabs: readonly SettingsTabId[] })
   return (
     <button type="button" aria-expanded={showRare} onClick={() => setShowRare(!showRare)} data-settings-rare-toggle style={{ order: SETTINGS_RARE_ORDER }}
       className="mt-6 flex w-full items-center justify-between rounded-lg border border-dashed border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
-      <span>Рідко потрібне <span className="font-normal text-gray-500">— відновлення з копії, режим для старого ПК</span></span>
+      <span>Рідко потрібне <span className="font-normal text-gray-500">— {RARE_HINTS[active] ?? 'рідкісні налаштування'}</span></span>
       <ChevronDown size={16} className={showRare ? 'rotate-180' : ''} aria-hidden="true" />
     </button>
   )
 }
 
-/** Кнопка «Зберегти» потрібна лише там, де є поля форми магазину. */
-export function SettingsFormOnly({ tabs, children }: { tabs: readonly SettingsTabId[]; children: ReactNode }) {
-  const { active, query } = useSettingsTabs()
-  return <div hidden={!query.trim() && !tabs.includes(active)} style={{ order: SETTINGS_SAVE_ORDER }} data-settings-save>{children}</div>
+/**
+ * Кнопка «Зберегти» потрібна лише там, де є поля форми магазину. rareTabs — вкладки, де під «Рідко потрібне» теж є поля
+ * цієї форми: коли їх розгорнуто, кнопка стає під ними (05.12.2026), щоб не лишитись вище за поля, які зберігає.
+ */
+export function SettingsFormOnly({ tabs, rareTabs = [], children }: { tabs: readonly SettingsTabId[]; rareTabs?: readonly SettingsTabId[]; children: ReactNode }) {
+  const { active, query, showRare } = useSettingsTabs()
+  const order = showRare && !query.trim() && rareTabs.includes(active) ? SETTINGS_RARE_ORDER + 50 : SETTINGS_SAVE_ORDER
+  return <div hidden={!query.trim() && !tabs.includes(active)} style={{ order }} data-settings-save>{children}</div>
 }

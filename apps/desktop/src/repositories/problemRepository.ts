@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { safeProblemContext, safeProblemDetail } from '../diagnostics/problemDetails'
+import { closeExpectedRefusals, nightlyProblemDetail } from '../diagnostics/problemCleanup'
 import type { LocalDatabase } from '../db/localDatabase'
 import { DEFAULT_TENANT_ID, type LocalProblem, type LocalProblemInput, type LocalProblemSummary } from '../db/localTypes'
 
@@ -46,7 +47,8 @@ function toProblem(row: ProblemRow): LocalProblem {
     code: row.code,
     severity: row.severity === 'warning' ? 'warning' : 'error',
     title: row.title,
-    detail: safeProblemDetail(row.detail, row.code),
+    // 05.12.2026: нічна перевірка — «Знайдено: N» і що робити, а не «Технічна помилка».
+    detail: nightlyProblemDetail(row.code, context?.count) ?? safeProblemDetail(row.detail, row.code),
     entity_type: row.entity_type,
     entity_id: row.entity_id,
     context,
@@ -143,6 +145,7 @@ export class LocalProblemRepository {
   list(options: { tenantId?: string; includeResolved?: boolean; limit?: number } = {}): LocalProblem[] {
     const tenantId = options.tenantId ?? DEFAULT_TENANT_ID
     this.closeDeliveredSyncProblems(tenantId)
+    closeExpectedRefusals(this.db, tenantId)
     const limit = Math.min(Math.max(options.limit ?? 200, 1), 1000)
     const scope = options.includeResolved ? '' : 'AND resolved_at IS NULL'
     const rows = this.db.prepare(`
@@ -158,6 +161,7 @@ export class LocalProblemRepository {
 
   summary(tenantId = DEFAULT_TENANT_ID): LocalProblemSummary {
     this.closeDeliveredSyncProblems(tenantId)
+    closeExpectedRefusals(this.db, tenantId)
     const row = this.db.prepare(`
       SELECT
         SUM(CASE WHEN resolved_at IS NULL AND severity = 'error' THEN 1 ELSE 0 END) AS errors,

@@ -81,14 +81,14 @@ describe('settings layout: seven tabs by meaning', () => {
   })
 
   it('rare and dangerous blocks stay folded until asked for, but the search finds them', () => {
-    expect(sections.filter(section => section.rare).map(section => section.title.slice(0, 20))).toEqual(['Фіскалізація ПРРО ка', 'Відновлення з хмарно', 'Полегшений режим ста', 'Журнал відправлених '])
+    expect(sections.filter(section => section.rare).map(section => section.title.slice(0, 20))).toEqual(['Фіскалізація ПРРО ка', 'Швидкі кнопки POS ка', 'Декодер VIN інтеграц', 'Відновлення з хмарно', 'Полегшений режим ста', 'Журнал відправлених '])
     const restore = { tab: 'copies' as const, title: 'Відновлення з хмарної копії', rare: true }
     expect(settingsSectionVisible(restore, 'copies', '')).toBe(false)
     expect(settingsSectionVisible(restore, 'copies', '', true)).toBe(true)
     expect(settingsSectionVisible(restore, 'shop', 'відновлення')).toBe(true)
     expect(settingsSectionVisible(restore, 'shop', '', true)).toBe(false)
     // Кнопка «Рідко потрібне» стоїть перед рідкісними блоками — тобто внизу вкладки.
-    const toggle = "<SettingsRareToggle tabs={['copies', 'pc', 'till']} />"
+    const toggle = "<SettingsRareToggle tabs={['shop', 'copies', 'pc', 'till']} />"
     expect(page.indexOf(toggle)).toBeGreaterThan(page.indexOf('title="Локальна мережа'))
     expect(page.indexOf(toggle)).toBeLessThan(page.indexOf('title="Відновлення з хмарної'))
   })
@@ -111,6 +111,9 @@ describe('settings layout: seven tabs by meaning', () => {
   })
 
   it('the save button shows only on tabs that have shop form fields', () => {
-    expect(page).toContain("<SettingsFormOnly tabs={['shop', 'prices', 'till', 'telegram', 'ai']}>")
+    // 05.12.2026: декодер VIN і швидкі кнопки — поля форми під «Рідко потрібне»; розгорнуто — кнопка стає під ними.
+    expect(page).toContain("<SettingsFormOnly tabs={['shop', 'prices', 'till', 'telegram', 'ai']} rareTabs={['shop', 'till']}>")
+    expect(read('./SettingsTabs.tsx')).toContain('showRare && !query.trim() && rareTabs.includes(active) ? SETTINGS_RARE_ORDER + 50 : SETTINGS_SAVE_ORDER')
+    expect(page).not.toContain('Чернова номенклатура</p>')
   })
 })

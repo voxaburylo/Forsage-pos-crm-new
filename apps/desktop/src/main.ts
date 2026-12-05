@@ -15,6 +15,7 @@ import { deferQuitForMainWindow, NativeCloseController, requestUnloadScript } fr
 import { BlackBox } from './diagnostics/blackBox'
 import { safeDiagnosticDetails } from './diagnostics/blackBoxData'
 import { readBuildInfo } from './diagnostics/buildInfo'
+import { closeAfterUpdate as closeProblemsAfterUpdate } from './diagnostics/problemCleanup'
 import { LOCAL_CRASH_OPTIONS } from './diagnostics/localCrashCapture'
 import { existsSync, mkdirSync, readFileSync, statSync, statfsSync, writeFileSync } from 'node:fs'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
@@ -1433,6 +1434,8 @@ app.whenReady().then(async () => {
   }), createBackgroundSyncExecutor(localDatabase))
   localSupplierCatalog = new LocalSupplierCatalogRepository(localDatabase)
   localProblems = new LocalProblemRepository(localDatabase)
+  // 05.12.2026: записи попередньої версії закриваються при першому запуску нової (повториться — з'явиться знову).
+  closeProblemsAfterUpdate(localDatabase, desktopBuildInfo?.releaseId)
   startupPhase('repositories')
   shiftBackups = new ShiftBackupService(localDatabase,
     // Вивантаження змін — поруч із portable-EXE, як і раніше; не в теці програми, яку оновлення замінює.

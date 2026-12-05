@@ -1,4 +1,4 @@
-import { isStaleProblem, problemDetail, problemTitle, STALE_PROBLEM_DAYS } from './problemLogView'
+import { groupProblems, isStaleProblem, problemDetail, problemTitle, STALE_PROBLEM_DAYS, type ProblemGroup } from './problemLogView'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, ChevronDown, ClipboardList, Download, RefreshCw } from 'lucide-react'
 import { Button, Card, ConfirmDialog } from '@/components/ui'
@@ -53,7 +53,7 @@ export function ProblemLogCard() {
   useEffect(() => { void load() }, [load])
 
   const visibleProblems = useMemo(
-    () => includeStale ? problems : problems.filter((problem) => !isStaleProblem(problem.last_seen_at)),
+    () => groupProblems(includeStale ? problems : problems.filter((problem) => !isStaleProblem(problem.last_seen_at))),
     [problems, includeStale],
   )
   const staleCount = problems.length - problems.filter((problem) => !isStaleProblem(problem.last_seen_at)).length
@@ -63,12 +63,12 @@ export function ProblemLogCard() {
     [problems],
   )
 
-  async function handleResolve(problem: DesktopProblem) {
+  async function handleResolve(problem: ProblemGroup<DesktopProblem>) {
     const api = desktopBridge()?.problems
     if (!api) return
     setBusyId(problem.id)
     try {
-      await api.resolve(problem.id)
+      for (const id of problem.ids) await api.resolve(id)
       await load()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Не вдалося закрити запис')
