@@ -131,8 +131,9 @@ try {
   assert.equal(await garage.getByRole('button', { name: 'Додати новий автомобіль', exact: true }).isEnabled(), true)
   await garage.evaluate(() => fixture.vehicleFail = false)
   await garage.getByRole('button', { name: 'Повторити завантаження', exact: true }).click()
-  await garage.getByText("Немає прив'язаних автомобілів", { exact: true }).waitFor()
-  assert.equal(await garage.getByRole('button', { name: 'Додати новий автомобіль', exact: true }).isEnabled(), true)
+  // 05.12.2026 (огляд зручності): клієнт без авто на ПК — один рядок «У клієнта немає авто» з «Додати авто».
+  await garage.locator('[data-order-no-vehicle]').waitFor()
+  assert.equal(await garage.getByRole('button', { name: 'Додати авто', exact: true }).isEnabled(), true)
   await garage.close()
 
   for (const width of [1440, 390]) {
