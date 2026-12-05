@@ -40,6 +40,8 @@ import { useKeyboardPick } from '@/hooks/useKeyboardPick'
 import { isEditableTarget, isRecognizableText, placeRecognizedRow, readClipboard, skuKey, textToImages } from './orderClipboard'
 import { readOrderFormDraft, readOrderFormDraftSavedAt, writeOrderFormDraft, removeOrderFormDraft, orderFormHasInput } from './orderFormDraft'
 import { RestoredOrderFormNotice } from './RestoredOrderFormNotice'
+import { useAbandonedFormDraft, useOpenCleanForm } from './useAbandonedFormDraft'
+import { OrderNoVehicleRow } from './OrderNoVehicleRow'
 import { missingPurchaseError } from './orderPriceView'
 import { beginOrderSaveAttempt, checkOrderSaveAttempt, clearOrderSaveAttempt, readOrderSaveAttempt } from './orderSaveAttempt'
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
@@ -132,6 +134,9 @@ export default function OrderFormPage() {
   const user = useAuthStore((state) => state.session?.user)
   const key = `forsage:order-form:v1:${user?.app_metadata?.tenant_id ?? 'local'}:${user?.id ?? 'anonymous'}:${id ?? 'new'}:${params.toString()}`
   const [revision, setRevision] = useState(0)
+  // 05.12.2026 (власник: «плюс — завжди нове»): покинутий новий бланк спершу йде в «Чернетки» (useAbandonedFormDraft.ts).
+  const clearing = useOpenCleanForm(key, !id && !params.get('draftId'), () => setRevision((value) => value + 1))
+  if (clearing) return <Layout title="Нове замовлення"><p role="status" className="p-4 text-sm text-gray-600" data-order-form-clearing>Попередній незбережений бланк записується в «Чернетки»…</p></Layout>
   return <OrderFormEditor key={`${key}:${revision}`} backupKey={key} onReset={() => setRevision((value) => value + 1)} />
 }
 
@@ -509,13 +514,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     }, 300)
     return () => window.clearTimeout(timer)
   }, [backupKey, formReady, snapshotJson])
-  useEffect(() => {
-    const flush = () => {
-      if (readyRef.current && !backupFinished.current) writeOrderFormDraft(backupKey, snapshotRef.current)
-    }
-    window.addEventListener('pagehide', flush)
-    return () => { window.removeEventListener('pagehide', flush); flush() }
-  }, [backupKey])
+  // Копія при закритті вкладки; покинутий новий бланк із позиціями — у «Чернетки» (useAbandonedFormDraft.ts).
+  const pendingRef = useRef<unknown>(pendingSave)
+  useLayoutEffect(() => { pendingRef.current = pendingSave || savingRef.current })
+  useAbandonedFormDraft({ backupKey, isNew: !id && !sourceDraftId, readyRef, finishedRef: backupFinished, pendingRef, snapshotRef })
 
   // Load default/recent customers on mount
   useEffect(() => {
@@ -1518,6 +1520,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             {isDesktop && step > 2 ? (
               // Вибране авто — теж у шапці бланка.
               null
+            ) : isDesktop && !customerVehiclesLoading && !customerVehiclesError && vehicles.length === 0 && !showAddVehicle ? (
+              <OrderNoVehicleRow onAdd={() => setShowAddVehicle(true)} onSkip={() => handleVehicleSelect(null)} />
             ) : (
             <Card>
               <div className="flex items-center gap-3 border-b border-gray-100 pb-4 mb-4">
@@ -1789,8 +1793,9 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   <Button disabled={!hasValidItems} onClick={() => setStep(4)}>Далі</Button>
                 </div>
               )}
-              {!isDesktop && !hasValidItems && (
-                <p className="px-4 pb-3 text-xs text-orange-600">
+              {/* 05.12.2026 (огляд зручності): на порожньому бланку не лаємо наперед — підказка «Почніть із пошуку» вже є. */}
+              {!isDesktop && !hasValidItems && items.length > 0 && (
+                <p className="px-4 pb-3 text-xs text-orange-600" data-order-need-line>
                   Додайте хоча б одну позицію, щоб перейти далі.
                 </p>
               )}

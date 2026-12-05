@@ -61,8 +61,16 @@ describe('order stage in words, from its lines', () => {
     expect(stage('ordered', [ordered, ordered, stock])).toBe('Замовлено — чекаємо')
     expect(stage('ordered', [arrived, ordered])).toBe('Прибуло 1 з 2')
     expect(stage('new', [arrived, toOrder, stock])).toBe('Прибуло 1 з 2')
-    expect(stage('ready', [arrived, arrived, stock])).toBe('Прибуло — подзвонити')
-    expect(stage('ready', [stock])).toBe('До видачі')
+    // 05.12.2026 (огляд зручності): товар зі складу ще не зібрано — не «До видачі», а «Зібрати зі складу».
+    expect(stage('ready', [arrived, arrived, stock])).toBe('Зібрати зі складу')
+    expect(stage('ready', [stock])).toBe('Зібрати зі складу')
+    expect(stage('ready', [stock, { ...stock, id: 's2', item_status: 'arrived' }])).toBe('Зібрати зі складу: 1')
+    const picked = { ...stock, item_status: 'arrived' }
+    expect(stage('ready', [arrived, arrived, picked])).toBe('Прибуло — подзвонити')
+    expect(stage('ready', [picked])).toBe('Зібрано — до видачі')
+    expect(stage('ready', [{ ...stock, item_type: 'service' }])).toBe('До видачі')
+    // Зібране зі складу не рахується як «прибуло від постачальника».
+    expect(stage('ordered', [picked, ordered])).toBe('Замовлено — чекаємо')
   })
   it('keeps the statuses a person sets and closed orders', () => {
     for (const status of ['lead', 'quoted', 'called', 'no_answer', 'arrived', 'completed', 'canceled', 'archived']) {

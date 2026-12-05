@@ -35,7 +35,10 @@ const a={id:'a',full_name:'Перший клієнт',phone:'111',debt_balance:0
 fixture.base={id:'order',status:'lead',updated_at:'r1',customer_id:'a',customer:a,vehicle_info:{make:'Old',model:'Original',vin:'OLDVIN'},total:10000,total_paid:0,items:[{id:'line',name:'Фільтр тестовий',sku:'W67',qty:2,sell_price:5000,buy_price:3000,source_type:'supplier',item_status:'pending',item_type:'product'}]};
 fixture.customers={list:async params=>({data:params?.search?[a,b].filter(c=>c.phone.includes(params.search)||c.full_name.includes(params.search)):[a,b]}),get:id=>new Promise(resolve=>fixture.resolveCustomer=()=>resolve({data:id==='a'?a:b}))};
 fixture.vehicles={list:id=>id==='a'?new Promise(resolve=>fixture.resolveOldVehicle=()=>resolve({data:[{id:'old',customer_id:'a',brand:'Old',model:'Original',vin:'OLDVIN'}]})):Promise.resolve({data:[{id:'new',customer_id:'b',brand:'New',model:'Current',vin:'NEWVIN'}]})};
-fixture.orders={get:async()=>({data:structuredClone(fixture.base)}),create:body=>fixture.save(undefined,body),update:(id,body)=>fixture.save(id,body),updateStatus:async()=>{throw Error('Unexpected activation')},getSaveResult:async(op,id)=>{fixture.lookups.push({op,id});if(fixture.mode==='offline')throw Error('Hub unavailable');return JSON.parse(localStorage.getItem('test:saved')??'null')}};
+// 05.12.2026 (пакет 171): покинутий новий бланк при відкритті сам записується чернеткою. У сценаріях відновлення головний ПК
+// «недоступний» для цього запису — бланк відкривається з покинутими рядками, як і раніше; запис чернетки — окремий сценарій «autodraft».
+fixture.autoDrafts=[];
+fixture.orders={get:async()=>({data:structuredClone(fixture.base)}),create:body=>String(body.operation_id??'').startsWith('auto-draft-')&&fixture.mode!=='autodraft'?(fixture.autoDrafts.push(body),Promise.reject(Error('Hub unavailable'))):fixture.save(undefined,body),update:(id,body)=>fixture.save(id,body),updateStatus:async()=>{throw Error('Unexpected activation')},getSaveResult:async(op,id)=>{fixture.lookups.push({op,id});if(fixture.mode==='offline')throw Error('Hub unavailable');return JSON.parse(localStorage.getItem('test:saved')??'null')}};
 fixture.save=async(id,body)=>{fixture.writes.push({id,body});await new Promise(r=>setTimeout(r,40));if(fixture.mode==='conflict')throw Error('Замовлення змінив інший працівник');if(fixture.mode==='offline')throw Error('Reply unavailable');const saved={...fixture.base,...body,id:id??'created',updated_at:'r2'};localStorage.setItem('test:saved',JSON.stringify(saved));if(fixture.mode==='lost')throw Error('Reply lost');return {data:saved}};
 fixture.key='forsage:order-form:v1:test:staff:'+(fixture.route.includes('/edit')?'order':'new')+':';
 if(window.testMode==='keys'){localStorage.setItem('test:seeded','1');fixture.crossesFor=q=>/zz-?900/i.test(q)?[{code:'YY-100',brand:'ANALOGBRAND',replacement_type:null,ours:[],supplier:[{external_id:'y1',number:'YY-100',brand:'ANALOGBRAND',name:'Сайлентблок аналог s',image_url:null,retail_price:38000,purchase_price:27000,total_qty:4,supplier:'Омега',supplier_id:'s1',stock:[{warehouse:'Львів 2',city:null,qty:4,days_to_ship:1}]}]},{code:'0',brand:'ZEROBRAND',replacement_type:null,ours:[],supplier:[{external_id:'z0',number:'0',brand:'ZEROBRAND',name:'Товар без номера s',image_url:null,retail_price:10000,total_qty:9,supplier:'Автотехнікс',supplier_id:'s3',stock:[{warehouse:'Київ',city:null,qty:9,days_to_ship:1}]}]}]:null;fixture.offers=[{supplier:'GPL',supplier_id:'s2',external_id:'g1',number:'ZZ-900',brand:'TESTBRAND',name:'Сайлентблок тестовий ZZ-900',image_url:null,retail_price:41000,purchase_price:30000,total_qty:3,product_id:null,stock:[{warehouse:'ПЛТВ',city:null,qty:3,days_to_ship:5}]},{supplier:'Омега',supplier_id:'s1',external_id:'1',number:'ZZ-900',brand:'TESTBRAND',name:'Сайлентблок тестовий ZZ-900',image_url:null,retail_price:45000,total_qty:7,product_id:null,stock:[{warehouse:'Київ 1',city:'Київ',qty:7,days_to_ship:2}]}]}
@@ -69,6 +72,18 @@ try{
   await save(durable).evaluate(button=>{button.click();button.click()});await waitSaved(durable)
   assert.deepEqual(await durable.evaluate(()=>fixture.writes.map(w=>w.body.items[0].qty)),[98])
   assert.equal(await durable.evaluate(()=>localStorage.getItem(fixture.key)),null);await durable.close()
+  // 05.12.2026 (пакет 171): головний ПК на зв'язку — покинутий новий бланк стає чернеткою, «+» відкриває чистий бланк.
+  const drafted=await browser.newPage({viewport:{width:1400,height:1000}})
+  drafted.on('pageerror',error=>{errors.push(error.message);console.error(error.message)})
+  await drafted.route('**/*',r=>new URL(r.request().url()).origin===new URL(base).origin?r.continue():(blocked.push(r.request().url()),r.abort()))
+  await drafted.addInitScript(()=>{window.testMode='autodraft';window.testRoute='/orders/new'})
+  await drafted.goto(base+'order-recovery-test')
+  await drafted.waitForFunction(()=>fixture.writes.length===1&&localStorage.getItem(fixture.key)===null)
+  await drafted.getByText('Почніть із пошуку товару',{exact:false}).waitFor()
+  assert.equal(await drafted.getByLabel('Кількість',{exact:true}).count(),0)
+  assert.deepEqual(await drafted.evaluate(()=>{const w=fixture.writes[0];return {id:w.id??null,source:w.body.source,status:w.body.initial_status??null,name:w.body.items[0].name,qty:w.body.items[0].qty,op:/^auto-draft-/.test(w.body.operation_id)}}),{id:null,source:'mobile_draft',status:null,name:'Фільтр тестовий',qty:2,op:true})
+  assert.ok(await drafted.evaluate(()=>fixture.messages.some(m=>m.includes('Чернетки'))))
+  console.log('PASS: an abandoned new form is written as a draft and the form opens clean');await drafted.close()
   const lost=await setup('lost');await save(lost).click();await waitSaved(lost)
   assert.equal(await lost.evaluate(()=>fixture.writes.length),1);assert.equal(await lost.evaluate(()=>fixture.lookups.length),1);await lost.close()
   const offline=await setup('offline');await offline.getByLabel('Кількість',{exact:true}).fill('7');await save(offline).click()
@@ -157,7 +172,7 @@ try{
   await cancelled.getByRole('button',{name:'Скасувати',exact:true}).click()
   await cancelled.evaluate(()=>fixture.photoRequests[0].reject(Error('late cancelled error')))
   await cancelled.waitForTimeout(100);assert.equal(await cancelled.evaluate(()=>fixture.errors.length),0)
-  await cancelled.getByRole('button',{name:'Додати новий автомобіль'}).click();await photo(cancelled)
+  await cancelled.getByRole('button',{name:/^(Додати авто|Додати новий автомобіль)$/}).click();await photo(cancelled)
   await cancelled.waitForFunction(()=>fixture.photoRequests.length===2)
   await cancelled.evaluate(()=>fixture.photoRequests[1].resolve({vin:'NOTSELECTED',make:'Photo',model:'Preview'}))
   await cancelled.waitForFunction(()=>document.querySelector('input[placeholder="Rio"]').value==='Preview')

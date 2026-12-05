@@ -10,7 +10,16 @@ import { itemReadyToHandOver } from './orderReadiness'
  */
 export type StageColor = 'gray' | 'yellow' | 'green' | 'blue' | 'orange'
 export interface OrderStage { label: string; color: StageColor; hint: string }
-type StageItem = { item_status?: string | null; source_type?: string | null }
+type StageItem = { item_status?: string | null; source_type?: string | null; item_type?: string | null }
+
+/**
+ * 05.12.2026 (огляд зручності, слово власника «Роби все»): товар зі складу, який ще не зібрали. Раніше одразу після
+ * «Оформити» замовлення вже було «До видачі», хоча на столі ще нічого не лежало. Після збірки складська позиція має
+ * стан «прибуло» — на екрані це «Зібрано», а не «Прийшло» / «Прибуло — подзвонити» (то слова для постачальника).
+ */
+const isStockGoods = (item: StageItem) => item.source_type === 'warehouse' && item.item_type !== 'service'
+export const isUnpickedStock = (item: StageItem) => isStockGoods(item) && item.item_status === 'pending'
+export const isPickedStock = (item: StageItem) => isStockGoods(item) && item.item_status === 'arrived'
 
 const COMPUTED_STATUSES = new Set(['new', 'in_progress', 'ordered', 'ready'])
 
@@ -19,12 +28,19 @@ export function orderStage(order: { status: string; items?: readonly StageItem[]
   if (!COMPUTED_STATUSES.has(status)) return null
   const active = (order.items ?? []).filter(item => !['canceled', 'returned', 'handed'].includes(String(item.item_status ?? '')))
   if (active.length === 0) return null
-  const arrived = active.filter(item => item.item_status === 'arrived').length
+  // Прибуле від постачальника; зібране зі складу рахується окремо (isPickedStock).
+  const arrived = active.filter(item => item.item_status === 'arrived' && !isPickedStock(item)).length
   const waiting = active.filter(item => !itemReadyToHandOver(item, status))
   if (waiting.length === 0) {
-    return arrived > 0
-      ? { label: 'Прибуло — подзвонити', color: 'green', hint: 'Усі позиції готові: повідомте клієнта й видавайте' }
-      : { label: 'До видачі', color: 'green', hint: 'Усе на складі й заброньоване — можна видавати' }
+    const unpicked = active.filter(isUnpickedStock).length
+    if (unpicked > 0) {
+      return { label: unpicked === active.filter(isStockGoods).length ? 'Зібрати зі складу' : `Зібрати зі складу: ${unpicked}`, color: 'yellow',
+        hint: 'Товар заброньовано, але ще не зібрано — натисніть «Зібрати»' }
+    }
+    if (arrived > 0) return { label: 'Прибуло — подзвонити', color: 'green', hint: 'Усі позиції готові: повідомте клієнта й видавайте' }
+    return active.some(isPickedStock)
+      ? { label: 'Зібрано — до видачі', color: 'green', hint: 'Товар зібрано й покладено в комірку — можна видавати' }
+      : { label: 'До видачі', color: 'green', hint: 'Усе готове — можна видавати' }
   }
   const ordered = waiting.filter(item => item.item_status === 'ordered').length
   const toOrder = waiting.length - ordered

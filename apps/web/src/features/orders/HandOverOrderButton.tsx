@@ -93,7 +93,7 @@ export function hasArrivedOpenItems(order: HandOverOrder): boolean {
   return readyToHandOverIds(order).length > 0
 }
 
-export function HandOverOrderButton({ order, onDone, size }: { order: HandOverOrder; onDone: () => void; size?: 'sm' }) {
+export function HandOverOrderButton({ order, onDone, size, secondary }: { order: HandOverOrder; onDone: () => void; size?: 'sm'; secondary?: boolean }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const openItems = useMemo(() => (order.items ?? []).filter(isOpen), [order.items])
@@ -143,7 +143,7 @@ export function HandOverOrderButton({ order, onDone, size }: { order: HandOverOr
   return (
     <>
       <Button size={size} onClick={start} data-order-hand-over title="Видати товар клієнту; неоплачене стане боргом клієнта"
-        className="bg-emerald-600 hover:bg-emerald-700 text-white">
+        {...(secondary ? { variant: 'secondary' as const } : { className: 'bg-emerald-600 hover:bg-emerald-700 text-white' })}>
         📦 Видати клієнту
       </Button>
       <Modal open={open} onClose={() => { if (!busy) setOpen(false) }} title={`Видача замовлення ${number}${customer ? ' — ' + customer : ''}`} size="md">
