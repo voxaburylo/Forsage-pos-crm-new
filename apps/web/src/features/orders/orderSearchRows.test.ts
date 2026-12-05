@@ -95,7 +95,8 @@ describe('one search table in the order form', () => {
     expect(form).toContain('<OrderSearchTable query={search} rows={searchRows} columns={searchColumns} activeIndex={keyboardPick.active}')
     expect(form).toContain('items: searchRows,')
     expect(form).toContain('pickSearchRow(row, replaceIndex !== null,')
-    expect(form).toContain('sku: lineSku(p.sku),')
+    // 05.12.2026: службовий код у рядок не кладе вже cardLineSku (orderLineArticle.ts) — вона ж ставить шуканий номер.
+    expect(form).toContain('sku: cardLineSku(p, search),')
     expect(form).not.toContain('OrderProductResults')
     expect(form).not.toContain('<OrderAvailability')
     const table = read('./OrderSearchTable.tsx')

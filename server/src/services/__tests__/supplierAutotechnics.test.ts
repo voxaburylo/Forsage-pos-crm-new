@@ -36,6 +36,14 @@ describe('Autotechnics supplier: a row becomes an offer', () => {
     expect(autotechnicsNumber(item({ itemNo: '555 SA-3811L', itemNo2: 'SA-3811L', brand: '555' }))).toBe('SA-3811L')
     // Номер без бренду попереду лишається як є.
     expect(autotechnicsNumber(item({ itemNo: 'W79', brand: 'MANN-FILTER' }))).toBe('W79')
+    // 04.12.2026: другий номер «0» — це «немає»; номер — із коду рядка без бренду або без коду імпортера.
+    expect(autotechnicsNumber(item({ itemNo: 'DS DCF234K', itemNo2: '0', brand: 'DENSO' }))).toBe('DCF234K')
+    expect(autotechnicsNumber(item({ itemNo: 'ASH 44-10026', itemNo2: 0, brand: 'ASHIKA' }))).toBe('44-10026')
+    expect(autotechnicsNumber(item({ itemNo: 'UFI 23.440.00', itemNo2: '0', brand: 'UFI' }))).toBe('23.440.00')
+    // Одна літера чи цифри попереду — частина номера, а не код імпортера.
+    expect(autotechnicsNumber(item({ itemNo: 'H 7 standart s', itemNo2: '-', brand: 'OSRAM' }))).toBe('H 7 standart s')
+    expect(autotechnicsNumber(item({ itemNo: '0 986 452 041', itemNo2: '', brand: 'BOSCH' }))).toBe('0 986 452 041')
+    expect(autotechnicsNumber(item({ itemNo: 'COF100101S', itemNo2: '0', brand: 'CHAMPION' }))).toBe('COF100101S')
     expect(autotechnicsOffer(item({ price: 0 }))).toBeNull()
     expect(autotechnicsOffer(item({ description: '' }))).toBeNull()
     expect(autotechnicsOffer(item({ itemNo: '' }))).toBeNull()

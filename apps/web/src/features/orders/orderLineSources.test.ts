@@ -28,8 +28,10 @@ describe('«Де взяти» in an order line', () => {
 
   it('lists warehouses of the same number only, the cheapest first, then the faster one', () => {
     expect(options.map(option => option.supplier + ' ' + option.warehouse)).toEqual(['GPL ПЛТВ', 'Омега Харків', 'Омега Київ 1'])
-    expect(sourceLabel(options[0])).toBe('GPL · ПЛТВ · 6 шт · 5 дн. · 410 грн')
-    expect(sourceLabel(options[0], true)).toBe('GPL · ПЛТВ · 6 шт · 5 дн. · 410 грн · закупка 287 грн')
+    // 05.12.2026 (власник: «без строків поставки, ми їх і так знаємо»): у підписі складу строку немає.
+    expect(sourceLabel(options[0])).toBe('GPL · ПЛТВ · 6 шт · 410 грн')
+    expect(sourceLabel(options[0], true)).toBe('GPL · ПЛТВ · 6 шт · 410 грн · закупка 287 грн')
+    for (const option of options) expect(sourceLabel(option, true, true)).not.toContain('дн.')
     expect(lineSourceOptions({ name: 'x', sku: 'W7' }, [omega])).toEqual([])
   })
 
@@ -69,15 +71,15 @@ describe('«Де взяти» in an order line', () => {
     expect(sourcePatch({ ...card, sell_price: '250' }, options[0], options, now).sell_price).toBe('410.00')
   })
 
-  it('knows which point is chosen now and hints at a cheaper or a faster one', () => {
+  it('knows which point is chosen now and hints at a cheaper one, without delivery terms', () => {
     expect(currentSourceKey({ source_type: 'warehouse', supplier_id: '' }, options, now)).toBe('warehouse')
     expect(currentSourceKey({ source_type: 'supplier', supplier_id: '' }, options, now)).toBe('supplier')
     const kyiv = currentSourceKey({ source_type: 'supplier', supplier_id: 'sup-Омега', expected_date: '2026-12-07' }, options, now)
     expect(kyiv).toBe('offer:Омега|o1|Київ 1')
     expect(currentSourceKey({ source_type: 'supplier', supplier_id: 'sup-Омега', expected_date: '2026-12-20' }, options, now)).toBe('supplier')
-    expect(sourceHint(kyiv, options)).toBe('Є дешевше на 40 грн: GPL ПЛТВ, довше на 2 дн.')
-    expect(sourceHint(options[0].key, options)).toBe('Є швидше на 4 дн.: Омега Харків, дорожче на 40 грн')
-    expect(sourceHint(options[1].key, options)).toBe('Є дешевше на 40 грн: GPL ПЛТВ, довше на 4 дн.')
+    expect(sourceHint(kyiv, options)).toBe('Є дешевше на 40 грн: GPL ПЛТВ')
+    expect(sourceHint(options[0].key, options)).toBe('')
+    expect(sourceHint(options[1].key, options)).toBe('Є дешевше на 40 грн: GPL ПЛТВ')
     expect(sourceHint('supplier', options)).toBe('')
     expect(sourceHint(kyiv, options, 3)).toBe('Є на нашому складі: 3 шт')
   })

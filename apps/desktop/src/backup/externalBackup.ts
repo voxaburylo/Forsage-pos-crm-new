@@ -293,8 +293,11 @@ export class ExternalBackupService {
   private failedAt = 0
   private topUpAt = 0
   private topUpTask: Promise<unknown> | null = null
+  private abandoned = false
+  /** Після abandon() незавершена копія обривається разом із програмою — це не збій, у журнал проблем не пишемо. */
+  private readonly onError = (error: unknown) => { if (!this.abandoned) this.reportError(error) }
   constructor(private readonly dataRoot: string, private readonly database: BackupSource,
-    private readonly onError: (error: unknown) => void,
+    private readonly reportError: (error: unknown) => void,
     /** Для тестів: замість окремого потоку. */
     private readonly excelExporter?: (input: { snapshot: string; output: string; stamp: string; capturedAt: string }) => Promise<unknown>,
     private readonly parts: FlashArchiveParts = {}) {}
@@ -309,6 +312,17 @@ export class ExternalBackupService {
   }
 
   async stop() { if (this.timer) clearInterval(this.timer); this.timer = null; await this.running?.catch(() => null) }
+
+  /**
+   * 04.12.2026 (власник: «часто виходжу й заходжу, щоразу чекати копію по 30 секунд — довго»): програма завершується,
+   * а копію допише інший запуск (фон або наступне вікно). Копію, що вже йде, НЕ чекаємо: вона обривається, недописаний
+   * файл прибере наступна спроба, а позначка «потрібна свіжа копія» лишається — тому нічого не губиться.
+   */
+  abandon() {
+    this.abandoned = true
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
+  }
 
   status(now = Date.now()): ExternalStatus & { running: boolean } {
     return { ...externalStatus(this.dataRoot, now, this.parts.roots), running: this.running !== null }
@@ -422,6 +436,8 @@ export class ExternalBackupService {
           return copy
         } finally { prepared.cleanup() }
       } catch (error) {
+        // Програма вже завершується (abandon): обрив копії — не збій, «помилку» у налаштування не пишемо.
+        if (this.abandoned) throw error
         const message = error instanceof Error ? error.message : String(error)
         this.failedAt = Date.now()
         writeExternalConfig(this.dataRoot, { ...readExternalConfig(this.dataRoot), last_error: message.slice(0, 300) })

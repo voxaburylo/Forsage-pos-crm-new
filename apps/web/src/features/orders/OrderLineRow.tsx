@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { ChevronDown, Trash2, X } from 'lucide-react'
 import type { Product } from '@/types/product'
 import { formatMoney } from '@/lib/utils'
+import { OrderLineAnalogPicker } from './OrderLineAnalogPicker'
 import { OrderLinePriceWarning } from './OrderLinePriceWarning'
 import { OrderLineSourcePicker } from './OrderLineSourcePicker'
 import { SupplierQuickPicker, type Supplier } from './SupplierQuickPicker'
@@ -61,12 +62,14 @@ interface Props {
   showPurchase?: boolean
   /** У списку «Де взяти» вибрано наш склад для рядка без картки. */
   onPickOurCard?: (product: Product) => void
+  /** У списку аналогів (стрілка зліва від назви) вибрано нашу картку; code — номер виробника аналога. */
+  onPickAnalogCard?: (product: Product, code: string) => void
 }
 
 const field = 'w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300'
 const caption = 'mb-0.5 block text-[11px] text-gray-500'
 
-export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, onRemove, onReplace, onMarkup, onMarkupTable, onBuyCommitted, onNameCommitted, onSkuCommitted, onCreateSupplier, showPurchase = false, onPickOurCard }: Props) {
+export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, onRemove, onReplace, onMarkup, onMarkupTable, onBuyCommitted, onNameCommitted, onSkuCommitted, onCreateSupplier, showPurchase = false, onPickOurCard, onPickAnalogCard }: Props) {
   const nameInput = useRef<HTMLInputElement>(null)
   // Телефон: другорядні поля згорнуті; рядок без закупки чи постачальника відкритий одразу — там є що заповнити.
   const backorder = row.source_type === 'supplier'
@@ -97,6 +100,8 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
               className="absolute -right-1.5 -top-1.5 rounded-full border border-gray-200 bg-white px-1 text-[10px] leading-4 text-gray-500 hover:text-red-600">×</button>
           </span>
         )}
+        {/* 05.12.2026 (власник: «стрілочка зліва на початку вводу номенклатури — вибираю аналог, і артикул міняється»). */}
+        {!locked && !service && <OrderLineAnalogPicker row={row} index={index} onPatch={onPatch} onPickCard={(product, code) => onPickAnalogCard?.(product, code)} />}
         <label className="relative min-w-0 flex-1">
           <span className="sr-only">Назва запчастини, бренд *</span>
           <input data-order-line-name value={row.name} ref={nameInput} onChange={(event) => onPatch({ name: event.target.value })}

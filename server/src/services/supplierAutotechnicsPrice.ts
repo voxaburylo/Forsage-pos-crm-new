@@ -2,7 +2,7 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 import { pool } from '../db/pg.js'
 import { AppError } from '../middleware/errorHandler.js'
 import { code, restQty, takeCall, type OfferRow, type OmegaDeps } from './supplierApiService.js'
-import { AUTOTECHNICS_BASE, warehouseLookup, withAutotechnicsToken } from './supplierAutotechnics.js'
+import { AUTOTECHNICS_BASE, autotechnicsPartNumber, warehouseLookup, withAutotechnicsToken } from './supplierAutotechnics.js'
 
 /**
  * Повний прайс Автотехнікса в нашій базі. Слово власника 04.12.2026: «Автотехнікс хай вантажить увесь прайс, він має
@@ -93,12 +93,8 @@ const money = (value: unknown) => {
 export function priceRowToOffer(row: Record<string, unknown>, warehouses: Map<string, string>, skipped?: Set<string>): OfferRow | null {
   const external = String(row.ItemNo ?? '').trim().slice(0, 80)
   const brand = String(row.Brand ?? row.CatBrand ?? '').trim().slice(0, 120)
-  let number = String(row.CatItemNo ?? '').trim()
-  if (!code(number)) {
-    number = external
-    if (brand && number.toLocaleUpperCase('uk-UA').startsWith(brand.toLocaleUpperCase('uk-UA') + ' ') && code(number.slice(brand.length))) number = number.slice(brand.length).trim()
-  }
-  number = number.slice(0, 120)
+  // 04.12.2026: CatItemNo «0» — номера немає (autotechnicsPartNumber бере його з коду рядка).
+  const number = autotechnicsPartNumber(row.CatItemNo, external, brand)
   const name = String(row.Name ?? '').trim().slice(0, 400)
   const purchase = money(row.Price)
   if (!external || !code(number) || !name || !purchase) return null

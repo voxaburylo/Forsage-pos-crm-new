@@ -65,6 +65,14 @@ describe('Autotechnics price: a row becomes an offer', () => {
     expect(offer).toMatchObject({ number: 'SA-3811L', barcode: null, stock: [{ w: 'Київ2', q: 4 }, { w: 'ДНП1', q: 10 }], total_qty: 14 })
   })
 
+  // 04.12.2026: у 12 036 товарів CatItemNo — «0»; аналоги показувались як «CHAMPION 0», «MAHLE 0».
+  it('the catalogue number «0» means «none»: the number comes from the row code without the importer prefix', () => {
+    expect(priceRowToOffer(priceRow({ ItemNo: 'DL SS21689-12B1', Brand: 'DELPHI', CatBrand: 'DELPHI', CatItemNo: '0' }), new Map()))
+      .toMatchObject({ external_id: 'DL SS21689-12B1', number: 'SS21689-12B1', number_code: 'SS2168912B1' })
+    expect(priceRowToOffer(priceRow({ ItemNo: 'AJ 12021100', Brand: 'AJUSA', CatBrand: 'AJUSA', CatItemNo: 0 }), new Map())).toMatchObject({ number: '12021100' })
+    expect(priceRowToOffer(priceRow({ ItemNo: 'UFI 23.440.00', Brand: 'UFI', CatBrand: 'UFI', CatItemNo: '00' }), new Map())).toMatchObject({ number: '23.440.00' })
+  })
+
   it('no code, no name or no price — not an offer', () => {
     const lookup = warehouseLookup(WAREHOUSES)
     expect(priceRowToOffer(priceRow({ ItemNo: '' }), lookup)).toBeNull()

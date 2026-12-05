@@ -21,7 +21,7 @@ const mocks={
   '@/features/admin/adminApi':'export const adminApi={getSettings:async()=>({data:{quick_percents:[]}})}',
   '@/features/admin/pricingApi':'export const pricingApi={autoRetail:()=>new Promise(resolve=>fixture.resolvePrice=resolve)}',
   // 30.11.2026: таблиця «Де є» читає товари постачальників — у сценарії клавіатури вони вигадані, в решті сценаріїв порожні.
-  '@/lib/api':'export const api={get:p=>String(p).includes("/supplier-offers/search")?Promise.resolve({data:(fixture.offersFor?fixture.offersFor(decodeURIComponent(String(p).split("q=")[1]||"")):null)??fixture.offers??[]}):String(p).includes("/supplier-offers/crosses")?Promise.resolve({data:{query:"",pending:false,crosses:[]}}):new Promise((resolve,reject)=>fixture.vinRequests.push({resolve,reject}))}',
+  '@/lib/api':'export const api={get:p=>String(p).includes("/supplier-offers/search")?Promise.resolve({data:(fixture.offersFor?fixture.offersFor(decodeURIComponent(String(p).split("q=")[1]||"")):null)??fixture.offers??[]}):String(p).includes("/supplier-offers/crosses")?Promise.resolve({data:{query:"",pending:false,crosses:(fixture.crossesFor?fixture.crossesFor(decodeURIComponent(String(p).split("q=")[1]||"")):null)??[]}}):new Promise((resolve,reject)=>fixture.vinRequests.push({resolve,reject}))}',
   '@/lib/vehicleOcr':'export const recognizeVehicleImage=()=>new Promise((resolve,reject)=>fixture.photoRequests.push({resolve,reject}))',
   '@/stores/authStore':'export const useAuthStore=select=>select({session:{user:{id:"staff",app_metadata:{tenant_id:"test"}}}})',
   '@/components/ui/Toast':'export const toast={error:m=>fixture.errors.push(m),warning:m=>fixture.warnings.push(m),success:m=>fixture.messages.push(m)};export function ToastContainer(){return null}',
@@ -38,7 +38,7 @@ fixture.vehicles={list:id=>id==='a'?new Promise(resolve=>fixture.resolveOldVehic
 fixture.orders={get:async()=>({data:structuredClone(fixture.base)}),create:body=>fixture.save(undefined,body),update:(id,body)=>fixture.save(id,body),updateStatus:async()=>{throw Error('Unexpected activation')},getSaveResult:async(op,id)=>{fixture.lookups.push({op,id});if(fixture.mode==='offline')throw Error('Hub unavailable');return JSON.parse(localStorage.getItem('test:saved')??'null')}};
 fixture.save=async(id,body)=>{fixture.writes.push({id,body});await new Promise(r=>setTimeout(r,40));if(fixture.mode==='conflict')throw Error('Замовлення змінив інший працівник');if(fixture.mode==='offline')throw Error('Reply unavailable');const saved={...fixture.base,...body,id:id??'created',updated_at:'r2'};localStorage.setItem('test:saved',JSON.stringify(saved));if(fixture.mode==='lost')throw Error('Reply lost');return {data:saved}};
 fixture.key='forsage:order-form:v1:test:staff:'+(fixture.route.includes('/edit')?'order':'new')+':';
-if(window.testMode==='keys'){localStorage.setItem('test:seeded','1');fixture.offers=[{supplier:'GPL',supplier_id:'s2',external_id:'g1',number:'ZZ-900',brand:'TESTBRAND',name:'Сайлентблок тестовий ZZ-900',image_url:null,retail_price:41000,purchase_price:30000,total_qty:3,product_id:null,stock:[{warehouse:'ПЛТВ',city:null,qty:3,days_to_ship:5}]},{supplier:'Омега',supplier_id:'s1',external_id:'1',number:'ZZ-900',brand:'TESTBRAND',name:'Сайлентблок тестовий ZZ-900',image_url:null,retail_price:45000,total_qty:7,product_id:null,stock:[{warehouse:'Київ 1',city:'Київ',qty:7,days_to_ship:2}]}]}
+if(window.testMode==='keys'){localStorage.setItem('test:seeded','1');fixture.crossesFor=q=>/zz-?900/i.test(q)?[{code:'YY-100',brand:'ANALOGBRAND',replacement_type:null,ours:[],supplier:[{external_id:'y1',number:'YY-100',brand:'ANALOGBRAND',name:'Сайлентблок аналог s',image_url:null,retail_price:38000,purchase_price:27000,total_qty:4,supplier:'Омега',supplier_id:'s1',stock:[{warehouse:'Львів 2',city:null,qty:4,days_to_ship:1}]}]},{code:'0',brand:'ZEROBRAND',replacement_type:null,ours:[],supplier:[{external_id:'z0',number:'0',brand:'ZEROBRAND',name:'Товар без номера s',image_url:null,retail_price:10000,total_qty:9,supplier:'Автотехнікс',supplier_id:'s3',stock:[{warehouse:'Київ',city:null,qty:9,days_to_ship:1}]}]}]:null;fixture.offers=[{supplier:'GPL',supplier_id:'s2',external_id:'g1',number:'ZZ-900',brand:'TESTBRAND',name:'Сайлентблок тестовий ZZ-900',image_url:null,retail_price:41000,purchase_price:30000,total_qty:3,product_id:null,stock:[{warehouse:'ПЛТВ',city:null,qty:3,days_to_ship:5}]},{supplier:'Омега',supplier_id:'s1',external_id:'1',number:'ZZ-900',brand:'TESTBRAND',name:'Сайлентблок тестовий ZZ-900',image_url:null,retail_price:45000,total_qty:7,product_id:null,stock:[{warehouse:'Київ 1',city:'Київ',qty:7,days_to_ship:2}]}]}
 if(!localStorage.getItem('test:seeded')){localStorage.setItem('test:seeded','1');if(window.testCorrupt)localStorage.setItem(fixture.key,'broken');else if(!fixture.route.includes('/edit'))localStorage.setItem(fixture.key,JSON.stringify({version:1,data:{items:[{name:'Фільтр тестовий',sku:'W67',qty:'2',sell_price:'50',buy_price:'30',supplier_id:'',source_type:'supplier'}],step:3}}));}
 if(fixture.mode==='vehicle') {const draft=JSON.parse(localStorage.getItem(fixture.key));Object.assign(draft.data,{step:2,selectedCustomer:a,customerId:'a',showAddVehicle:true,newVehVin:'WVWZZZ1JZXW000001',newVehBrand:'Volkswagen',newVehModel:'Original',newVehYear:'2001',loadedVehicleInfo:{make:'Before',model:'Photo',vin:'BEFOREPHOTO'}});localStorage.setItem(fixture.key,JSON.stringify(draft));}
 `
@@ -222,6 +222,22 @@ try{
   // У власній базі нічого, у постачальника є — Enter кладе рядок «під замовлення» з першого рядка «Де є».
   await keys.keyboard.type('ZZ-900')
   await keys.waitForFunction(()=>[...document.querySelectorAll('button[data-avail-pick]')].some(b=>b.offsetParent!==null))
+  // 05.12.2026 (власник: «перевантажено… вбив каталожний номер — саме він і підтягується»): за номером — один стислий
+  // рядок із самим товаром, без складів і строків; аналоги — за кнопкою «Показати схожі й аналоги».
+  await keys.locator('[data-search-similar]').waitFor()
+  const focusBox=keys.locator('[data-order-search-table]')
+  assert.equal(await focusBox.getAttribute('data-search-focus'),'exact')
+  const focusText=(await focusBox.innerText()).replace(/\s+/g,' ')
+  assert.match(focusText,/За номером «ZZ-900»: 1/)
+  assert.match(focusText,/Сайлентблок тестовий ZZ-900.*Омега, GPL.*410,00.*Додати/,'the item itself: '+focusText)
+  for(const noise of['YY-100','ZEROBRAND','ПЛТВ','Київ 1','дн.','Наш склад'])assert.equal(focusText.includes(noise),false,'the focused search is free of «'+noise+'»: '+focusText)
+  assert.equal((await keys.locator('[data-search-similar]').innerText()).trim(),'Показати схожі й аналоги (2)')
+  if(shots)await keys.screenshot({path:path.join(shots,'order-search-focus-pc.png')})
+  await keys.locator('[data-search-similar]').click()
+  await keys.waitForFunction(()=>document.querySelector('[data-order-search-table]')?.textContent?.includes('YY-100'))
+  assert.equal(await focusBox.getAttribute('data-search-focus'),null,'the button opens the full table')
+  assert.equal((await focusBox.innerText()).includes('дн.'),false,'the full table has no delivery terms either')
+  await keys.locator('input[placeholder^="Артикул"]').first().focus()
   await keys.keyboard.press('Enter')
   await keys.waitForFunction(()=>[...document.querySelectorAll('input[data-order-line-name]')].some(i=>i.value.includes('Сайлентблок тестовий')))
   assert.equal(await keys.evaluate(()=>document.activeElement?.getAttribute('placeholder')?.startsWith('Артикул')),true,'the cursor stays in the search for the next part')
@@ -231,13 +247,14 @@ try{
   assert.equal(await first.getByLabel(/^Продаж, грн/).inputValue(),'410.00')
   await keys.waitForFunction(()=>document.querySelectorAll('[data-order-line-source] select option').length>=3)
   const labels=await src.locator('option').allInnerTexts()
-  assert.deepEqual(labels,['GPL · ПЛТВ · 3 шт · 5 дн. · 410 грн · закупка 300 грн','Омега · Київ 1 · 7 шт · 2 дн. · 450 грн','Під замовлення — постачальника вкажу сам'],'sources: '+JSON.stringify(labels))
+  // 05.12.2026 (власник: «склад, на якому є запчастина, без строків поставки — ми їх і так знаємо»): строків немає ні в списку, ні в підказці.
+  assert.deepEqual(labels,['GPL · ПЛТВ · 3 шт · 410 грн · закупка 300 грн','Омега · Київ 1 · 7 шт · 450 грн','Під замовлення — постачальника вкажу сам'],'sources: '+JSON.stringify(labels))
   assert.equal(await src.evaluate(el=>el.selectedOptions[0].textContent.startsWith('GPL')),true,'the chosen source is GPL')
-  assert.equal(await hint.innerText(),'Є швидше на 3 дн.: Омега Київ 1, дорожче на 40 грн')
+  assert.equal(await hint.count(),0,'the cheapest source needs no hint')
   await src.selectOption({index:1})
   assert.equal(await first.getByLabel(/^Продаж, грн/).inputValue(),'450.00')
   assert.equal((await first.locator('input[data-order-line-name]').inputValue()).endsWith(' ZZ-900 (Омега, Київ 1)'),true)
-  assert.equal(await hint.innerText(),'Є дешевше на 40 грн: GPL ПЛТВ, довше на 3 дн.')
+  assert.equal(await hint.innerText(),'Є дешевше на 40 грн: GPL ПЛТВ')
   await src.selectOption({index:0})
   assert.equal((await first.locator('input[data-order-line-name]').inputValue()).endsWith(' ZZ-900 (GPL, ПЛТВ)'),true)
   if(shots)await keys.screenshot({path:path.join(shots,'order-line-source-pc.png')})
@@ -306,6 +323,28 @@ try{
   assert.ok(await keys.evaluate(()=>fixture.warnings.some(m=>m.includes('з нашого складу — 1')&&m.includes('від постачальників — 1')&&m.includes('не знайдено — 1'))))
   assert.equal(await keys.evaluate(()=>fixture.recognized.length),recognizedBefore,'a list of articles is not sent to the paid recognition')
   assert.equal(await keys.locator('input[placeholder^="Артикул"]').inputValue(),'','the pasted list does not stay in the search field')
+  // 05.12.2026 (власник: «стрілочка зліва на початку вводу номенклатури — вибираю аналог, тоді й артикул міняється»):
+  // стрілка стоїть перед назвою; список — аналоги номера рядка без «нульових» номерів; вибір міняє назву, артикул і ціну,
+  // кількість лишається.
+  const swap=keys.locator('[data-order-line]').nth(0), arrow=swap.locator('[data-order-line-analogs] > button')
+  await swap.getByLabel('Кількість',{exact:true}).fill('3')
+  const arrowAt=await swap.evaluate(row=>{const a=row.querySelector('[data-order-line-analogs] > button').getBoundingClientRect(),n=row.querySelector('input[data-order-line-name]').getBoundingClientRect();return{right:Math.round(a.right),nameLeft:Math.round(n.left),dy:Math.round(Math.abs(a.top+a.height/2-n.top-n.height/2))}})
+  assert.ok(arrowAt.right<=arrowAt.nameLeft&&arrowAt.dy<=4,'the arrow stands to the left of the name, in its row: '+JSON.stringify(arrowAt))
+  assert.equal(await swap.locator('[data-order-line-sku]').inputValue(),'ZZ-900')
+  await arrow.click()
+  const analogList=swap.locator('[data-order-line-analog-list]')
+  await analogList.locator('[data-order-line-analog]').first().waitFor()
+  const analogText=(await analogList.innerText()).replace(/\s+/g,' ')
+  assert.match(analogText,/Аналоги для ZZ-900: 1.*ANALOGBRAND YY-100.*Сайлентблок аналог s.*Омега.*380,00/,'the analog list: '+analogText)
+  assert.equal(analogText.includes('ZEROBRAND')||analogText.includes('дн.'),false,'no zero numbers and no delivery terms: '+analogText)
+  if(shots)await keys.screenshot({path:path.join(shots,'order-line-analogs-pc.png')})
+  await analogList.locator('[data-order-line-analog]').first().click()
+  assert.equal(await analogList.count(),0,'the list closes after the choice')
+  assert.equal(await swap.locator('input[data-order-line-name]').inputValue(),'Сайлентблок аналог s ANALOGBRAND YY-100 (Омега, Львів 2)')
+  assert.equal(await swap.locator('[data-order-line-sku]').inputValue(),'YY-100')
+  assert.equal(await swap.getByLabel(/^Продаж, грн/).inputValue(),'380.00')
+  assert.equal(await swap.getByLabel('Закупка, грн').inputValue(),'270.00')
+  assert.equal(await swap.getByLabel('Кількість',{exact:true}).inputValue(),'3')
   assert.equal(await keys.evaluate(()=>fixture.writes.length),0);await keys.close()
   assert.deepEqual(errors,[]);assert.deepEqual(blocked,[])
   console.log('PASS: new form by keyboard (cursor in the customer search, Enter picks the only customer and the first where-is-it row, new line focuses its name), bottom bar sticks from the first screen in one row; clipboard text/image paste placed by article (stock vs supplier), field paste untouched; durable restart, double click/final quantity, lost reply, pending restart/check-only recovery, absent result retry, corrupt storage, late customer/garage response, stale version retained, manual price protected; vehicle OCR/decode manual corrections, out-of-order photos, stale errors, cancel, client switch, save/unmount, authoritative edited vehicle payload; no live services or DB.')
