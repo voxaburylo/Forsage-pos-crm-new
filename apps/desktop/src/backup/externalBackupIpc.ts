@@ -4,7 +4,8 @@ import {
   type FlashArchiveParts,
 } from './externalBackup'
 import { driveCandidates } from './flashDrive'
-import { flashExtras, prepareFullSnapshot, stagePricesFromFlash, syncSupplierPhotos } from './fullArchive'
+import { attachCardPhotosFromFlash, mirrorCardPhotos } from './cardPhotosFolder'
+import { fingerprintInWorker, flashExtras, stagePricesFromFlash, syncSupplierPhotos } from './fullArchive'
 import { countLocalPhotos } from '../supplierCopy/photoMirror'
 
 /**
@@ -16,11 +17,18 @@ export interface ExternalBackupWiringDeps {
   onEvent?: (event: string, details: Record<string, unknown>) => void
 }
 
-/** Служба з повним архівом: фото карток у знімку бази, прайси й фото постачальників поруч. */
+/**
+ * Служба з повним архівом: база, поруч фото карток окремою текою, прайси й фото постачальників.
+ * 05.12.2026: база без змін після попередньої копії — копія не переписується (fingerprint).
+ */
 export function createExternalBackups(dataRoot: string, database: ConstructorParameters<typeof ExternalBackupService>[1],
   deps: ExternalBackupWiringDeps): ExternalBackupService {
   const parts: FlashArchiveParts = {
-    prepare: source => prepareFullSnapshot(source, dataRoot, undefined, deps.onError),
+    fingerprint: fingerprintInWorker,
+    cardPhotos: async (snapshot, copyDir) => {
+      const photos = await mirrorCardPhotos(snapshot, dataRoot, copyDir)
+      deps.onEvent?.('flash-card-photos', { ...photos })
+    },
     extras: flashExtras(dataRoot, deps.onEvent),
     topUp: async copyDir => {
       const synced = await syncSupplierPhotos(dataRoot, copyDir)
@@ -54,7 +62,7 @@ export function registerExternalBackupIpc(deps: ExternalBackupIpcDeps): void {
   const choose = async (folder: string) => {
     const { service, dataRoot } = ready()
     setExternalFolder(dataRoot, folder)
-    await service.runNow({ fresh: true }).catch(error => deps.diagnostic('external-backup-failed', error))
+    await service.runNow({ fresh: true, force: true }).catch(error => deps.diagnostic('external-backup-failed', error))
     return status()
   }
   // Друга копія на флешці / зовнішньому диску (рішення власника 17.11.2026).
@@ -78,18 +86,22 @@ export function registerExternalBackupIpc(deps: ExternalBackupIpcDeps): void {
   })
   deps.handle('desktop:backup:external-run', async () => {
     const { service } = ready()
-    await service.runNow({ fresh: true })
+    // Кнопка «Записати копію зараз» пише завжди, навіть якщо в базі немає змін: власник хоче бачити свіжий файл.
+    await service.runNow({ fresh: true, force: true })
     return status()
   })
   deps.handle('desktop:backup:external-import', async (_event, fileName: string) => {
     const dataRoot = deps.dataRoot()
     const folder = dataRoot ? currentExternalFolder(dataRoot) : null
     if (!dataRoot || !folder) throw new Error('Папку з копіями не вибрано або флешку не підключено')
-    const result = await importExternalCopy(folder, String(fileName), path.join(dataRoot, 'backups'), deps.assertUsable)
+    // Фото карток лежать на флешці окремою текою: вкладаємо їх у розпаковану копію, далі їх повертає штатне «Відновити».
+    let photos: unknown = null
+    const result = await importExternalCopy(folder, String(fileName), path.join(dataRoot, 'backups'), deps.assertUsable, new Date(),
+      async file => { photos = await attachCardPhotosFromFlash(file, copyDirectory(folder)) })
     // Разом із базою повертаємо прайси постачальників: програма візьме їх після перезапуску, якщо своїх немає.
     // Фото постачальників повертає щогодинна звірка з флешкою. Збій тут не скасовує відновлення бази.
     const prices = await stagePricesFromFlash(copyDirectory(folder), dataRoot).catch(() => false)
-    deps.diagnostic('external-backup-imported', { fileName: result.fileName, sizeBytes: result.sizeBytes, prices })
+    deps.diagnostic('external-backup-imported', { fileName: result.fileName, sizeBytes: result.sizeBytes, prices, photos })
     return result
   })
 }

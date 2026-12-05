@@ -23,6 +23,8 @@ export interface TillCloseArchiveDeps {
 
 const RESULT: Record<Exclude<TillClosedOutcome, 'not-configured' | 'no-flash'>, { text: string; holdMs: number }> = {
   done: { text: 'записано й перевірено', holdMs: 1_500 },
+  // 05.12.2026: у базі нічого не змінилось після попередньої копії — нічого не писали, вікно не затримуємо.
+  unchanged: { text: 'змін немає — копія на флешці вже свіжа', holdMs: 700 },
   failed: { text: 'не записано — програма повторить при наступному запуску', holdMs: 4_000 },
   timeout: { text: 'флешка не відповідає — копію буде дописано при наступному запуску', holdMs: 4_000 },
 }
@@ -73,13 +75,13 @@ export async function archiveOnTillClose(deps: TillCloseArchiveDeps): Promise<Ti
   try {
     outcome = await deps.service.tillClosed(deps.capMs ?? TILL_CLOSE_CAP_MS, () => {
       // Вікно відкриваємо лише тоді, коли справді є що писати: флешку вибрано й вона на місці.
-      notice = deps.openNotice().then(opened => { opened.progress(0.5, 'записую, не виймайте флешку'); return opened }).catch(() => null)
+      notice = deps.openNotice().then(opened => { opened.progress(0.5, 'перевіряю й записую, не виймайте флешку'); return opened }).catch(() => null)
     })
   } catch { outcome = 'failed' }
   deps.record?.('flash-copy-on-close', { outcome, ms: Date.now() - startedAt })
   const opened = notice ? await (notice as Promise<TillCloseNotice | null>) : null
   if (opened) {
-    const result = outcome === 'done' || outcome === 'failed' || outcome === 'timeout' ? RESULT[outcome] : null
+    const result = outcome === 'done' || outcome === 'unchanged' || outcome === 'failed' || outcome === 'timeout' ? RESULT[outcome] : null
     try {
       if (result) { opened.progress(1, result.text); await wait(result.holdMs) }
     } finally { opened.close() }
