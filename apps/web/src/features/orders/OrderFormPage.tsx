@@ -13,7 +13,6 @@ import type { Product } from '@/types/product'
 import { customerApi } from '@/features/customers/customerApi'
 import { supplierApi } from '@/features/suppliers/supplierApi'
 import { adminApi } from '@/features/admin/adminApi'
-import { pricingApi } from '@/features/admin/pricingApi'
 import { customerVehiclesApi } from '@/features/customers/customerVehiclesApi'
 import { api } from '@/lib/api'
 import { recognizeVehicleImage } from '@/lib/vehicleOcr'
@@ -47,7 +46,9 @@ import { OrderStepChips } from './OrderStepChips'
 import { useVehicleRefresh, vinFromText } from './orderVehicleRefresh'
 import { OrderFormHeader, orderVehicleText } from './OrderFormHeader'
 import { CustomerOpenOrders } from './CustomerOpenOrders'
-import { shouldAutoPrice, type OrderLine } from './OrderLineRow'
+import type { OrderLine } from './OrderLineRow'
+import { useLineAutoPrice } from './useLineAutoPrice'
+import { useLineSupplierHints } from './useLineSupplierHints'
 import { OrderLines } from './OrderLines'
 import { focusLastLineName, pickSearchFallback } from './orderFormKeys'
 import { articleLines, isArticleQuery } from './orderArticleLookup'
@@ -220,6 +221,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     return sum + Math.round(Math.round(price * 100) * qty)
   }, 0), [items])
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
+  const [suppliersReady, setSuppliersReady] = useState(false)
   const [comment, setComment] = useState('')
   const [isUrgent, setIsUrgent] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -524,7 +526,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
   useEffect(() => {
     supplierApi.list({ per_page: 200, is_active: 'true' })
-      .then((r) => setSuppliers(uniqueSuppliers((r as any).data ?? [])))
+      .then((r) => { setSuppliers(uniqueSuppliers((r as any).data ?? [])); setSuppliersReady(true) })
       .catch(() => {})
   }, [])
 
@@ -1103,7 +1105,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   // артикул у назві рядка й вставлений список артикулів (useArticleNames.ts).
   const articleRows = useRef(items)
   useEffect(() => { articleRows.current = items }, [items])
-  const articleNames = useArticleNames<ItemRow>({ setItems, rows: () => articleRows.current, addProduct: addProductAsItem, addPlain: addPlainLine, addManual: addManualItemRow })
+  const articleNames = useArticleNames<ItemRow>({ setItems, rows: () => articleRows.current, addProduct: addProductAsItem, addPlain: addPlainLine, addOffer: addSupplierOffer, addManual: addManualItemRow })
   const addArticleList = articleNames.addArticleList; useEffect(() => { addArticleListRef.current = addArticleList })
 
   // Швидка націнка: рахує ціну продажу від закупки за обраним відсотком,
@@ -1131,23 +1133,9 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     }))
   }
 
-  // «За таблицею»: роздрібна за правилами націнки від закупки (як у картці товару/накладній).
-  // 30.11.2026 (пакет Б, п. 9): silent — програма сама рахує ціну, щойно введено закупку (без повідомлень; людина може виправити).
-  async function applyMarkupTable(index: number, silent = false) {
-    const row = items[index]
-    const buy = Math.round((orderNumber(row?.buy_price ?? '0') || 0) * 100)
-    if (!buy) { if (!silent) toast.error('Спершу вкажіть ціну закупки'); return }
-    try {
-      const res = await pricingApi.autoRetail(buy)
-      if (savingRef.current || backupFinished.current) return
-      const retailPrice = res.data.retail_price
-      if (retailPrice != null) setItems((current) => current.map((item) => {
-        const same = item === row || (row.id && item.id === row.id) || (row.local_key && item.local_key === row.local_key)
-        return same && item.sell_price === row.sell_price && Math.round(orderNumber(item.buy_price ?? '0') * 100) === buy ? { ...item, sell_price: String(retailPrice / 100), sell_auto: silent } : item
-      }))
-      else if (!silent) toast.warning('Націнка за таблицею не налаштована')
-    } catch { if (!silent) toast.error('Помилка розрахунку за таблицею') }
-  }
+  // «За таблицею» й автоціна після введення закупки — useLineAutoPrice.ts (05.12.2026, пакет 167: ціну від постачальника
+  // зміна закупки перераховує, ціну картки й ціну, введену людиною, лише піднімає; правила — orderLineAutoPrice.ts).
+  const autoPrice = useLineAutoPrice<ItemRow>({ rows: () => articleRows.current, setItems, blocked: () => savingRef.current || backupFinished.current })
 
 
   async function createSupplierFromName(name: string): Promise<Supplier | null> {
@@ -1165,6 +1153,9 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       return null
     }
   }
+
+  // 05.12.2026 (пакет 167): постачальник у рядку ставиться сам за назвою з підключення (useLineSupplierHints.ts).
+  useLineSupplierHints<ItemRow>({ items, setItems, suppliers, ready: suppliersReady, create: createSupplierFromName })
 
   // Сума до сплати: знижка береться з картки клієнта у касі, у замовленні її не дублюємо.
   const toPayKop = Math.max(0, totalKop - totalPaid)
@@ -1769,9 +1760,9 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                 </p>
               ) : (
                 <OrderLines items={items} setItems={setItems} suppliers={suppliers} markupOptions={markupOptions} showPurchase={canSeeSupplierPurchase}
-                  onRemove={removeItem} onReplace={startReplacement} onMarkup={applyMarkup} onMarkupTable={index => { void applyMarkupTable(index) }}
-                  onBuyCommitted={index => { if (shouldAutoPrice(items[index])) void applyMarkupTable(index, true) }}
-                  onNameCommitted={row => { void articleNames.fillLineName(row) }} onSkuCommitted={row => { void articleNames.fillFromSku(row) }}
+                  onRemove={removeItem} onReplace={startReplacement} onMarkup={applyMarkup} onMarkupTable={index => { void autoPrice.priceByTable(index) }}
+                  onBuyCommitted={autoPrice.buyCommitted}
+                  onNameCommitted={(row, changed) => { void articleNames.refill(row, 'name', changed) }} onSkuCommitted={(row, changed) => { void articleNames.refill(row, 'sku', changed) }}
                   onCreateSupplier={createSupplierFromName} />
               )}
 

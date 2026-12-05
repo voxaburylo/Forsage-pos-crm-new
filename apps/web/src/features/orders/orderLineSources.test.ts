@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import type { Product } from '@/types/product'
 import type { SupplierOffer } from './SupplierOfferSuggestions'
-import { shouldFillFromSku, shouldFillName } from './orderArticleLookup'
+import { refillQuery } from './orderLineRefill'
 import {
   clearLineSourceCache, currentSourceKey, lineSourceOptions, lineWithOurCard, loadLineSources, ourCardForLine, shownSources, sourceHint, sourceLabel, sourcePatch,
 } from './orderLineSources'
@@ -26,8 +26,9 @@ describe('«Де взяти» in an order line', () => {
   const gpl = offer('GPL', 'g1', 41000, [['ПЛТВ', 6, 5]])
   const options = lineSourceOptions(row, [omega, gpl, offer('GPL', 'g2', 39000, [['ПЛТВ', 9, 1]], { number: 'OC 90' }), offer('Омега', 'o3', 30000, [], { total_qty: 0 })])
 
-  it('lists warehouses of the same number only, the cheapest first, then the faster one', () => {
-    expect(options.map(option => option.supplier + ' ' + option.warehouse)).toEqual(['GPL ПЛТВ', 'Омега Харків', 'Омега Київ 1'])
+  it('lists warehouses of the same number only, the cheapest first, then where there is more', () => {
+    // 05.12.2026 (пакет 167): строк не вирішує — у того самого постачальника першим іде склад, де товару більше.
+    expect(options.map(option => option.supplier + ' ' + option.warehouse)).toEqual(['GPL ПЛТВ', 'Омега Київ 1', 'Омега Харків'])
     // 05.12.2026 (власник: «без строків поставки, ми їх і так знаємо»): у підписі складу строку немає.
     expect(sourceLabel(options[0])).toBe('GPL · ПЛТВ · 6 шт · 410 грн')
     expect(sourceLabel(options[0], true)).toBe('GPL · ПЛТВ · 6 шт · 410 грн · закупка 287 грн')
@@ -49,11 +50,28 @@ describe('«Де взяти» in an order line', () => {
     expect(cheap.sell).toBe(26000)
   })
 
+  // 05.12.2026 (пакет 167, власник: «підтягує все з Автотехнікса, Омегу не дає»).
+  it('at the same price Omega goes first, and the best warehouse of every supplier is shown before the rest', () => {
+    const autotech = offer('Автотехнікс', 'a1', 32000, [['КИЕВ1', 40, 2], ['ДНЕПР2', 12, 2], ['ЛЬВОВ', 9, 2], ['ОДЕССА', 7, 2], ['ХАРЬКОВ', 5, 2]])
+    const omegaSame = offer('Омега', 'o1', 32000, [['Київ 3', 3, null], ['Київ 1', 2, 3]])
+    const dear = offer('GPL', 'g1', 36000, [['ПЛТВ', 6, 5]])
+    const list = lineSourceOptions(row, [autotech, dear, omegaSame])
+    // Раніше перші п'ять пунктів займали склади Автотехнікса (у них стоїть строк), Омега ховалась під «показати ще».
+    expect(list.slice(0, 3).map(option => option.supplier + ' ' + option.warehouse)).toEqual(['Омега Київ 3', 'Автотехнікс КИЕВ1', 'GPL ПЛТВ'])
+    expect(list).toHaveLength(8)
+    const shown = shownSources(list, 'supplier', false)
+    expect(shown).toHaveLength(5)
+    expect(new Set(shown.map(option => option.supplier))).toEqual(new Set(['Омега', 'Автотехнікс', 'GPL']))
+  })
+
   it('choosing a warehouse sets the supplier, the date, the purchase and the selling price, and renames the warehouse note', () => {
+    // Ціна від постачальника — ціна за сіткою: зміна закупки її перерахує (sell_auto).
     expect(sourcePatch(row, options[0], options, now)).toEqual({
-      source_type: 'supplier', supplier_id: 'sup-GPL', expected_date: '2026-12-09', buy_price: '287.00', sell_price: '410.00', sell_auto: false,
+      source_type: 'supplier', supplier_id: 'sup-GPL', supplier_hint: '', expected_date: '2026-12-09', buy_price: '287.00', sell_price: '410.00', sell_auto: true,
       name: 'Фільтр масляний s MANN-FILTER W 712/75 (GPL, ПЛТВ)',
     })
+    // Підключення без картки постачальника в програмі: рядок несе назву — бланк сам знайде чи створить картку.
+    expect(sourcePatch(row, { ...options[0], supplier_id: null }, options, now)).toMatchObject({ supplier_id: '', supplier_hint: 'GPL' })
     // Назву ввели вручну — не чіпаємо; закупку не показують — лишається як була.
     const hidden = { ...options[0], buy: null }
     const manual = sourcePatch({ ...row, name: 'Мій фільтр s', name_manual: true }, hidden, options, now)
@@ -62,13 +80,16 @@ describe('«Де взяти» in an order line', () => {
     expect(manual.sell_price).toBe('410.00')
   })
 
-  it('a line of our card keeps the card price unless it is below the new purchase price', () => {
+  it('a line of our card keeps the card price unless the grid price of the new purchase is higher', () => {
     const card = { ...row, product_id: 'p1', name: 'Картка s', sell_price: '500', buy_price: '200' }
     const kept = sourcePatch(card, options[0], options, now)
     expect(kept).not.toHaveProperty('sell_price')
     expect(kept).not.toHaveProperty('name')
     expect(kept.buy_price).toBe('287.00')
     expect(sourcePatch({ ...card, sell_price: '250' }, options[0], options, now).sell_price).toBe('410.00')
+    // 05.12.2026: ціна картки вища за закупку, але нижча за сітку цього складу — піднімаємо до сітки (не знижуємо ніколи).
+    const raised = sourcePatch({ ...card, sell_price: '300' }, options[0], options, now)
+    expect(raised).toMatchObject({ sell_price: '410.00', sell_auto: false })
   })
 
   it('knows which point is chosen now and hints at a cheaper one, without delivery terms', () => {
@@ -82,6 +103,13 @@ describe('«Де взяти» in an order line', () => {
     expect(sourceHint(options[1].key, options)).toBe('Є дешевше на 40 грн: GPL ПЛТВ')
     expect(sourceHint('supplier', options)).toBe('')
     expect(sourceHint(kyiv, options, 3)).toBe('Є на нашому складі: 3 шт')
+    // 05.12.2026 (пакет 167): підключення не прив'язані до карток постачальників — вибраний склад упізнаємо за
+    // приміткою в назві рядка, а без неї — за назвою постачальника («GPL» = «Гпл»). Раніше список одразу
+    // повертався на «постачальника вкажу сам».
+    const free = options.map(option => ({ ...option, supplier_id: null }))
+    expect(currentSourceKey({ source_type: 'supplier', supplier_id: '', name: 'Фільтр s (Омега, Харків)' }, free, now)).toBe('offer:Омега|o1|Харків')
+    expect(currentSourceKey({ source_type: 'supplier', supplier_id: 'card-7', name: 'Картка s', expected_date: '2026-12-09' }, free, now, 'Гпл')).toBe('offer:GPL|g1|ПЛТВ')
+    expect(currentSourceKey({ source_type: 'supplier', supplier_id: '', name: 'Картка s' }, free, now)).toBe('supplier')
   })
 
   it('shows five points and the chosen one; the rest hide under «show more»', () => {
@@ -126,18 +154,19 @@ describe('«Де взяти» in an order line', () => {
   })
 })
 
-describe('the name cleared with the cross is typed by hand and is not replaced', () => {
-  it('a manual name stops the lookup by the name and by the article', () => {
-    const fresh = { name: 'W712/75', sku: '', supplier_id: '', buy_price: '0' }
-    expect(shouldFillName(fresh)).toBe(true)
-    expect(shouldFillName({ ...fresh, name_manual: true })).toBe(false)
-    expect(shouldFillFromSku({ ...fresh, name: '', sku: 'W712/75' })).toBe(true)
-    expect(shouldFillFromSku({ ...fresh, name: '', sku: 'W712/75', name_manual: true })).toBe(false)
+describe('the cross clears the whole line; a name typed by hand keeps no warehouse note', () => {
+  // 05.12.2026 (пакет 167): після хрестика номер, вписаний у рядок, шукається знову (раніше — ніколи).
+  it('after the cross a typed number is looked up again, in the name and in the article field', () => {
+    const cleared = { name: 'W712/75', sku: '', supplier_id: '', buy_price: '0', name_manual: true }
+    expect(refillQuery(cleared, 'name', true)).toBe('W712/75')
+    expect(refillQuery({ ...cleared, name: '', sku: 'W712/75' }, 'sku', true)).toBe('W712/75')
+    // Назва словами після хрестика лишається назвою, введеною вручну.
+    expect(refillQuery({ ...cleared, name: 'Мій фільтр масляний для Логана' }, 'name', true)).toBeNull()
   })
-  it('wiring: the cross clears the name and marks it manual; the line has one source list; the form draws lines through OrderLines', () => {
+  it('wiring: the cross clears the line; the line has one source list; the form draws lines through OrderLines', () => {
     const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8')
     const line = read('./OrderLineRow.tsx')
-    expect(line).toContain("onPatch({ name: '', name_manual: true }); nameInput.current?.focus()")
+    expect(line).toContain("onPatch(clearedLinePatch()); nameInput.current?.focus()")
     expect(line).toContain('data-order-line-name-clear')
     expect(line).toContain('<OrderLineSourcePicker row={row} index={index} showPurchase={showPurchase}')
     expect(line).not.toContain('<option value="warehouse">')

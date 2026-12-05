@@ -25,12 +25,13 @@ describe('the copy of supplier prices for the main PC', () => {
     const head = await priceCopyHead('t', async (text) => {
       texts.push(text)
       if (text.includes('supplier_api_connections')) return { rows: [{ id: CONNECTION, name: 'Автотехнікс', supplier_id: 'sup-1', provider: 'autotechnics', total: '110462' }] }
-      if (text.includes('supplier_warehouses')) return { rows: [{ connection_id: CONNECTION, code: 'Київ 6', city: 'Київ', days_to_ship: 1, is_active: true }] }
+      if (text.includes('supplier_warehouses')) return { rows: [{ connection_id: CONNECTION, code: 'Київ 6', name: 'Київ 6 s', city: 'Київ', days_to_ship: 1, is_active: true }] }
       return { rows: [{ now: '2026-12-04 14:20:01.123456+00' }] }
     })
     expect(head).toEqual({ now: '2026-12-04 14:20:01.123456+00', page: COPY_PAGE, max_per_connection: 300000,
       connections: [{ id: CONNECTION, name: 'Автотехнікс', supplier_id: 'sup-1', provider: 'autotechnics', total: 110462 }],
-      warehouses: [{ c: CONNECTION, w: 'Київ 6', city: 'Київ', d: 1, a: true }] })
+      // 05.12.2026: назва складу їде в копію — головний ПК показує її замість коду й зливає дублі.
+      warehouses: [{ c: CONNECTION, w: 'Київ 6', n: 'Київ 6 s', city: 'Київ', d: 1, a: true }] })
     // Лише ввімкнені підключення; ключ постачальника не читається взагалі.
     expect(texts[0]).toContain('AND enabled')
     expect(texts.join(' ')).not.toMatch(/api_key/)

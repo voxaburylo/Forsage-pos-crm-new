@@ -2,6 +2,7 @@ import type { Product } from '@/types/product'
 import { articleQuery, brandMatches } from './articleQuery'
 import { codeKey } from './orderAvailabilityModel'
 import { availableStock } from './orderUx'
+import { bestOfferPick } from './orderSupplierRank'
 import type { SupplierOffer, SupplierOfferPick } from './SupplierOfferSuggestions'
 
 /**
@@ -53,6 +54,9 @@ export function crossOurs(query: string, products: readonly Product[]): Product 
   const { needles } = articleQuery(query)
   if (!needles.length) return null
   const byCross = products.filter(product => {
+    // 05.12.2026 (пакет 167, перевірка у вікні: «VKMA 95676» ставав щіткою склоочисника): пошук каси нечіткий і віддає
+    // також картки, схожі лише написанням. Картка, в якої немає ЖОДНОГО крос-номера, за кросом знайтись не могла.
+    if (product.cross_numbers_count === 0) return false
     const sku = codeKey(product.sku), name = codeKey(product.name)
     return !needles.some(needle => needle.length >= 3 && (sku.includes(needle) || name.includes(needle)))
   })
@@ -113,22 +117,16 @@ export function oursMessage(product: Product, analog?: Product | null): string {
   return `Наша картка, під замовлення: ${product.name}` + (analog ? `. Аналог є на нашому складі (${availableStock(analog)} шт): ${analog.name}` : '')
 }
 
-/** Товар постачальника для рядка: сервер уже поставив точний номер і названого виробника першими. Найшвидший склад із залишком. */
-export function offerPick(offers: readonly SupplierOffer[]): SupplierOfferPick | null {
-  const offer = offers.find(item => item.total_qty > 0) ?? offers[0]
-  if (!offer) return null
-  return { offer, warehouse: offer.stock.find(line => line.qty > 0) ?? null }
-}
-
 export type ArticleFill =
   /** analog — картки немає на складі, а її аналог (за крос-номером) на нашому складі є: кажемо про це людині. */
   | { kind: 'ours'; query: string; product: Product; analog?: Product }
   | { kind: 'offer'; query: string; pick: SupplierOfferPick }
   /**
    * offline — спитати не вдалося (немає зв'язку): це не «не знайдено». noTill — не відповіла сама каса (наш склад
-   * не перевірено), інакше — база постачальників.
+   * не перевірено), інакше — база постачальників. analogs — самого номера немає ніде, але постачальники знайшли за ним
+   * інші товари (аналоги за номером авто): у рядок їх не підставляємо, людина вибирає сама (стрілка зліва від назви).
    */
-  | { kind: 'none'; query: string; offline?: boolean; noTill?: boolean }
+  | { kind: 'none'; query: string; offline?: boolean; noTill?: boolean; analogs?: boolean }
 
 export interface ArticleLookupDeps {
   searchOurs: (query: string) => Promise<Product[]>
@@ -155,8 +153,11 @@ export async function resolveArticle(query: string, deps: ArticleLookupDeps): Pr
     return analog ? { kind: 'ours', query, product: ours, analog } : { kind: 'ours', query, product: ours }
   }
   let offline = false
-  const pick = offerPick(await deps.searchOffers(query).catch(() => { offline = true; return [] }))
+  const offers = await deps.searchOffers(query).catch(() => { offline = true; return [] as SupplierOffer[] })
+  // 05.12.2026 (пакет 167): лише товар саме з цим номером, найдешевший; за рівної ціни — Омега (orderSupplierRank.ts).
+  const pick = bestOfferPick(query, offers)
   if (pick) return { kind: 'offer', query, pick }
+  if (offers.length) return { kind: 'none', query, analogs: true }
   // Каса не відповіла — це теж не «не знайдено»: наш склад не перевірено, запит можна повторити.
   if (noTill) return { kind: 'none', query, offline: true, noTill: true }
   return offline ? { kind: 'none', query, offline: true } : { kind: 'none', query }
@@ -183,11 +184,14 @@ export function createArticleMemory() {
     },
     /** Більше не шукати (номера немає або знайдене не підходить рядку). */
     skip(mark: string) { missed.add(mark) },
+    /** Цей номер уже шукали, і його немає ніде. */
+    isMissed(mark: string) { return missed.has(mark) },
   }
 }
 
 /** Що сказати, коли за номером нічого не підставлено. bare — вписано самий номер (для «Лампа H7» про «не знайдено» мовчимо). */
-export function noneMessage(fill: { query: string; offline?: boolean; noTill?: boolean }, where: string): string {
+export function noneMessage(fill: { query: string; offline?: boolean; noTill?: boolean; analogs?: boolean }, where: string): string {
+  if (fill.analogs) return `Товару з номером «${fill.query}» немає ні в нас, ні в постачальників, але є аналоги — стрілка зліва від назви рядка.`
   if (fill.noTill) return `Каса не відповіла на пошук «${fill.query}» — наш склад не перевірено. Спробуйте ще раз.`
   if (fill.offline) return `Немає зв'язку з базою постачальників — назву для «${fill.query}» не підставлено. Допишіть вручну або спробуйте пізніше.`
   return `«${fill.query}» не знайдено ${where} — допишіть назву вручну.`
@@ -206,28 +210,7 @@ export function articleListSummary(fills: readonly ArticleFill[]): string {
   return `Додано позицій: ${fills.length}. ${parts.join(', ')}.`
 }
 
-/** Чи варто шукати назву для рядка: рядок «під замовлення» без картки й без артикула, а в назві — номер деталі. */
-export function shouldFillName(row: { id?: string; name: string; sku: string; product_id?: string | null; supplier_id?: string; buy_price?: string; name_manual?: boolean }): boolean {
-  // 04.12.2026: назву стерли хрестиком і вводять вручну — не підставляємо.
-  if (row.name_manual) return false
-  // Лише НОВИЙ порожній рядок: збережений рядок, рядок із постачальником чи закупкою людина вже заповнила сама — не чіпаємо.
-  if (row.id || row.product_id || row.sku.trim() || (row.supplier_id ?? '').trim() || Number(String(row.buy_price ?? '0').replace(',', '.')) > 0) return false
-  const name = row.name.trim()
-  return name.length <= 60 && name.split(/\s+/).length <= 3 && mentionsArticle(name)
-}
-
-/**
- * 03.12.2026 (власник: «у замовленнях за артикулом не підтягує назву товару»): номер вписали в поле «Артикул / OEM»,
- * а назва порожня — раніше назву шукали лише з поля назви. Той самий новий рядок без картки, постачальника й закупки.
- */
-export function shouldFillFromSku(row: { id?: string; name: string; sku: string; product_id?: string | null; supplier_id?: string; buy_price?: string; name_manual?: boolean }): boolean {
-  // 04.12.2026: назву стерли хрестиком і вводять вручну — не підставляємо.
-  if (row.name_manual) return false
-  if (row.id || row.product_id || (row.supplier_id ?? '').trim() || Number(String(row.buy_price ?? '0').replace(',', '.')) > 0) return false
-  const sku = row.sku.trim(), name = row.name.trim()
-  if (!sku || sku.length > 60) return false
-  return (!name || name === sku) && mentionsArticle(sku)
-}
+// 05.12.2026 (пакет 167): коли шукати номер, вписаний у рядок, — orderLineRefill.ts (refillQuery): тепер і в заповненому рядку.
 
 /**
  * Чи можна замінити вписане людиною на знайдений товар. Чистий номер («W79») — так. Номер зі словом («ман W79»,
@@ -236,6 +219,9 @@ export function shouldFillFromSku(row: { id?: string; name: string; sku: string;
  */
 export function safeToReplaceName(query: string, pick: SupplierOfferPick): boolean {
   const { brands } = articleQuery(query)
+  // 05.12.2026 (пакет 167, перевірка у вікні): «VKMA 95676» — це весь номер товару SKF, а не слово й номер; раніше
+  // рядок лишався без назви, бо «VKMA» не схоже на «SKF». Увесь вписаний текст збігся з номером — заміна безпечна.
+  if (codeKey(query) === codeKey(pick.offer.number)) return true
   return brands.length === 0 || brandMatches(pick.offer.brand, brands)
 }
 

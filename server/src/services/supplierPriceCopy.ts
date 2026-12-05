@@ -51,12 +51,12 @@ export async function priceCopyHead(tenantId: string, query: Query = run) {
   const connections = (await query(
     `SELECT id, name, supplier_id, provider, COALESCE(total_offers, 0) AS total FROM supplier_api_connections WHERE tenant_id = $1 AND enabled ORDER BY name`, [tenantId])).rows
   const warehouses = (await query(
-    `SELECT connection_id, code, city, days_to_ship, is_active FROM supplier_warehouses WHERE tenant_id = $1`, [tenantId])).rows
+    `SELECT connection_id, code, name, city, days_to_ship, is_active FROM supplier_warehouses WHERE tenant_id = $1`, [tenantId])).rows
   const now = (await query(`SELECT now()::text AS now`, [])).rows[0]?.now as string
   return {
     now, page: COPY_PAGE, max_per_connection: COPY_MAX_PER_CONNECTION,
     connections: connections.map(row => ({ id: String(row.id), name: String(row.name), supplier_id: row.supplier_id ?? null, provider: String(row.provider ?? ''), total: Number(row.total) || 0 })),
-    warehouses: warehouses.map(row => ({ c: String(row.connection_id), w: String(row.code), city: row.city ?? null, d: row.days_to_ship == null ? null : Number(row.days_to_ship), a: row.is_active !== false })),
+    warehouses: warehouses.map(row => ({ c: String(row.connection_id), w: String(row.code), n: row.name == null ? null : String(row.name), city: row.city ?? null, d: row.days_to_ship == null ? null : Number(row.days_to_ship), a: row.is_active !== false })),
   }
 }
 

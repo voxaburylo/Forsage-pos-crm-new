@@ -6,9 +6,13 @@ vi.mock('@/components/ui/Toast', () => ({ toast: Object.assign(vi.fn(), { succes
 vi.mock('@/features/products/productApi', () => ({ productApi: { search: vi.fn() } }))
 import type { Product } from '@/types/product'
 import { articleQuery, brandMatches } from './articleQuery'
-import { articleLines, articleListSummary, createArticleMemory, crossOurs, exactOurs, gluedNumber, nameOurs, noneMessage, oursMessage, pickOurs, isArticleQuery, isBareArticle, mentionsArticle, offerPick, resolveArticle, safeToReplaceName, shelfAnalog, shouldFillFromSku, shouldFillName } from './orderArticleLookup'
+import { articleLines, articleListSummary, createArticleMemory, crossOurs, exactOurs, gluedNumber, nameOurs, noneMessage, oursMessage, pickOurs, isArticleQuery, isBareArticle, mentionsArticle, resolveArticle, safeToReplaceName, shelfAnalog } from './orderArticleLookup'
+import { clearedLinePatch, linesWithRefillCard, missedLinePatch, refillOfferPatch, refillQuery } from './orderLineRefill'
+import { bestOfferPick, sameSupplierName } from './orderSupplierRank'
 import { looksLikeArticle, type SupplierOffer } from './SupplierOfferSuggestions'
-import { filledLine } from './useArticleNames'
+
+/** Товар постачальника для рядка з номером W79 (усі приклади нижче — про цей номер). */
+const offerPick = (offers: SupplierOffer[]) => bestOfferPick('W79', offers)
 
 // 30.11.2026 (власник: «вбиваємо артикул CTR або ман-фільтр W79 — і з бази підтягується назва… щоб ми могли чисто
 // копіювати і вставляти артикули»).
@@ -44,12 +48,37 @@ describe('an article typed or pasted into the order form brings its name from th
     expect(exactOurs('mann W79', [other, mann])?.id).toBe('a')
   })
 
-  it('takes the supplier’s row that is in stock, from the fastest warehouse that has it', () => {
+  it('takes the supplier’s row that is in stock, from the warehouse that has it', () => {
     expect(offerPick([])).toBeNull()
     const pick = offerPick([offer({ external_id: 'empty', total_qty: 0, stock: [] }), offer()])
     expect(pick?.offer.external_id).toBe('x1')
     expect(pick?.warehouse?.warehouse).toBe('Київ 6')
     expect(offerPick([offer({ total_qty: 0, stock: [] })])?.warehouse).toBeNull()
+  })
+
+  // 05.12.2026 (пакет 167, власник: «підтягує все з Автотехнікса, Омегу не дає»).
+  it('the line takes only the part with that very number: the cheapest, Omega at the same price, never a foreign analog', async () => {
+    const omega = offer({ supplier: 'Омега', external_id: 'o', retail_price: 32000, total_qty: 3, stock: [{ warehouse: 'Київ 3', city: null, qty: 3, days_to_ship: null }] })
+    const autotech = offer({ supplier: 'Автотехнікс', external_id: 'a', retail_price: 32000, total_qty: 40, stock: [{ warehouse: 'КИЕВ1', city: null, qty: 40, days_to_ship: 2 }] })
+    // Однакова ціна: раніше вирішував строк (він є лише в Автотехнікса) — тепер першою йде Омега.
+    expect(bestOfferPick('W79', [autotech, omega])?.offer.supplier).toBe('Омега')
+    // Дешевший — дешевший, хоч чий.
+    expect(bestOfferPick('W79', [omega, { ...autotech, retail_price: 31000 }])?.offer.supplier).toBe('Автотехнікс')
+    // Немає в наявності в Омеги — беремо того, в кого є.
+    expect(bestOfferPick('W79', [{ ...omega, total_qty: 0, stock: [] }, autotech])?.offer.supplier).toBe('Автотехнікс')
+    // Склад — де товару більше, а не де швидше.
+    const two = offer({ stock: [{ warehouse: 'Харків 1', city: null, qty: 2, days_to_ship: 1 }, { warehouse: 'Київ 6', city: null, qty: 9, days_to_ship: 3 }] })
+    expect(bestOfferPick('ман W79', [two])?.warehouse?.warehouse).toBe('Київ 6')
+    // За номером авто постачальник віддав свої аналоги (інші номери): у рядок їх не ставимо, кажемо про стрілку аналогів.
+    const analog = offer({ supplier: 'Автотехнікс', external_id: 'an', number: 'OC 90', brand: 'MAHLE' })
+    expect(bestOfferPick('15208-65F0A', [analog])).toBeNull()
+    const fill = await resolveArticle('15208-65F0A', { searchOurs: async () => [], searchOffers: async () => [analog] })
+    expect(fill).toEqual({ kind: 'none', query: '15208-65F0A', analogs: true })
+    expect(noneMessage(fill as { query: string; analogs: boolean }, '')).toContain('є аналоги — стрілка зліва від назви')
+    expect(sameSupplierName('GPL', 'Гпл')).toBe(true)
+    expect(sameSupplierName('Омега', 'omega')).toBe(true)
+    expect(sameSupplierName('Омега', 'Автотехнікс')).toBe(false)
+    expect(sameSupplierName('', '')).toBe(false)
   })
 
   it('order of sources: our card from the till (in stock or not), then suppliers, then nothing', async () => {
@@ -157,33 +186,65 @@ describe('an article typed or pasted into the order form brings its name from th
     })
   })
 
-  it('fills a line from the supplier’s row: name with maker and number, supplier, prices; quantity and a typed price stay', () => {
+  // 05.12.2026 (пакет 167): рядок за номером отримує товар постачальника цілком — зі складом, закупкою й ціною за
+  // сіткою (раніше — лише назву й орієнтовну ціну, закупка лишалась 0).
+  it('fills a line from the supplier’s row: name with warehouse, number, purchase and grid price; the quantity stays', () => {
     const now = new Date(2026, 10, 30)
     const empty = { local_key: 'k', name: 'W79', sku: '', qty: '4', sell_price: '0', supplier_id: '', buy_price: '0', source_type: 'supplier' as const }
-    void now
-    const filled = filledLine(empty, offerPick([offer()])!)
-    // Власник 30.11: «не треба складів… замовляти можемо де завгодно» — лише назва, номер і орієнтовна ціна продажу;
-    // постачальника, закупку й дату програма не підставляє.
-    expect(filled).toMatchObject({ name: 'Фільтр оливний двигуна RENAULT LOGAN s MANN-FILTER W79', sku: 'W79', supplier_id: '',
-      qty: '4', sell_price: '315.00', buy_price: '0', source_type: 'supplier' })
-    expect(filled).not.toHaveProperty('expected_date')
-    expect(filledLine({ ...empty, sell_price: '400' }, offerPick([offer()])!).sell_price).toBe('400')
-    // Після підстановки рядок більше не шукається (є артикул); рядок із карткою чи зі звичайною назвою — не чіпаємо.
-    expect(shouldFillName(empty)).toBe(true)
-    expect(shouldFillName(filled)).toBe(false)
-    expect(shouldFillName({ ...empty, product_id: 'p1' })).toBe(false)
-    expect(shouldFillName({ ...empty, name: 'Фільтр масляний' })).toBe(false)
+    const filled = { ...empty, ...refillOfferPatch(offerPick([offer()])!, now) }
+    expect(filled).toMatchObject({ name: 'Фільтр оливний двигуна RENAULT LOGAN s MANN-FILTER W79 (Омега, Київ 6)', sku: 'W79', supplier_id: 'sup-1',
+      qty: '4', sell_price: '315.00', buy_price: '220.00', source_type: 'supplier', sell_auto: true, product_id: null, expected_date: '2026-12-02' })
+    // Підключення без картки постачальника: рядок несе назву постачальника — бланк сам знайде чи створить картку.
+    expect(refillOfferPatch(offerPick([offer({ supplier_id: null })])!, now)).toMatchObject({ supplier_id: '', supplier_hint: 'Омега' })
+    // Ціна продажу ніколи не нижча за закупку, хоч би що віддав сервер.
+    expect(refillOfferPatch(offerPick([offer({ retail_price: 10000 })])!, now).sell_price).toBe('220.00')
   })
 
   // Повторна перевірка 30.11 (власник: «це наша основна програма… якщо десь буде незручно — величезний мінус»):
-  // підстановка не має права зіпсувати рядок, який людина заповнила сама.
-  it('never touches a line a person has filled: saved, with a supplier, with a purchase price, or a long name', () => {
+  // підстановка не має права зіпсувати рядок, повз який людина лише пройшла курсором.
+  // 05.12.2026 (власник: «в той самий товар вставляю інший артикул — вдруге номенклатуру не підтягує, а хотілося б»).
+  it('a number typed over a filled line is looked up again; a line merely passed by with the cursor is not touched', () => {
     const fresh = { local_key: 'k', name: 'W79', sku: '', qty: '1', sell_price: '0', supplier_id: '', buy_price: '0' }
-    expect(shouldFillName(fresh)).toBe(true)
-    expect(shouldFillName({ ...fresh, id: 'saved-row' })).toBe(false)
-    expect(shouldFillName({ ...fresh, supplier_id: 'sup-1' })).toBe(false)
-    expect(shouldFillName({ ...fresh, buy_price: '120,50' })).toBe(false)
-    expect(shouldFillName({ ...fresh, name: 'Колодки гальмівні передні TRW GDB1330' })).toBe(false)
+    // Новий порожній рядок із номером у назві — шукаємо, хоч змінили поле, хоч ні.
+    expect(refillQuery(fresh, 'name', false)).toBe('W79')
+    // Заповнений рядок (збережений, з постачальником, із закупкою, з карткою, з артикулом): без зміни поля — не чіпаємо…
+    for (const row of [{ ...fresh, id: 'saved-row' }, { ...fresh, supplier_id: 'sup-1' }, { ...fresh, buy_price: '120,50' }, { ...fresh, product_id: 'p1' }, { ...fresh, sku: 'GDB1330s' }]) {
+      expect(refillQuery(row, 'name', false), JSON.stringify(row)).toBeNull()
+      // …а щойно людина вписала туди інший номер — шукаємо знову.
+      expect(refillQuery(row, 'name', true), JSON.stringify(row)).toBe('W79')
+    }
+    // Назва словами — не номер, хоч у ній і є артикул.
+    expect(refillQuery({ ...fresh, name: 'Колодки гальмівні передні TRW GDB1330' }, 'name', true)).toBeNull()
+    expect(refillQuery({ ...fresh, name: 'Фільтр масляний' }, 'name', true)).toBeNull()
+    // Номер Bosch із чотирьох груп цифр — номер, а не назва словами (перевірка у вікні 05.12.2026).
+    expect(refillQuery({ ...fresh, name: '0 250 212 009' }, 'name', true)).toBe('0 250 212 009')
+    expect(refillQuery({ ...fresh, name: 'Свічка s 0 250 212 009' }, 'name', true)).toBeNull()
+    // Рядок, по якому вже щось зроблено, і послугу не чіпаємо ніколи.
+    expect(refillQuery({ ...fresh, item_status: 'ordered' }, 'name', true)).toBeNull()
+    expect(refillQuery({ ...fresh, item_type: 'service' }, 'name', true)).toBeNull()
+    expect(refillQuery({ ...fresh, item_status: 'pending' }, 'name', true)).toBe('W79')
+  })
+
+  it('a refilled line keeps its place and quantity; a missing number leaves only itself in the line', () => {
+    const rows = [
+      { local_key: 'a', name: 'Свічка BOSCH 0 250 212 009 (Автотехнікс, КИЕВ1)', sku: '0 250 212 009', qty: '4', sell_price: '425.00', buy_price: '324.28', supplier_id: 'sup-9', product_id: null as string | null },
+      { local_key: 'b', name: 'Інше s', sku: 'X1', qty: '1', sell_price: '10', buy_price: '5', supplier_id: '', product_id: null as string | null },
+    ]
+    // Наша картка з внутрішнім кодом: артикул рядка — номер виробника з назви, який шукали; кількість та місце ті самі.
+    const card = product({ id: 'p9', sku: '77268', name: 'Фільтр масляний Mann W712/75 s', qty_on_hand: 5, qty_available: 5, retail_price: 36500, purchase_price: 27000 })
+    const next = linesWithRefillCard(rows, 0, card, 'W712/75')
+    expect(next).toHaveLength(2)
+    expect(next[0]).toMatchObject({ local_key: 'a', product_id: 'p9', name: 'Фільтр масляний Mann W712/75 s', sku: 'W712/75', qty: '4', sell_price: '365.00', buy_price: '270.00', supplier_id: '', source_type: 'warehouse' })
+    // Картки бракує на складі для такої кількості — рядок «під замовлення».
+    expect(linesWithRefillCard(rows, 0, { ...card, qty_on_hand: 1, qty_available: 1 } as Product, 'W712/75')[0]).toMatchObject({ source_type: 'supplier' })
+    // Ця картка вже є в іншому рядку: кількість додається туди, цей рядок зникає.
+    const twin = linesWithRefillCard([rows[0], { ...rows[1], product_id: 'p9', qty: '2' }], 0, card, 'W712/75')
+    expect(twin).toHaveLength(1)
+    expect(twin[0]).toMatchObject({ local_key: 'b', qty: '6' })
+    // Номера немає ніде: у рядку лишається він сам, без цін і постачальника попереднього товару.
+    expect({ ...rows[0], ...missedLinePatch('GDB1330s') }).toMatchObject({ name: 'GDB1330s', sku: 'GDB1330s', qty: '4', sell_price: '0', buy_price: '0', supplier_id: '', product_id: null, name_manual: false })
+    // Хрестик: товару в рядку більше немає, кількість лишається.
+    expect({ ...rows[0], ...clearedLinePatch() }).toMatchObject({ name: '', sku: '', qty: '4', sell_price: '0', buy_price: '0', supplier_id: '', product_id: null, name_manual: true })
   })
 
   it('a word that is not the maker of the found part means the person typed a name, not an article', () => {
@@ -192,6 +253,11 @@ describe('an article typed or pasted into the order form brings its name from th
     for (const text of ['W79', 'man W79', 'ман W79', 'MANN-FILTER W79']) expect(safeToReplaceName(text, pick), text).toBe(true)
     // «Лампа H7», «Масло 5W40», інший виробник — це назва: не чіпаємо, навіть якщо номер десь збігся.
     for (const text of ['Лампа W79', 'Масло W79', 'bosch W79']) expect(safeToReplaceName(text, pick), text).toBe(false)
+    // 05.12.2026: номер, у якому є слово («VKMA 95676» у SKF), — увесь текст і є номер товару: замінюємо.
+    const skf = { ...pick, offer: { ...pick.offer, number: 'VKMA 95676', brand: 'SKF' } }
+    expect(safeToReplaceName('VKMA 95676', skf)).toBe(true)
+    expect(safeToReplaceName('vkma-95676', skf)).toBe(true)
+    expect(safeToReplaceName('Ремінь 95676', { ...skf, offer: { ...skf.offer, number: '95676' } })).toBe(false)
     // І про «не знайдено» кажемо лише для чистого номера — на «Лампа H7» програма мовчить.
     expect(isBareArticle('QQ-404')).toBe(true)
     expect(isBareArticle('Лампа H77')).toBe(false)
@@ -214,9 +280,9 @@ describe('an article typed or pasted into the order form brings its name from th
 
   it('the form wires it in: the name field of a line and a pasted list', () => {
     const read = (name: string) => readFileSync(path.join(__dirname, name), 'utf8')
-    expect(read('OrderLineRow.tsx')).toMatch(/onBlur=\{\(\) => onNameCommitted\?\.\(\)\}/)
+    expect(read('OrderLineRow.tsx')).toContain("onBlur={() => onNameCommitted?.(committed('name', row.name))}")
     const page = read('OrderFormPage.tsx')
-    expect(page).toContain('onNameCommitted={row => { void articleNames.fillLineName(row) }}')
+    expect(page).toContain("onNameCommitted={(row, changed) => { void articleNames.refill(row, 'name', changed) }}")
     expect(page).toContain('if (list && !replacingRef.current && (!isEditableTarget(event.target) || event.target === searchInputRef.current)) {')
     // Платного розпізнавання для списку артикулів немає.
     expect(read('useArticleNames.ts')).not.toMatch(/\/ai\//)
@@ -236,6 +302,12 @@ describe('an article typed or pasted into the order form brings its name from th
     expect(crossOurs('4899-14300', [mann, other])?.id).toBe('p77282')
     expect(crossOurs('4899-14300', [mann, { ...other, qty_on_hand: 2, qty_available: 2 }])).toBeNull()
     expect(crossOurs('', [mann])).toBeNull()
+    // 05.12.2026 (пакет 167): «VKMA 95676» ставав щіткою склоочисника «Atelie 952215» — нечіткий пошук каси віддав
+    // схожу написанням картку, а крос-номерів у неї немає зовсім. Така картка — не «знайдена за кросом».
+    const wiper = product({ id: 'wiper', sku: '952215', name: "Щітка склоочисника s Atelie 952215", qty_on_hand: 3, qty_available: 3, cross_numbers_count: 0 })
+    expect(crossOurs('VKMA 95676', [wiper])).toBeNull()
+    expect(pickOurs('VKMA 95676', [wiper])).toBeNull()
+    expect(crossOurs('4899-14300', [{ ...mann, cross_numbers_count: 4 }, wiper])?.id).toBe('p77282')
   })
 
   it('a card named «… MANN W67/1» with an inner code in the article field is found by W67/1; the one in stock first', async () => {
@@ -254,8 +326,8 @@ describe('an article typed or pasted into the order form brings its name from th
 
   it('a line with our card found by its number becomes that card, not a hint', () => {
     const hook = readFileSync(path.join(__dirname, 'useArticleNames.ts'), 'utf8')
-    expect(hook).toContain('input.setItems(rows => rows.filter(item => !same(item)))')
-    expect(hook).toContain('input.addProduct(fill.product)')
+    // 05.12.2026: рядок стає карткою на своєму місці (раніше прибирався й додавався в кінець бланка).
+    expect(hook).toContain('linesWithRefillCard(rows, at, fill.product, query)')
     expect(hook).not.toContain('Додайте його через пошук')
   })
 
@@ -263,20 +335,20 @@ describe('an article typed or pasted into the order form brings its name from th
   it('a number typed into the article field of a new line brings the name too', () => {
     const row = (over: Partial<{ id: string; name: string; sku: string; product_id: string | null; supplier_id: string; buy_price: string }> = {}) =>
       ({ name: '', sku: 'W67/1', product_id: null, supplier_id: '', buy_price: '0', ...over })
-    expect(shouldFillFromSku(row())).toBe(true)
-    expect(shouldFillFromSku(row({ name: 'W67/1' }))).toBe(true)
-    expect(shouldFillFromSku(row({ sku: 'ман W79' }))).toBe(true)
-    // Назву вже вписали, рядок збережений, є картка, постачальник чи закупка — не чіпаємо.
-    expect(shouldFillFromSku(row({ name: 'Фільтр масляний s' }))).toBe(false)
-    expect(shouldFillFromSku(row({ id: 'saved' }))).toBe(false)
-    expect(shouldFillFromSku(row({ product_id: 'p1' }))).toBe(false)
-    expect(shouldFillFromSku(row({ supplier_id: 'sup-1' }))).toBe(false)
-    expect(shouldFillFromSku(row({ buy_price: '120' }))).toBe(false)
-    expect(shouldFillFromSku(row({ sku: '' }))).toBe(false)
-    expect(shouldFillFromSku(row({ sku: 'фільтр масляний' }))).toBe(false)
+    expect(refillQuery(row(), 'sku', false)).toBe('W67/1')
+    expect(refillQuery(row({ name: 'W67/1' }), 'sku', false)).toBe('W67/1')
+    expect(refillQuery(row({ sku: 'ман W79' }), 'sku', false)).toBe('ман W79')
+    // Назву вже вписали, рядок збережений, є картка, постачальник чи закупка — без зміни поля не чіпаємо…
+    for (const filled of [row({ name: 'Фільтр масляний s' }), row({ id: 'saved' }), row({ product_id: 'p1' }), row({ supplier_id: 'sup-1' }), row({ buy_price: '120' })]) {
+      expect(refillQuery(filled, 'sku', false), JSON.stringify(filled)).toBeNull()
+      // …а новий номер, вписаний в «Артикул / OEM», шукаємо й там (05.12.2026).
+      expect(refillQuery(filled, 'sku', true), JSON.stringify(filled)).toBe('W67/1')
+    }
+    expect(refillQuery(row({ sku: '' }), 'sku', true)).toBeNull()
+    expect(refillQuery(row({ sku: 'фільтр масляний' }), 'sku', true)).toBeNull()
     const read = (name: string) => readFileSync(path.join(__dirname, name), 'utf8')
-    expect(read('OrderLineRow.tsx')).toContain('onBlur={() => onSkuCommitted?.()}')
-    expect(read('OrderFormPage.tsx')).toContain('onSkuCommitted={row => { void articleNames.fillFromSku(row) }}')
-    expect(read('useArticleNames.ts')).toContain('async function fillFromSku(row: T)')
+    expect(read('OrderLineRow.tsx')).toContain("onBlur={() => onSkuCommitted?.(committed('sku', row.sku))}")
+    expect(read('OrderFormPage.tsx')).toContain("onSkuCommitted={(row, changed) => { void articleNames.refill(row, 'sku', changed) }}")
+    expect(read('useArticleNames.ts')).toContain('async function refill(row: T, field: RefillField, changed: boolean)')
   })
 })

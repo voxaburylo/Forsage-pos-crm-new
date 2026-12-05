@@ -6,6 +6,7 @@ import { OrderLineAnalogPicker } from './OrderLineAnalogPicker'
 import { OrderLinePriceWarning } from './OrderLinePriceWarning'
 import { OrderLineSourcePicker } from './OrderLineSourcePicker'
 import { SupplierQuickPicker, type Supplier } from './SupplierQuickPicker'
+import { clearedLinePatch } from './orderLineRefill'
 import { orderNumber } from './orderUx'
 import type { ItemStatus } from './orderApi'
 
@@ -37,8 +38,13 @@ export interface OrderLine {
   photo_data_url?: string
   /** 30.11.2026: ціну продажу поставила програма за сіткою націнок — при зміні закупки перерахує; людина виправила — не чіпає. */
   sell_auto?: boolean
-  /** 04.12.2026: назву стерли хрестиком і вводять вручну — програма її більше не підставляє й не переписує. */
+  /** 04.12.2026: назву стерли хрестиком і вводять вручну — склад постачальника до такої назви не дописуємо. */
   name_manual?: boolean
+  /**
+   * 05.12.2026 (пакет 167): назва постачальника з підключення («Омега»), у якого вибрано склад, поки рядок ще не має
+   * картки постачальника програми. Бланк сам знаходить або створює таку картку (useLineSupplierHints.ts).
+   */
+  supplier_hint?: string
 }
 
 interface Props {
@@ -51,12 +57,12 @@ interface Props {
   onReplace: () => void
   onMarkup: (percent: number) => void
   onMarkupTable: () => void
-  /** Закупку ввели (курсор вийшов з поля) — можна порахувати ціну продажу за сіткою. */
-  onBuyCommitted: () => void
-  /** Назву ввели (Enter або курсор вийшов з поля): якщо там артикул — програма підставить назву з бази. */
-  onNameCommitted?: () => void
-  /** Людина вийшла з поля «Артикул / OEM» (03.12.2026): за номером підставити назву, якщо назва порожня. */
-  onSkuCommitted?: () => void
+  /** Закупку ввели (Enter або курсор вийшов з поля) — ціна продажу за сіткою. changed — значення справді змінили. */
+  onBuyCommitted: (changed: boolean) => void
+  /** Назву ввели (Enter або курсор вийшов з поля): якщо там номер — рядок стає цим товаром (і заповнений рядок теж). */
+  onNameCommitted?: (changed: boolean) => void
+  /** Те саме для поля «Артикул / OEM». */
+  onSkuCommitted?: (changed: boolean) => void
   onCreateSupplier: (name: string) => Promise<Supplier | null>
   /** Чи показувати закупку постачальника в списку «Де взяти». */
   showPurchase?: boolean
@@ -71,6 +77,13 @@ const caption = 'mb-0.5 block text-[11px] text-gray-500'
 
 export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, onRemove, onReplace, onMarkup, onMarkupTable, onBuyCommitted, onNameCommitted, onSkuCommitted, onCreateSupplier, showPurchase = false, onPickOurCard, onPickAnalogCard }: Props) {
   const nameInput = useRef<HTMLInputElement>(null)
+  // 05.12.2026: що було в полі, коли в нього стали курсором, — щоб відрізнити «змінили» від «пройшли повз».
+  const before = useRef<{ name?: string; sku?: string; buy?: string }>({})
+  const committed = (key: 'name' | 'sku' | 'buy', value: string) => {
+    const changed = before.current[key] !== undefined && before.current[key] !== value
+    before.current[key] = value
+    return changed
+  }
   // Телефон: другорядні поля згорнуті; рядок без закупки чи постачальника відкритий одразу — там є що заповнити.
   const backorder = row.source_type === 'supplier'
   const [more, setMore] = useState(backorder && !(orderNumber(row.buy_price ?? '0') > 0))
@@ -82,7 +95,7 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
 
   // 04.12.2026: один список «Де взяти» — наш склад і склади постачальників цього номера, найдешевший першим.
   const source = !locked && !service ? (
-    <OrderLineSourcePicker row={row} index={index} showPurchase={showPurchase} onPatch={onPatch} onPickOurCard={product => onPickOurCard?.(product)} />
+    <OrderLineSourcePicker row={row} index={index} showPurchase={showPurchase} supplierName={suppliers.find(supplier => supplier.id === row.supplier_id)?.name ?? row.supplier_hint ?? ''} onPatch={onPatch} onPickOurCard={product => onPickOurCard?.(product)} />
   ) : <span className={backorder ? 'whitespace-nowrap text-xs text-orange-700' : 'whitespace-nowrap text-xs text-green-700'}>{backorder ? 'Під замовлення' : 'Зі складу'}</span>
   const stock = !backorder && row.stock !== undefined && !service ? <span className="whitespace-nowrap text-xs text-gray-500">Доступно: {row.stock}</span> : null
   const replace = !locked ? <button type="button" onClick={onReplace} className="whitespace-nowrap rounded-lg border border-gray-200 px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50">Замінити товар</button> : null
@@ -105,12 +118,14 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
         <label className="relative min-w-0 flex-1">
           <span className="sr-only">Назва запчастини, бренд *</span>
           <input data-order-line-name value={row.name} ref={nameInput} onChange={(event) => onPatch({ name: event.target.value })}
-            onBlur={() => onNameCommitted?.()} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onNameCommitted?.() } }}
+            onFocus={() => { before.current.name = row.name }} onBlur={() => onNameCommitted?.(committed('name', row.name))}
+            onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onNameCommitted?.(committed('name', row.name)) } }}
             placeholder="Назва або артикул запчастини" title={row.name} className={field + ' pr-8 font-medium'} />
-          {/* 04.12.2026 (власник: «очищення номенклатури хрестиком, потім можна ввести вручну»). */}
+          {/* 04.12.2026 (власник: «очищення номенклатури хрестиком, потім можна ввести вручну»). 05.12.2026 (пакет 167):
+              хрестик прибирає з рядка весь товар — картку, артикул, ціни, постачальника; кількість лишається. */}
           {row.name && !locked && (
-            <button type="button" tabIndex={-1} aria-label={`Стерти назву позиції ${index + 1}`} title="Стерти назву й ввести вручну" data-order-line-name-clear
-              onMouseDown={event => event.preventDefault()} onClick={() => { onPatch({ name: '', name_manual: true }); nameInput.current?.focus() }}
+            <button type="button" tabIndex={-1} aria-label={`Стерти назву позиції ${index + 1}`} title="Очистити рядок: ввести іншу назву або номер" data-order-line-name-clear
+              onMouseDown={event => event.preventDefault()} onClick={() => { before.current = { name: '' }; onPatch(clearedLinePatch()); nameInput.current?.focus() }}
               className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-red-600"><X size={14} /></button>
           )}
         </label>
@@ -124,7 +139,8 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
           <span className={caption}>Артикул / OEM</span>
           {/* 03.12.2026: номер у полі артикулу при порожній назві теж підтягує назву (як з поля назви). */}
           <input value={row.sku} onChange={(event) => onPatch({ sku: event.target.value })} className={field} data-order-line-sku
-            onBlur={() => onSkuCommitted?.()} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onSkuCommitted?.() } }} />
+            onFocus={() => { before.current.sku = row.sku }} onBlur={() => onSkuCommitted?.(committed('sku', row.sku))}
+            onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onSkuCommitted?.(committed('sku', row.sku)) } }} />
         </label>
         <label className="lg:order-2 lg:w-20">
           <span className={caption}>Кількість</span>
@@ -134,8 +150,11 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
           <label>
             <span className={caption}>Закупка, грн</span>
             <span className="flex gap-1">
-              <input inputMode="decimal" value={row.buy_price ?? '0'} onChange={(event) => onPatch({ buy_price: event.target.value })} onBlur={onBuyCommitted}
-                onFocus={(event) => event.target.select()} className={field + ' min-w-0 lg:w-24'} />
+              {/* 05.12.2026: Enter у закупці теж рахує ціну за сіткою (раніше — лише коли курсор виходив з поля). */}
+              <input inputMode="decimal" value={row.buy_price ?? '0'} onChange={(event) => onPatch({ buy_price: event.target.value })} data-order-line-buy
+                onBlur={() => onBuyCommitted(committed('buy', row.buy_price ?? '0'))}
+                onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onBuyCommitted(committed('buy', row.buy_price ?? '0')) } }}
+                onFocus={(event) => { before.current.buy = row.buy_price ?? '0'; event.target.select() }} className={field + ' min-w-0 lg:w-24'} />
               <select value="" aria-label={`Націнка позиції ${index + 1}`} title="Розрахувати ціну продажу"
                 onChange={(event) => { const value = event.target.value; if (value === 'table') onMarkupTable(); else if (value) onMarkup(Number(value)) }}
                 className="w-24 shrink-0 rounded-lg border border-gray-200 bg-white px-1 text-xs">
@@ -177,15 +196,4 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
       {shortage && <p role="alert" className="mt-1 text-xs font-medium text-red-700 lg:ml-7">Доступно {row.stock}, потрібно {row.qty}. Зменшіть кількість або виберіть «Під замовлення».</p>}
     </div>
   )
-}
-
-/**
- * Чи рахувати ціну продажу за сіткою, коли введено закупку: лише для рядка без картки товару (у картки є своя ціна),
- * не для послуги, і лише поки ціну продажу не поставила людина (порожня / 0 або поставлена програмою раніше).
- */
-export function shouldAutoPrice(row: Pick<OrderLine, 'product_id' | 'item_type' | 'buy_price' | 'sell_price' | 'sell_auto' | 'item_status'>): boolean {
-  if (row.product_id || row.item_type === 'service') return false
-  if (row.item_status && row.item_status !== 'pending') return false
-  if (!(orderNumber(row.buy_price ?? '0') > 0)) return false
-  return row.sell_auto === true || !(orderNumber(row.sell_price) > 0)
 }

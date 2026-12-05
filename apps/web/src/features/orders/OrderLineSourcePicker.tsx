@@ -24,7 +24,9 @@ interface Props {
   row: LineSourceRow & { stock?: number }
   index: number
   showPurchase: boolean
-  onPatch: (patch: Partial<LineSourceRow>) => void
+  /** Назва постачальника рядка (картка програми або назва з підключення) — щоб вибраний склад лишався вибраним. */
+  supplierName?: string
+  onPatch: (patch: Partial<LineSourceRow> & { supplier_hint?: string; sell_auto?: boolean }) => void
   /** Рядок без картки, а на нашому складі такий артикул є: зробити рядок складським. */
   onPickOurCard: (product: Product) => void
   deps?: LineSourceDeps
@@ -32,7 +34,7 @@ interface Props {
 
 const EMPTY: LineSourceData = { offers: [], ours: [], offline: false }
 
-export function OrderLineSourcePicker({ row, index, showPurchase, onPatch, onPickOurCard, deps = lineSourceDeps }: Props) {
+export function OrderLineSourcePicker({ row, index, showPurchase, supplierName = '', onPatch, onPickOurCard, deps = lineSourceDeps }: Props) {
   const [data, setData] = useState<LineSourceData>(EMPTY)
   const [all, setAll] = useState(false)
   // За внутрішнім кодом нашої картки постачальників не питаємо: для них це число — інший товар (orderLineArticle.ts).
@@ -47,7 +49,7 @@ export function OrderLineSourcePicker({ row, index, showPurchase, onPatch, onPic
 
   const options = lineSourceOptions(row, data.offers)
   const ourCard = ourCardForLine(row, data.ours)
-  const current = currentSourceKey(row, options)
+  const current = currentSourceKey(row, options, new Date(), supplierName)
   const shown = shownSources(options, current, all)
   const hidden = options.length - shown.length
   const copyAt = offersCopyAt(data.offers)
@@ -56,8 +58,8 @@ export function OrderLineSourcePicker({ row, index, showPurchase, onPatch, onPic
 
   function choose(value: string) {
     if (value === 'more') { setAll(true); return }
-    if (value === 'warehouse') { onPatch({ source_type: 'warehouse', supplier_id: '', expected_date: '' }); return }
-    if (value === 'supplier') { onPatch({ source_type: 'supplier', supplier_id: '', expected_date: '' }); return }
+    if (value === 'warehouse') { onPatch({ source_type: 'warehouse', supplier_id: '', supplier_hint: '', expected_date: '' }); return }
+    if (value === 'supplier') { onPatch({ source_type: 'supplier', supplier_id: '', supplier_hint: '', expected_date: '' }); return }
     if (value === 'ours') { if (ourCard) onPickOurCard(ourCard); return }
     const option: LineSourceOption | undefined = options.find(item => item.key === value)
     if (option) onPatch(sourcePatch(row, option, options))

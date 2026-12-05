@@ -5,7 +5,8 @@ vi.mock('@/components/ui/Toast', () => ({ toast: { error: vi.fn(), success: vi.f
 vi.mock('@/features/products/productApi', () => ({ productApi: { getAnalogs: vi.fn() } }))
 vi.mock('./orderApi', () => ({ orderApi: { list: vi.fn() } }))
 import { OrderFormHeader, orderVehicleText } from './OrderFormHeader'
-import { OrderLineRow, shouldAutoPrice, type OrderLine } from './OrderLineRow'
+import { OrderLineRow, type OrderLine } from './OrderLineRow'
+import { autoPriceMode, autoPriceResult } from './orderLineAutoPrice'
 import { openOrderLines } from './CustomerOpenOrders'
 import { OrderSearchTable } from './OrderSearchTable'
 import { buildOrderSearchRows, searchSupplierColumns } from './orderSearchRows'
@@ -81,19 +82,36 @@ describe('order line: the name takes the whole width, the price follows the mark
     expect(empty).toContain('aria-expanded="true"')
     expect(empty).toContain('Вкажіть закупку')
   })
-  it('the price is calculated by the grid only for a manual line and only until a person sets it', () => {
-    expect(shouldAutoPrice(line({ buy_price: '100' }))).toBe(true)
-    expect(shouldAutoPrice(line({ buy_price: '100', sell_price: '180', sell_auto: true }))).toBe(true)
-    // Людина поставила свою ціну — програма її не чіпає.
-    expect(shouldAutoPrice(line({ buy_price: '100', sell_price: '175', sell_auto: false }))).toBe(false)
-    expect(shouldAutoPrice(line({ buy_price: '100', sell_price: '175' }))).toBe(false)
-    expect(shouldAutoPrice(line({ buy_price: '0' }))).toBe(false)
-    expect(shouldAutoPrice(line({ buy_price: '100', product_id: 'p1' }))).toBe(false)
-    expect(shouldAutoPrice(line({ buy_price: '100', item_type: 'service' }))).toBe(false)
-    expect(shouldAutoPrice(line({ buy_price: '100', item_status: 'ordered' }))).toBe(false)
+  // 05.12.2026 (пакет 167, власник: «і ціна автоматом по сітці не рахує»): правила — orderLineAutoPrice.ts.
+  it('the grid sets a price the program put itself, and only raises the price of a card or a price typed by a person', () => {
+    // Ручний рядок без ціни — рахуємо, хоч змінили закупку, хоч лише вийшли з поля.
+    expect(autoPriceMode(line({ buy_price: '100' }), false)).toBe('set')
+    // Ціну поставила програма (сітка, постачальник, артикул): змінили закупку — перераховуємо; пройшли повз — ні.
+    expect(autoPriceMode(line({ buy_price: '100', sell_price: '180', sell_auto: true }), true)).toBe('set')
+    expect(autoPriceMode(line({ buy_price: '100', sell_price: '180', sell_auto: true }), false)).toBeNull()
+    // Людина поставила свою ціну — не чіпаємо, доки вона не нижча за закупку.
+    expect(autoPriceMode(line({ buy_price: '100', sell_price: '175', sell_auto: false }), true)).toBeNull()
+    expect(autoPriceMode(line({ buy_price: '100', sell_price: '175' }), true)).toBeNull()
+    expect(autoPriceMode(line({ buy_price: '200', sell_price: '175' }), false)).toBe('raise')
+    // Наша картка: ціну лише піднімаємо — коли змінили закупку або продаж нижчий за закупку.
+    expect(autoPriceMode(line({ buy_price: '100', sell_price: '150', product_id: 'p1' }), true)).toBe('raise')
+    expect(autoPriceMode(line({ buy_price: '100', sell_price: '150', product_id: 'p1' }), false)).toBeNull()
+    expect(autoPriceMode(line({ buy_price: '200', sell_price: '150', product_id: 'p1' }), false)).toBe('raise')
+    for (const row of [line({ buy_price: '0' }), line({ buy_price: '100', item_type: 'service' }), line({ buy_price: '100', item_status: 'ordered' })]) expect(autoPriceMode(row, true)).toBeNull()
+    // Що виходить: 'set' ставить сітку (не нижче закупки), 'raise' — лише більше, ніж було.
+    expect(autoPriceResult('set', 14000, 10000, 0)).toBe(14000)
+    expect(autoPriceResult('set', 14000, 10000, 14000)).toBeNull()
+    expect(autoPriceResult('set', 9000, 10000, 0)).toBe(10000)
+    expect(autoPriceResult('set', null, 10000, 12000)).toBeNull()
+    expect(autoPriceResult('raise', 14000, 10000, 15000)).toBeNull()
+    expect(autoPriceResult('raise', 14000, 10000, 12000)).toBe(14000)
+    // Сітка не налаштована, а продаж нижчий за закупку — хоча б до закупки.
+    expect(autoPriceResult('raise', null, 10000, 8000)).toBe(10000)
     const form = read('./OrderFormPage.tsx')
-    expect(form).toContain('onBuyCommitted={index => { if (shouldAutoPrice(items[index])) void applyMarkupTable(index, true) }}')
-    expect(form).toContain('sell_auto: silent } : item')
+    expect(form).toContain('onBuyCommitted={autoPrice.buyCommitted}')
+    expect(read('./useLineAutoPrice.ts')).toContain("sell_auto: mode === 'set' ? silent : item.sell_auto")
+    // Enter у полі закупки теж рахує ціну (раніше — лише вихід курсора з поля).
+    expect(read('./OrderLineRow.tsx')).toContain("if (event.key === 'Enter') { event.preventDefault(); onBuyCommitted(committed('buy', row.buy_price ?? '0')) }")
     // Ручний вибір націнки — це вже рішення людини.
     expect(form).toContain("return { ...row, sell_price: String(kop / 100), sell_auto: false }")
   })

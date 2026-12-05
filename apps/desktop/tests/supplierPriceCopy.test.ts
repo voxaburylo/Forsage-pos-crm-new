@@ -79,6 +79,13 @@ describe('the copy of supplier prices on the main PC', () => {
     expect(searchCopy(store, 'W791', true, at).map(offer => offer.external_id)).toEqual(['a2'])
     // Вимкнений склад не показуємо.
     expect(searchCopy(store, 'Corteco 20011244B', true, at)[0].stock).toEqual([{ warehouse: 'Київ', city: 'Київ', qty: 2, days_to_ship: 1, active: true }])
+    // 05.12.2026 (пакет 167): склад під двома кодами («КИЕВ1» і «Київ1») — один рядок із назвою з довідника.
+    const named = PriceCopyStore.open(':memory:')
+    named.saveHead(connections, [{ c: AUTO, w: 'КИЕВ1', n: 'Київ1', city: 'Київ', d: 2, a: true }, { c: AUTO, w: 'Київ1', n: 'Київ1', city: 'Київ', d: 1, a: true }, { c: AUTO, w: 'ЦЕНТР s', n: null, city: null, d: 2, a: true }], 300_000)
+    named.applyRows([row({ s: [{ w: 'КИЕВ1', q: 4 }, { w: 'Київ1', q: 3 }, { w: 'ЦЕНТР s', q: 1 }], q: 8 })], 1)
+    expect(searchCopy(named, 'W79', false, at)[0].stock).toEqual([
+      { warehouse: 'Київ1', city: 'Київ', qty: 7, days_to_ship: 1, active: true }, { warehouse: 'ЦЕНТР s', city: null, qty: 1, days_to_ship: 2, active: true }])
+    named.close()
     // Закупку — лише тим, кому її показує сервер.
     expect(searchCopy(store, 'W79', false, at).every(offer => !('purchase_price' in offer))).toBe(true)
     // Назва словами й невідомий номер — порожньо.

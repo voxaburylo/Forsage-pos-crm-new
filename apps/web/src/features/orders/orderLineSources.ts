@@ -3,6 +3,7 @@ import { expectedDate, type SupplierOffer } from './SupplierOfferSuggestions'
 import { codeKey } from './orderAvailabilityModel'
 import { makerWords } from './orderSearchRows'
 import { availableStock, orderNumber } from './orderUx'
+import { sameSupplierName, supplierRank } from './orderSupplierRank'
 
 /**
  * Список «Де взяти» в рядку замовлення (04.12.2026, слово власника: «вибір постачальника з випадаючого списку, ціна в
@@ -42,11 +43,10 @@ export interface LineSourceRow {
 /** Скільки пунктів постачальників показуємо одразу; решта — під «показати ще». */
 export const SOURCES_SHOWN = 5
 
-const NO_DAYS = 99
 const priceOrder = (price: number) => price > 0 ? price : Number.MAX_SAFE_INTEGER
 
 /**
- * Склади постачальників для рядка: той самий номер, товар є. Найдешевше першим, за рівної ціни — швидше, потім де більше.
+ * Склади постачальників для рядка: той самий номер, товар є. Найдешевше першим, за рівної ціни — Омега, потім де більше.
  * Той самий номер в іншого виробника — інший товар: коли виробників кілька, лишаємо тих, чиє ім'я є в назві рядка.
  */
 export function lineSourceOptions(row: Pick<LineSourceRow, 'name' | 'sku'>, offers: readonly SupplierOffer[]): LineSourceOption[] {
@@ -68,7 +68,17 @@ export function lineSourceOptions(row: Pick<LineSourceRow, 'name' | 'sku'>, offe
       options.push({ key, supplier: offer.supplier, supplier_id: offer.supplier_id, warehouse: rest.warehouse, qty: rest.qty, days: rest.days_to_ship, sell, buy, brand: offer.brand ?? '' })
     }
   }
-  return options.sort((a, b) => priceOrder(a.sell) - priceOrder(b.sell) || (a.days ?? NO_DAYS) - (b.days ?? NO_DAYS) || b.qty - a.qty || a.key.localeCompare(b.key))
+  // 05.12.2026 (пакет 167): строк більше не вирішує — він стоїть на всіх складах Автотехнікса й лише на одному складі
+  // Омеги, тож за однакової ціни Омега завжди опинялась унизу. Тепер: ціна → Омега → де більше товару.
+  const sorted = options.sort((a, b) => priceOrder(a.sell) - priceOrder(b.sell) || supplierRank(a.supplier) - supplierRank(b.supplier) || b.qty - a.qty || a.key.localeCompare(b.key))
+  // Спершу — найкращий склад кожного постачальника (щоб Омегу, GPL й Автотехнікс було видно одразу), далі решта складів.
+  const leaders = sorted.filter((option, at) => sorted.findIndex(item => item.supplier === option.supplier) === at)
+  return [...leaders, ...sorted.filter(option => !leaders.includes(option))]
+}
+
+/** Скільки пунктів показати одразу, коли складів багато: найкращий склад кожного постачальника, і не менше п'яти пунктів. */
+function shownCount(options: readonly LineSourceOption[]): number {
+  return Math.max(SOURCES_SHOWN, new Set(options.map(option => option.supplier)).size)
 }
 
 /** Наша картка з таким самим артикулом і залишком — для рядка, який ще не прив'язаний до картки. */
@@ -99,10 +109,16 @@ export function sourceLabel(option: LineSourceOption, showPurchase = false, many
 }
 
 /** Який пункт списку зараз вибрано в рядку: наш склад, склад постачальника чи «під замовлення» без складу. */
-export function currentSourceKey(row: Pick<LineSourceRow, 'source_type' | 'supplier_id' | 'expected_date'>, options: readonly LineSourceOption[], now = new Date()): string {
+export function currentSourceKey(row: Pick<LineSourceRow, 'source_type' | 'supplier_id' | 'expected_date'> & { name?: string }, options: readonly LineSourceOption[], now = new Date(), supplierName = ''): string {
   if (row.source_type !== 'supplier') return 'warehouse'
-  if (!row.supplier_id) return 'supplier'
-  const mine = options.filter(option => option.supplier_id === row.supplier_id)
+  // 05.12.2026 (пакет 167): склад, який програма дописала до назви («… (Омега, Київ 3)»), — це і є вибраний пункт.
+  // Раніше вибір не тримався: підключення постачальників не прив'язані до карток постачальників програми, і список
+  // одразу повертався на «постачальника вкажу сам».
+  const name = (row.name ?? '').trimEnd()
+  const noted = options.find(option => name.endsWith(' (' + option.supplier + ', ' + option.warehouse + ')'))
+  if (noted) return noted.key
+  if (!row.supplier_id && !supplierName) return 'supplier'
+  const mine = options.filter(option => (!!row.supplier_id && option.supplier_id === row.supplier_id) || sameSupplierName(option.supplier, supplierName))
   const exact = mine.find(option => expectedDate(option.days, now) === (row.expected_date ?? ''))
   return (exact ?? (row.expected_date ? null : mine[0]))?.key ?? 'supplier'
 }
@@ -127,14 +143,19 @@ export function sourcePatch(row: LineSourceRow, option: LineSourceOption, option
   const suppliers = [...new Set(options.map(item => item.supplier))]
   const buyKop = option.buy ?? Math.round((orderNumber(row.buy_price ?? '0') || 0) * 100)
   const currentSell = Math.round((orderNumber(row.sell_price) || 0) * 100)
-  const keepCardPrice = !!row.product_id && currentSell > 0 && currentSell >= buyKop
-  const sell = keepCardPrice ? currentSell : Math.max(option.sell, buyKop)
+  // 05.12.2026 (пакет 167): ціну нашої картки не знижуємо, але піднімаємо, якщо за сіткою від закупки цього складу
+  // виходить більше (раніше лишалась стара ціна картки, аби не нижче закупки).
+  const sell = row.product_id ? Math.max(currentSell, option.sell, buyKop) : Math.max(option.sell, buyKop)
+  const keepCardPrice = !!row.product_id && sell === currentSell
   return {
     source_type: 'supplier' as const,
     supplier_id: option.supplier_id ?? '',
+    // Картки постачальника в програмі ще немає — бланк знайде або створить її за назвою (useLineSupplierHints.ts).
+    supplier_hint: option.supplier_id ? '' : option.supplier,
     expected_date: expectedDate(option.days, now),
     ...(option.buy ? { buy_price: kopecksToHryvnia(option.buy) } : {}),
-    ...(keepCardPrice || !(sell > 0) ? {} : { sell_price: kopecksToHryvnia(sell), sell_auto: false }),
+    // Ціна від постачальника — це ціна за сіткою: зміна закупки її перерахує (orderLineAutoPrice.ts).
+    ...(keepCardPrice || !(sell > 0) ? {} : { sell_price: kopecksToHryvnia(sell), sell_auto: !row.product_id }),
     ...(row.name_manual || row.product_id || !row.name.trim() ? {} : { name: withWarehouseNote(row.name, option, suppliers) }),
   }
 }
@@ -151,10 +172,13 @@ export function sourceHint(currentKey: string, options: readonly LineSourceOptio
   return cheapest ? 'Є дешевше на ' + money(current.sell - cheapest.sell) + ': ' + cheapest.supplier + ' ' + cheapest.warehouse : ''
 }
 
-/** Пункти, які показуємо одразу: перші п'ять і вибраний зараз (щоб він не зник під «показати ще»). */
+/**
+ * Пункти, які показуємо одразу: найкращий склад кожного постачальника й вибраний зараз (щоб він не зник під «показати
+ * ще»). Складів небагато (до п'яти) — показуємо всі.
+ */
 export function shownSources(options: readonly LineSourceOption[], currentKey: string, all: boolean): LineSourceOption[] {
   if (all || options.length <= SOURCES_SHOWN) return [...options]
-  const head = options.slice(0, SOURCES_SHOWN)
+  const head = options.slice(0, shownCount(options))
   const current = options.find(option => option.key === currentKey)
   return current && !head.includes(current) ? [...head, current] : head
 }

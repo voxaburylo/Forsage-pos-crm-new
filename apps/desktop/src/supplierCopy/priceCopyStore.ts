@@ -17,12 +17,12 @@ export interface CopyRow {
   p: number; r: number; s: Array<{ w: string; q: number }>; q: number; pid: string | null; h?: true
 }
 export interface CopyConnection { id: string; name: string; supplier_id: string | null; provider: string; total: number }
-export interface CopyWarehouse { c: string; w: string; city: string | null; d: number | null; a: boolean }
+export interface CopyWarehouse { c: string; w: string; n?: string | null; city: string | null; d: number | null; a: boolean }
 export interface StoredOffer {
   connection_id: string; supplier: string; supplier_id: string | null; external_id: string; number: string; brand: string | null; name: string
   image_url: string | null; purchase_price: number; retail_price: number; stock: Array<{ w: string; q: number }>; total_qty: number; product_id: string | null
 }
-export interface StoredWarehouse { connection_id: string; code: string; city: string | null; days_to_ship: number | null; is_active: boolean }
+export interface StoredWarehouse { connection_id: string; code: string; name?: string | null; city: string | null; days_to_ship: number | null; is_active: boolean }
 export interface StoredConnection extends CopyConnection { full_at: string | null; skipped: boolean; rows: number }
 
 const SCHEMA = `
@@ -49,6 +49,8 @@ export class PriceCopyStore {
       // Кеш, який можна завантажити заново: NORMAL досить, а запис порції не чекає диск після кожного рядка.
       this.database.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 2000;')
       this.database.exec(SCHEMA)
+      // 05.12.2026: назва складу (у файлі, створеному раніше, стовпця ще немає).
+      if (!(this.database.prepare('PRAGMA table_info(warehouses)').all() as Array<{ name?: unknown }>).some(column => column.name === 'name')) this.database.exec('ALTER TABLE warehouses ADD COLUMN name TEXT')
     } catch (error) {
       // Зіпсований файл: відпускаємо його, інакше Windows не дасть його видалити й почати копію заново.
       this.close()
@@ -104,8 +106,8 @@ export class PriceCopyStore {
         }
       }
       this.database.exec('DELETE FROM warehouses')
-      const insert = this.database.prepare('INSERT OR REPLACE INTO warehouses (connection_id, code, city, days_to_ship, is_active) VALUES (?, ?, ?, ?, ?)')
-      for (const warehouse of warehouses) if (known.has(warehouse.c)) insert.run(warehouse.c, warehouse.w, warehouse.city, warehouse.d, warehouse.a ? 1 : 0)
+      const insert = this.database.prepare('INSERT OR REPLACE INTO warehouses (connection_id, code, name, city, days_to_ship, is_active) VALUES (?, ?, ?, ?, ?, ?)')
+      for (const warehouse of warehouses) if (known.has(warehouse.c)) insert.run(warehouse.c, warehouse.w, warehouse.n ?? null, warehouse.city, warehouse.d, warehouse.a ? 1 : 0)
     })
   }
 
@@ -173,8 +175,8 @@ export class PriceCopyStore {
   }
 
   warehouses(): StoredWarehouse[] {
-    return (this.database.prepare('SELECT connection_id, code, city, days_to_ship, is_active FROM warehouses').all() as Array<Record<string, unknown>>)
-      .map(row => ({ connection_id: String(row.connection_id), code: String(row.code), city: (row.city as string | null) ?? null,
+    return (this.database.prepare('SELECT connection_id, code, name, city, days_to_ship, is_active FROM warehouses').all() as Array<Record<string, unknown>>)
+      .map(row => ({ connection_id: String(row.connection_id), code: String(row.code), name: (row.name as string | null) ?? null, city: (row.city as string | null) ?? null,
         days_to_ship: row.days_to_ship == null ? null : Number(row.days_to_ship), is_active: Number(row.is_active) === 1 }))
   }
 
