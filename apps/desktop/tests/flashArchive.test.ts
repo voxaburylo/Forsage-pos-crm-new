@@ -5,14 +5,14 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { embedBackupPhotos } from '../src/backup/embeddedPhotos'
+import { CARD_PHOTOS_LIST, FLASH_CARD_PHOTOS_DIR, attachCardPhotosFromFlash, mirrorCardPhotos } from '../src/backup/cardPhotosFolder'
 import {
   EXTERNAL_FOLDER_NAME, EXTERNAL_KEEP, ExternalBackupService, externalStatus, importExternalCopy, listExternalCopies,
   readExternalConfig, setExternalFolder, writeExternalConfig, type FlashArchiveParts,
 } from '../src/backup/externalBackup'
 import { driveCandidates, relocateExternalFolder } from '../src/backup/flashDrive'
 import {
-  copyPricesToFlash, FLASH_PHOTOS_DIR, FLASH_PRICES_FILE, FLASH_README_FILE, flashExtras, mirrorPhotos, prepareFullSnapshot,
+  copyPricesToFlash, FLASH_PHOTOS_DIR, FLASH_PRICES_FILE, FLASH_README_FILE, flashExtras, mirrorPhotos,
   stagePricesFromFlash, SUPPLIER_PHOTOS_DIR, syncSupplierPhotos,
 } from '../src/backup/fullArchive'
 import { backgroundTaskInstalled } from '../src/background/backgroundTask'
@@ -130,7 +130,7 @@ describe('the full archive on a flash drive, rewritten every time the till is cl
     expect(listExternalCopies(usb)).toHaveLength(1)
 
     // Флешка «зависла»: каса не чекає довше межі, копія лишається в черзі, завершення програми не блокується.
-    const hanging = service({ prepare: () => new Promise(() => undefined) })
+    const hanging = service({ cardPhotos: () => new Promise(() => undefined) })
     expect(await hanging.tillClosed(30)).toBe('timeout')
     expect(readExternalConfig(dataRoot).pending_since).not.toBeNull()
     await hanging.stop()
@@ -146,7 +146,7 @@ describe('the full archive on a flash drive, rewritten every time the till is cl
     expect(await run('not-configured')).toBe('not-configured')
     expect(log).toEqual([])
     expect(await run('done')).toBe('done')
-    expect(log).toEqual(['opened', 'записую, не виймайте флешку', 'записано й перевірено', 'closed'])
+    expect(log).toEqual(['opened', 'перевіряю й записую, не виймайте флешку', 'записано й перевірено', 'closed'])
     log.length = 0
     expect(await run('timeout')).toBe('timeout')
     expect(log.at(-2)).toContain('при наступному запуску')
@@ -245,12 +245,13 @@ describe('the full archive on a flash drive, rewritten every time the till is cl
 
   it('old settings without the new field still read, and choosing no flash clears the queue', () => {
     writeFileSync(path.join(dataRoot, 'external-backup.json'), JSON.stringify({ folder: usb, last_copy_at: '2026-12-01T10:00:00.000Z', last_error: null }))
-    expect(readExternalConfig(dataRoot)).toEqual({ folder: usb, last_copy_at: '2026-12-01T10:00:00.000Z', last_error: null, pending_since: null })
+    expect(readExternalConfig(dataRoot)).toEqual({ folder: usb, last_copy_at: '2026-12-01T10:00:00.000Z', last_error: null, pending_since: null, current: null })
     writeExternalConfig(dataRoot, { ...readExternalConfig(dataRoot), pending_since: '2026-12-04T18:00:00.000Z' })
     expect(setExternalFolder(dataRoot, null)).toMatchObject({ folder: null, pending_since: null })
   })
 
-  it('puts card photos inside the copy of a real base and brings them back on restore; the verified backup itself is untouched', async () => {
+  // 05.12.2026: фото карток більше не вкладаються в знімок бази — вони лежать на флешці окремою текою.
+  it('puts card photos next to the copy of a real base and brings them back on restore; the verified backup itself is untouched', async () => {
     const db = new LocalDatabase(dataRoot)
     let restored: LocalDatabase | undefined
     try {
@@ -262,15 +263,21 @@ describe('the full archive on a flash drive, rewritten every time the till is cl
       const before = sha(backup)
       setExternalFolder(dataRoot, usb)
       const errors: unknown[] = []
+      const copyDir = path.join(usb, EXTERNAL_FOLDER_NAME)
       const flash = new ExternalBackupService(dataRoot, { listBackups: () => [], backupNow: async () => backup }, error => errors.push(error), async () => null,
-        { prepare: file => prepareFullSnapshot(file, dataRoot, embedBackupPhotos, error => errors.push(error)) })
+        { cardPhotos: (snapshot, dir) => mirrorCardPhotos(snapshot, dataRoot, dir) })
       const copy = await flash.runNow({ fresh: true })
       expect(errors).toEqual([])
       expect(sha(backup)).toBe(before)
-      expect(readdirSync(path.join(dataRoot, 'cache', 'flash-work'))).toEqual([])
+      // База на флешці — той самий знімок, без фото всередині; фото лежить поруч під назвою своєї контрольної суми.
+      expect(gunzipSync(readFileSync(path.join(copyDir, copy.fileName))).equals(readFileSync(backup))).toBe(true)
+      const photoSha = createHash('sha256').update('photo-bytes-of-the-card s').digest('hex')
+      expect(readdirSync(path.join(copyDir, FLASH_CARD_PHOTOS_DIR)).sort()).toEqual([photoSha + '.jpg', CARD_PHOTOS_LIST].sort())
 
-      const imported = await importExternalCopy(usb, copy.fileName, path.join(root, 'new-pc', 'backups'), file => LocalDatabase.assertBackupIsUsable(file))
+      const imported = await importExternalCopy(usb, copy.fileName, path.join(root, 'new-pc', 'backups'), file => LocalDatabase.assertBackupIsUsable(file),
+        new Date(), file => attachCardPhotosFromFlash(file, copyDir))
       const target = path.join(root, 'new-pc')
+      expect(readdirSync(path.join(target, 'backups'))).toEqual([imported.fileName])
       mkdirSync(path.join(target, 'data'), { recursive: true })
       writeFileSync(path.join(target, 'data', 'forsage.db'), readFileSync(path.join(target, 'backups', imported.fileName)))
       restored = new LocalDatabase(target)
@@ -281,14 +288,16 @@ describe('the full archive on a flash drive, rewritten every time the till is cl
     } finally { restored?.close(); db.close() }
   })
 
-  it('still writes the base when card photos cannot be packed, and says so', async () => {
+  it('still writes the base when card photos cannot be written, and says so', async () => {
+    setExternalFolder(dataRoot, usb)
     const errors: unknown[] = []
-    const prepared = await prepareFullSnapshot(source, dataRoot, async () => { throw new Error('потік не відповів') }, error => errors.push(error))
-    try {
-      expect(readFileSync(prepared.file).equals(readFileSync(source))).toBe(true)
-      expect(String(errors[0])).toContain('Фото карток не потрапили в копію')
-    } finally { prepared.cleanup() }
-    expect(existsSync(prepared.file)).toBe(false)
+    const flash = service({ fingerprint: async () => 'a'.repeat(64), cardPhotos: async () => { throw new Error('Фото картки на носії записалось із помилкою. Перевірте флешку.') } }, errors)
+    const copy = await flash.runNow({ fresh: true })
+    expect(gunzipSync(readFileSync(path.join(usb, EXTERNAL_FOLDER_NAME, copy.fileName))).equals(readFileSync(source))).toBe(true)
+    expect(String(errors[0])).toContain('Фото картки на носії записалось із помилкою')
+    // Копія неповна — «тією самою» її не вважаємо: наступного разу пишемо знову, хоча база не змінилась.
+    expect(readExternalConfig(dataRoot).current).toBeNull()
+    expect(existsSync(path.join(usb, EXTERNAL_FOLDER_NAME, copy.fileName))).toBe(true)
   })
 
   it('copies supplier prices next to the base and restores them on a PC that has none', async () => {
@@ -366,7 +375,8 @@ describe('the full archive on a flash drive, rewritten every time the till is cl
     expect(readdirSync(dir).filter(name => name.endsWith('.db.gz')).sort()).toEqual([listExternalCopies(usb)[0].fileName, FLASH_PRICES_FILE].sort())
     expect(readFileSync(path.join(dir, FLASH_PHOTOS_DIR, OMEGA, '-150126.jpg'), 'utf8')).toBe('omega photo')
     const note = readFileSync(path.join(dir, FLASH_README_FILE), 'utf8')
-    expect(note).toContain('Фото карток товарів — усередині цього файлу')
+    expect(note).toContain(FLASH_CARD_PHOTOS_DIR + ' — фото карток товарів')
+    expect(note).not.toContain('усередині цього файлу')
     expect(note).toContain(FLASH_PRICES_FILE)
     expect(note).toContain('(1 шт.)')
     expect(events).toEqual(['flash-extras-done', 'flash-copy-done'])
@@ -402,8 +412,14 @@ describe('the full archive on a flash drive, rewritten every time the till is cl
     for (const channel of ['external-status', 'external-choose', 'external-use', 'external-clear', 'external-run', 'external-import'])
       expect(ipc).toContain(`'desktop:backup:${channel}'`)
     expect(ipc).toContain('topUp:')
+    // 05.12.2026: фото карток — окремою текою; база без змін не переписується; кнопки власника пишуть завжди.
+    expect(ipc).toContain('fingerprint: fingerprintInWorker,')
+    expect(ipc).toContain('await mirrorCardPhotos(snapshot, dataRoot, copyDir)')
+    expect(ipc).toContain('attachCardPhotosFromFlash(file, copyDirectory(folder))')
+    expect(ipc.split('service.runNow({ fresh: true, force: true })').length - 1).toBe(2)
+    expect(ipc).not.toContain('prepare:')
     const worker = readFileSync(path.join(__dirname, '..', 'src', 'backup', 'shiftExportWorker.ts'), 'utf8')
-    expect(worker).toContain('workerData.embedOnly ? embedOnly(workerData)')
+    expect(worker).toContain('workerData.fingerprintOnly ? fingerprintOnly(workerData)')
   })
 })
 

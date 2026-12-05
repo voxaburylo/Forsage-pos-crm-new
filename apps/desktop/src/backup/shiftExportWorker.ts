@@ -1,4 +1,5 @@
 import { NEW_ARCHIVE_FORMAT, createArchiveCompressor, createArchiveDecompressor } from './archiveFormat'
+import { dataFingerprint } from './dataFingerprint'
 import { embedBackupPhotos } from './embeddedPhotos'
 import { assertBackupContents } from '../db/backupValidation'
 import { LOCAL_MIGRATIONS } from '../db/schema'
@@ -112,12 +113,14 @@ export async function exportShiftSnapshot(input: {
     return { productFile, customerFile, compressed, sha256, size, products: products.length, customers: customers.length }
   } finally { db.close() }
 }
-/** 04.12.2026: фото карток усередину приватного знімка для флешки (backup/fullArchive.ts) — теж поза вікном каси. */
-async function embedOnly(input: { snapshot: string; dataRoot: string }) {
-  await embedBackupPhotos(input.snapshot, input.dataRoot)
-  return { embedded: true }
+/**
+ * 05.12.2026: «відбиток даних» знімка для флешки (backup/dataFingerprint.ts) — секунда читання всієї бази, теж поза
+ * вікном каси. Фото карток на флешку більше не вкладаються у знімок (backup/cardPhotosFolder.ts).
+ */
+async function fingerprintOnly(input: { snapshot: string }) {
+  return { fingerprint: dataFingerprint(input.snapshot) }
 }
-const workerJob = () => workerData.embedOnly ? embedOnly(workerData) : workerData.excelOnly ? exportExcelOnly(workerData) : exportShiftSnapshot(workerData)
+const workerJob = () => workerData.fingerprintOnly ? fingerprintOnly(workerData) : workerData.excelOnly ? exportExcelOnly(workerData) : exportShiftSnapshot(workerData)
 if (parentPort && workerData?.snapshot) workerJob().then(
   result => parentPort!.postMessage({ result }),
   error => parentPort!.postMessage({ error: error instanceof Error ? error.message : String(error) }),

@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises'
 import { createGunzip } from 'node:zlib'
 import { SUPPLIER_PHOTO_CACHE } from '../supplierCopy/photoMirror'
 import { PRICE_COPY_FILE } from '../supplierCopy/priceCopyStore'
+import { CARD_PHOTOS_LIST, FLASH_CARD_PHOTOS_DIR } from './cardPhotosFolder'
 import { runExportWorker } from './exportWorkerHost'
 import { gzipVerified } from './externalBackup'
 
@@ -16,11 +17,12 @@ import { gzipVerified } from './externalBackup'
  *
  * На флешці в теці «Forsage-копії» лежить:
  *  1. Forsage-<дата>.db.gz — знімок бази каси (товари з описами, цінами, крос-номерами; клієнти зі знижками, бонусами,
- *     авто; продажі, замовлення, накладні, працівники, налаштування) і ВСЕРЕДИНІ нього — фото карток товарів
- *     (таблиця backup_assets; штатне «Відновити» повертає їх у теку photos).
- *  2. Прайси-постачальників.db.gz — копія прайсів (cache/supplier-prices.db).
- *  3. Фото-постачальників\ — фото товарів постачальників (cache/supplier-photos), файл до файлу.
- *  4. Товари_….xlsx і Клієнти_….xlsx — для перегляду на будь-якому комп'ютері.
+ *     авто; продажі, замовлення, накладні, працівники, налаштування).
+ *  2. Фото-карток\ — фото карток товарів, файл до файлу (з 05.12.2026; до того вони щоразу вкладались у знімок
+ *     бази — backup/cardPhotosFolder.ts). Штатне «Відновити» повертає їх у теку photos.
+ *  3. Прайси-постачальників.db.gz — копія прайсів (cache/supplier-prices.db).
+ *  4. Фото-постачальників\ — фото товарів постачальників (cache/supplier-photos), файл до файлу.
+ *  5. Товари_….xlsx і Клієнти_….xlsx — для перегляду на будь-якому комп'ютері.
  * Робоча база й робочі файли лише читаються; усе тимчасове — у cache/flash-work.
  */
 export const FLASH_PRICES_FILE = 'Прайси-постачальників.db.gz'
@@ -38,28 +40,17 @@ const RESTORE_SUFFIX = '.restore'
 const removeQuietly = (file: string) => { try { rmSync(file, { force: true }) } catch { /* тимчасовий файл лишиться до наступного разу */ } }
 const workDir = (dataRoot: string) => { const dir = path.join(dataRoot, FLASH_WORK_DIR); mkdirSync(dir, { recursive: true }); return dir }
 
-/** Фото карток усередину знімка — в окремому потоці (68 МБ фото не мають зупиняти вікно каси). */
-export const embedInWorker = (snapshot: string, dataRoot: string) =>
-  runExportWorker({ snapshot, dataRoot, embedOnly: true }, 180_000, 'Перевищено час пакування фото карток', 'Пакування фото карток перервано')
-
-/**
- * Приватний знімок для флешки: копія перевіреної копії бази + фото карток усередині.
- * Саму перевірену копію (вона лежить у backups) не змінюємо. Фото не вклались — на флешку йде база без фото,
- * а причина потрапляє в журнал проблем: копія бази важливіша.
- */
-export async function prepareFullSnapshot(source: string, dataRoot: string,
-  embed: (snapshot: string, dataRoot: string) => Promise<unknown> = embedInWorker,
-  onError?: (error: unknown) => void): Promise<{ file: string; cleanup: () => void }> {
+/** Залишки перерваної спроби (вимкнули ПК; знімок із фото від збірки до 05.12.2026): одночасно йде одна копія, тож усе тут — сміття. */
+export function clearFlashWork(dataRoot: string): void {
   const work = workDir(dataRoot)
-  // Залишки перерваної спроби (вимкнули ПК): одночасно йде лише одна копія, тож усе тут — сміття.
   for (const name of readdirSync(work)) removeQuietly(path.join(work, name))
-  const file = path.join(work, 'snapshot-' + randomUUID().slice(0, 8) + '.db')
-  await copyFile(source, file)
-  try { await embed(file, dataRoot) } catch (error) {
-    onError?.(new Error('Фото карток не потрапили в копію на флешку: ' + (error instanceof Error ? error.message : String(error))))
-    await copyFile(source, file)
-  }
-  return { file, cleanup: () => { for (const suffix of ['', '-journal', '-wal', '-shm']) removeQuietly(file + suffix) } }
+}
+
+/** «Відбиток даних» знімка (backup/dataFingerprint.ts) — в окремому потоці: читання всієї бази не має зупиняти вікно каси. */
+export async function fingerprintInWorker(snapshot: string): Promise<string> {
+  const result = await runExportWorker({ snapshot, fingerprintOnly: true }, 60_000, 'Перевищено час звірки бази з попередньою копією', 'Звірку бази з попередньою копією перервано') as { fingerprint?: unknown }
+  if (typeof result.fingerprint !== 'string' || result.fingerprint.length !== 64) throw new Error('Звірка бази з попередньою копією не дала результату')
+  return result.fingerprint
 }
 
 /** Копія прайсів → флешка. null — копії прайсів на цьому ПК ще немає (або вона порожня). */
@@ -125,7 +116,8 @@ export function writeFlashReadme(copyDir: string, info: { prices: boolean; photo
     '',
     'Що тут лежить:',
     ' - Forsage-….db.gz — уся база каси: товари з описами, цінами й крос-номерами, клієнти зі знижками, бонусами',
-    '   й авто, продажі, замовлення, накладні, працівники, налаштування. Фото карток товарів — усередині цього файлу.',
+    '   й авто, продажі, замовлення, накладні, працівники, налаштування.',
+    ' - ' + FLASH_CARD_PHOTOS_DIR + ' — фото карток товарів (назви файлів службові; «' + CARD_PHOTOS_LIST + '» — яке фото якій картці).',
     info.prices ? ' - ' + FLASH_PRICES_FILE + ' — копія прайсів постачальників (ціни й залишки на час запису).'
       : ' - Прайсів постачальників у цій копії немає: на цьому ПК їх ще не завантажено.',
     info.photos > 0 ? ' - ' + FLASH_PHOTOS_DIR + ' — фото товарів постачальників (' + info.photos + ' шт.).'
@@ -134,9 +126,11 @@ export function writeFlashReadme(copyDir: string, info: { prices: boolean; photo
     ' - Файли .sha256 — контрольні суми: програма звіряє їх перед відновленням.',
     '',
     'Нова копія записується щоразу, коли закривають касу; попередня видаляється після перевірки нової.',
+    'Якщо після попередньої копії в базі нічого не змінилось, та сама копія лишається (переписується раз на добу).',
     '',
     'Як відновити: у програмі Форсаж — Налаштування → вкладка «ПК» → «Копії на флешку» → «Вибрати флешку…»,',
-    'далі «Відновити» біля копії. Прайси й фото постачальників повертаються разом із базою.',
+    'далі «Відновити» біля копії. Фото карток, прайси й фото постачальників повертаються разом із базою.',
+    'Не переносьте файли з цієї теки поодинці: базі потрібна тека з фото поруч.',
     '',
     'Копія не зашифрована: зберігайте флешку як ключі від каси.',
   ]
@@ -159,6 +153,7 @@ function pricesFreshOnFlash(copyDir: string, now: number): boolean {
 /** Що кладеться поруч із копією бази. quick — касу закривають: прайси лише якщо застаріли, фото — не довше 15 с. */
 export function flashExtras(dataRoot: string, onEvent?: (event: string, details: Record<string, unknown>) => void) {
   return async (copyDir: string, mode: { quick: boolean; skipPhotos?: boolean }): Promise<void> => {
+    clearFlashWork(dataRoot)
     const hadPrices = existsSync(path.join(copyDir, FLASH_PRICES_FILE))
     const prices = mode.quick && pricesFreshOnFlash(copyDir, Date.now()) ? null : await copyPricesToFlash(dataRoot, copyDir)
     const local = path.join(dataRoot, SUPPLIER_PHOTOS_DIR), flash = path.join(copyDir, FLASH_PHOTOS_DIR)

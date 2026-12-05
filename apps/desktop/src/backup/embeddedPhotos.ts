@@ -23,6 +23,29 @@ function assertPrivateSnapshot(snapshot: string, dataRoot: string): void {
   }
 }
 
+/** Тека фото карток цього ПК (справжній шлях, без перенаправлень). */
+export const cardPhotosRoot = (dataRoot: string) => path.join(realpathSync(dataRoot), 'photos')
+
+/**
+ * Байти фото картки за її file:-адресою — лише з теки photos цього ПК: адреса поза текою, перенаправлена тека чи
+ * відсутній файл дають пояснення, а не помилку. Одне правило для копії зміни (фото всередині знімка) і для флешки
+ * (фото окремою текою, backup/cardPhotosFolder.ts).
+ */
+export async function readCardPhoto(url: string, root: string): Promise<{ bytes: Buffer } | { error: string }> {
+  try {
+    // fileURLToPath can itself fail. One invalid attachment must not abort
+    // the database/customer/product export or expose its full URL in errors.
+    const source = path.resolve(fileURLToPath(url))
+    if (!pathKey(source).startsWith(pathKey(root) + path.sep)
+      || pathKey(realpathSync(root)) !== pathKey(root)
+      || !pathKey(realpathSync(source)).startsWith(pathKey(root) + path.sep)) {
+      return { error: 'Фото поза локальним сховищем' }
+    }
+    if (!statSync(source).isFile()) return { error: 'Файл фото відсутній або недоступний' }
+    return { bytes: await readFile(source) }
+  } catch { return { error: 'Файл фото відсутній або недоступний' } }
+}
+
 // Only a private snapshot is modified. Existing successful attachments are
 // immutable; retries may fill missing ones, never recapture changed originals.
 export async function embedBackupPhotos(snapshot: string, dataRoot: string): Promise<void> {
@@ -30,7 +53,7 @@ export async function embedBackupPhotos(snapshot: string, dataRoot: string): Pro
   const db = new DatabaseSync(snapshot)
   try {
     const urls = db.prepare("SELECT DISTINCT photo_url FROM products WHERE photo_url LIKE 'file:%'").all() as { photo_url: string }[]
-    const root = path.join(realpathSync(dataRoot), 'photos')
+    const root = cardPhotosRoot(dataRoot)
     db.exec('BEGIN; CREATE TABLE IF NOT EXISTS backup_assets(original_url TEXT PRIMARY KEY, sha256 TEXT, bytes BLOB, error TEXT)')
     const captured = db.prepare('SELECT 1 FROM backup_assets WHERE original_url=? AND bytes IS NOT NULL')
     const insert = db.prepare(`INSERT INTO backup_assets VALUES(?,?,?,?)
@@ -38,19 +61,8 @@ export async function embedBackupPhotos(snapshot: string, dataRoot: string): Pro
       WHERE backup_assets.bytes IS NULL`)
     for (const row of urls) {
       if (captured.get(row.photo_url)) continue
-      let bytes: Buffer | null = null, failure: string | null = null
-      try {
-        // fileURLToPath can itself fail. One invalid attachment must not abort
-        // the database/customer/product export or expose its full URL in errors.
-        const source = path.resolve(fileURLToPath(row.photo_url))
-        if (!pathKey(source).startsWith(pathKey(root) + path.sep)
-          || pathKey(realpathSync(root)) !== pathKey(root)
-          || !pathKey(realpathSync(source)).startsWith(pathKey(root) + path.sep)) {
-          failure = 'Фото поза локальним сховищем'
-        } else if (!statSync(source).isFile()) {
-          failure = 'Файл фото відсутній або недоступний'
-        } else bytes = await readFile(source)
-      } catch { failure = 'Файл фото відсутній або недоступний' }
+      const photo = await readCardPhoto(row.photo_url, root)
+      const bytes = 'bytes' in photo ? photo.bytes : null, failure = 'error' in photo ? photo.error : null
       // Keep SQL errors outside the per-file catch so disk-full/schema errors
       // roll back the whole asset transaction instead of looking like a bad photo.
       insert.run(row.photo_url, bytes ? createHash('sha256').update(bytes).digest('hex') : null, bytes, failure)

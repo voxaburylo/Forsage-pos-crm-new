@@ -19,6 +19,11 @@ import { driveCandidates, relocateExternalFolder } from './flashDrive'
  * «флешку я вставлю пізніше». Тому: закрили зміну чи вікно каси — потрібна свіжа копія (pending_since); флешки
  * немає — копія пишеться, щойно її вставлять; на флешці лишається одна, найсвіжіша (стара зникає лише після того,
  * як нову записано й перевірено). Що саме лежить в архіві — backup/fullArchive.ts.
+ *
+ * 05.12.2026 (власник: «часто виходжу й заходжу в програму», копія має бути швидшою): якщо після попередньої копії
+ * в базі нічого не змінилось («відбиток даних» той самий — backup/dataFingerprint.ts) і та копія ціла на флешці,
+ * нова не пишеться. Раз на добу копія переписується й перечитується в будь-якому разі; «Записати копію зараз» —
+ * теж завжди пише. Фото карток більше не вкладаються в знімок — вони лежать на флешці окремою текою.
  */
 export const EXTERNAL_FOLDER_NAME = 'Forsage-копії'
 export const EXTERNAL_CONFIG_FILE = 'external-backup.json'
@@ -36,12 +41,18 @@ const MIN_KEEP_WHEN_FULL = 3
 const MAX_RESTORED_DB_BYTES = 4 * 1024 * 1024 * 1024
 const ARCHIVE = /^Forsage-(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-[a-f0-9]{8}\.db\.gz$/
 
+/** Остання повністю записана копія (база й фото карток): її файл на флешці й «відбиток даних» бази в ній. */
+export interface CurrentFlashCopy { file: string; sha256: string; bytes: number; fingerprint: string }
 export interface ExternalBackupConfig {
   folder: string | null; last_copy_at: string | null; last_error: string | null
   /** Касу (зміну чи вікно) закрили, а свіжої копії на флешці ще немає — відколи. */
   pending_since: string | null
+  /** null — невідомо (стара збірка, фото карток не дописались, флешку змінили): наступна копія пишеться завжди. */
+  current: CurrentFlashCopy | null
 }
 export interface ExternalCopy { fileName: string; sizeBytes: number; createdAt: string; sha256: string | null }
+/** unchanged — нічого не писали: у базі немає змін, на флешці лишилась та сама копія. */
+export type FlashCopyResult = ExternalCopy & { unchanged?: boolean }
 export interface ExternalStatus {
   folder: string | null
   available: boolean
@@ -59,6 +70,14 @@ export interface ExternalStatus {
 const configPath = (dataRoot: string) => path.join(dataRoot, EXTERNAL_CONFIG_FILE)
 const driveOf = (value: string) => path.parse(path.resolve(value)).root.toLowerCase()
 
+function currentCopy(raw: unknown): CurrentFlashCopy | null {
+  const value = raw as Partial<CurrentFlashCopy> | null
+  if (!value || typeof value !== 'object') return null
+  return typeof value.file === 'string' && typeof value.sha256 === 'string' && typeof value.fingerprint === 'string'
+    && typeof value.bytes === 'number' && value.bytes > 0
+    ? { file: value.file, sha256: value.sha256, bytes: value.bytes, fingerprint: value.fingerprint } : null
+}
+
 export function readExternalConfig(dataRoot: string): ExternalBackupConfig {
   try {
     const raw = JSON.parse(readFileSync(configPath(dataRoot), 'utf8'))
@@ -67,8 +86,9 @@ export function readExternalConfig(dataRoot: string): ExternalBackupConfig {
       last_copy_at: typeof raw.last_copy_at === 'string' ? raw.last_copy_at : null,
       last_error: typeof raw.last_error === 'string' ? raw.last_error : null,
       pending_since: typeof raw.pending_since === 'string' ? raw.pending_since : null,
+      current: currentCopy(raw.current),
     }
-  } catch { return { folder: null, last_copy_at: null, last_error: null, pending_since: null } }
+  } catch { return { folder: null, last_copy_at: null, last_error: null, pending_since: null, current: null } }
 }
 
 export function writeExternalConfig(dataRoot: string, config: ExternalBackupConfig) {
@@ -88,7 +108,9 @@ export function setExternalFolder(dataRoot: string, folder: string | null): Exte
   }
   const next: ExternalBackupConfig = { folder: folder === null ? null : path.resolve(folder),
     last_copy_at: folder === current.folder ? current.last_copy_at : null, last_error: null,
-    pending_since: folder === null ? null : current.pending_since }
+    pending_since: folder === null ? null : current.pending_since,
+    // Інша флешка — на ній тієї копії немає: наступна пишеться повністю.
+    current: folder === current.folder ? current.current : null }
   writeExternalConfig(dataRoot, next)
   return next
 }
@@ -242,7 +264,9 @@ export function pruneExternalCopies(folder: string, keep = EXTERNAL_KEEP, freeBy
  * Без збігу контрольної суми файл не використовується.
  */
 export async function importExternalCopy(folder: string, fileName: string, backupsDir: string,
-  assertUsable: (file: string) => void, now = new Date()): Promise<{ fileName: string; sizeBytes: number }> {
+  assertUsable: (file: string) => void, now = new Date(),
+  /** Що додати в розпаковану копію до її перевірки: фото карток із теки на флешці (backup/cardPhotosFolder.ts). */
+  attach?: (file: string) => Promise<unknown>): Promise<{ fileName: string; sizeBytes: number }> {
   if (!ARCHIVE.test(fileName)) throw new Error('Некоректна назва копії')
   const source = path.join(copyDirectory(folder), fileName)
   const copy = listExternalCopies(folder).find(item => item.fileName === fileName)
@@ -260,18 +284,27 @@ export async function importExternalCopy(folder: string, fileName: string, backu
       done(total > MAX_RESTORED_DB_BYTES ? new Error('Розпакована база неприпустимо велика') : null, chunk)
     } })
     await pipeline(createReadStream(source), createGunzip(), limit, createWriteStream(partial, { flags: 'wx' }))
+    await attach?.(partial)
     assertUsable(partial)
     renameSync(partial, finalPath)
     return { fileName: target, sizeBytes: statSync(finalPath).size }
-  } finally { removeQuietly(partial) }
+  } finally { for (const suffix of ['', '-journal', '-wal', '-shm']) removeQuietly(partial + suffix) }
+}
+
+/** Копія, описана в налаштуваннях, досі лежить на флешці: той самий файл, розмір і контрольна сума поруч. */
+export function sameCopyOnFlash(folder: string, current: CurrentFlashCopy): ExternalCopy | null {
+  const copy = listExternalCopies(folder).find(item => item.fileName === current.file)
+  return copy && copy.sizeBytes === current.bytes && copy.sha256 === current.sha256 ? copy : null
 }
 
 type BackupSource = { listBackups(): Array<{ filePath: string; createdAt: string }>; backupNow(): Promise<string> }
 
 /** Чим повний архів відрізняється від самої копії бази (backup/fullArchive.ts). Без цього — лише база й Excel. */
 export interface FlashArchiveParts {
-  /** Приватний знімок бази для флешки (з фото карток усередині); cleanup прибирає його з диска. */
-  prepare?: (source: string) => Promise<{ file: string; cleanup: () => void }>
+  /** «Відбиток даних» знімка бази (backup/dataFingerprint.ts): той самий, що в попередньої копії, — база не змінилась. */
+  fingerprint?: (snapshot: string) => Promise<string>
+  /** Фото карток зі знімка — у теку на флешці (backup/cardPhotosFolder.ts). Помилка = копія неповна. */
+  cardPhotos?: (snapshot: string, copyDir: string) => Promise<unknown>
   /** Що кладеться поруч із копією бази: прайси й фото постачальників. quick — касу закривають, лише швидке. */
   extras?: (copyDir: string, mode: { quick: boolean; skipPhotos: boolean }) => Promise<void>
   /** Раз на годину, коли флешка вставлена, а копія бази не потрібна: звірка фото постачальників в обидва боки. */
@@ -281,7 +314,8 @@ export interface FlashArchiveParts {
   onEvent?: (event: string, details: Record<string, unknown>) => void
 }
 
-export type TillClosedOutcome = 'not-configured' | 'no-flash' | 'done' | 'failed' | 'timeout'
+/** unchanged — флешка на місці, але в базі немає змін після попередньої копії: нічого не писали. */
+export type TillClosedOutcome = 'not-configured' | 'no-flash' | 'done' | 'unchanged' | 'failed' | 'timeout'
 
 /**
  * Свіжа копія — після кожного закриття каси (зміни чи вікна) і раз на добу, якщо касу не закривали.
@@ -289,7 +323,7 @@ export type TillClosedOutcome = 'not-configured' | 'no-flash' | 'done' | 'failed
  */
 export class ExternalBackupService {
   private timer: NodeJS.Timeout | null = null
-  private running: Promise<ExternalCopy> | null = null
+  private running: Promise<FlashCopyResult> | null = null
   private failedAt = 0
   private topUpAt = 0
   private topUpTask: Promise<unknown> | null = null
@@ -344,7 +378,7 @@ export class ExternalBackupService {
     return true
   }
 
-  runIfDue(now = Date.now()): Promise<ExternalCopy | null> {
+  runIfDue(now = Date.now()): Promise<FlashCopyResult | null> {
     if (this.running) return Promise.resolve(null)
     if (now - this.failedAt < EXTERNAL_RETRY_MS) return Promise.resolve(null)
     const folder = currentExternalFolder(this.dataRoot, this.parts.roots)
@@ -377,10 +411,10 @@ export class ExternalBackupService {
     onStart?.()
     let timer: NodeJS.Timeout | null = null
     const cap = new Promise<'timeout'>(resolve => { timer = setTimeout(() => resolve('timeout'), capMs) })
-    const work = (async (): Promise<'done' | 'failed'> => {
+    const work = (async (): Promise<'done' | 'unchanged' | 'failed'> => {
       // Копія, що вже йде (щойно закрили зміну), — дочекатись і зробити свіжу: після неї могли ще продавати.
       await this.running?.catch(() => null)
-      try { await this.runNow({ fresh: true, quick: true }); return 'done' }
+      try { return (await this.runNow({ fresh: true, quick: true })).unchanged ? 'unchanged' : 'done' }
       catch (error) { this.onError(error); return 'failed' }
     })()
     try {
@@ -398,10 +432,23 @@ export class ExternalBackupService {
     return runExportWorker({ ...input, excelOnly: true }, 120_000, 'Перевищено час створення Excel', 'Створення Excel перервано')
   }
 
-  /** fresh — не брати погодинну копію, а зробити нову; quick — касу закривають: лише швидкі частини архіву. */
-  runNow(options: { fresh?: boolean; quick?: boolean } = {}): Promise<ExternalCopy> {
+  /** «Відбиток даних» знімка; не порахувався — копія просто пишеться, як раніше (у журнал подій, не в помилки). */
+  private async fingerprintOf(snapshot: string): Promise<string | null> {
+    if (!this.parts.fingerprint) return null
+    try { return await this.parts.fingerprint(snapshot) }
+    catch (error) {
+      this.parts.onEvent?.('flash-fingerprint-failed', { error: (error instanceof Error ? error.message : String(error)).slice(0, 200) })
+      return null
+    }
+  }
+
+  /**
+   * fresh — не брати погодинну копію, а зробити нову; quick — касу закривають: лише швидкі частини архіву;
+   * force — писати, навіть якщо в базі немає змін (кнопка «Записати копію зараз», вибір флешки).
+   */
+  runNow(options: { fresh?: boolean; quick?: boolean; force?: boolean } = {}): Promise<FlashCopyResult> {
     if (this.running) return this.running
-    const task = (async () => {
+    const task = (async (): Promise<FlashCopyResult> => {
       const startedAt = new Date().toISOString()
       const before = readExternalConfig(this.dataRoot)
       if (!before.folder) throw new Error('Папку для копій не вибрано')
@@ -413,28 +460,45 @@ export class ExternalBackupService {
         const recent = this.database.listBackups()[0]
         const source = !options.fresh && !before.pending_since && recent && Date.now() - Date.parse(recent.createdAt) < 2 * 60 * 60_000
           ? recent.filePath : await this.database.backupNow()
-        const prepared = this.parts.prepare ? await this.parts.prepare(source) : { file: source, cleanup: () => undefined }
-        try {
-          removeStalePartials(folder)
-          const copy = await writeExternalCopy(prepared.file, folder)
-          // Попередні копії зникають лише тепер: нову записано, прочитано назад і звірено.
-          const removed = pruneExternalCopies(folder, EXTERNAL_KEEP, undefined, copy.fileName)
-          // Поряд — Excel «Товари» і «Клієнти» (рішення власника 20.11.2026). Збій Excel не скасовує копію бази.
-          try { await this.excel(prepared.file, copyDirectory(folder), copy.createdAt); pruneExcelFiles(copyDirectory(folder)) }
-          catch (error) { this.onError(error) }
-          // Прайси й фото постачальників — так само: їх збій не скасовує копію бази.
-          // Фонова звірка фото вже йде: звичайна копія її дочекається, а закриття каси фото не чіпає (звірка допише).
-          if (options.quick !== true) await this.topUpTask
-          try { await this.parts.extras?.(copyDirectory(folder), { quick: options.quick === true, skipPhotos: this.topUpTask !== null }) }
-          catch (error) { this.onError(error) }
+        const fingerprint = await this.fingerprintOf(source)
+        // У базі нічого не змінилось, і та сама копія ціла на флешці — не переписуємо. Не довше доби: раз на добу
+        // копія пишеться й перечитується в будь-якому разі (заодно перевіряється сама флешка).
+        const age = before.last_copy_at ? Date.now() - Date.parse(before.last_copy_at) : NaN
+        const same = !options.force && fingerprint !== null && before.current?.fingerprint === fingerprint
+          && age >= 0 && age < EXTERNAL_INTERVAL_MS ? sameCopyOnFlash(folder, before.current) : null
+        if (same) {
           const after = readExternalConfig(this.dataRoot)
-          // Якщо касу закрили ще раз, поки копія писалась, — черга лишається: наступна копія буде свіжішою.
           const pending = after.pending_since && after.pending_since > startedAt ? after.pending_since : null
-          writeExternalConfig(this.dataRoot, { ...after, last_copy_at: new Date().toISOString(), last_error: null, pending_since: pending })
+          writeExternalConfig(this.dataRoot, { ...after, last_error: null, pending_since: pending })
           this.failedAt = 0
-          this.parts.onEvent?.('flash-copy-done', { file: copy.fileName, bytes: copy.sizeBytes, removed: removed.length, quick: options.quick === true })
-          return copy
-        } finally { prepared.cleanup() }
+          this.parts.onEvent?.('flash-copy-unchanged', { file: same.fileName, quick: options.quick === true })
+          return { ...same, unchanged: true }
+        }
+        removeStalePartials(folder)
+        const copy = await writeExternalCopy(source, folder)
+        // Попередні копії зникають лише тепер: нову записано, прочитано назад і звірено.
+        const removed = pruneExternalCopies(folder, EXTERNAL_KEEP, undefined, copy.fileName)
+        // Фото карток — окремою текою поруч. Не дописались — копія бази лишається, але «повною» не вважається:
+        // наступного разу копія пишеться знову, навіть якщо база не змінилась.
+        let complete = true
+        try { await this.parts.cardPhotos?.(source, copyDirectory(folder)) }
+        catch (error) { complete = false; this.onError(error) }
+        // Поряд — Excel «Товари» і «Клієнти» (рішення власника 20.11.2026). Збій Excel не скасовує копію бази.
+        try { await this.excel(source, copyDirectory(folder), copy.createdAt); pruneExcelFiles(copyDirectory(folder)) }
+        catch (error) { this.onError(error) }
+        // Прайси й фото постачальників — так само: їх збій не скасовує копію бази.
+        // Фонова звірка фото вже йде: звичайна копія її дочекається, а закриття каси фото не чіпає (звірка допише).
+        if (options.quick !== true) await this.topUpTask
+        try { await this.parts.extras?.(copyDirectory(folder), { quick: options.quick === true, skipPhotos: this.topUpTask !== null }) }
+        catch (error) { this.onError(error) }
+        const after = readExternalConfig(this.dataRoot)
+        // Якщо касу закрили ще раз, поки копія писалась, — черга лишається: наступна копія буде свіжішою.
+        const pending = after.pending_since && after.pending_since > startedAt ? after.pending_since : null
+        writeExternalConfig(this.dataRoot, { ...after, last_copy_at: new Date().toISOString(), last_error: null, pending_since: pending,
+          current: complete && fingerprint !== null && copy.sha256 ? { file: copy.fileName, sha256: copy.sha256, bytes: copy.sizeBytes, fingerprint } : null })
+        this.failedAt = 0
+        this.parts.onEvent?.('flash-copy-done', { file: copy.fileName, bytes: copy.sizeBytes, removed: removed.length, quick: options.quick === true })
+        return copy
       } catch (error) {
         // Програма вже завершується (abandon): обрив копії — не збій, «помилку» у налаштування не пишемо.
         if (this.abandoned) throw error
