@@ -1,6 +1,7 @@
 import { formatMoney } from '@/lib/utils'
 import { OrderSearchCompact, type PlainLine } from './OrderSearchCompact'
 import { focusPlaces } from './orderSearchFocus'
+import { purchaseText, rowPurchase, supplierFromPurchase } from './orderPriceView'
 import type { OrderSearchRow } from './orderSearchRows'
 import { copyNote } from './supplierOfferSearch'
 import { SupplierPhotoThumb } from './SupplierPhotoThumb'
@@ -19,6 +20,8 @@ interface Props {
   rows: OrderSearchRow[]
   activeIndex: number
   replacing: boolean
+  /** 05.12.2026 (пакет 169): під ціною продажу — закупка (кому дозволено). */
+  showPurchase?: boolean
   focus: SearchFocusView
   status: { loading: boolean; copyAt?: string | null }
   /** Головна дія рядка — та сама, що й Enter у полі пошуку. */
@@ -26,7 +29,7 @@ interface Props {
   onPickPlain: (line: PlainLine) => void
 }
 
-export function OrderSearchFocusList({ query, rows, activeIndex, replacing, focus, status, onPick, onPickPlain }: Props) {
+export function OrderSearchFocusList({ query, rows, activeIndex, replacing, showPurchase = false, focus, status, onPick, onPickPlain }: Props) {
   const needle = query.trim()
   const similar = focus.hidden > 0 && (
     <button type="button" onClick={focus.onExpand} data-search-similar
@@ -74,10 +77,11 @@ export function OrderSearchFocusList({ query, rows, activeIndex, replacing, focu
                 {places.ours && <span className={'block font-semibold ' + (places.oursHas ? 'text-green-700' : 'text-orange-700')}>{places.ours}</span>}
                 {!replacing && places.suppliers && <span className="block text-gray-500">{places.suppliers}</span>}
               </p>
-              <p className="w-28 shrink-0 text-right text-sm font-semibold tabular-nums">
+              <p className="w-36 shrink-0 text-right text-sm font-semibold tabular-nums">
                 {row.price != null ? formatMoney(row.price) : '—'}
+                {purchaseText(rowPurchase(row), showPurchase) && <span className="block text-[11px] font-normal text-gray-500" data-search-purchase>{purchaseText(rowPurchase(row), showPurchase)}</span>}
                 {/* 05.12.2026: ціна рядка нашої картки — наша; найдешевший постачальник — окремо. */}
-                {!replacing && row.supplierFrom != null && <span className="block text-[11px] font-normal text-gray-500" data-search-supplier-from>у постач. від {formatMoney(row.supplierFrom)}</span>}
+                {!replacing && row.supplierFrom != null && <span className="block text-[11px] font-normal text-gray-500" data-search-supplier-from>у постач. від {formatMoney(row.supplierFrom)}{showPurchase && supplierFromPurchase(row) ? ', ' + purchaseText(supplierFromPurchase(row), true) : ''}</span>}
               </p>
               <button type="button" data-avail-pick data-search-add onClick={() => onPick(row)}
                 className="shrink-0 rounded-lg bg-yellow-400 px-3 py-1.5 text-sm font-semibold hover:bg-yellow-500 focus:outline-none focus:ring-2 focus:ring-yellow-600">

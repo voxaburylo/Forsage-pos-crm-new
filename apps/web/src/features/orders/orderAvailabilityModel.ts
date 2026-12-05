@@ -37,7 +37,7 @@ export function makerWords(brand: string | null | undefined): string[] {
   return String(brand ?? '').split(/[^\p{L}\p{N}]+/u).map(word => codeKey(word)).filter(word => word.length >= 3 && !GENERIC_BRAND_WORDS.has(word))
 }
 /** Один виробник у різному написанні — один товар: «MANN-FILTER» і «MANN» з тим самим номером не стають двома рядками (05.12.2026). */
-const makerKey = (brand: unknown) => makerWords(typeof brand === 'string' ? brand : '')[0] ?? brandKey(brand)
+export const makerKey = (brand: unknown) => makerWords(typeof brand === 'string' ? brand : '')[0] ?? brandKey(brand)
 
 /** Склади постачальника для показу: найшвидші першими, потім де більше. */
 export function sortedStock(offer: Pick<SupplierOffer, 'stock'>) {
@@ -128,7 +128,8 @@ export function supplierOfferFields({ offer, warehouse }: SupplierOfferPick, now
   const title = [offer.name, offer.brand, offer.number].filter(Boolean).join(' ').slice(0, 300)
   return {
     source_type: 'supplier' as const,
-    name: warehouse ? (title + ' (' + offer.supplier + ', ' + warehouse.warehouse + ')').slice(0, 300) : title,
+    // 05.12.2026 (пакет 169): у назві — лише постачальник («(Омега)»), без міста складу.
+    name: warehouse ? (title + ' (' + offer.supplier + ')').slice(0, 300) : title,
     sku: offer.number, supplier_id: offer.supplier_id ?? '',
     // 05.12.2026 (пакет 167): картки постачальника в програмі ще немає — бланк знайде або створить її за назвою.
     supplier_hint: offer.supplier_id ? '' : offer.supplier,

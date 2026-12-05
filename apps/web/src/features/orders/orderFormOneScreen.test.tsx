@@ -154,9 +154,14 @@ describe('one search table on screen', () => {
     expect(html).toContain('Знайдено: 3<span class="hidden md:inline"> · наш склад, Омега</span>')
     expect(html).toContain('3 шт · 250,00')
     expect(html).toContain('немає · під замовлення')
-    // 05.12.2026 (власник: «без строків поставки»): у плашці складу — кількість і ціна, строку немає.
-    expect(html).toContain('Київ 1 — 7<span')
+    // 05.12.2026 (власник: «без строків поставки»; пакет 169: «Київ, Дніпро не треба»): у плашці постачальника — лише ціна.
+    expect(html).toContain('data-chip-price="true">450,00 ₴</span>')
+    expect(html).not.toContain('Київ 1')
     expect(html).not.toContain('дн.')
+    // Закупку видно лише тому, кому дозволено.
+    expect(html).not.toContain('закупка')
+    expect(renderToStaticMarkup(<OrderSearchTable query="ZZ-900" rows={rows} columns={searchSupplierColumns(rows)} activeIndex={0} replacing={false} showPurchase status={status}
+      onPickOurs={noop} onPickProduct={noop} onPickOffer={noop} onSearch={noop} />)).toContain('закупка 100,00')
     expect(html).toContain('код 89834')
     expect(html).not.toContain('AUTO-1')
     expect(html).not.toContain('Аналоги (')
