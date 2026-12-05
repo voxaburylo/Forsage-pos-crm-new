@@ -118,3 +118,21 @@ describe('form recommendations', () => {
     expect(canOpenStep(2, 3, false)).toBe(false)
   })
 })
+
+describe('barcode scanned into the customer search goes to the product search', () => {
+  it('treats only 13–14 digits as a product barcode (phones stay customer search)', async () => {
+    const { looksLikeProductBarcode } = await import('./orderFormKeys')
+    expect(looksLikeProductBarcode('3266720032593')).toBe(true)
+    expect(looksLikeProductBarcode(' 12345678901234 ')).toBe(true)
+    expect(looksLikeProductBarcode('0671234567')).toBe(false)
+    expect(looksLikeProductBarcode('380671234567')).toBe(false)
+    expect(looksLikeProductBarcode('W79 s')).toBe(false)
+  })
+  it('the form moves an unmatched barcode from the customer search to the product search', () => {
+    const page = read('./OrderFormPage.tsx')
+    expect(page).toContain('onNoMatch: query =>')
+    expect(page).toContain('keyboardPick.pickWhenReady(query)')
+    const hook = read('./useCustomerSearchKeys.ts')
+    expect(hook).toContain('onNoMatch?.(query.trim())')
+  })
+})

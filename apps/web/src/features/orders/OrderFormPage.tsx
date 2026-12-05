@@ -53,7 +53,7 @@ import type { OrderLine } from './OrderLineRow'
 import { useLineAutoPrice } from './useLineAutoPrice'
 import { useLineSupplierHints } from './useLineSupplierHints'
 import { OrderLines } from './OrderLines'
-import { focusLastLineName, pickSearchFallback } from './orderFormKeys'
+import { focusLastLineName, looksLikeProductBarcode, pickSearchFallback } from './orderFormKeys'
 import { articleLines, isArticleQuery } from './orderArticleLookup'
 import { useArticleNames } from './useArticleNames'
 import type { PlainLine } from './OrderSearchCompact'
@@ -1282,7 +1282,17 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   // 30.11.2026 (пакет А, useCustomerSearchKeys.ts): курсор — у пошуку клієнта (був у пошуку товару нижче екрана: телефон
   // клієнта набирався туди); Enter вибирає єдиного знайденого. У редагуванні курсор, як і раніше, у пошуку товару.
   const { inputRef: customerSearchRef, listRef: customerListRef, onKeyDown: onCustomerSearchKey, onType: onCustomerSearchType } = useCustomerSearchKeys({ query: customerSearch, loading: customerListLoading, customers: customerList,
-    onPick: handleCustomerSelect, focusWhen: !loading && !id && isDesktop && step === 1 })
+    onPick: handleCustomerSelect, focusWhen: !loading && !id && isDesktop && step === 1,
+    // 05.12.2026 (власник: «штрихкод у замовленні не працює?»): скан товару в пошук клієнта, клієнта з таким кодом немає —
+    // переносимо в пошук товару й додаємо перший знайдений (orderFormKeys.looksLikeProductBarcode).
+    onNoMatch: query => {
+      if (!looksLikeProductBarcode(query)) return
+      setCustomerSearch('')
+      setSearch(query)
+      keyboardPick.pickWhenReady(query)
+      if (!isDesktop) setStep(3)
+      searchInputRef.current?.focus()
+    } })
 
   if (initialBackup.error || loadError) return <Layout title="Замовлення" onBack={back}><p role="alert" className="p-4 text-red-700">{initialBackup.error || loadError}</p><Button onClick={onReset}>Повторити завантаження</Button></Layout>
   if (loading) {

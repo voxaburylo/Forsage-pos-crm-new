@@ -17,7 +17,17 @@ export function customerEnterAction(state: { query: string; loading: boolean; co
   return state.count > 1 ? 'focus-list' : 'none'
 }
 
-type Visible = (element: HTMLElement) => boolean
+/**
+ * 05.12.2026 (власник: «штрихкод у замовленні не працює?»): новий бланк на ПК відкривається з курсором у пошуку клієнта,
+ * тож скан товару одразу після відкриття потрапляв туди — «Клієнтів не знайдено», товар не додавався. Тепер, коли за
+ * таким номером клієнта немає, а номер схожий на штрихкод товару (EAN-13 / GTIN-14 — 13–14 цифр; телефон — до 12),
+ * бланк переносить його в пошук товару й додає товар. Картки клієнтів зі штрихкодом знаходяться, як і раніше.
+ */
+export function looksLikeProductBarcode(value: string): boolean {
+  return /^\d{13,14}$/.test(value.trim())
+}
+
+type Visible =(element: HTMLElement) => boolean
 const onScreen: Visible = element => element.offsetParent !== null
 
 /** Кнопки «додати» під пошуком товару, по порядку: спершу «Раніше замовляли», потім рядки «Де є». */
