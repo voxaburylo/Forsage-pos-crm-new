@@ -24,5 +24,7 @@ describe('choice lists instead of button rows', () => {
     // На ПК «Сайт» і «Контроль» лишаються вкладками; список — лише на телефоні.
     expect(read('../features/site/SitePage.tsx')).toContain('className="sm:hidden"')
     expect(read('../features/analytics/ControlReportPage.tsx')).toContain('mb-3 sm:hidden')
+    expect(read('./AnalyticsNav.tsx')).toContain('py-2 sm:hidden')
+    expect(read('./AnalyticsNav.tsx')).toContain('py-2 max-sm:hidden')
   })
 })

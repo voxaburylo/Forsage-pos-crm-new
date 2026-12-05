@@ -82,8 +82,9 @@ export default function ControlReportPage() {
         </label>
         {loading && <span className="text-gray-400">Оновлення…</span>}
       </Card>
-      {/* 05.12.2026 (власник: «вибір — випадаючим меню»): на телефоні вкладки переносились у кілька рядків — там список. */}
-      {tabs.length > 1 && <div className="mb-3 sm:hidden">
+      {/* 05.12.2026 (власник: «вибір — випадаючим меню»): на телефоні вкладки переносились у кілька рядків. Звіти групи
+          там вибираються списком навігації аналітики (AnalyticsNav); свій список — лише коли групи немає. */}
+      {tabs.length > 1 && !groupTabs && <div className="mb-3 sm:hidden">
         <OptionSelect value={tab} options={tabs} onChange={setTab} label="Який звіт показати" className="h-10 w-full text-sm" data-control-phone-tabs />
       </div>}
       <div className="mb-3 flex flex-wrap gap-2 max-sm:hidden">
