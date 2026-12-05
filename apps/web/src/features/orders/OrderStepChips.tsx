@@ -23,7 +23,9 @@ export function OrderStepChips({ step, hasCustomer, onStep }: { step: number; ha
     <div className="grid grid-cols-4 gap-1 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm" data-order-steps>
       {ORDER_STEPS.map((item) => {
         const isActive = step === item.s
-        const isCompleted = step > item.s
+        // 05.12.2026 (пакет 170): на телефоні новий бланк відкривається на «Запчастинах» — без клієнта кроки «Клієнт»
+        // і «Автомобіль» не позначаємо пройденими (без галочки), але «Клієнт» лишається кнопкою.
+        const isCompleted = step > item.s && (item.s > 2 || hasCustomer)
         const open = canOpenStep(item.s, step, hasCustomer)
         const body = <>
           <span className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold transition-colors ${

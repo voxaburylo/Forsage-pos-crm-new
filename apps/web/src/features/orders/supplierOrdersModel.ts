@@ -74,6 +74,15 @@ export function buildSupplierBuckets(
   return [...buckets.values()].sort((a, b) => Number(a.key === NO_SUPPLIER_KEY) - Number(b.key === NO_SUPPLIER_KEY) || a.title.localeCompare(b.title, 'uk'))
 }
 
+/**
+ * 05.12.2026 (пакет 170, рекомендація 3): спершу постачальники, у яких є замовлення клієнтів (це треба замовити сьогодні),
+ * решта — лише поповнення складу — згорнуті одним рядком «Поповнення складу». Було ~30 постачальників по 4 кнопки.
+ */
+export function splitByClientOrders(buckets: readonly SupplierBucket[]): { clients: SupplierBucket[]; stockOnly: SupplierBucket[] } {
+  const hasClients = (bucket: SupplierBucket) => bucket.rows.some(row => row.client_qty > 0)
+  return { clients: buckets.filter(hasClients), stockOnly: buckets.filter(bucket => !hasClients(bucket)) }
+}
+
 /** Скільки замовити за замовчуванням: клієнтам + на склад. */
 export const defaultQty = (row: SupplierRow) => round(row.client_qty + row.stock_qty)
 

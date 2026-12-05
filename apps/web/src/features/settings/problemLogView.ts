@@ -41,3 +41,23 @@ export function isStaleProblem(lastSeenAt: string, now = Date.now()): boolean {
   const time = Date.parse(lastSeenAt)
   return Number.isFinite(time) && now - time > STALE_PROBLEM_DAYS * 24 * 60 * 60 * 1000
 }
+
+/**
+ * 05.12.2026 (власник: «купа помилок довгим списком»): однакові записи (та сама назва й пояснення, напр. два рядки
+ * «Синхронізація завершилась помилкою» з тим самим відбитком) показуються одним рядком із сумою повторів.
+ */
+export type ProblemGroup<T extends { id: string; title: string; detail?: string | null; occurrences: number; last_seen_at: string; resolved_at?: string | null }> =
+  T & { ids: string[] }
+
+export function groupProblems<T extends { id: string; title: string; detail?: string | null; occurrences: number; last_seen_at: string; resolved_at?: string | null }>(rows: readonly T[]): Array<ProblemGroup<T>> {
+  const groups = new Map<string, ProblemGroup<T>>()
+  for (const row of rows) {
+    const key = [row.resolved_at ? 'closed' : 'open', problemTitle(row.title), problemDetail(row.detail) ?? ''].join('\u0000')
+    const group = groups.get(key)
+    if (!group) { groups.set(key, { ...row, ids: [row.id] }); continue }
+    group.ids.push(row.id)
+    group.occurrences += row.occurrences
+    if (row.last_seen_at > group.last_seen_at) group.last_seen_at = row.last_seen_at
+  }
+  return [...groups.values()]
+}

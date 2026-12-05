@@ -1,3 +1,4 @@
+import { OptionSelect } from '@/components/OptionSelect'
 import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, Copy, Network, RefreshCw, WifiOff } from 'lucide-react'
 import { Button, Card } from '@/components/ui'
@@ -93,22 +94,11 @@ export function LanSettingsCard() {
         </div>
       </div>
 
-      <div className="grid gap-2 md:grid-cols-3">
-        {([
-          ['standalone', 'Окремий компʼютер'],
-          ['hub', 'Головний ПК каси'],
-          ['client', 'ПК менеджера'],
-        ] as Array<[DesktopLanMode, string]>).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => setMode(value)}
-            className={`rounded-xl border px-4 py-3 text-left transition ${mode === value ? 'border-blue-500 bg-white ring-2 ring-blue-100' : 'border-gray-200 bg-white hover:border-blue-300'}`}
-          >
-            <span className="block text-sm font-semibold text-gray-800">{label}</span>
-            <span className="mt-1 block text-[11px] leading-4 text-gray-500">{modeDescription(value)}</span>
-          </button>
-        ))}
+      {/* 05.12.2026 (власник: «вибір — випадаючим меню»): три картки режиму — один список, опис вибраного — під ним. */}
+      <div className="space-y-1">
+        <OptionSelect value={mode} onChange={setMode} label="Режим цього компʼютера" className="h-9 text-sm" data-lan-mode
+          options={[{ id: 'standalone', label: 'Окремий компʼютер' }, { id: 'hub', label: 'Головний ПК каси' }, { id: 'client', label: 'ПК менеджера' }]} />
+        <p className="text-[11px] leading-4 text-gray-500">{modeDescription(mode)}</p>
       </div>
 
       {mode === 'hub' && (

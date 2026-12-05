@@ -59,7 +59,7 @@ describe('order form keyboard', () => {
 
   it('wiring in the form', () => {
     const form = read('./OrderFormPage.tsx')
-    expect(form).toContain('onPick: handleCustomerSelect, focusWhen: !loading && !id && isDesktop && step === 1 })')
+    expect(form).toContain('onPick: handleCustomerSelect, focusWhen: !loading && !id && isDesktop && step === 1,')
     expect(form).toContain('onKeyDown={onCustomerSearchKey}')
     const hook = read('./useCustomerSearchKeys.ts')
     expect(hook).toContain("if (action === 'pick') onPick(customers[0])")

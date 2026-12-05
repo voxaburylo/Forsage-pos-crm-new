@@ -4,6 +4,8 @@ import { useViewNavigation } from '@/hooks/useViewNavigation'
 import { Phone, MessageSquare, FilePen, ChevronDown, Pencil, Copy } from 'lucide-react'
 import { orderApi, type CustomerOrder, type CustomerOrderStatus, type ItemStatus } from './orderApi'
 import { OrderDocumentButtons } from './OrderDocumentButtons'
+import { ViberCopyButton } from './ViberCopyButton'
+import { orderViberText } from './orderViberText'
 import { OrderItemActions, useSupplierNames } from './OrderItemActions'
 import { formatOrderNo, startRepeatOrder } from './orderActions'
 import { printOrderReceipt } from './OrderReceiptPrint'
@@ -21,7 +23,7 @@ import type { Product } from '@/types/product'
 import { loadProductLabelSettings, printLabels, printLabelDocument } from '@/features/labels/LabelDesigner'
 import { arrivalLinks, arrivalMessage, buildOrderLabelDocument } from './orderArrivalNotice'
 import { itemPhotoThumbnails, useOrderItemPhotos } from './orderItemPhotos'
-import { orderMessengerText, loadSellerRequisites, loadOrderThumbnails, printOrderForm } from './orderDocuments'
+import { loadSellerRequisites, loadOrderThumbnails, printOrderForm } from './orderDocuments'
 import { isTerminalOrderStatus } from './orderStatus'
 import { allItemsReadyToIssue, allowedOrderStatusTransitions } from './orderWorkflow'
 import { itemReadyToHandOver } from './orderReadiness'
@@ -365,6 +367,8 @@ export default function OrderDetailPage() {
           )}
 
           {/* 28.11.2026: рахунок-фактура й видаткова накладна — на виду (OrderDocumentButtons.tsx). */}
+          {/* 05.12.2026 (пакет 170): текст клієнту на узгодження цін — без артикулів. */}
+          {order.items?.length > 0 && <ViberCopyButton compact text={() => orderViberText(order)} />}
           <OrderDocumentButtons order={order} />
 
           {/* Випадаюче меню для другорядних дій */}
@@ -428,18 +432,7 @@ export default function OrderDetailPage() {
                   🖨 Квитанція
                 </button>
                 {/* 30.11.2026 (пакет А): «Рахунок-фактура» і «Видаткова накладна» — лише кнопками в шапці (OrderDocumentButtons);
-                    у меню вони повторювались. */}
-                <button
-                  onClick={() => {
-                    navigator.clipboard.writeText(orderMessengerText(order))
-                      .then(() => toast.success('Скопійовано для месенджера'))
-                      .catch(() => toast.error('Не вдалося скопіювати'))
-                    setActionsOpen(false)
-                  }}
-                  className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2 font-medium"
-                >
-                  💬 Копіювати для месенджера
-                </button>
+                    у меню вони повторювались. 05.12.2026 (пакет 170): «Копіювати для месенджера» — кнопкою «Для Вайбера» в шапці. */}
                 <button
                   onClick={() => {
                     const text = [

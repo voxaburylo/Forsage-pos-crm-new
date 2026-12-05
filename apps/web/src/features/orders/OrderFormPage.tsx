@@ -20,7 +20,8 @@ import { Layout } from '@/components/Layout'
 import { Button, Input, Card } from '@/components/ui'
 import { AddLineButton } from '@/components/ui/AddLineButton'
 import { OrderItemsHeader } from './OrderItemsHeader'
-import { buildMessengerText, printInvoice, printDeliveryNote, loadSellerRequisites, hasSellerRequisites, loadOrderThumbnails, printOrderForm } from './orderDocuments'
+import { formOrderViberText } from './orderViberText'
+import { printInvoice, printDeliveryNote, loadSellerRequisites, hasSellerRequisites, loadOrderThumbnails, printOrderForm } from './orderDocuments'
 import { toast } from '@/components/ui/Toast'
 import { OrderPartSuggestions, type OrderPartSuggestion } from './OrderPartSuggestions'
 import { looksLikeArticle, type SupplierOfferPick } from './SupplierOfferSuggestions'
@@ -33,10 +34,13 @@ import { supplierOfferFields, type AvailabilityOurs } from './orderAvailabilityM
 import { useStaffRights } from '@/lib/staffRights'
 import { readOrderItemPhotos } from './orderItemPhotos'
 import { availableStock, orderNumber, validateOrderRows, replaceOrderProduct } from './orderUx'
-import { ORDER_SEARCH_PAGE, ORDER_SEARCH_MAX, useOrderProductSearch } from './useOrderProductSearch'
+import { useOrderProductSearch } from './useOrderProductSearch'
+import { useCustomerCardScan } from './useCustomerCardScan'
 import { useKeyboardPick } from '@/hooks/useKeyboardPick'
 import { isEditableTarget, isRecognizableText, placeRecognizedRow, readClipboard, skuKey, textToImages } from './orderClipboard'
-import { readOrderFormDraft, writeOrderFormDraft, removeOrderFormDraft, orderFormHasInput } from './orderFormDraft'
+import { readOrderFormDraft, readOrderFormDraftSavedAt, writeOrderFormDraft, removeOrderFormDraft, orderFormHasInput } from './orderFormDraft'
+import { RestoredOrderFormNotice } from './RestoredOrderFormNotice'
+import { missingPurchaseError } from './orderPriceView'
 import { beginOrderSaveAttempt, checkOrderSaveAttempt, clearOrderSaveAttempt, readOrderSaveAttempt } from './orderSaveAttempt'
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { saveOrderForm } from './orderFormSave'
@@ -50,7 +54,7 @@ import type { OrderLine } from './OrderLineRow'
 import { useLineAutoPrice } from './useLineAutoPrice'
 import { useLineSupplierHints } from './useLineSupplierHints'
 import { OrderLines } from './OrderLines'
-import { focusLastLineName, pickSearchFallback } from './orderFormKeys'
+import { focusLastLineName, looksLikeProductBarcode, pickSearchFallback } from './orderFormKeys'
 import { articleLines, isArticleQuery } from './orderArticleLookup'
 import { useArticleNames } from './useArticleNames'
 import type { PlainLine } from './OrderSearchCompact'
@@ -134,8 +138,8 @@ export default function OrderFormPage() {
 function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: () => void }) {
   const canSeeSupplierPurchase = useStaffRights().purchase_prices
   const [initialBackup] = useState(() => {
-    try { return { backup: readOrderFormDraft<FormBackup>(backupKey), pending: readOrderSaveAttempt(backupKey), error: '' } }
-    catch (error) { return { backup: null, pending: null, error: (error as Error).message } }
+    try { return { backup: readOrderFormDraft<FormBackup>(backupKey), savedAt: readOrderFormDraftSavedAt(backupKey), pending: readOrderSaveAttempt(backupKey), error: '' } }
+    catch (error) { return { backup: null, savedAt: null, pending: null, error: (error as Error).message } }
   })
   const backup = initialBackup.backup
   const [pendingSave, setPendingSave] = useState(initialBackup.pending)
@@ -156,6 +160,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   const [loading, setLoading] = useState(!backup && Boolean(id || searchParams.get('draftId')))
   const [loadError, setLoadError] = useState('')
   const sourceDraftId = !id ? searchParams.get('draftId') : null
+  // 05.12.2026 (пакет 170): новий бланк відкрито з незбереженої копії — плашка «Почати нове» (RestoredOrderFormNotice.tsx).
+  const [restoredOpen, setRestoredOpen] = useState(() => !!backup && !id && !sourceDraftId && orderFormHasInput(backup))
   const [formReady, setFormReady] = useState(!initialBackup.error && !backup && !id && !sourceDraftId)
   const [totalPaid, setTotalPaid] = useState(0)
   const [loadedStatus, setLoadedStatus] = useState('lead')
@@ -172,7 +178,9 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   }, [])
 
   // Wizard state
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1)
+  // 05.12.2026 (пакет 170, рекомендація 5): на телефоні новий бланк відкривається одразу на товарах — клієнта й авто
+  // додають кнопками кроків угорі (замовлення без клієнта теж можна зберегти). На ПК усе й так на одному екрані.
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(() => !isDesktop && !id && !searchParams.get('customerId') && !searchParams.get('customer_id') ? 3 : 1)
 
   // Step 1: Customer
   const [customerId, setCustomerId] = useState('')
@@ -793,11 +801,18 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   }
 
   // Єдине поле пошуку товару в замовленні: шукаємо ЛИШЕ у власній базі.
-  const { search, setSearch, searchResults, setSearchResults, searchLimit, setSearchLimit, searchLoading, searchError, settledQuery } = useOrderProductSearch()
+  const { search, setSearch, searchResults, setSearchResults, searchLoading, searchError, settledQuery, loadingMore, canLoadMore, loadMore } = useOrderProductSearch()
   const [replaceIndex, setReplaceIndex] = useState<number | null>(null)
   const replacingRef = useRef(false)
   useEffect(() => { replacingRef.current = replaceIndex !== null }, [replaceIndex])
   const searchInputRef = useRef<HTMLInputElement>(null)
+  // 05.12.2026 (власник: «щоб можна було знайти клієнта по штрихкоду картки»): картка клієнта, відсканована в пошук товару.
+  useCustomerCardScan({ query: search, settledQuery, loading: searchLoading, productCount: searchResults.length, onCustomer: customer => {
+    setSearch('')
+    if (!selectedCustomer) { handleCustomerSelect(customer); toast.success('Клієнт за карткою: ' + (customer.full_name || customer.phone)); return }
+    if (selectedCustomer.id === customer.id) { toast.success('Цей клієнт уже вибраний'); return }
+    toast.error(`Це картка клієнта ${customer.full_name || customer.phone}. Щоб змінити клієнта, натисніть «змінити».`)
+  } })
   /** «Раніше замовляли» і «Де є» під пошуком — для Enter / ↓, коли на складі порожньо (orderFormKeys.ts). */
   const searchExtrasRef = useRef<HTMLDivElement>(null)
 
@@ -872,32 +887,9 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   }, [productFromLink, formReady])
 
   // Копіювання списку для месенджера (підтвердження клієнту)
-  async function copyMessengerText() {
-    const validItems = items.filter((r) => r.name.trim())
-    if (!validItems.length) { toast.error('Немає позицій для копіювання'); return }
-    const veh = selectedVehicle
-      ? { vin: selectedVehicle.vin, make: selectedVehicle.brand, model: selectedVehicle.model }
-      : loadedVehicleInfo
-        ? { vin: loadedVehicleInfo.vin, make: loadedVehicleInfo.make, model: loadedVehicleInfo.model }
-        : null
-    const car = veh ? [veh.make, veh.model].filter(Boolean).join(' ') : ''
-    const text = buildMessengerText({
-      vin: veh?.vin ?? null,
-      car: car || null,
-      lines: validItems.map((r) => ({
-        name: r.name.trim(),
-        qty: orderNumber(r.qty) || 0,
-        unitHrn: orderNumber(r.sell_price) || 0,
-      })),
-      fullyPaid: totalPaid >= totalKop && totalKop > 0,
-    })
-    try {
-      await navigator.clipboard.writeText(text)
-      toast.success('Скопійовано для месенджера')
-    } catch {
-      toast.error('Не вдалося скопіювати')
-    }
-  }
+  // 05.12.2026 (пакет 170): текст для Вайбера — orderViberText.ts (без артикулів і хвоста постачальника).
+  const formViberText = () => formOrderViberText({ items, selectedVehicle, loadedVehicleInfo, fullyPaid: totalPaid >= totalKop && totalKop > 0,
+    suppliers: suppliers.map(supplier => supplier.name) })
 
   // Складаємо CustomerOrder-подібний об'єкт із поточного стану форми для документів,
   // щоб можна було сформувати рахунок/накладну прямо з рядків, ще до збереження.
@@ -1164,7 +1156,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     if (savingRef.current || pendingSave || initialBackup.error) return
     const validItems = items.filter((row) => row.name.trim())
     if (!validItems.length) { toast.error('Додайте хоча б одну позицію з назвою'); setStep(3); return }
-    const error = validateOrderRows(validItems)
+    const error = validateOrderRows(validItems) ?? (action === 'order' ? missingPurchaseError(validItems, canSeeSupplierPurchase) : null)
     if (error) { toast.error(error); setStep(3); return }
     let vehicleInfo = selectedVehicle
       ? { make: selectedVehicle.brand, model: selectedVehicle.model, year: selectedVehicle.year ?? undefined, vin: selectedVehicle.vin ?? undefined }
@@ -1298,7 +1290,17 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   // 30.11.2026 (пакет А, useCustomerSearchKeys.ts): курсор — у пошуку клієнта (був у пошуку товару нижче екрана: телефон
   // клієнта набирався туди); Enter вибирає єдиного знайденого. У редагуванні курсор, як і раніше, у пошуку товару.
   const { inputRef: customerSearchRef, listRef: customerListRef, onKeyDown: onCustomerSearchKey, onType: onCustomerSearchType } = useCustomerSearchKeys({ query: customerSearch, loading: customerListLoading, customers: customerList,
-    onPick: handleCustomerSelect, focusWhen: !loading && !id && isDesktop && step === 1 })
+    onPick: handleCustomerSelect, focusWhen: !loading && !id && isDesktop && step === 1,
+    // 05.12.2026 (власник: «штрихкод у замовленні не працює?»): скан товару в пошук клієнта, клієнта з таким кодом немає —
+    // переносимо в пошук товару й додаємо перший знайдений (orderFormKeys.looksLikeProductBarcode).
+    onNoMatch: query => {
+      if (!looksLikeProductBarcode(query)) return
+      setCustomerSearch('')
+      setSearch(query)
+      keyboardPick.pickWhenReady(query)
+      if (!isDesktop) setStep(3)
+      searchInputRef.current?.focus()
+    } })
 
   if (initialBackup.error || loadError) return <Layout title="Замовлення" onBack={back}><p role="alert" className="p-4 text-red-700">{initialBackup.error || loadError}</p><Button onClick={onReset}>Повторити завантаження</Button></Layout>
   if (loading) {
@@ -1319,6 +1321,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         <Button disabled={saving || checkingSave} onClick={handleCheckSave}>Перевірити збереження</Button>
       </div>}
       <fieldset disabled={saving || checkingSave || !!pendingSave} className={`mx-auto min-w-0 max-w-4xl space-y-4 transition-[margin] lg:max-w-none ${draftHintOpen ? 'xl:mr-[26rem]' : ''}`}>
+        {restoredOpen && !pendingSave && <RestoredOrderFormNotice savedAt={initialBackup.savedAt} onContinue={() => setRestoredOpen(false)} onStartNew={() => {
+          try { removeOrderFormDraft(backupKey) } catch { toast.error('Не вдалося очистити форму'); return }
+          backupFinished.current = true
+          onReset()
+        }} />}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
           <p role="status">{backupState}</p>
           {/* 03.12.2026: на порожньому бланку відкидати нічого — посилання лише коли щось уже введено. */}
@@ -1709,7 +1716,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                 />
               </div>
 
-              {searchLoading && (
+              {searchLoading && !loadingMore && (
                 <p className="mt-3 text-xs text-gray-400">Шукаю у власній базі…</p>
               )}
               {!searchLoading && searchError && (
@@ -1717,18 +1724,14 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
               )}
 
               {/* 30.11.2026 (пакет Б): одна таблиця — наші картки, товари постачальників і аналоги (OrderSearchTable.tsx). */}
-              {!searchLoading && (<>
+              {/* 27.11.2026: пошук віддавав рівно 50 товарів і мовчав, що їх більше. 05.12.2026: одна кнопка «Показати ще»
+                  у таблиці (розгортає й дочитує базу); таблиця не зникає, поки дочитується (useOrderProductSearch.loadingMore). */}
+              {(!searchLoading || loadingMore) && (
                 <OrderSearchTable query={search} rows={searchRows} columns={searchColumns} activeIndex={keyboardPick.active} replacing={replaceIndex !== null}
                   showPurchase={canSeeSupplierPurchase} status={searchTableStatus(supplierAnswers, isArticleQuery(search, looksLikeArticle))} focus={searchFocus}
+                  more={{ can: canLoadMore, loading: loadingMore, load: loadMore }}
                   onPickOurs={ours => { void addAvailableOurs(ours) }} onPickProduct={addProductAsItem} onPickOffer={addSupplierOffer} onPickPlain={addPlainLine} onSearch={setSearch} />
-                {/* 27.11.2026: пошук віддавав рівно 50 товарів і мовчав, що їх більше. */}
-                {searchResults.length >= searchLimit && searchLimit < ORDER_SEARCH_MAX && (
-                  <button type="button" data-order-search-more disabled={searchLoading} onClick={() => setSearchLimit(limit => Math.min(limit + ORDER_SEARCH_PAGE, ORDER_SEARCH_MAX))}
-                    className="w-full border-t border-gray-100 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50">
-                    Показано {searchResults.length} — показати ще {ORDER_SEARCH_PAGE}
-                  </button>
-                )}
-              </>)}
+              )}
               {/* Довідник запчастин «під замовлення»: спершу склад (вище), потім те, що вже замовляли. */}
               <div ref={searchExtrasRef}>
               {replaceIndex === null && <OrderPartSuggestions query={search} onPick={addSuggestedPart} />}
@@ -1911,7 +1914,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         {(isDesktop || step === 4) && (
           <OrderFormActions hasValidItems={hasValidItems} saving={saving} isDesktop={isDesktop} totalKop={totalKop} lineCount={items.filter(item => item.name.trim()).length}
             editing={Boolean(id)} draft={!id || ['lead', 'quoted'].includes(loadedStatus)}
-            onPrint={printDoc} onCopyForClient={() => { void copyMessengerText() }} onSave={action => { void handleSave(action) }} />
+            onPrint={printDoc} viberText={formViberText} onSave={action => { void handleSave(action) }} />
         )}
 
       </fieldset>

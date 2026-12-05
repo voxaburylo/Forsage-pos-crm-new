@@ -49,5 +49,8 @@ export function useKeyboardPick<T>(options: { query: string; settledQuery: strin
     return true
   }, [query, settledQuery, loading, items, active])
 
-  return { active, setActive, onKeyDown }
+  /** 05.12.2026: додати перший рядок, щойно прийдуть результати саме цього запиту (як Enter, натиснутий завчасно). */
+  const pickWhenReady = useCallback((value: string) => { pending.current = value }, [])
+
+  return { active, setActive, onKeyDown, pickWhenReady }
 }

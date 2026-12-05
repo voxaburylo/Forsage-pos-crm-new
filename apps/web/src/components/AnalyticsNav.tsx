@@ -1,4 +1,5 @@
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { OptionSelect } from '@/components/OptionSelect'
 import { useStaffRights } from '@/lib/staffRights'
 import { activeAnalyticsLink, visibleAnalyticsGroups } from '@/features/analytics/analyticsNav'
 import { subChipClass } from '@/components/ui/tabStyles'
@@ -6,6 +7,7 @@ import { subChipClass } from '@/components/ui/tabStyles'
 /** Два рядки навігації аналітики: групи і звіти вибраної групи. */
 export function AnalyticsNav({ role }: { role: string }) {
   const location = useLocation()
+  const navigate = useNavigate()
   const rights = useStaffRights()
   const groups = visibleAnalyticsGroups(role, rights)
   if (!groups.length) return null
@@ -21,8 +23,15 @@ export function AnalyticsNav({ role }: { role: string }) {
           <Link key={group.id} to={group.links[0].to} className={tabClass(group === activeGroup)}>{group.label}</Link>
         ))}
       </div>
+      {/* 05.12.2026 (власник: «вибір — випадаючим меню»): на телефоні звіти групи переносились у кілька рядків — там список. */}
       {activeGroup.links.length > 1 && (
-        <div className="flex flex-wrap gap-2 py-2">
+        <div className="py-2 sm:hidden">
+          <OptionSelect value={active?.to ?? ''} onChange={to => { if (to) navigate(to) }} label="Який звіт показати" className="h-10 w-full text-sm" data-analytics-phone-links
+            options={[...(active && activeGroup.links.includes(active) ? [] : [{ id: '', label: 'Виберіть звіт' }]), ...activeGroup.links.map(link => ({ id: link.to, label: link.label }))]} />
+        </div>
+      )}
+      {activeGroup.links.length > 1 && (
+        <div className="flex flex-wrap gap-2 py-2 max-sm:hidden">
           {activeGroup.links.map(link => (
             <Link key={link.to} to={link.to}
               className={'rounded-full px-3 py-1 text-xs ' + subChipClass(link === active)}>

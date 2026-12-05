@@ -63,6 +63,8 @@ describe('order to suppliers: one list per supplier', () => {
     const page = readFileSync(new URL('./SupplierOrderPage.tsx', import.meta.url), 'utf8')
     expect(page).toContain('Promise.allSettled([read(), purchaseApi.restockNeeds()])')
     for (const label of ['>Скопіювати<', '>Excel<', '>PDF<', '>Друк<', 'Замовлено (']) expect(page).toContain(label)
-    expect(readFileSync(new URL('../../components/Sidebar.tsx', import.meta.url), 'utf8')).toContain("label: 'Замовити постачальникам'")
+    // 05.12.2026: не окремий пункт меню, а вкладка «Замовлень».
+    expect(readFileSync(new URL('../../components/SubNavTabs.tsx', import.meta.url), 'utf8')).toContain("{ to: '/supplier-order', label: 'Замовити постачальникам'")
+    expect(readFileSync(new URL('../../components/Sidebar.tsx', import.meta.url), 'utf8')).not.toContain("to: '/supplier-order'")
   })
 })

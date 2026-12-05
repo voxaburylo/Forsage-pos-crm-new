@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges'
 import { Save, Store, MapPin, Percent, RotateCcw, CreditCard, Ban, Plus, Trash2, ArrowUp, ArrowDown, Pencil, X, Zap, Users, Printer, Sparkles, Database, Bell, Package } from 'lucide-react'
 import { adminApi } from '@/features/admin/adminApi'
@@ -45,7 +44,6 @@ const COLOR_OPTIONS = [
 ]
 
 export default function SettingsPage() {
-  const navigate = useNavigate()
   const currentRole = useAuthStore((state) => String(state.session?.user?.app_metadata?.role ?? ''))
   const offlineMode = useAuthStore((state) => state.offlineMode)
   const [form, setForm]     = useState<Partial<ShopSettings>>({})
@@ -403,17 +401,8 @@ export default function SettingsPage() {
               <h3 className="text-sm font-semibold text-gray-800">Основна інформація</h3>
             </div>
 
-            {!offlineMode && (
-            <div className="pt-2 pb-2 border-b border-gray-100 flex items-center justify-between">
-              <div>
-                <p className="text-sm font-semibold text-gray-700">Чернова номенклатура</p>
-                <p className="text-xs text-gray-400">Переглянути, додати вручную або імпортувати прайс-листи постачальників</p>
-              </div>
-              <Button type="button" variant="secondary" onClick={() => navigate('/settings/draft-nomenclature')} className="text-xs">
-                Керувати
-              </Button>
-            </div>
-            )}
+            {/* 05.12.2026 (власник: «так, роби»): кнопку «Чернова номенклатура» прибрано з основної інформації магазину —
+                сторінка та сама, відкривається з «Товарів» (довідники). */}
             <Input label="Назва магазину *" value={form.shop_name ?? ''}
               onChange={(e) => set('shop_name', e.target.value)}
               placeholder="Форсаж Авто" required />
@@ -469,7 +458,7 @@ export default function SettingsPage() {
           )}
           </SettingsSection>
 
-          <SettingsSection tab="pc" title="Копія на сервері синхронізація відправка"
+          <SettingsSection tab="copies" title="Копія на сервері синхронізація відправка"
           hint="Чи дійшли зміни каси до сервера (звідти їх бачить веб і телефон). Дивіться, якщо у вебі застарілі дані.">
           {isDesktopRuntime() && <ServerCopyStatusCard />}
           </SettingsSection>
@@ -479,12 +468,12 @@ export default function SettingsPage() {
           {isDesktopRuntime() && <ProblemLogCard />}
           </SettingsSection>
 
-          <SettingsSection tab="pc" title="Резервні копії бази копія зміни хмара"
+          <SettingsSection tab="copies" title="Резервні копії бази копія зміни хмара"
           hint="Копії бази в хмару — щодня й після закриття зміни. Перевіряйте, що остання копія свіжа.">
           {isDesktopRuntime() && <BackupSettingsCard />}
           </SettingsSection>
 
-          <SettingsSection tab="pc" title="Копії на флешку зовнішній диск"
+          <SettingsSection tab="copies" title="Копії на флешку зовнішній диск"
           hint="Друга копія бази — на флешку чи зовнішній диск, на випадок поломки комп’ютера.">
           {isDesktopRuntime() && <ExternalBackupCard />}
           </SettingsSection>
@@ -495,7 +484,8 @@ export default function SettingsPage() {
           </SettingsSection>
 
 
-          <SettingsSection tab="till" title="Фіскалізація ПРРО каса чек"
+          {/* 05.12.2026 (власник: «роби всі рекомендації»): ПРРО вимкнене — блок у «Рідко потрібне». */}
+          <SettingsSection tab="till" rare title="Фіскалізація ПРРО каса чек"
           hint="Зв’язок із податковою (ПРРО) для фіскальних чеків.">
           {isDesktopRuntime() && <FiscalSettingsCard />}
           </SettingsSection>
@@ -882,7 +872,8 @@ export default function SettingsPage() {
           </Card>
           </SettingsSection>
 
-          <SettingsSection tab="till" title="Швидкі кнопки POS каса"
+          {/* 05.12.2026 (власник: «так, роби»): список кнопок порожній — блок у «Рідко потрібне». */}
+          <SettingsSection tab="till" rare title="Швидкі кнопки POS каса"
           hint="Кнопки частих товарів і послуг на екрані каси.">
           {/* ========== Швидкі кнопки POS ========== */}
           <div id="pos-quick-settings" className="scroll-mt-6">
@@ -960,7 +951,9 @@ export default function SettingsPage() {
           </div>
           </SettingsSection>
 
-          <SettingsSection tab="ai" title="Декодер VIN інтеграція"
+          {/* 05.12.2026: декодер VIN до ШІ стосунку не має — вкладка «Магазин». */}
+          {/* 05.12.2026 (власник: «декодер поки не потрібен»): у «Рідко потрібне». */}
+          <SettingsSection tab="shop" rare title="Декодер VIN інтеграція"
           hint="Ключ сервісу, який за VIN-кодом визначає марку й модель авто. Без ключа VIN вводиться вручну.">
           {/* ========== Декодер VIN (інтеграція) ========== */}
           <Card className="mt-6 space-y-4">
@@ -984,7 +977,7 @@ export default function SettingsPage() {
           </Card>
           </SettingsSection>
 
-          <SettingsFormOnly tabs={['shop', 'prices', 'till', 'telegram', 'ai']}>
+          <SettingsFormOnly tabs={['shop', 'prices', 'till', 'telegram', 'ai']} rareTabs={['shop', 'till']}>
           {/* ========== Зберегти ========== */}
           <div className="mt-6">
             <Button type="submit" loading={saving} icon={<Save size={16} />}>
@@ -1111,8 +1104,8 @@ export default function SettingsPage() {
         </SettingsSection>
 
         {/* План B4: рідкісне й небезпечне — внизу вкладки, за окремою кнопкою. */}
-        <SettingsRareToggle tabs={['pc']} />
-        <SettingsSection tab="pc" rare title="Відновлення з хмарної копії"
+        <SettingsRareToggle tabs={['shop', 'copies', 'pc', 'till']} />
+        <SettingsSection tab="copies" rare title="Відновлення з хмарної копії"
         hint="Повертає базу з копії. Потрібно лише після поломки комп’ютера або переїзду на новий.">
         {isDesktopRuntime() && <CloudRestoreCard />}
         </SettingsSection>
@@ -1126,13 +1119,8 @@ export default function SettingsPage() {
         <OutboxJournalCard />
         </SettingsSection>
         )}
-        {/* 27.11.2026, слово власника: ключі API (постачальники, Serper для фото) — у «Сайт → Налаштування → Ключі API». */}
-        <SettingsSection tab="ai" title="Ключі API постачальники Омега GPL Serper Фото ШІ переїхали в Сайт"
-          hint="Ключі постачальників з API і пошуку фото тепер в одному місці: «Сайт → Налаштування → Ключі й доступ».">
-        {currentRole === 'owner'
-          ? <Button type="button" variant="secondary" onClick={() => { try { localStorage.setItem('forsage.site.tab', 'keys') } catch { /* без памʼяті */ } navigate('/site') }}>Відкрити «Сайт → Налаштування → Ключі й доступ»</Button>
-          : <p className="text-sm text-gray-500">Ключі вставляє власник у розділі «Сайт».</p>}
-        </SettingsSection>
+        {/* 27.11.2026, слово власника: ключі API (постачальники, Serper для фото) — у «Сайт → Налаштування → Ключі й доступ».
+            05.12.2026 (власник: «роби всі рекомендації»): блок-вказівник туди прибрано — ключі там і лишились. */}
       </div>
 
 

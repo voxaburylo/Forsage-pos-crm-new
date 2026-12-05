@@ -5,6 +5,8 @@
  * вибрану вкладку — після «Чернеток» список замовлень не можна було відкрити ні вкладкою, ні пунктом меню.
  * Тепер ті самі вкладки стоять і над таблицею, і над чернетками.
  */
+import { OptionSelect } from '@/components/OptionSelect'
+
 export type OrderStatusTab = 'all' | 'drafts' | 'active' | 'ready' | 'completed' | 'canceled'
 
 export const ORDER_STATUS_TABS: ReadonlyArray<{ id: OrderStatusTab; label: string; accent?: boolean }> = [
@@ -23,19 +25,11 @@ export function orderTabFromUrl(raw: string | null): OrderStatusTab {
   return ORDER_STATUS_TABS.some(tab => tab.id === value) ? value as OrderStatusTab : 'all'
 }
 
+/** 05.12.2026 (власник: «вибір — випадаючим меню»): шість кнопок, що переносились у другий ряд, — один список. */
 export function OrderStatusTabs({ value, onChange, className = '' }: { value: string; onChange: (tab: OrderStatusTab) => void; className?: string }) {
   return (
-    <div className={`flex gap-1.5 flex-wrap ${className}`} data-order-status-tabs>
-      {ORDER_STATUS_TABS.map((tab) => (
-        <button key={tab.id} type="button" onClick={() => onChange(tab.id)} aria-pressed={value === tab.id}
-          className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-            value === tab.id
-              ? tab.accent ? 'bg-green-500 text-white' : 'bg-yellow-400 text-black'
-              : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
-          }`}>
-          {tab.label}
-        </button>
-      ))}
+    <div className={className}>
+      <OptionSelect value={orderTabFromUrl(value)} options={ORDER_STATUS_TABS} onChange={onChange} label="Які замовлення показати" data-order-status-tabs />
     </div>
   )
 }

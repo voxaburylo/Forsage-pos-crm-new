@@ -58,10 +58,9 @@ describe('order form: VIN pasted from the clipboard', () => {
 })
 
 describe('order line: the supplier field is not stretched across the whole row', () => {
-  it('phone: supplier and date side by side; PC: fixed width', () => {
+  it('PC: the supplier field has a fixed width (05.12.2026: the «Очікуємо» date is gone, the date is set by «Де взяти»)', () => {
     const row = read('OrderLineRow.tsx')
     expect(row).toContain('data-order-line-supplier')
-    expect(row).toContain('grid-cols-[minmax(0,1fr)_9rem]')
     expect(row).toContain('lg:order-6 lg:w-56')
     expect(row).not.toContain('lg:min-w-[11rem] lg:flex-1')
   })

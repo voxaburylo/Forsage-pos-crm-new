@@ -10,7 +10,11 @@ import { customerEnterAction } from './orderFormKeys'
  *    прийдуть результати саме цього запиту;
  *  - ↓ — на перший рядок списку.
  */
-export function useCustomerSearchKeys<T>(options: { query: string; loading: boolean; customers: readonly T[]; onPick: (customer: T) => void; focusWhen: boolean }) {
+export function useCustomerSearchKeys<T>(options: {
+  query: string; loading: boolean; customers: readonly T[]; onPick: (customer: T) => void; focusWhen: boolean
+  /** 05.12.2026: Enter, а клієнта за запитом немає (пошук завершено) — напр., скан штрихкоду товару не в те поле. */
+  onNoMatch?: (query: string) => void
+}) {
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const pending = useRef(false)
@@ -19,11 +23,12 @@ export function useCustomerSearchKeys<T>(options: { query: string; loading: bool
 
   const focusList = () => { listRef.current?.querySelector('button')?.focus() }
   const run = useCallback(() => {
-    const { query, loading, customers, onPick } = latest.current
+    const { query, loading, customers, onPick, onNoMatch } = latest.current
     const action = customerEnterAction({ query, loading, count: customers.length })
     pending.current = action === 'wait'
     if (action === 'pick') onPick(customers[0])
     else if (action === 'focus-list') focusList()
+    else if (!loading && customers.length === 0 && query.trim()) onNoMatch?.(query.trim())
   }, [])
 
   useEffect(() => { if (pending.current && !options.loading) run() }, [options.loading, options.customers, run])

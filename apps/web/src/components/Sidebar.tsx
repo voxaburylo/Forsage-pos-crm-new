@@ -7,8 +7,8 @@ import { toast } from '@/components/ui/Toast'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import {
   Package, ShoppingCart,
-  Truck, BarChart2, Settings, Zap, LogOut, ClipboardList, Activity,
-  ChevronDown, Tag, UserCog, Users,
+  Truck, BarChart2, Settings, Zap, LogOut, ClipboardList,
+  ChevronDown, UserCog, Users,
   X, PackagePlus, Sparkles, Globe,
   Wallet,
 } from 'lucide-react'
@@ -69,12 +69,11 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/products',            icon: <Package size={18} />,         label: 'Товари' },
       { to: '/suppliers/invoices',  icon: <PackagePlus size={18} />,     label: 'Поступлення товарів',  roles: ['owner','admin','manager','cashier','storekeeper'] },
-      { to: '/invoice-photo',       icon: <PackagePlus size={18} />,     label: 'Накладна з телефона',  roles: ['owner','admin','manager','cashier'], webOnly: true },
+      // 05.12.2026 (власник: «прибери, у нас і так є Поступлення товарів — це одне й те саме»): пункт «Накладна з телефона» прибрано з меню.
       { to: '/inventory',           icon: <Package size={18} />,         label: 'Інвентаризація',       roles: ['owner','admin','manager','storekeeper','cashier','sto_viewer'] },
-      { to: '/labels',              icon: <Tag size={18} />,             label: 'Друк етикеток',        roles: ['owner','admin'] },
       { to: '/suppliers',           icon: <Truck size={18} />,           label: 'Постачальники',        roles: ['owner','admin','manager','cashier','storekeeper'] },
-      // 03.12.2026 (власник: «касири теж оприходують товар і роблять ревізію»): дублі карток — і касиру, і менеджеру.
-      { to: '/admin/catalog-cleanup', icon: <Package size={18} />,       label: 'Дублі товарів',        roles: ['owner','admin','manager','cashier'] },
+      // 05.12.2026 (власник: «роби всі рекомендації» щодо меню): «Друк етикеток» і «Дублі товарів» — вкладки «Товарів»
+      // (PRODUCTS_TABS у SubNavTabs.tsx), права ті самі.
       // 21.11.2026 (план «порядок»): раніше відкривались лише за адресою.
       // 24.11.2026 (слово власника: «що це за порожня вкладка, я не просив»): «Автозакупівля» — рідкісні правила «коли товару
       // мало — підготувати накладну постачальнику». Пункт прибрано з меню; сторінка — вкладка всередині «Постачальники».
@@ -88,24 +87,21 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/customers',           icon: <Users size={18} />,           label: 'Клієнти' },
       { to: '/orders',              icon: <ClipboardList size={18} />,   label: 'Замовлення',           roles: ['owner','admin','manager'], right: 'orders' },
-      { to: '/inventory/picking',   icon: <ClipboardList size={18} />,   label: 'Збірка замовлень',     roles: ['owner','admin','manager','cashier','storekeeper'] },
+      // 05.12.2026: «Збірка замовлень» — вкладка «Замовлень» (ORDERS_TABS). Касиру й комірнику «Замовлення» не видно —
+      // їм пункт лишається тут (касир із правом «Замовлення» бачить обидва).
+      { to: '/inventory/picking',   icon: <ClipboardList size={18} />,   label: 'Збірка замовлень',     roles: ['cashier','storekeeper'] },
       // 23.11.2026 (план C3): позиції замовлень, які ще не замовлено, — за постачальниками.
-      { to: '/supplier-order',      icon: <Truck size={18} />,           label: 'Замовити постачальникам', roles: ['owner','admin','manager'], right: 'orders' },
+      // 05.12.2026: «Замовити постачальникам» — вкладка в «Замовленнях» (ORDERS_TABS у SubNavTabs.tsx), тут пункту немає.
       // 28.11.2026 (план замовлень, пакет 6): «Очікування товару» прибрано з меню — активних записів 0, а «чекаємо товар»
       // ведеться позиціями замовлення. Сторінка лишилась (/waitlist, картка «Лист очікування» на «Потребує уваги»).
     ],
   },
+  // 05.12.2026 (те саме слово): дві групи по одному пункту («ШІ-помічник», «Аналітика») — одна група «Робота».
   {
-    title: 'ШІ-помічник',
+    title: 'Робота',
     collapsible: false,
     items: [
       { to: '/ai-assistant',        icon: <Sparkles size={18} />,        label: 'ШІ-помічник',          roles: AI_ASSISTANT_ROLES },
-    ],
-  },
-  {
-    title: 'Аналітика',
-    roles: ['owner','admin','manager','cashier'],
-    items: [
       { to: '/analytics',           icon: <BarChart2 size={18} />,       label: 'Аналітика', roles: ['owner','admin','manager','cashier'] },
     ],
   },
@@ -116,7 +112,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: '/staff',               icon: <UserCog size={18} />,         label: 'Працівники',          roles: ['owner','admin'] },
       { to: '/settings',            icon: <Settings size={18} />,        label: 'Налаштування',         roles: ['owner','admin'] },
       { to: '/site',                icon: <Globe size={18} />,           label: 'Сайт',                 roles: ['owner'], grant: 'site' },
-      { to: '/system',              icon: <Activity size={18} />,        label: 'Стан системи',         roles: ['owner','admin'], webOnly: true },
+      // 05.12.2026: «Стан системи» (лише у вебі) — вкладка «Налаштувань» (SETTINGS_TABS у SubNavTabs.tsx).
     ],
   },
 ]
@@ -144,6 +140,18 @@ function SidebarLink({ item, badge, onClose }: { item: NavItem; badge?: number; 
       return location.pathname === '/inventory' || location.pathname === '/internal'
         || (location.pathname.startsWith('/inventory/') && location.pathname !== '/inventory/picking')
     }
+
+    // 05.12.2026: «Замовити постачальникам» — вкладка «Замовлень»: пункт «Замовлення» лишається виділеним і там.
+    if (item.to === '/orders') {
+      return location.pathname === '/orders' || location.pathname.startsWith('/orders/') || location.pathname === '/supplier-order'
+        || location.pathname === '/inventory/picking'
+    }
+    // 05.12.2026: «Дублі товарів» і «Друк етикеток» — вкладки «Товарів»; «Стан системи» — вкладка «Налаштувань».
+    if (item.to === '/products') {
+      return location.pathname === '/products' || location.pathname.startsWith('/products/')
+        || location.pathname === '/labels' || location.pathname === '/admin/catalog-cleanup'
+    }
+    if (item.to === '/settings') return location.pathname === '/settings' || location.pathname === '/system'
 
     if (item.to === '/suppliers') {
       return location.pathname === '/suppliers'
@@ -309,6 +317,8 @@ export function Sidebar({ isOpen = false, onClose = () => {} }: SidebarProps) {
   const siteUnseen = useSiteUnseenCount(useSiteSection().allowed === true)
   const badgeMap: Record<string, number> = {
     '/inventory/picking': pickingCount,
+    // 05.12.2026: власнику, адміну й менеджеру «Збірка» — вкладка «Замовлень», тож число «що зібрати» — на «Замовленнях».
+    ...(role === 'cashier' || role === 'storekeeper' ? {} : { '/orders': pickingCount }),
     '/site': siteUnseen,
   }
 

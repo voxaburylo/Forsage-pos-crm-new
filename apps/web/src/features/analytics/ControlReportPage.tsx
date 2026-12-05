@@ -1,3 +1,4 @@
+import { OptionSelect } from '@/components/OptionSelect'
 import { useAuthStore } from '@/stores/authStore'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -81,7 +82,12 @@ export default function ControlReportPage() {
         </label>
         {loading && <span className="text-gray-400">Оновлення…</span>}
       </Card>
-      <div className="mb-3 flex flex-wrap gap-2">
+      {/* 05.12.2026 (власник: «вибір — випадаючим меню»): на телефоні вкладки переносились у кілька рядків. Звіти групи
+          там вибираються списком навігації аналітики (AnalyticsNav); свій список — лише коли групи немає. */}
+      {tabs.length > 1 && !groupTabs && <div className="mb-3 sm:hidden">
+        <OptionSelect value={tab} options={tabs} onChange={setTab} label="Який звіт показати" className="h-10 w-full text-sm" data-control-phone-tabs />
+      </div>}
+      <div className="mb-3 flex flex-wrap gap-2 max-sm:hidden">
         {tabs.map(t => (
           <button key={t.id} type="button" onClick={() => setTab(t.id)}
             className={`rounded-full px-3 py-1.5 text-sm font-medium ${tab === t.id ? 'bg-yellow-400 text-gray-900' : 'bg-white text-gray-600 ring-1 ring-gray-200'}`}>

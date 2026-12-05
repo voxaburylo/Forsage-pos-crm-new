@@ -56,11 +56,12 @@ describe('order form header: customer and car in one line', () => {
 describe('order line: the name takes the whole width, the price follows the markup grid', () => {
   const render = (row: OrderLine) => renderToStaticMarkup(<OrderLineRow row={row} index={0} suppliers={[]} markupOptions={[30]} onPatch={noop} onRemove={noop} onReplace={noop}
     onMarkup={noop} onMarkupTable={noop} onBuyCommitted={noop} onCreateSupplier={async () => null} />)
-  it('a «to order» line has the supplier and the expected date in the same row of fields', () => {
+  it('a «to order» line has the supplier in the same row of fields (05.12.2026: no «Очікуємо» date field)', () => {
     const html = render(line({ buy_price: '100', sell_price: '180', sell_auto: true }))
     expect(html).toContain('data-order-line="supplier"')
     expect(html).toContain('data-order-line-name')
-    for (const caption of ['Артикул / OEM', 'Кількість', 'Закупка, грн', 'Продаж, грн', 'Сума', 'Постачальник', 'Очікуємо']) expect(html).toContain(caption)
+    for (const caption of ['Артикул / OEM', 'Кількість', 'Закупка, грн', 'Продаж, грн', 'Сума', 'Постачальник']) expect(html).toContain(caption)
+    expect(html).not.toContain('Очікуємо')
     expect(html).toContain('за сіткою')
     expect(html).toContain('180,00')
     // Назва не в сітці колонок: поле тягнеться на всю ширину рядка.

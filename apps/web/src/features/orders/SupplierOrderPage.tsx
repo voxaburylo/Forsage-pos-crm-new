@@ -10,7 +10,7 @@ import { purchaseApi } from '@/features/autoPurchase/purchaseApi'
 import type { RestockRow } from '@/features/autoPurchase/restockModel'
 import { supplierApi } from '@/features/suppliers/supplierApi'
 import {
-  buildSupplierBuckets, letterFileName, letterHtml, letterSheetRows, letterText, NO_SUPPLIER_KEY, orderedItemIds, pickedQty, readQty,
+  buildSupplierBuckets, letterFileName, letterHtml, letterSheetRows, letterText, NO_SUPPLIER_KEY, orderedItemIds, pickedQty, readQty, splitByClientOrders,
   type ClientLine, type SupplierBucket,
 } from './supplierOrdersModel'
 
@@ -58,6 +58,8 @@ export default function SupplierOrderPage() {
 
   const names = useMemo(() => new Map(suppliers.map(row => [row.id, row.name])), [suppliers])
   const buckets = useMemo(() => buildSupplierBuckets(lines ?? [], restock, overrides, names), [lines, restock, overrides, names])
+  const { clients, stockOnly } = useMemo(() => splitByClientOrders(buckets), [buckets])
+  const [showStock, setShowStock] = useState(false)
   const setQty = (key: string, text: string) => setEdits(current => new Map(current).set(key, readQty(text)))
   const chooseSupplier = (key: string, id: string) => {
     setOverrides(current => { const next = new Map(current); if (id) next.set(key, id); else next.delete(key); return next })
@@ -112,7 +114,8 @@ export default function SupplierOrderPage() {
         {restockNote && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-restock-note>Що закінчується, не пораховано: {restockNote}</p>}
         {!lines && !error && <p role="status" className="text-sm text-gray-500">Завантаження…</p>}
         {lines && buckets.length === 0 && <Card className="p-4 text-sm text-gray-600">Замовляти нічого не треба: замовлення клієнтів замовлено, на складі все є з запасом.</Card>}
-        {buckets.map(bucket => {
+        {lines && buckets.length > 0 && clients.length === 0 && <Card className="p-4 text-sm text-gray-600">Замовлень клієнтів, які треба замовити, немає.</Card>}
+        {[...clients, ...(showStock ? stockOnly : [])].map(bucket => {
           const expanded = open.has(bucket.key) || buckets.length === 1
           const clients = bucket.rows.filter(row => row.client_qty > 0).length
           const toOrder = bucket.rows.filter(row => pickedQty(row, edits) > 0).length
@@ -131,9 +134,15 @@ export default function SupplierOrderPage() {
                 {bucket.key !== NO_SUPPLIER_KEY && (
                   <div className="flex flex-wrap gap-1.5">
                     <Button size="sm" variant="secondary" icon={<Copy size={14} />} onClick={() => void copy(bucket)}>Скопіювати</Button>
-                    <Button size="sm" variant="secondary" icon={<FileSpreadsheet size={14} />} onClick={() => void excel(bucket)}>Excel</Button>
-                    <Button size="sm" variant="secondary" icon={<FileText size={14} />} onClick={() => print(bucket, true)}>PDF</Button>
-                    <Button size="sm" variant="secondary" icon={<Printer size={14} />} onClick={() => print(bucket, false)}>Друк</Button>
+                    {/* 05.12.2026 (пакет 170): Excel, PDF і друк — у «Ще», на виду одна кнопка листа. */}
+                    <details className="relative" data-supplier-more>
+                      <summary className="cursor-pointer list-none rounded-lg border border-gray-200 bg-white px-3 py-1 text-sm font-medium">Ще</summary>
+                      <div className="absolute right-0 z-10 mt-1 flex min-w-40 flex-col gap-1 rounded-xl border border-gray-200 bg-white p-2 shadow-lg">
+                        <Button size="sm" variant="secondary" icon={<FileSpreadsheet size={14} />} onClick={() => void excel(bucket)}>Excel</Button>
+                        <Button size="sm" variant="secondary" icon={<FileText size={14} />} onClick={() => print(bucket, true)}>PDF</Button>
+                        <Button size="sm" variant="secondary" icon={<Printer size={14} />} onClick={() => print(bucket, false)}>Друк</Button>
+                      </div>
+                    </details>
                     {items > 0 && <Button size="sm" icon={<PackageCheck size={14} />} loading={busy === bucket.key} disabled={Boolean(busy)} onClick={() => void markOrdered(bucket)}>Замовлено ({items})</Button>}
                   </div>
                 )}
@@ -172,6 +181,13 @@ export default function SupplierOrderPage() {
             </section>
           )
         })}
+        {stockOnly.length > 0 && (
+          <button type="button" onClick={() => setShowStock(value => !value)} aria-expanded={showStock} data-supplier-stock-toggle
+            className="flex w-full items-center gap-2 rounded-xl border border-dashed border-gray-300 bg-white px-3 py-2.5 text-left text-sm text-gray-700 hover:bg-gray-50 sm:px-4">
+            <ChevronDown size={16} className={`shrink-0 text-gray-400 transition-transform ${showStock ? 'rotate-180' : ''}`} aria-hidden="true" />
+            {showStock ? 'Сховати поповнення складу' : `Поповнення складу — ${stockOnly.length} постач. (товар закінчується, клієнти не чекають)`}
+          </button>
+        )}
       </div>
     </Layout>
   )

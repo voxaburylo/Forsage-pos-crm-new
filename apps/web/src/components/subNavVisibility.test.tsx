@@ -19,7 +19,8 @@ describe('the stock tab strip is not shown where it only confuses', () => {
       expect(isOpenRevision(path), path).toBe(true)
       expect(subNavHidden(path), path).toBe(true)
     }
-    expect(subNavHidden('/inventory/picking')).toBe(true)
+    // 05.12.2026: «Збірка замовлень» — вкладка «Замовлень», смуга вкладок там є.
+    expect(subNavHidden('/inventory/picking')).toBe(false)
     expect(isOpenRevision('/inventory/picking')).toBe(false)
     for (const path of ['/inventory', '/inventory/', '/inventory/movements', '/inventory/reserves', '/inventory/writeoffs',
       '/inventory/writeoffs/new', '/inventory/writeoffs/abc', '/internal', '/products', '/sales', '/suppliers/invoices/1']) {
@@ -35,5 +36,15 @@ describe('the stock tab strip is not shown where it only confuses', () => {
     }
     expect(anchor('/inventory/picking')).not.toContain('aria-current')
     expect(anchor('/products')).not.toContain('aria-current')
+  })
+})
+
+describe('order pages (05.12.2026)', () => {
+  it('the order form, card and add-on pages have no «Замовлення / Замовити постачальникам» tabs', async () => {
+    const { subNavHidden } = await import('./subNavVisibility')
+    expect(subNavHidden('/orders/new')).toBe(true)
+    expect(subNavHidden('/orders/abc')).toBe(true)
+    expect(subNavHidden('/orders')).toBe(false)
+    expect(subNavHidden('/supplier-order')).toBe(false)
   })
 })

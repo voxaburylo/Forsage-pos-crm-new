@@ -32,12 +32,13 @@ describe('order form without duplicated controls', () => {
     expect(form).toContain('{hasValidItems && totalPaid > 0 && (')
   })
 
-  it('the bottom bar: no «До деталей»; on a phone the documents are under «Ще»', () => {
+  it('the bottom bar: no «До деталей»; documents under «Документи» (05.12.2026, пакет 170 — on PC too), «Для Вайбера» in view', () => {
     const bar = read('OrderFormActions.tsx')
     expect(bar).not.toContain('До деталей')
     expect(bar).not.toContain('onDetails')
-    expect(bar).toContain("{isDesktop && <Button size=\"sm\" variant=\"secondary\" icon={<FileText size={14} />}")
-    expect(bar).toContain("{!isDesktop && <Button variant=\"secondary\" icon={<FileText size={14} />}")
-    expect(bar).toContain("{!isDesktop && <Button variant=\"secondary\" icon={<Truck size={14} />}")
+    expect(bar).toContain('<summary className="cursor-pointer rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium">Документи</summary>')
+    expect(bar).toContain('<Button variant="secondary" icon={<FileText size={14} />}')
+    expect(bar).toContain('<Button variant="secondary" icon={<Truck size={14} />}')
+    expect(bar).toContain('<ViberCopyButton')
   })
 })
