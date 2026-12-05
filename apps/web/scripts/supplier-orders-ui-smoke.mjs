@@ -24,6 +24,7 @@ const lines = [
 const restock = [
   { product_id: 'p2', sku: 'W712/75', name: 'Фільтр масляний MANN W712/75', qty_on_hand: 1, reorder_point: 0, sold_30: 4, sold_90: 9, purchase_price: 19000, suggest_qty: 3, supplier_id: 'vitol', supplier_name: 'Vitol', last_received_at: '2026-11-01T00:00:00Z' },
   { product_id: 'p4', sku: 'BKR6E', name: 'Свічка запалювання NGK BKR6E', qty_on_hand: 0, reorder_point: 0, sold_30: 8, sold_90: 20, purchase_price: 12000, suggest_qty: 8, supplier_id: 'vitol', supplier_name: 'Vitol', last_received_at: '2026-11-01T00:00:00Z' },
+  { product_id: 'p5', sku: 'ELIT1', name: 'Ремінь генератора 6PK1200', qty_on_hand: 0, reorder_point: 0, sold_30: 2, sold_90: 5, purchase_price: 30000, suggest_qty: 2, supplier_id: 'elit', supplier_name: 'Еліт', last_received_at: '2026-11-01T00:00:00Z' },
 ]
 const modules = {
   '@/stores/authStore': `import{create}from'zustand';export const useAuthStore=create(()=>({loading:false,offlineMode:false,session:{user:{id:'u',user_metadata:{full_name:'Менеджер'},app_metadata:{role:'manager',tenant_id:'t'}}}}));`,
@@ -82,6 +83,11 @@ try {
         .catch(async error => { console.error('page errors:', errors, '\npage text:', (await page.locator('body').innerText()).slice(-900)); throw error })
       // Групи: за абеткою, «не вказано» — в кінці; фільтр без постачальника в позиції — до Vitol «за останнім приходом».
       assert.deepEqual(await page.locator('[data-supplier-group]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-supplier-group'))), ['omega', 'vitol', 'none'])
+      // 05.12.2026 (пакет 170): постачальник лише з поповненням складу (Еліт) — згорнутий в один рядок.
+      assert.equal(await page.locator('[data-supplier-group="elit"]').count(), 0)
+      await page.locator('[data-supplier-stock-toggle]').click()
+      await page.locator('[data-supplier-group="elit"]').waitFor()
+      await page.locator('[data-supplier-stock-toggle]').click()
       const vitol = page.locator('[data-supplier-group="vitol"]')
       await vitol.locator('button[aria-expanded]').click()
       assert.equal(await vitol.locator('[data-supplier-row]').count(), 2)
@@ -90,6 +96,7 @@ try {
       if (shots) await page.screenshot({ path: path.join(shots, `${label}-1-vitol.png`), fullPage: true })
       // Кількість 0 — рядок не йде в лист; друк — без цін і клієнтів.
       await vitol.getByLabel('Замовити: Свічка запалювання NGK BKR6E').fill('0')
+      await vitol.locator('[data-supplier-more] summary').click()
       await vitol.getByRole('button', { name: 'Друк' }).click()
       const printed = await page.evaluate(() => window.fixture.printed)
       assert.match(printed, /W712\/75/)

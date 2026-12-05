@@ -48,17 +48,6 @@ function money(hrn: number): string {
   return hrn.toLocaleString('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
-/** Гривні (число) для месенджера: ціле без копійок, або з комою якщо є копійки. */
-function moneyShort(hrn: number): string {
-  return Number.isInteger(hrn) ? String(hrn) : hrn.toFixed(2).replace('.', ',')
-}
-
-/** Групування тисяч крапкою (як у прикладі клієнта: 6280 → "6.280"). */
-function groupDot(hrn: number): string {
-  const whole = Math.round(hrn)
-  return whole.toLocaleString('de-DE')
-}
-
 // ─── Сума прописом (гривні + копійки) українською ───
 const ONES = ['', 'один', 'два', 'три', 'чотири', 'п’ять', 'шість', 'сім', 'вісім', 'дев’ять']
 const ONES_F = ['', 'одна', 'дві', 'три', 'чотири', 'п’ять', 'шість', 'сім', 'вісім', 'дев’ять']
@@ -113,58 +102,7 @@ export function hryvniaToWords(hrn: number): string {
 // ─────────────────────────────────────────────────────────────
 // Текст для месенджера (підтвердження клієнту)
 // ─────────────────────────────────────────────────────────────
-export interface MessengerLine {
-  name: string
-  qty: number
-  unitHrn: number // ціна за одиницю, грн
-}
-export interface MessengerInput {
-  vin?: string | null
-  car?: string | null // "HONDA CR-V I-CTDI"
-  lines: MessengerLine[]
-  fullyPaid: boolean
-}
-
-export function buildMessengerText(input: MessengerInput): string {
-  const out: string[] = []
-  if (input.vin) out.push(`VIN: ${input.vin}`)
-  if (input.car) out.push(input.car)
-  if (out.length) out.push('')
-
-  let total = 0
-  for (const line of input.lines) {
-    const sum = line.unitHrn * line.qty
-    total += sum
-    // К-сть 1 → показуємо лише суму (без дублювання ціни): «Назва =300».
-    // К-сть >1 → ціна за одиницю + кількість: «Назва 1100 x2 =2200».
-    out.push(line.qty > 1
-      ? `${line.name} ${moneyShort(line.unitHrn)} x${line.qty} =${moneyShort(sum)}`
-      : `${line.name} =${moneyShort(sum)}`)
-  }
-
-  out.push('')
-  out.push(`ИТОГ =${groupDot(total)}`)
-  if (input.fullyPaid) {
-    out.push('')
-    out.push('Оплачено!')
-  }
-  return out.join('\n')
-}
-
-/** Готовий текст із збереженого замовлення. */
-export function orderMessengerText(order: CustomerOrder): string {
-  const v = order.vehicle_info
-  const car = v ? [v.make, v.model].filter(Boolean).join(' ') : ''
-  const paid = (order.total_paid ?? order.prepayment ?? 0) >= order.total_amount && order.total_amount > 0
-  return buildMessengerText({
-    vin: v?.vin ?? null,
-    car: car || null,
-    lines: order.items
-      .filter((i) => !(i as { is_draft_note?: boolean }).is_draft_note)
-      .map((i) => ({ name: i.name, qty: i.qty, unitHrn: i.sell_price / 100 })),
-    fullyPaid: paid,
-  })
-}
+// 05.12.2026 (пакет 170): текст клієнту на узгодження — orderViberText.ts (кнопка «Для Вайбера», без артикулів).
 
 // ─────────────────────────────────────────────────────────────
 // Документи A4: рахунок-фактура і видаткова накладна

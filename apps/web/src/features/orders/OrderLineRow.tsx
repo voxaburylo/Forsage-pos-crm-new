@@ -180,15 +180,14 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
         </button>
         {/* 02.12.2026 (власник: «рядок постачальника дуже довгий»): на телефоні постачальник і дата — поруч,
             на ПК постачальник — фіксованої ширини, а не на весь залишок рядка. */}
-        {backorder && <div className={`${more ? 'grid' : 'hidden'} col-span-4 grid-cols-[minmax(0,1fr)_9rem] items-end gap-2 lg:contents`} data-order-line-supplier>
+        {/* 05.12.2026 (пакет 170, рекомендація 2): поле дати «Очікуємо» прибрано — дату ставить програма при виборі
+            постачальника («Де взяти»); строки власник знає й так. */}
+        {backorder && <div className={`${more ? 'block' : 'hidden'} col-span-4 lg:contents`} data-order-line-supplier>
           <div className="min-w-0 lg:order-6 lg:w-56">
             <span className={caption}>Постачальник</span>
-            <SupplierQuickPicker suppliers={suppliers} value={row.supplier_id} onChange={(value) => onPatch({ supplier_id: value })} onCreate={onCreateSupplier} placeholder="Пошук або новий" />
+            <SupplierQuickPicker suppliers={suppliers} value={row.supplier_id} onChange={(value) => onPatch({ supplier_id: value })} onCreate={onCreateSupplier}
+              placeholder={row.supplier_hint ? row.supplier_hint : 'Пошук або новий'} />
           </div>
-          <label className="lg:order-7 lg:w-36">
-            <span className={caption}>Очікуємо</span>
-            <input type="date" value={row.expected_date ?? ''} onChange={(event) => onPatch({ expected_date: event.target.value })} className={field} />
-          </label>
         </div>}
         {/* Телефон: джерело й заміна — теж під «ще». */}
         <div className={`col-span-4 flex flex-wrap items-center gap-2 lg:hidden ${more ? '' : 'hidden'}`}>{source}{stock}{replace}</div>

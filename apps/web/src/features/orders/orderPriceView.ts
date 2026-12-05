@@ -44,6 +44,22 @@ export function itemPurchaseText(item: { buy_price?: number | null; item_type?: 
   return purchaseText(item.buy_price, true) || 'закупка не вказана'
 }
 
+/**
+ * 05.12.2026 (пакет 170, рекомендація 6): «Оформити замовлення» не проходить, поки в позиції «під замовлення» немає
+ * закупки — інакше в картці потім «закупка не вказана» і не видно, чи заробили. Чернетку зберегти можна; послуги,
+ * складські позиції й скасовані не перевіряємо; хто закупку не бачить — того не зупиняємо (вписати її він не може).
+ */
+export function missingPurchaseError(rows: ReadonlyArray<{ name: string; buy_price?: string; source_type?: string; item_type?: string; item_status?: string }>, canSeePurchase: boolean): string | null {
+  if (!canSeePurchase) return null
+  for (const [index, row] of rows.entries()) {
+    if (!row.name.trim() || row.source_type !== 'supplier' || row.item_type === 'service') continue
+    if (row.item_status === 'canceled' || row.item_status === 'returned') continue
+    const buy = Number(String(row.buy_price ?? '0').replace(/\s/g, '').replace(',', '.'))
+    if (!(Number.isFinite(buy) && buy > 0)) return `Рядок ${index + 1} «${row.name.trim()}»: вкажіть закупку або виберіть постачальника в «Де взяти». Чернетку можна зберегти й без неї.`
+  }
+  return null
+}
+
 /** «закупка 380,00 ₴» — або порожньо, коли закупку не показуємо чи вона невідома. */
 export function purchaseText(kopecks: number | null | undefined, show: boolean): string {
   const value = positive(kopecks)

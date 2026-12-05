@@ -3,6 +3,7 @@ import { FileText, Truck } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { refreshSellerRequisites } from './sellerRequisitesShared'
 import { formatMoney } from '@/lib/utils'
+import { ViberCopyButton } from './ViberCopyButton'
 
 /**
  * Нижня панель бланка замовлення (винесено з OrderFormPage.tsx 28.11.2026, пакет 6 плану замовлень).
@@ -28,10 +29,11 @@ export function OrderFormActions(props: {
   editing: boolean
   draft: boolean
   onPrint: (kind: 'invoice' | 'delivery' | 'form') => void
-  onCopyForClient: () => void
+  /** Текст для Вайбера з поточних рядків бланка (orderViberText.ts). */
+  viberText: () => string
   onSave: (action: 'save' | 'order') => void
 }) {
-  const { hasValidItems, saving, isDesktop, editing, draft, onPrint, onCopyForClient, onSave, totalKop, lineCount } = props
+  const { hasValidItems, saving, editing, draft, onPrint, viberText, onSave, totalKop, lineCount } = props
   // Реквізити продавця — спільні для ПК каси; друк читає копію, тож оновлюємо її при відкритті бланка.
   useEffect(() => { void refreshSellerRequisites() }, [])
 
@@ -60,21 +62,16 @@ export function OrderFormActions(props: {
               Разом: <b className="text-base text-gray-900">{formatMoney(totalKop)}</b>{lineCount ? <span className="text-gray-500"> · позицій: {lineCount}</span> : ''}
             </p>
           )}
-          {/* 03.12.2026 (власник: «прибрати дублі, лаконічність»): на телефоні документи — у «Ще», щоб панель була в один-два
-              ряди (було шість кнопок у чотири ряди на пів екрана); на ПК обидва документи лишаються на виду (рішення 27.11). */}
-          {isDesktop && <Button size="sm" variant="secondary" icon={<FileText size={14} />} disabled={!hasValidItems} onClick={() => onPrint('invoice')} title="Рахунок клієнту до оплати">
-            Рахунок-фактура
-          </Button>}
-          {isDesktop && <Button size="sm" variant="secondary" icon={<Truck size={14} />} disabled={!hasValidItems} onClick={() => onPrint('delivery')} title="Документ при видачі товару">
-            Видаткова накладна
-          </Button>}
+          {/* 05.12.2026 (пакет 170, власник: «кнопка для зручного копіювання й відправки у Вайбер»; «простота й лаконічність»):
+              на виду — лише «Для Вайбера»; документи (рахунок-фактура, видаткова накладна, бланк) — у «Ще» і на ПК.
+              Рахунок і накладну з виду друкують із картки збереженого замовлення (OrderDocumentButtons). */}
+          <ViberCopyButton size="sm" disabled={!hasValidItems} text={viberText} />
           <details className="relative" data-order-form-more>
-            <summary className="cursor-pointer rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium">Ще</summary>
+            <summary className="cursor-pointer rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium">Документи</summary>
             <div className="absolute bottom-full left-0 mb-2 min-w-56 rounded-xl border border-gray-200 bg-white p-2 shadow-lg flex flex-col gap-1">
-              {!isDesktop && <Button variant="secondary" icon={<FileText size={14} />} disabled={!hasValidItems} onClick={() => onPrint('invoice')}>Рахунок-фактура</Button>}
-              {!isDesktop && <Button variant="secondary" icon={<Truck size={14} />} disabled={!hasValidItems} onClick={() => onPrint('delivery')}>Видаткова накладна</Button>}
+              <Button variant="secondary" icon={<FileText size={14} />} disabled={!hasValidItems} onClick={() => onPrint('invoice')} title="Рахунок клієнту до оплати">Рахунок-фактура</Button>
+              <Button variant="secondary" icon={<Truck size={14} />} disabled={!hasValidItems} onClick={() => onPrint('delivery')} title="Документ при видачі товару">Видаткова накладна</Button>
               <Button variant="secondary" disabled={!hasValidItems} onClick={() => onPrint('form')}>Бланк замовлення</Button>
-              <Button variant="secondary" disabled={!hasValidItems} onClick={onCopyForClient}>Копіювати для клієнта</Button>
             </div>
           </details>
         </div>

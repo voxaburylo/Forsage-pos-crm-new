@@ -20,7 +20,8 @@ import { Layout } from '@/components/Layout'
 import { Button, Input, Card } from '@/components/ui'
 import { AddLineButton } from '@/components/ui/AddLineButton'
 import { OrderItemsHeader } from './OrderItemsHeader'
-import { buildMessengerText, printInvoice, printDeliveryNote, loadSellerRequisites, hasSellerRequisites, loadOrderThumbnails, printOrderForm } from './orderDocuments'
+import { formOrderViberText } from './orderViberText'
+import { printInvoice, printDeliveryNote, loadSellerRequisites, hasSellerRequisites, loadOrderThumbnails, printOrderForm } from './orderDocuments'
 import { toast } from '@/components/ui/Toast'
 import { OrderPartSuggestions, type OrderPartSuggestion } from './OrderPartSuggestions'
 import { looksLikeArticle, type SupplierOfferPick } from './SupplierOfferSuggestions'
@@ -36,7 +37,9 @@ import { availableStock, orderNumber, validateOrderRows, replaceOrderProduct } f
 import { ORDER_SEARCH_PAGE, ORDER_SEARCH_MAX, useOrderProductSearch } from './useOrderProductSearch'
 import { useKeyboardPick } from '@/hooks/useKeyboardPick'
 import { isEditableTarget, isRecognizableText, placeRecognizedRow, readClipboard, skuKey, textToImages } from './orderClipboard'
-import { readOrderFormDraft, writeOrderFormDraft, removeOrderFormDraft, orderFormHasInput } from './orderFormDraft'
+import { readOrderFormDraft, readOrderFormDraftSavedAt, writeOrderFormDraft, removeOrderFormDraft, orderFormHasInput } from './orderFormDraft'
+import { RestoredOrderFormNotice } from './RestoredOrderFormNotice'
+import { missingPurchaseError } from './orderPriceView'
 import { beginOrderSaveAttempt, checkOrderSaveAttempt, clearOrderSaveAttempt, readOrderSaveAttempt } from './orderSaveAttempt'
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { saveOrderForm } from './orderFormSave'
@@ -134,8 +137,8 @@ export default function OrderFormPage() {
 function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: () => void }) {
   const canSeeSupplierPurchase = useStaffRights().purchase_prices
   const [initialBackup] = useState(() => {
-    try { return { backup: readOrderFormDraft<FormBackup>(backupKey), pending: readOrderSaveAttempt(backupKey), error: '' } }
-    catch (error) { return { backup: null, pending: null, error: (error as Error).message } }
+    try { return { backup: readOrderFormDraft<FormBackup>(backupKey), savedAt: readOrderFormDraftSavedAt(backupKey), pending: readOrderSaveAttempt(backupKey), error: '' } }
+    catch (error) { return { backup: null, savedAt: null, pending: null, error: (error as Error).message } }
   })
   const backup = initialBackup.backup
   const [pendingSave, setPendingSave] = useState(initialBackup.pending)
@@ -156,6 +159,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   const [loading, setLoading] = useState(!backup && Boolean(id || searchParams.get('draftId')))
   const [loadError, setLoadError] = useState('')
   const sourceDraftId = !id ? searchParams.get('draftId') : null
+  // 05.12.2026 (пакет 170): новий бланк відкрито з незбереженої копії — плашка «Почати нове» (RestoredOrderFormNotice.tsx).
+  const [restoredOpen, setRestoredOpen] = useState(() => !!backup && !id && !sourceDraftId && orderFormHasInput(backup))
   const [formReady, setFormReady] = useState(!initialBackup.error && !backup && !id && !sourceDraftId)
   const [totalPaid, setTotalPaid] = useState(0)
   const [loadedStatus, setLoadedStatus] = useState('lead')
@@ -172,7 +177,9 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   }, [])
 
   // Wizard state
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1)
+  // 05.12.2026 (пакет 170, рекомендація 5): на телефоні новий бланк відкривається одразу на товарах — клієнта й авто
+  // додають кнопками кроків угорі (замовлення без клієнта теж можна зберегти). На ПК усе й так на одному екрані.
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(() => !isDesktop && !id && !searchParams.get('customerId') && !searchParams.get('customer_id') ? 3 : 1)
 
   // Step 1: Customer
   const [customerId, setCustomerId] = useState('')
@@ -872,32 +879,9 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   }, [productFromLink, formReady])
 
   // Копіювання списку для месенджера (підтвердження клієнту)
-  async function copyMessengerText() {
-    const validItems = items.filter((r) => r.name.trim())
-    if (!validItems.length) { toast.error('Немає позицій для копіювання'); return }
-    const veh = selectedVehicle
-      ? { vin: selectedVehicle.vin, make: selectedVehicle.brand, model: selectedVehicle.model }
-      : loadedVehicleInfo
-        ? { vin: loadedVehicleInfo.vin, make: loadedVehicleInfo.make, model: loadedVehicleInfo.model }
-        : null
-    const car = veh ? [veh.make, veh.model].filter(Boolean).join(' ') : ''
-    const text = buildMessengerText({
-      vin: veh?.vin ?? null,
-      car: car || null,
-      lines: validItems.map((r) => ({
-        name: r.name.trim(),
-        qty: orderNumber(r.qty) || 0,
-        unitHrn: orderNumber(r.sell_price) || 0,
-      })),
-      fullyPaid: totalPaid >= totalKop && totalKop > 0,
-    })
-    try {
-      await navigator.clipboard.writeText(text)
-      toast.success('Скопійовано для месенджера')
-    } catch {
-      toast.error('Не вдалося скопіювати')
-    }
-  }
+  // 05.12.2026 (пакет 170): текст для Вайбера — orderViberText.ts (без артикулів і хвоста постачальника).
+  const formViberText = () => formOrderViberText({ items, selectedVehicle, loadedVehicleInfo, fullyPaid: totalPaid >= totalKop && totalKop > 0,
+    suppliers: suppliers.map(supplier => supplier.name) })
 
   // Складаємо CustomerOrder-подібний об'єкт із поточного стану форми для документів,
   // щоб можна було сформувати рахунок/накладну прямо з рядків, ще до збереження.
@@ -1164,7 +1148,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     if (savingRef.current || pendingSave || initialBackup.error) return
     const validItems = items.filter((row) => row.name.trim())
     if (!validItems.length) { toast.error('Додайте хоча б одну позицію з назвою'); setStep(3); return }
-    const error = validateOrderRows(validItems)
+    const error = validateOrderRows(validItems) ?? (action === 'order' ? missingPurchaseError(validItems, canSeeSupplierPurchase) : null)
     if (error) { toast.error(error); setStep(3); return }
     let vehicleInfo = selectedVehicle
       ? { make: selectedVehicle.brand, model: selectedVehicle.model, year: selectedVehicle.year ?? undefined, vin: selectedVehicle.vin ?? undefined }
@@ -1319,6 +1303,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         <Button disabled={saving || checkingSave} onClick={handleCheckSave}>Перевірити збереження</Button>
       </div>}
       <fieldset disabled={saving || checkingSave || !!pendingSave} className={`mx-auto min-w-0 max-w-4xl space-y-4 transition-[margin] lg:max-w-none ${draftHintOpen ? 'xl:mr-[26rem]' : ''}`}>
+        {restoredOpen && !pendingSave && <RestoredOrderFormNotice savedAt={initialBackup.savedAt} onContinue={() => setRestoredOpen(false)} onStartNew={() => {
+          try { removeOrderFormDraft(backupKey) } catch { toast.error('Не вдалося очистити форму'); return }
+          backupFinished.current = true
+          onReset()
+        }} />}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
           <p role="status">{backupState}</p>
           {/* 03.12.2026: на порожньому бланку відкидати нічого — посилання лише коли щось уже введено. */}
@@ -1911,7 +1900,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         {(isDesktop || step === 4) && (
           <OrderFormActions hasValidItems={hasValidItems} saving={saving} isDesktop={isDesktop} totalKop={totalKop} lineCount={items.filter(item => item.name.trim()).length}
             editing={Boolean(id)} draft={!id || ['lead', 'quoted'].includes(loadedStatus)}
-            onPrint={printDoc} onCopyForClient={() => { void copyMessengerText() }} onSave={action => { void handleSave(action) }} />
+            onPrint={printDoc} viberText={formViberText} onSave={action => { void handleSave(action) }} />
         )}
 
       </fieldset>

@@ -26,8 +26,22 @@ export function readOrderFormDraft<T>(key: string, storage?: Pick<Storage, 'getI
 }
 
 export function writeOrderFormDraft<T>(key: string, data: T, storage?: Pick<Storage, 'setItem'>): boolean {
-  try { (storage ?? localStorage).setItem(key, JSON.stringify({ version: 1, data })); return true }
+  try { (storage ?? localStorage).setItem(key, JSON.stringify({ version: 1, saved_at: Date.now(), data })); return true }
   catch { return false }
+}
+
+/**
+ * 05.12.2026 (пакет 170, власник: «відкриваю замовлення, а артикул чи назва вже заповнені»): коли бланк нового
+ * замовлення покинули без збереження, програма тримала його копію на пристрої й мовчки відкривала наступне «Нове
+ * замовлення» з тими ж рядками. Тепер над таким бланком стоїть плашка з часом копії (тут — коли її записано;
+ * у старих копіях часу немає — null) і кнопкою «Почати нове».
+ */
+export function readOrderFormDraftSavedAt(key: string, storage?: Pick<Storage, 'getItem'>): number | null {
+  try {
+    const raw = storage ? storage.getItem(key) : localStorage.getItem(key)
+    const savedAt = raw ? Number(JSON.parse(raw)?.saved_at) : NaN
+    return Number.isFinite(savedAt) && savedAt > 0 ? savedAt : null
+  } catch { return null }
 }
 
 export function removeOrderFormDraft(key: string): void {

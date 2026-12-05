@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { productApi } from '@/features/products/productApi'
 import type { Product } from '@/types/product'
 import { copyLabel, offersCopyAt, searchSupplierOffers } from './supplierOfferSearch'
 import {
-  currentSourceKey, lineSourceOptions, loadLineSources, manyMakers, ourCardForLine, shownSources, sourceHint, sourceLabel, sourcePatch,
+  autoSourceOption, currentSourceKey, lineSourceOptions, loadLineSources, manyMakers, ourCardForLine, shownSources, sourceHint, sourceLabel, sourcePatch,
   type LineSourceData, type LineSourceDeps, type LineSourceOption, type LineSourceRow,
 } from './orderLineSources'
 import { supplierNumberOfLine } from './orderLineArticle'
@@ -21,7 +21,7 @@ export const lineSourceDeps: LineSourceDeps = {
 }
 
 interface Props {
-  row: LineSourceRow & { stock?: number }
+  row: LineSourceRow & { stock?: number; id?: string }
   index: number
   showPurchase: boolean
   /** Назва постачальника рядка (картка програми або назва з підключення) — щоб вибраний склад лишався вибраним. */
@@ -54,12 +54,22 @@ export function OrderLineSourcePicker({ row, index, showPurchase, supplierName =
   const hidden = options.length - shown.length
   const copyAt = offersCopyAt(data.offers)
   const manyBrands = manyMakers(options)
+  // 05.12.2026 (пакет 170): найдешевший постачальник — сам, один раз на номер; «вкажу сам» людини — не перебиваємо.
+  const autoDone = useRef('')
+  const manualChoice = useRef(false)
+  useEffect(() => {
+    if (manualChoice.current || autoDone.current === sku) return
+    const auto = autoSourceOption(row, options, current)
+    if (!auto) return
+    autoDone.current = sku
+    onPatch(sourcePatch(row, auto, options))
+  })
   const hint = sourceHint(current, options, row.product_id ? (current === 'warehouse' ? 0 : row.stock ?? 0) : ourCard ? availableStock(ourCard) : 0)
 
   function choose(value: string) {
     if (value === 'more') { setAll(true); return }
     if (value === 'warehouse') { onPatch({ source_type: 'warehouse', supplier_id: '', supplier_hint: '', expected_date: '' }); return }
-    if (value === 'supplier') { onPatch({ source_type: 'supplier', supplier_id: '', supplier_hint: '', expected_date: '' }); return }
+    if (value === 'supplier') { manualChoice.current = true; onPatch({ source_type: 'supplier', supplier_id: '', supplier_hint: '', expected_date: '' }); return }
     if (value === 'ours') { if (ourCard) onPickOurCard(ourCard); return }
     const option: LineSourceOption | undefined = options.find(item => item.key === value)
     if (option) onPatch(sourcePatch(row, option, options))
