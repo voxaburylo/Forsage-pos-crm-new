@@ -19,9 +19,9 @@ interface Props<T extends OrderLine> {
   onReplace: (index: number) => void
   onMarkup: (index: number, percent: number) => void
   onMarkupTable: (index: number) => void
-  onBuyCommitted: (index: number) => void
-  onNameCommitted: (row: T) => void
-  onSkuCommitted: (row: T) => void
+  onBuyCommitted: (index: number, changed: boolean) => void
+  onNameCommitted: (row: T, changed: boolean) => void
+  onSkuCommitted: (row: T, changed: boolean) => void
   onCreateSupplier: (name: string) => Promise<Supplier | null>
 }
 
@@ -34,9 +34,9 @@ export function OrderLines<T extends OrderLine>({ items, setItems, suppliers, ma
           onPatch={patch => setItems(rows => rows.map((item, index) => index === idx ? { ...item, ...patch } : item))}
           onRemove={() => onRemove(idx)} onReplace={() => onReplace(idx)}
           onMarkup={percent => onMarkup(idx, percent)} onMarkupTable={() => onMarkupTable(idx)}
-          onBuyCommitted={() => onBuyCommitted(idx)}
-          onNameCommitted={() => onNameCommitted(items[idx])}
-          onSkuCommitted={() => onSkuCommitted(items[idx])}
+          onBuyCommitted={changed => onBuyCommitted(idx, changed)}
+          onNameCommitted={changed => onNameCommitted(items[idx], changed)}
+          onSkuCommitted={changed => onSkuCommitted(items[idx], changed)}
           onCreateSupplier={onCreateSupplier} showPurchase={showPurchase}
           onPickOurCard={(product: Product) => setItems(rows => lineWithOurCard(rows, idx, product))}
           onPickAnalogCard={(product: Product, code: string) => setItems(rows => linesWithAnalogCard(rows, idx, product, code))} />

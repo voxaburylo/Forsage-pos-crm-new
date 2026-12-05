@@ -37,6 +37,18 @@ describe('one search table in the order form', () => {
     expect(searchSupplierColumns(rows)).toEqual(['GPL', 'Омега'].sort((a, b) => a.localeCompare(b, 'uk')))
   })
 
+  // 05.12.2026 (пакет 167): W79 — у рядку нашої картки стояло 320 (найдешевший постачальник) при нашій ціні 365.
+  it('the row of our card shows our price; the cheapest supplier is a separate note', () => {
+    const [ours] = buildOrderSearchRows({ query: 'W79', local: [product('a', 'W79', 'Фільтр масляний MANN W79 s', 0, { retail_price: 36500, brand: { id: 'm', name: 'MANN' } })],
+      direct: [offer('Омега', 'W79', 'MANN', 5, 32000), offer('GPL', 'W79', 'MANN', 0, 30000)], crosses: null })
+    // Картка без залишку — усе одно наша ціна; постачальник без товару в «від» не рахується.
+    expect(ours).toMatchObject({ kind: 'ours', price: 36500, supplierFrom: 32000, inStock: true })
+    const [supplierOnly] = buildOrderSearchRows({ query: 'ZZ-901', local: [], direct: [offer('Омега', 'ZZ-901', 'TEST', 5, 32000)], crosses: null })
+    expect(supplierOnly.price).toBe(32000)
+    expect(supplierOnly.supplierFrom).toBeUndefined()
+    expect(readFileSync(new URL('./OrderSearchFocusList.tsx', import.meta.url), 'utf8')).toContain('у постач. від {formatMoney(row.supplierFrom)}')
+  })
+
   it('order: our cards, then the supplier goods of the number, then analogs; an analog we already show is not repeated', () => {
     const rows = buildOrderSearchRows({ query: 'W712/95',
       local: [product('a', 'W712/95', 'Фільтр MANN W712/95 s', 0), product('wix', 'WL7168', 'Фільтр WIX WL7168', 2)],
@@ -83,7 +95,8 @@ describe('one search table in the order form', () => {
     expect(primaryPick(supplierRow)).toMatchObject({ kind: 'offer', pick: { offer: { supplier: 'Омега' }, warehouse: { days_to_ship: 5 } } })
     const samePrice = { ...fast, retail_price: 45000 }
     const [tie] = buildOrderSearchRows({ query: 'ZZ-900', local: [], direct: [slow, samePrice], crosses: null })
-    expect(primaryPick(tie)).toMatchObject({ kind: 'offer', pick: { offer: { supplier: 'GPL' }, warehouse: { days_to_ship: 1 } } })
+    // 05.12.2026 (пакет 167): за рівної ціни — Омега, а не той, у кого швидше (строк стоїть не на всіх складах).
+    expect(primaryPick(tie)).toMatchObject({ kind: 'offer', pick: { offer: { supplier: 'Омега' }, warehouse: { days_to_ship: 5 } } })
     // Заміна товару в рядку: лише наші картки.
     expect(primaryPick(supplierRow, true)).toBeNull()
     expect(primaryPick({ ...supplierRow, offers: [] })).toBeNull()

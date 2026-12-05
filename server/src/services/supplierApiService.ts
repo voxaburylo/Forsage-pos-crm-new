@@ -647,6 +647,11 @@ export async function runSupplierSync(deps: OmegaDeps = {}) {
         result.refreshed = await refreshAutotechnicsStep(row, write, after, deps)
         // Збій кросів не ламає решту (прайс і оновлення вже пройшли); причина — у відповіді планувальника.
         try { result.crosses = await syncAutotechnicsCrossesStep(row, write, deps) } catch (error) { result.crosses_error = error instanceof Error ? error.message : 'error' }
+        // 05.12.2026: товари з каталожним номером «0» отримують справжній номер малими порціями (supplierAutotechnicsNumbers.ts).
+        try {
+          const { fixAutotechnicsZeroNumbersStep } = await import('./supplierAutotechnicsNumbers.js')
+          result.numbers_fixed = await fixAutotechnicsZeroNumbersStep(row)
+        } catch (error) { result.numbers_error = error instanceof Error ? error.message : 'error' }
         results.push(result)
       } catch (error) {
         const message = error instanceof Error ? error.message : 'error'
@@ -760,11 +765,10 @@ async function offersWithWarehouses(tenantId: string, rows: any[], withPurchase:
   if (!rows.length) return []
   const warehouses = (await pool.query('SELECT connection_id, code, name, city, days_to_ship, is_active FROM supplier_warehouses WHERE tenant_id = $1', [tenantId])).rows
   const byKey = new Map(warehouses.map((w: any) => [w.connection_id + '|' + w.code, w]))
+  const { namedStock } = await import('./supplierStockNames.js')
   return rows.map((row: any) => {
-    const stock = (Array.isArray(row.stock) ? row.stock : []).map((rest: { w: string; q: number }) => {
-      const w: any = byKey.get(row.connection_id + '|' + rest.w)
-      return { warehouse: rest.w, city: w?.city ?? null, qty: Number(rest.q) || 0, days_to_ship: w?.days_to_ship ?? null, active: w ? w.is_active !== false : true }
-    }).filter((rest: { active: boolean }) => rest.active).sort((a: any, b: any) => (a.days_to_ship ?? 99) - (b.days_to_ship ?? 99) || b.qty - a.qty)
+    // 05.12.2026: склад — назвою з довідника, однакові назви — одним рядком (supplierStockNames.ts).
+    const stock = namedStock(row.stock, code => byKey.get(row.connection_id + '|' + code) as any)
     return { supplier: row.supplier, supplier_id: row.supplier_id, external_id: row.external_id, number: row.number, brand: row.brand, name: row.name, image_url: row.image_url,
       retail_price: Number(row.retail_price), ...(withPurchase ? { purchase_price: Number(row.purchase_price) } : {}),
       total_qty: Number(row.total_qty), product_id: row.product_id, stock, updated_at: new Date(row.updated_at).toISOString(),

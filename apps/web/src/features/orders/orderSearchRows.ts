@@ -2,7 +2,8 @@ import type { Product } from '@/types/product'
 import type { SupplierCrossAnswer } from '@/features/products/SupplierCrossAnalogs'
 import { looksLikeArticle, type SupplierOffer, type SupplierOfferPick } from './SupplierOfferSuggestions'
 import { gluedNumber, isArticleQuery } from './orderArticleLookup'
-import { buildAvailability, codeKey, makerWords, sortedStock, type AvailabilityOurs } from './orderAvailabilityModel'
+import { buildAvailability, codeKey, makerWords, type AvailabilityOurs } from './orderAvailabilityModel'
+import { bestWarehouse, compareOffers } from './orderSupplierRank'
 import { availableStock } from './orderUx'
 
 /**
@@ -32,8 +33,10 @@ export interface OrderSearchRow {
   oursQty: number
   service: boolean
   offers: SupplierOffer[]
-  /** Найменша ціна продажу: наша чи постачальника. */
+  /** Ціна рядка: у нашої картки — наша ціна продажу; у товару постачальника — найменша серед тих, де товар є. */
   price: number | null
+  /** Лише в рядку нашої картки: найменша ціна цього номера в постачальників («у постачальників від …»). */
+  supplierFrom?: number | null
   inStock: boolean
 }
 
@@ -58,7 +61,7 @@ function oursRow(product: Product, needle: string, article: boolean): OrderSearc
   const skuKey = codeKey(product.sku)
   const exact = article && !!needle && skuKey === needle
   // Запит — номер, а в артикулі й назві картки його немає: каса знайшла її за крос-номером.
-  const byCross = article && !exact && !!needle && !skuKey.includes(needle) && !codeKey(product.name).includes(needle) && !codeKey(product.barcode).includes(needle)
+  const byCross = article && !exact && !!needle && product.cross_numbers_count !== 0 && !skuKey.includes(needle) && !codeKey(product.name).includes(needle) && !codeKey(product.barcode).includes(needle)
   // Штрихкод менеджеру з підбору не потрібен (його шукає сканер) — у рядку лише внутрішній код з етикетки й полиця.
   const detail = [internal && !/^AUTO-/i.test(product.sku) ? 'код ' + product.sku : '', product.storage_bin ? 'полиця ' + product.storage_bin : ''].filter(Boolean).join(' · ')
   const price = Number(product.retail_price) || 0
@@ -72,8 +75,13 @@ function oursRow(product: Product, needle: string, article: boolean): OrderSearc
 
 function withOffers(row: OrderSearchRow, offers: SupplierOffer[]): OrderSearchRow {
   const all = [...row.offers, ...offers.filter(offer => !row.offers.some(known => known.supplier === offer.supplier && known.external_id === offer.external_id))]
-  const prices = [row.ours && (row.oursQty > 0 || row.service) ? row.ours.price : 0, ...all.filter(offer => offer.total_qty > 0).map(offer => offer.retail_price)].filter(price => price > 0)
-  return { ...row, offers: all, price: prices.length ? Math.min(...prices) : row.price, inStock: row.inStock || all.some(offer => offer.total_qty > 0) }
+  const supplierPrices = all.filter(offer => offer.total_qty > 0).map(offer => offer.retail_price).filter(price => price > 0)
+  const cheapest = supplierPrices.length ? Math.min(...supplierPrices) : null
+  const inStock = row.inStock || all.some(offer => offer.total_qty > 0)
+  // 05.12.2026 (пакет 167; W79: у рядку стояло 320 при нашій ціні 365): у рядку нашої картки ціна — наша, бо Enter
+  // додає саме картку з її ціною; найдешевший постачальник — окремим підписом.
+  if (row.ours && row.ours.price > 0) return { ...row, offers: all, price: row.ours.price, supplierFrom: cheapest, inStock }
+  return { ...row, offers: all, price: cheapest ?? row.price, inStock }
 }
 
 export function buildOrderSearchRows(input: { query: string; local: readonly Product[]; direct: readonly SupplierOffer[]; crosses: SupplierCrossAnswer | null }): OrderSearchRow[] {
@@ -137,15 +145,15 @@ export type OrderSearchPick = { kind: 'ours'; ours: AvailabilityOurs } | { kind:
 
 /**
  * Головна дія рядка (Enter і перша кнопка): наша картка, якщо вона є (без залишку — піде «під замовлення»),
- * інакше — найдешевший постачальник (04.12.2026, слово власника: «ціна в пріоритеті менша»; за рівної ціни — швидший),
- * у нього — найшвидший склад. `oursOnly` — заміна товару в рядку: лише наші картки.
+ * інакше — найдешевший постачальник (04.12.2026, слово власника: «ціна в пріоритеті менша»; за рівної ціни — Омега),
+ * у нього — склад, де товару більше. `oursOnly` — заміна товару в рядку: лише наші картки.
  */
-const cheapFirst = (price: number) => price > 0 ? price : Number.MAX_SAFE_INTEGER
 export function primaryPick(row: OrderSearchRow, oursOnly = false): OrderSearchPick | null {
   if (row.ours && (row.kind === 'ours' || row.oursQty > 0)) return { kind: 'ours', ours: row.ours }
   if (oursOnly) return null
-  for (const offer of [...row.offers].filter(item => item.total_qty > 0).sort((a, b) => cheapFirst(a.retail_price) - cheapFirst(b.retail_price) || (sortedStock(a)[0]?.days_to_ship ?? 99) - (sortedStock(b)[0]?.days_to_ship ?? 99))) {
-    const warehouse = sortedStock(offer)[0]
+  // 05.12.2026 (пакет 167): за рівної ціни — Омега, склад — де товару більше; строк не вирішує (orderSupplierRank.ts).
+  for (const offer of [...row.offers].filter(item => item.total_qty > 0).sort(compareOffers)) {
+    const warehouse = bestWarehouse(offer)
     if (warehouse) return { kind: 'offer', pick: { offer, warehouse } }
   }
   return row.ours ? { kind: 'ours', ours: row.ours } : null

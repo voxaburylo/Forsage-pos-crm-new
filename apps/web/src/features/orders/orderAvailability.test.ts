@@ -56,7 +56,7 @@ describe('«where is it» table in the order form', () => {
   it('a supplier warehouse becomes an order line «under order»: name with supplier and warehouse, date from days, no stock card', () => {
     const fields = supplierOfferFields({ offer: offer({ purchase_price: 19800 }), warehouse: { warehouse: 'Київ 1', city: null, qty: 80, days_to_ship: 3 } }, new Date(2026, 10, 30, 12))
     expect(fields).toEqual({ source_type: 'supplier', name: 'Фільтр масляний MANN W712/95 (Омега, Київ 1)', sku: 'W712/95', supplier_id: 's-omega',
-      expected_date: '2026-12-03', buy_price: '198.00', sell_price: '370.00' })
+      supplier_hint: '', expected_date: '2026-12-03', buy_price: '198.00', sell_price: '370.00', sell_auto: true })
   })
 
   it('wiring: one block instead of two, arrows move between buttons, our goods are added through the till card', () => {

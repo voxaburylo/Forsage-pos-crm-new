@@ -130,8 +130,12 @@ export function supplierOfferFields({ offer, warehouse }: SupplierOfferPick, now
     source_type: 'supplier' as const,
     name: warehouse ? (title + ' (' + offer.supplier + ', ' + warehouse.warehouse + ')').slice(0, 300) : title,
     sku: offer.number, supplier_id: offer.supplier_id ?? '',
+    // 05.12.2026 (пакет 167): картки постачальника в програмі ще немає — бланк знайде або створить її за назвою.
+    supplier_hint: offer.supplier_id ? '' : offer.supplier,
     expected_date: expectedDate(warehouse?.days_to_ship, now),
     buy_price: offer.purchase_price ? kopecksToHryvnia(offer.purchase_price) : '0',
-    sell_price: kopecksToHryvnia(offer.retail_price),
+    // Ціна від постачальника — ціна за сіткою націнок (її рахує сервер), не нижче закупки; зміна закупки її перерахує.
+    sell_price: kopecksToHryvnia(Math.max(offer.retail_price > 0 ? offer.retail_price : 0, offer.purchase_price && offer.purchase_price > 0 ? offer.purchase_price : 0)),
+    sell_auto: true,
   }
 }

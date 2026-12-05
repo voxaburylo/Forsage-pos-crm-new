@@ -2,7 +2,8 @@ import { kopecksToHryvnia, type Product } from '@/types/product'
 import type { SupplierCrossAnswer } from '@/features/products/SupplierCrossAnalogs'
 import { plainLineName } from './OrderSearchCompact'
 import type { SupplierOffer, SupplierOfferPick } from './SupplierOfferSuggestions'
-import { buildAvailability, codeKey, sortedStock, supplierOfferFields } from './orderAvailabilityModel'
+import { buildAvailability, codeKey, supplierOfferFields } from './orderAvailabilityModel'
+import { bestWarehouse, compareOffers } from './orderSupplierRank'
 import { supplierNumberOfLine } from './orderLineArticle'
 import { isInternalSku, lineSku } from './orderSearchRows'
 import { availableStock, orderNumber } from './orderUx'
@@ -95,8 +96,9 @@ export type LineAnalogPick =
  */
 export function analogPick(analog: LineAnalog): LineAnalogPick {
   if (analog.oursId) return { kind: 'card', id: analog.oursId, product: analog.oursProduct }
-  const offer = [...analog.offers].sort((a, b) => cheapFirst(a.retail_price) - cheapFirst(b.retail_price))[0]
-  const warehouse = offer ? sortedStock(offer)[0] ?? null : null
+  // 05.12.2026 (пакет 167): за рівної ціни — Омега, склад — де товару більше (orderSupplierRank.ts).
+  const offer = [...analog.offers].sort(compareOffers)[0]
+  const warehouse = offer ? bestWarehouse(offer) : null
   return offer ? { kind: 'offer', pick: { offer, warehouse } } : { kind: 'plain' }
 }
 
@@ -120,7 +122,7 @@ export function analogCardPatch(product: Product, code: string, qty: string) {
 export function analogOfferPatch(pick: SupplierOfferPick, now = new Date()) {
   const fields = supplierOfferFields(pick, now)
   const sell = Math.max(pick.offer.retail_price > 0 ? pick.offer.retail_price : 0, pick.offer.purchase_price && pick.offer.purchase_price > 0 ? pick.offer.purchase_price : 0)
-  return { ...fresh, ...fields, sell_price: kopecksToHryvnia(sell), product_id: null, stock: undefined }
+  return { ...fresh, ...fields, sell_price: kopecksToHryvnia(sell), sell_auto: true, product_id: null, stock: undefined }
 }
 
 /** Аналог, якого немає в наявності ніде: назва й номер; ціну й постачальника вкаже менеджер. */

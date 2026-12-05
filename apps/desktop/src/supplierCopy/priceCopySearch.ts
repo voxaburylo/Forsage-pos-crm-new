@@ -1,5 +1,6 @@
 import { articleQuery, brandMatches } from './articleQuery'
 import type { PriceCopyStore, StoredOffer } from './priceCopyStore'
+import { namedStock } from './stockNames'
 
 /**
  * Пошук товару постачальника за артикулом у копії прайсів на головному ПК — коли сервер недоступний (04.12.2026).
@@ -30,10 +31,8 @@ export function searchCopy(store: Pick<PriceCopyStore, 'byNumber' | 'warehouses'
   if (brands.length) rows = [...rows.filter(row => brandMatches(row.brand, brands)), ...rows.filter(row => !brandMatches(row.brand, brands))]
   const byKey = new Map(store.warehouses().map(warehouse => [warehouse.connection_id + '|' + warehouse.code, warehouse]))
   return rows.map(row => {
-    const stock = row.stock.map(rest => {
-      const warehouse = byKey.get(row.connection_id + '|' + rest.w)
-      return { warehouse: rest.w, city: warehouse?.city ?? null, qty: Number(rest.q) || 0, days_to_ship: warehouse?.days_to_ship ?? null, active: warehouse ? warehouse.is_active : true }
-    }).filter(rest => rest.active).sort((a, b) => (a.days_to_ship ?? 99) - (b.days_to_ship ?? 99) || b.qty - a.qty)
+    // 05.12.2026: склад — назвою, однакові назви — одним рядком (stockNames.ts).
+    const stock = namedStock(row.stock, code => byKey.get(row.connection_id + '|' + code))
     return { supplier: row.supplier, supplier_id: row.supplier_id, external_id: row.external_id, number: row.number, brand: row.brand, name: row.name, image_url: row.image_url,
       retail_price: row.retail_price, ...(withPurchase ? { purchase_price: row.purchase_price } : {}),
       total_qty: row.total_qty, product_id: row.product_id, stock, updated_at: copiedAt, description: null, category_name: null }
