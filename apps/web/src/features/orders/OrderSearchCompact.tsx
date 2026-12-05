@@ -1,4 +1,5 @@
 import type { OrderSearchRow } from './orderSearchRows'
+import { searchMoreButton, type SearchMore } from './searchMoreButton'
 
 /**
  * Телефон: короткий перелік під полем пошуку (30.11.2026, слово власника: «коли пишу артикул на телефоні, внизу
@@ -25,15 +26,18 @@ export function plainLineName(row: Pick<OrderSearchRow, 'name' | 'brand' | 'code
 
 export interface PlainLine { name: string; sku: string; price: number | null }
 
-export function OrderSearchCompact({ rows, all, onAll, onPickOurs, onPickPlain }: {
+export function OrderSearchCompact({ rows, all, onAll, more, onPickOurs, onPickPlain }: {
   rows: readonly OrderSearchRow[]
   all: boolean
   onAll: () => void
+  /** 05.12.2026: дочитати базу тією ж кнопкою «Показати ще» (OrderSearchTable.searchMoreButton). */
+  more?: SearchMore
   onPickOurs: (row: OrderSearchRow) => void
   onPickPlain: (line: PlainLine) => void
 }) {
   const visible = all ? rows : rows.slice(0, COMPACT_ROWS)
   const hidden = rows.length - visible.length
+  const moreButton = searchMoreButton(hidden, more)
   return (
     <div className="md:hidden" data-search-compact>
       <ul className="divide-y divide-gray-100">
@@ -56,9 +60,9 @@ export function OrderSearchCompact({ rows, all, onAll, onPickOurs, onPickPlain }
           )
         })}
       </ul>
-      {hidden > 0 && (
-        <button type="button" onClick={onAll} data-compact-more className="min-h-11 w-full border-t border-gray-100 text-sm font-medium text-blue-700 active:bg-blue-50">
-          Показати ще {hidden}
+      {moreButton && (
+        <button type="button" onClick={onAll} disabled={moreButton.disabled} data-compact-more className="min-h-11 w-full border-t border-gray-100 text-sm font-medium text-blue-700 active:bg-blue-50 disabled:opacity-60">
+          {moreButton.label}
         </button>
       )}
     </div>

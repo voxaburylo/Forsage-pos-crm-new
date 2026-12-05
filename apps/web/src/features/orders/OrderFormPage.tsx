@@ -34,7 +34,8 @@ import { supplierOfferFields, type AvailabilityOurs } from './orderAvailabilityM
 import { useStaffRights } from '@/lib/staffRights'
 import { readOrderItemPhotos } from './orderItemPhotos'
 import { availableStock, orderNumber, validateOrderRows, replaceOrderProduct } from './orderUx'
-import { ORDER_SEARCH_PAGE, ORDER_SEARCH_MAX, useOrderProductSearch } from './useOrderProductSearch'
+import { useOrderProductSearch } from './useOrderProductSearch'
+import { useCustomerCardScan } from './useCustomerCardScan'
 import { useKeyboardPick } from '@/hooks/useKeyboardPick'
 import { isEditableTarget, isRecognizableText, placeRecognizedRow, readClipboard, skuKey, textToImages } from './orderClipboard'
 import { readOrderFormDraft, readOrderFormDraftSavedAt, writeOrderFormDraft, removeOrderFormDraft, orderFormHasInput } from './orderFormDraft'
@@ -800,11 +801,18 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   }
 
   // Єдине поле пошуку товару в замовленні: шукаємо ЛИШЕ у власній базі.
-  const { search, setSearch, searchResults, setSearchResults, searchLimit, setSearchLimit, searchLoading, searchError, settledQuery } = useOrderProductSearch()
+  const { search, setSearch, searchResults, setSearchResults, searchLoading, searchError, settledQuery, loadingMore, canLoadMore, loadMore } = useOrderProductSearch()
   const [replaceIndex, setReplaceIndex] = useState<number | null>(null)
   const replacingRef = useRef(false)
   useEffect(() => { replacingRef.current = replaceIndex !== null }, [replaceIndex])
   const searchInputRef = useRef<HTMLInputElement>(null)
+  // 05.12.2026 (власник: «щоб можна було знайти клієнта по штрихкоду картки»): картка клієнта, відсканована в пошук товару.
+  useCustomerCardScan({ query: search, settledQuery, loading: searchLoading, productCount: searchResults.length, onCustomer: customer => {
+    setSearch('')
+    if (!selectedCustomer) { handleCustomerSelect(customer); toast.success('Клієнт за карткою: ' + (customer.full_name || customer.phone)); return }
+    if (selectedCustomer.id === customer.id) { toast.success('Цей клієнт уже вибраний'); return }
+    toast.error(`Це картка клієнта ${customer.full_name || customer.phone}. Щоб змінити клієнта, натисніть «змінити».`)
+  } })
   /** «Раніше замовляли» і «Де є» під пошуком — для Enter / ↓, коли на складі порожньо (orderFormKeys.ts). */
   const searchExtrasRef = useRef<HTMLDivElement>(null)
 
@@ -1708,7 +1716,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                 />
               </div>
 
-              {searchLoading && (
+              {searchLoading && !loadingMore && (
                 <p className="mt-3 text-xs text-gray-400">Шукаю у власній базі…</p>
               )}
               {!searchLoading && searchError && (
@@ -1716,18 +1724,14 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
               )}
 
               {/* 30.11.2026 (пакет Б): одна таблиця — наші картки, товари постачальників і аналоги (OrderSearchTable.tsx). */}
-              {!searchLoading && (<>
+              {/* 27.11.2026: пошук віддавав рівно 50 товарів і мовчав, що їх більше. 05.12.2026: одна кнопка «Показати ще»
+                  у таблиці (розгортає й дочитує базу); таблиця не зникає, поки дочитується (useOrderProductSearch.loadingMore). */}
+              {(!searchLoading || loadingMore) && (
                 <OrderSearchTable query={search} rows={searchRows} columns={searchColumns} activeIndex={keyboardPick.active} replacing={replaceIndex !== null}
                   showPurchase={canSeeSupplierPurchase} status={searchTableStatus(supplierAnswers, isArticleQuery(search, looksLikeArticle))} focus={searchFocus}
+                  more={{ can: canLoadMore, loading: loadingMore, load: loadMore }}
                   onPickOurs={ours => { void addAvailableOurs(ours) }} onPickProduct={addProductAsItem} onPickOffer={addSupplierOffer} onPickPlain={addPlainLine} onSearch={setSearch} />
-                {/* 27.11.2026: пошук віддавав рівно 50 товарів і мовчав, що їх більше. */}
-                {searchResults.length >= searchLimit && searchLimit < ORDER_SEARCH_MAX && (
-                  <button type="button" data-order-search-more disabled={searchLoading} onClick={() => setSearchLimit(limit => Math.min(limit + ORDER_SEARCH_PAGE, ORDER_SEARCH_MAX))}
-                    className="w-full border-t border-gray-100 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50">
-                    Показано {searchResults.length} — показати ще {ORDER_SEARCH_PAGE}
-                  </button>
-                )}
-              </>)}
+              )}
               {/* Довідник запчастин «під замовлення»: спершу склад (вище), потім те, що вже замовляли. */}
               <div ref={searchExtrasRef}>
               {replaceIndex === null && <OrderPartSuggestions query={search} onPick={addSuggestedPart} />}

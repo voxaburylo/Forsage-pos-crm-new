@@ -13,6 +13,7 @@ import { primaryPick, type OrderSearchRow } from './orderSearchRows'
 import { availableStock } from './orderUx'
 import { copyNote, copyTime } from './supplierOfferSearch'
 import { SupplierPhotoThumb } from './SupplierPhotoThumb'
+import { searchMoreButton, type SearchMore } from './searchMoreButton'
 
 /**
  * Одна таблиця результатів пошуку товару в бланку замовлення (30.11.2026, план замовлень, пакет Б, п. 8).
@@ -43,6 +44,8 @@ interface Props {
   onSearch: (code: string) => void
   /** 05.12.2026: за номером показано лише сам товар (решта — за кнопкою); без цього — повна таблиця. */
   focus?: SearchFocusView
+  /** 05.12.2026: у базі ще є товари за цим запитом — та сама кнопка «Показати ще» дочитує їх (таблиця лишається на місці). */
+  more?: SearchMore
 }
 
 /** Стрілки ↑↓ (і ←→) — між кнопками таблиці, коли курсор уже в ній. */
@@ -107,7 +110,7 @@ function OurAnalogs({ product, detail, replacing, onPick }: { product: Product; 
   )
 }
 
-export function OrderSearchTable({ query, rows, columns, activeIndex, replacing, showPurchase, status, onPickOurs, onPickProduct, onPickOffer, onPickPlain, onSearch, focus }: Props) {
+export function OrderSearchTable({ query, rows, columns, activeIndex, replacing, showPurchase, status, onPickOurs, onPickProduct, onPickOffer, onPickPlain, onSearch, focus, more }: Props) {
   const needle = query.trim()
   const [all, setAll] = useState(false)
   const [open, setOpen] = useState<Set<string>>(new Set())
@@ -134,6 +137,8 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
   const shown = all ? list.length : Math.min(list.length, Math.max(SHOWN_ROWS, activeIndex + 1))
   const visible = list.slice(0, shown)
   const hidden = list.length - shown
+  const moreButton = searchMoreButton(hidden, more)
+  const showMore = () => { setAll(true); if (more?.can && !more.loading) more.load() }
   const toggle = (key: string) => setOpen(current => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next })
   const verb = replacing ? 'замінити' : 'під замовлення'
 
@@ -243,11 +248,11 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
       </table>
 
       {/* Телефон: короткий перелік «назва · виробник і номер» без складів (OrderSearchCompact.tsx). Під час заміни товару — лише наші картки. */}
-      <OrderSearchCompact rows={list} all={all} onAll={() => setAll(true)} onPickOurs={row => { if (row.ours) onPickOurs(row.ours) }} onPickPlain={onPickPlain} />
+      <OrderSearchCompact rows={list} all={all} onAll={showMore} more={more} onPickOurs={row => { if (row.ours) onPickOurs(row.ours) }} onPickPlain={onPickPlain} />
 
-      {hidden > 0 && (
-        <button type="button" onClick={() => setAll(true)} className="hidden w-full border-t border-gray-100 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50 md:block" data-search-more>
-          Показати ще {hidden}
+      {moreButton && (
+        <button type="button" onClick={showMore} disabled={moreButton.disabled} className="hidden w-full border-t border-gray-100 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-60 md:block" data-search-more>
+          {moreButton.label}
         </button>
       )}
     </section>

@@ -136,3 +136,38 @@ describe('barcode scanned into the customer search goes to the product search', 
     expect(hook).toContain('onNoMatch?.(query.trim())')
   })
 })
+
+describe('one «show more» button that keeps the table in place', () => {
+  it('first shows hidden rows, then loads more from the base, and says when it is loading', async () => {
+    const { searchMoreButton } = await import('./searchMoreButton')
+    const load = () => {}
+    expect(searchMoreButton(69, { can: true, loading: false, load })).toEqual({ label: 'Показати ще 69', disabled: false })
+    expect(searchMoreButton(0, { can: true, loading: false, load })).toEqual({ label: 'Показати ще', disabled: false })
+    expect(searchMoreButton(0, { can: false, loading: true, load })).toEqual({ label: 'Шукаю ще в базі…', disabled: true })
+    expect(searchMoreButton(0, { can: false, loading: false, load })).toBeNull()
+    expect(searchMoreButton(0)).toBeNull()
+  })
+  it('the form has no second «показати ще 50» button and keeps the table while loading more', () => {
+    const page = read('./OrderFormPage.tsx')
+    expect(page).not.toContain('data-order-search-more')
+    expect(page).toContain('(!searchLoading || loadingMore) && (')
+    expect(read('./useOrderProductSearch.ts')).toContain('const loadingMore = searchLoading && settledQuery === search.trim() && searchResults.length > 0')
+  })
+})
+
+describe('customer discount card scanned into the product search', () => {
+  it('looks the card up only for 13–14 digits with no product found for this very query', async () => {
+    const { shouldLookUpCard } = await import('./useCustomerCardScan')
+    expect(shouldLookUpCard({ query: '2000477838557', settledQuery: '2000477838557', loading: false, productCount: 0 })).toBe(true)
+    expect(shouldLookUpCard({ query: '2000477838557', settledQuery: '2000477838557', loading: false, productCount: 1 })).toBe(false)
+    expect(shouldLookUpCard({ query: '2000477838557', settledQuery: '200047783855', loading: false, productCount: 0 })).toBe(false)
+    expect(shouldLookUpCard({ query: '2000477838557', settledQuery: '2000477838557', loading: true, productCount: 0 })).toBe(false)
+    expect(shouldLookUpCard({ query: 'фільтр s', settledQuery: 'фільтр s', loading: false, productCount: 0 })).toBe(false)
+  })
+  it('takes only the customer whose card matches exactly', async () => {
+    const { customerByCard } = await import('./useCustomerCardScan')
+    const list = [{ id: 'a', card_barcode: '20004778385571' }, { id: 'b', card_barcode: '2000477838557' }] as never[]
+    expect((customerByCard(list, '2000477838557') as { id: string } | null)?.id).toBe('b')
+    expect(customerByCard(list, '2000477838558')).toBeNull()
+  })
+})
