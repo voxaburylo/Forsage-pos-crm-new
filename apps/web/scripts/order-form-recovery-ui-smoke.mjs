@@ -261,8 +261,12 @@ try{
   await first.locator('[data-order-line-name-clear]').first().click()
   assert.equal(await first.locator('input[data-order-line-name]').inputValue(),'')
   assert.equal(await keys.evaluate(()=>document.activeElement===document.querySelectorAll('input[data-order-line-name]')[0]),true,'the cursor is in the cleared name')
+  // 05.12.2026 (пакет 167): хрестик очищає весь рядок — товару, цін і складів постачальника в ньому більше немає.
+  assert.equal(await first.getByLabel(/^Продаж, грн/).inputValue(),'0','the cross clears the prices too')
+  assert.equal((await src.locator('option').allInnerTexts()).some(text=>text.includes('GPL')||text.includes('Омега')),false,'no supplier warehouses in a cleared line')
   await keys.keyboard.type('Сайлентблок тестовий вручну s')
-  await src.selectOption({index:1})
+  await keys.locator('input[placeholder^="Артикул"]').first().focus()
+  await keys.waitForTimeout(300)
   assert.equal(await first.locator('input[data-order-line-name]').inputValue(),'Сайлентблок тестовий вручну s','a manual name is not rewritten')
   await keys.locator('input[placeholder^="Артикул"]').first().focus()
   // «Новий рядок» — курсор у назві нового рядка.
@@ -298,10 +302,13 @@ try{
   // Артикул зі словом-виробника в назві рядка → назва, виробник, постачальник і ціни з бази постачальників.
   await keys.evaluate(()=>{const w79={supplier:'Омега',supplier_id:null,external_id:'w79',number:'W79',brand:'MANN-FILTER',name:'Фільтр оливний двигуна RENAULT LOGAN',image_url:null,retail_price:31500,purchase_price:22000,total_qty:20,product_id:null,stock:[{warehouse:'Київ 6',city:'Київ',qty:5,days_to_ship:2}]};fixture.offerQueries=[];fixture.offersFor=q=>{fixture.offerQueries.push(q);return /w79/i.test(q)?[w79]:/QQ-404/.test(q)?[]:null}})
   await keys.getByRole('button',{name:'Новий рядок'}).click();await keys.keyboard.type('ман W79');await keys.keyboard.press('Enter')
-  await keys.waitForFunction(()=>[...document.querySelectorAll('input[data-order-line-name]')].some(i=>i.value==='Фільтр оливний двигуна RENAULT LOGAN MANN-FILTER W79'))
+  await keys.waitForFunction(()=>[...document.querySelectorAll('input[data-order-line-name]')].some(i=>i.value.startsWith('Фільтр оливний двигуна RENAULT LOGAN MANN-FILTER W79')))
   const named=keys.locator('[data-order-line]').last()
   assert.equal(await named.getByLabel(/^Продаж, грн/).inputValue(),'315.00')
-  assert.ok(await keys.evaluate(()=>fixture.messages.some(m=>m.includes('Назву підставлено'))))
+  // 05.12.2026 (пакет 167): рядок за номером отримує ще й склад найдешевшого постачальника та закупку.
+  assert.equal(await named.locator('input[data-order-line-name]').inputValue(),'Фільтр оливний двигуна RENAULT LOGAN MANN-FILTER W79 (Омега, Київ 6)')
+  assert.equal(await named.getByLabel('Закупка, грн').inputValue(),'220.00')
+  assert.ok(await keys.evaluate(()=>fixture.messages.some(m=>m.includes('Підставлено: Фільтр оливний двигуна RENAULT LOGAN'))))
   // 04.12.2026 (власник про сальник Corteco: «має брати інформацію з каси, не з сервера»): наша картка без залишку
   // стає рядком одразу — не товар постачальника і не аналог, що лежить на складі; про аналог програма каже.
   await keys.evaluate(()=>{const before=fixture.offersFor;fixture.offersFor=q=>/20011244/i.test(q)?[{supplier:'Омега',supplier_id:null,external_id:'c2001',number:'20011244B',brand:'CORTECO',name:'Ущільнювач вала ПОСТАЧАЛЬНИКА',image_url:null,retail_price:19900,purchase_price:12000,total_qty:9,product_id:null,stock:[{warehouse:'Київ 6',city:'Київ',qty:9,days_to_ship:2}]}]:before(q)})
@@ -318,7 +325,7 @@ try{
   await keys.waitForFunction(()=>fixture.warnings.some(m=>m.includes('Додано позицій: 3')))
   const lineNames=await keys.locator('input[data-order-line-name]').evaluateAll(nodes=>nodes.map(n=>n.value))
   assert.ok(lineNames.includes('Фільтр оливи KNECHT OC90'),'our own card from the list: '+JSON.stringify(lineNames))
-  assert.equal(lineNames.filter(n=>n==='Фільтр оливний двигуна RENAULT LOGAN MANN-FILTER W79').length,2,'the supplier row from the list: '+JSON.stringify(lineNames))
+  assert.equal(lineNames.filter(n=>n.startsWith('Фільтр оливний двигуна RENAULT LOGAN MANN-FILTER W79')).length,2,'the supplier row from the list: '+JSON.stringify(lineNames))
   assert.equal(lineNames.filter(n=>n==='QQ-404').length,1,'an unknown article stays as typed: '+JSON.stringify(lineNames))
   assert.ok(await keys.evaluate(()=>fixture.warnings.some(m=>m.includes('з нашого складу — 1')&&m.includes('від постачальників — 1')&&m.includes('не знайдено — 1'))))
   assert.equal(await keys.evaluate(()=>fixture.recognized.length),recognizedBefore,'a list of articles is not sent to the paid recognition')
@@ -327,6 +334,10 @@ try{
   // стрілка стоїть перед назвою; список — аналоги номера рядка без «нульових» номерів; вибір міняє назву, артикул і ціну,
   // кількість лишається.
   const swap=keys.locator('[data-order-line]').nth(0), arrow=swap.locator('[data-order-line-analogs] > button')
+  // 05.12.2026 (пакет 167): рядок вище очищено хрестиком; номер, вписаний в «Артикул / OEM», знову робить його товаром.
+  await swap.locator('[data-order-line-sku]').fill('ZZ-900');await swap.getByLabel('Кількість',{exact:true}).focus()
+  await keys.waitForFunction(()=>document.querySelector('input[data-order-line-name]').value.endsWith(' ZZ-900 (GPL, ПЛТВ)'))
+  assert.equal(await swap.getByLabel(/^Продаж, грн/).inputValue(),'410.00','the number typed into the article field fills the cleared line again')
   await swap.getByLabel('Кількість',{exact:true}).fill('3')
   const arrowAt=await swap.evaluate(row=>{const a=row.querySelector('[data-order-line-analogs] > button').getBoundingClientRect(),n=row.querySelector('input[data-order-line-name]').getBoundingClientRect();return{right:Math.round(a.right),nameLeft:Math.round(n.left),dy:Math.round(Math.abs(a.top+a.height/2-n.top-n.height/2))}})
   assert.ok(arrowAt.right<=arrowAt.nameLeft&&arrowAt.dy<=4,'the arrow stands to the left of the name, in its row: '+JSON.stringify(arrowAt))
