@@ -38,7 +38,8 @@ const modules = {
   '@/lib/api': `const G=${JSON.stringify(gateway)};
     window.__catalogCalls=[];
     const TREE={categories:[{id:'c1',parent_id:null,name:'Оливи',ours:5,supplier:20},{id:'c2',parent_id:'c1',name:'Моторні оливи',ours:3,supplier:10},{id:'c3',parent_id:null,name:'Фільтри',ours:0,supplier:0}],none:{ours:2,supplier:7},suppliers:[{id:'44444444-4444-4444-8444-444444444444',name:'Омега'},{id:'55555555-5555-4555-8555-555555555555',name:'GPL'}]};
-    export const api={get:async(p)=>(p.includes('/site-admin/catalog')&&!p.includes('/catalog/categories')?window.__catalogCalls.push(p):0,{data:p.includes('/site-admin/catalog/categories')?TREE:p.includes('/site-admin/catalog')?{rows:[],total:0,ours_total:0,page:1,pages:1}:p.includes('/categories')?[{id:'p1',parent_id:null,name:'Фільтри'},{id:'p2',parent_id:null,name:'Оливи-ATF'}]:p.includes('/access')?{user_ids:[],users:[]}:p.includes('/orders')?[]:{enabled:false,settings:{show_prices:true,stock_mode:'flag',only_in_stock:false,hidden_category_ids:[],price_change_pct:0,accept_orders:true,min_order_kopecks:0,title:'',phone:'',address:'',working_hours:'',banner_text:'',about:'',delivery_text:'',payment_text:''},key_hint:null,key_created_at:null,updated_at:null}}),
+    const SORT={enabled:false,waiting:7,sorted:0,unsure:0,with_category:20,total:27,cost_usd:0,last_error:null};
+    export const api={get:async(p)=>(p.includes('/site-admin/catalog')&&!p.includes('/catalog/categories')?window.__catalogCalls.push(p):0,{data:p.includes('/site-admin/category-sort')?SORT:p.includes('/site-admin/catalog/categories')?TREE:p.includes('/site-admin/catalog')?{rows:[],total:0,ours_total:0,page:1,pages:1}:p.includes('/categories')?[{id:'p1',parent_id:null,name:'Фільтри'},{id:'p2',parent_id:null,name:'Оливи-ATF'}]:p.includes('/access')?{user_ids:[],users:[{id:'s1',full_name:'Ельдар',role:'manager'}]}:p.includes('/orders')?[]:{enabled:false,settings:{show_prices:true,stock_mode:'flag',only_in_stock:false,hidden_category_ids:[],price_change_pct:0,accept_orders:true,min_order_kopecks:0,title:'',phone:'',address:'',working_hours:'',banner_text:'',about:'',delivery_text:'',payment_text:''},key_hint:null,key_created_at:null,updated_at:null}}),
       post:async(_p,b)=>{if(b&&b.action==='boom')throw new Error('x');return {data:G[b.action]??null}},put:async()=>({data:{}}),delete:async()=>({data:{}})};
     export const isWebReadOnlyRequest=()=>false;`,
   '@/lib/apiBaseUrl': `export const API_BASE_URL='https://example.test'`,
@@ -49,6 +50,10 @@ const modules = {
   '@/components/BuildBadge': `export function BuildBadge(){return null}`,
   '@/features/products/productApi': `export const productApi={search:async()=>({data:[]})}`,
   '@/features/products/BulkEditModal': `export function BulkEditModal(){return null}`,
+  // 05.12.2026 (пакет 168): пошук фото й картки ключів мають свої сценарії; тут — лише те, що вони стоять на своїх сторінках.
+  '@/features/site/SitePhotoAiTab': `import{createElement}from'react';export function SitePhotoAiTab(){return createElement('div',{'data-site-photo-ai':''},'пошук фото')}`,
+  '@/features/settings/SupplierApiCard': `export function SupplierApiCard(){return null}`,
+  '@/features/photoAi/PhotoAiSettingsCard': `export function PhotoAiSettingsCard(){return null}`,
 }
 const entry = `
 import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter}from'react-router-dom';
@@ -106,7 +111,13 @@ try {
       // Кожна вкладка каже, для чого вона; порожня — що на ній зробити.
       // 26.11.2026: чотири розділи (Товари, Замовлення, Вітрина, Налаштування); вкладка видна лише у своєму розділі.
       assert.deepEqual(await page.locator('[data-site-section]').allInnerTexts(), ['Товари', 'Замовлення1', 'Вітрина', 'Просування', 'Налаштування'], `${label}: розділи`)
-      assert.deepEqual(await page.locator('[data-site-tab]').evaluateAll(nodes => nodes.map(node => node.dataset.siteTab)), ['orders', 'customers', 'reviews'], `${label}: вкладки розділу «Замовлення»`)
+      assert.deepEqual(await page.locator('[data-site-tab]').evaluateAll(nodes => nodes.map(node => node.dataset.siteTab)), ['orders', 'reviews'], `${label}: вкладки розділу «Замовлення»`)
+      // 05.12.2026 (пакет 168): коли зі звʼязком усе гаразд, смуги на всю ширину немає — лише позначка біля розділів (на ПК).
+      assert.equal(await page.locator('p[data-site-link]').count(), 0, `${label}: смуга звʼязку займає рядок, хоча сайт на звʼязку`)
+      const mark = page.locator('span[data-site-link="ok"]')
+      await mark.waitFor({ state: 'attached' })
+      assert.equal(await mark.isVisible(), size.name !== 'phone', `${label}: позначка звʼязку`)
+      assert.match(await mark.getAttribute('title'), /на звʼязку\. Товари, ціни й залишки з програми забрав/, `${label}: позначка без повного тексту`)
       // Назви розділів не обрізаються.
       assert.ok(await page.locator('[data-site-section]').evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth)), `${label}: назва розділу обрізана`)
       // 26.11.2026, слово власника: «чотири колонки на всю ширину — некрасиво, багато порожнього місця»: розділи — за шириною слів.
@@ -146,6 +157,9 @@ try {
       await page.locator('select[aria-label="Чиї товари"]').selectOption({ label: 'GPL' })
       await page.waitForFunction(() => window.__catalogCalls.some(call => call.includes('connection=55555555-5555-4555-8555-555555555555') && call.includes('source=supplier')))
       await page.locator('select[aria-label="Чиї товари"]').selectOption('all')
+      // 05.12.2026 (пакет 168): розкладка товарів постачальників по категоріях — тут, а не в «Просуванні».
+      await page.locator('[data-site-category-sort]').waitFor()
+      assert.match(await page.locator('[data-site-sort-short]').innerText(), /без категорії 7/, `${label}: розкладка без стану`)
       const list = page.locator('[data-site-category-list]').locator('visible=true')
       await list.locator('[data-site-category=""]').waitFor()
       // Усього 5+20+3+10+2+7 = 47; «Оливи» разом із вкладеними 38; порожніх «Фільтрів» не видно.
@@ -159,10 +173,12 @@ try {
       await page.waitForFunction(() => /category=(&|$)/.test(window.__catalogCalls.at(-1)))
       if (shots) await page.screenshot({ path: path.join(shots, `site-${size.name}-goods.png`) })
 
-      const SECTION = { customers: 'sales', reviews: 'sales', photos: 'goods', categories: 'showcase', promos: 'goods', home: 'showcase', banners: 'showcase', pages: 'showcase', settings: 'setup', catalog: 'setup', access: 'setup' }
+      const SECTION = { reviews: 'sales', photos: 'goods', categories: 'showcase', promos: 'goods', home: 'showcase', banners: 'showcase', pages: 'showcase', settings: 'setup', keys: 'setup' }
       assert.equal(await page.locator('[data-site-tab="products"]').count(), 0, `${label}: окремої вкладки «Товари на сайті» немає`)
-      for (const tab of ['customers', 'photos', 'categories', 'banners', 'promos', 'home', 'pages', 'reviews', 'settings', 'catalog', 'access']) {
+      const seen = new Set()
+      for (const tab of ['photos', 'categories', 'banners', 'promos', 'home', 'pages', 'reviews', 'settings', 'keys']) {
         await page.locator(`[data-site-section="${SECTION[tab]}"]`).click()
+        for (const id of await page.locator('[data-site-tab]').evaluateAll(nodes => nodes.map(node => node.dataset.siteTab))) seen.add(id)
         await page.locator(`[data-site-tab="${tab}"]`).click()
         const intro = page.locator('[data-site-intro]')
         await intro.waitFor()
@@ -171,9 +187,35 @@ try {
           await page.locator('[data-site-empty]').waitFor()
           assert.ok((await page.locator('[data-site-empty]').innerText()).trim().length > 25, `${label}: порожня вкладка ${tab} нічого не пояснює`)
         }
+        if (tab === 'photos') {
+          // Три блоки на одній сторінці: пошук в інтернеті розкрито, решта згорнуті й розкриваються натиском.
+          assert.deepEqual(await page.locator('[data-site-fold]').evaluateAll(nodes => nodes.map(node => [node.dataset.siteFold, node.open])), [['photo-ai', true], ['photo-folder', false], ['photo-found', false]], `${label}: блоки фото`)
+          await page.locator('[data-site-photo-ai]').waitFor()
+          assert.equal(await page.locator('[data-site-bulk-photos]').isVisible(), false, `${label}: «Фото з папки» розкрите одразу`)
+          await page.locator('[data-site-fold="photo-folder"] summary').click()
+          await page.locator('[data-site-bulk-photos]').waitFor()
+          await page.locator('[data-site-fold="photo-found"] summary').click()
+          await page.locator('[data-site-auto-photos]').waitFor()
+          assert.ok(await page.locator('[data-site-fold]').evaluateAll((nodes, width) => nodes.every(node => node.getBoundingClientRect().right <= width + 1), view), `${label}: блок фото за краєм екрана`)
+        }
+        if (tab === 'keys') {
+          // Ключі й список «кому відкрито розділ» — одна сторінка.
+          await page.locator('[data-site-keys]').waitFor()
+          assert.match(await page.locator('[data-site-access]').innerText(), /Ельдар/, `${label}: списку доступу немає на сторінці ключів`)
+        }
         if (tab === 'pages') assert.ok((await page.locator('[data-site-list="pages"]').innerText()).includes('Доставка'), `${label}: інфо-сторінка без назви`)
         if (shots && size.name !== 'pc-wide') await page.screenshot({ path: path.join(shots, `site-${size.name}-${tab}.png`) })
       }
+      // Сховані й обʼєднані сторінки окремими вкладками не показуються; запамʼятана стара вкладка відкриває нове місце.
+      for (const gone of ['customers', 'catalog', 'access', 'photo_ai']) assert.ok(!seen.has(gone), `${label}: вкладка ${gone} досі в меню`)
+      // Пройдено чотири розділи з пʼяти (без «Просування» з його двома сторінками): 13 − 2.
+      assert.equal(seen.size, 13 - 2, `${label}: сторінок у пройдених розділах ${seen.size}`)
+      await page.evaluate(() => localStorage.setItem('forsage.site.tab', 'access'))
+      await page.reload()
+      await page.locator('[data-site-tab="keys"][aria-selected="true"]').waitFor()
+      await page.evaluate(() => localStorage.setItem('forsage.site.tab', 'photo_ai'))
+      await page.reload()
+      await page.locator('[data-site-tab="photos"][aria-selected="true"]').waitFor()
       assert.deepEqual(errors, [], label)
       results.push(label)
       await context.close()

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, FolderUp, ImagePlus, Save, Sparkles, Trash2 } from 'lucide-react'
-import { Button, Card, Input } from '@/components/ui'
+import { Button, Input } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { productApi } from '@/features/products/productApi'
 import { canImportSitePhotos, runSitePhotoImport, runSupplierPhotoImport, sitePhotoImportText } from './sitePhotoImport'
@@ -157,8 +157,8 @@ export function ProductEditor({ product }: { product: Found }) {
   )
 }
 
-/** Масове завантаження: файли в папці названі артикулом чи штрихкодом — програма сама знаходить товар. */
-function BulkPhotos() {
+/** Масове завантаження: файли в папці названі артикулом чи штрихкодом — програма сама знаходить товар. Назва блоку — у SitePhotosPage. */
+export function BulkPhotos() {
   const [log, setLog] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const stop = useRef(false)
@@ -190,8 +190,7 @@ function BulkPhotos() {
   }
 
   return (
-    <Card>
-      <h2 className="mb-1 text-base font-semibold text-gray-900">Фото з папки</h2>
+    <div data-site-bulk-photos>
       <p className="mb-3 text-xs text-gray-500">Назвіть файли артикулом або штрихкодом товару: «WB-1065.jpg». Кілька фото одного товару — «WB-1065_2.jpg», «WB-1065_3.jpg». Програма бере лише точний збіг.</p>
       <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50">
         <FolderUp size={16} aria-hidden="true" />{busy ? 'Завантажуємо…' : 'Вибрати папку з фото'}
@@ -199,12 +198,12 @@ function BulkPhotos() {
       </label>
       {busy && <Button className="ml-2" size="sm" variant="secondary" onClick={() => { stop.current = true }}>Зупинити</Button>}
       {log.length > 0 && <ul className="mt-3 max-h-64 overflow-y-auto rounded-lg border border-gray-100 p-2 text-xs text-gray-700" data-site-bulk-log>{log.map((line, index) => <li key={index} className="break-words py-0.5">{line}</li>)}</ul>}
-    </Card>
+    </div>
   )
 }
 
-/** Фото, які сайт знайшов сам: головний ПК забирає їх раз на годину; тут — те саме кнопкою. */
-function AutoPhotoImport() {
+/** Фото, які сайт знайшов сам: головний ПК забирає їх раз на годину; тут — те саме кнопкою. Назва блоку — у SitePhotosPage. */
+export function AutoPhotoImport() {
   const [busy, setBusy] = useState(false)
   const [text, setText] = useState('')
   const able = canImportSitePhotos()
@@ -218,22 +217,11 @@ function AutoPhotoImport() {
     } catch (reason) { setText(errorText(reason, 'Не вдалося отримати фото із сайту')) } finally { setBusy(false) }
   }
   return (
-    <Card>
-      <h2 className="mb-1 text-base font-semibold text-gray-900">Фото, які знайшли сайт і постачальники</h2>
+    <div data-site-found-photos>
       <p className="mb-3 text-xs text-gray-500">Сайт сам шукає фото товарів і перевіряє їх. Постачальники (Омега, GPL) дають фото товарів, що збіглися з нашими картками за артикулом і брендом. Головний ПК забирає їх раз на годину й ставить у картки, де фото ще немає. Своє фото програми не замінюється ніколи.</p>
       <Button variant="secondary" icon={<ImagePlus size={14} />} loading={busy} disabled={!able} onClick={() => void run()} data-site-auto-photos>Імпортувати зараз</Button>
       {!able && <p className="mt-2 text-xs text-gray-500">Кнопка працює на головному ПК каси: фото зберігаються в його базі.</p>}
       {text && <p role="status" className="mt-2 text-sm text-gray-700">{text}</p>}
-    </Card>
-  )
-}
-
-/** «Товари → Фото» (26.11.2026, власник: чітка ієрархія): усе масове про фото — в одному місці. Фото одного товару — у його картці. */
-export function SitePhotosTab() {
-  return (
-    <div className="space-y-4" data-site-photos-tab>
-      <BulkPhotos />
-      <AutoPhotoImport />
     </div>
   )
 }

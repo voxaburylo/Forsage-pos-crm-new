@@ -1128,9 +1128,9 @@ export default function SettingsPage() {
         )}
         {/* 27.11.2026, слово власника: ключі API (постачальники, Serper для фото) — у «Сайт → Налаштування → Ключі API». */}
         <SettingsSection tab="ai" title="Ключі API постачальники Омега GPL Serper Фото ШІ переїхали в Сайт"
-          hint="Ключі постачальників з API і пошуку фото тепер в одному місці: «Сайт → Налаштування → Ключі API».">
+          hint="Ключі постачальників з API і пошуку фото тепер в одному місці: «Сайт → Налаштування → Ключі й доступ».">
         {currentRole === 'owner'
-          ? <Button type="button" variant="secondary" onClick={() => { try { localStorage.setItem('forsage.site.tab', 'keys') } catch { /* без памʼяті */ } navigate('/site') }}>Відкрити «Сайт → Налаштування → Ключі API»</Button>
+          ? <Button type="button" variant="secondary" onClick={() => { try { localStorage.setItem('forsage.site.tab', 'keys') } catch { /* без памʼяті */ } navigate('/site') }}>Відкрити «Сайт → Налаштування → Ключі й доступ»</Button>
           : <p className="text-sm text-gray-500">Ключі вставляє власник у розділі «Сайт».</p>}
         </SettingsSection>
       </div>

@@ -123,7 +123,7 @@ export async function handleSeoTool(name: string, args: Record<string, any>, dep
     case 'start_category_sort': {
       try {
         const state = await deps.startCategorySort()
-        return { status: 'started', waiting: state.waiting, note: 'Розкладка йде на сервері сама; хід видно вгорі вкладки. Нові товари з API розкладатимуться автоматично.' }
+        return { status: 'started', waiting: state.waiting, note: 'Розкладка йде на сервері сама; хід видно в «Сайт → Товари → Каталог» (смужка «Категорії для товарів постачальників»). Нові товари з API розкладатимуться автоматично.' }
       } catch (error) { return { error: error instanceof AppError ? error.message : 'Не вдалося почати розкладку' } }
     }
     case 'list_forum_sections': {

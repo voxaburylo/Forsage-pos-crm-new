@@ -51,6 +51,13 @@ export function sortHeadline(state: SortState): string {
   return 'Усі товари постачальників мають категорію або розглянуті.'
 }
 
+/** Відповідь сервера справді є станом розкладки: усі лічильники — числа. */
+export function isSortState(value: unknown): value is SortState {
+  if (!value || typeof value !== 'object') return false
+  const state = value as Record<string, unknown>
+  return typeof state.enabled === 'boolean' && ['waiting', 'sorted', 'unsure', 'total'].every(key => Number.isFinite(state[key]))
+}
+
 export function SiteCategorySortPanel({ refresh = 0 }: { refresh?: number }) {
   const [state, setState] = useState<SortState | null>(null)
   const [missing, setMissing] = useState(false)
@@ -58,7 +65,12 @@ export function SiteCategorySortPanel({ refresh = 0 }: { refresh?: number }) {
   // Розкрито чи згорнуто — вирішує власник; поки він не чіпав, розкрито лише коли потрібне його рішення.
   const [shown, setShown] = useState<boolean | null>(null)
   const load = useCallback(async () => {
-    try { setState((await api.get<{ data: SortState }>('/api/v1/site-admin/category-sort', { silent: true })).data); setMissing(false) } catch { setMissing(true) }
+    try {
+      const data = (await api.get<{ data: SortState }>('/api/v1/site-admin/category-sort', { silent: true })).data
+      // 05.12.2026 (пакет 168): смужка стоїть над списком товарів — незрозуміла відповідь сервера не має ламати каталог.
+      if (!isSortState(data)) { setMissing(true); return }
+      setState(data); setMissing(false)
+    } catch { setMissing(true) }
   }, [])
   useEffect(() => { void load() }, [load, refresh])
   const live = Boolean(state?.undoing || (state?.enabled && (state.waiting > 0 || (state.waiting_names?.length ?? 0) > 0)))
@@ -66,7 +78,11 @@ export function SiteCategorySortPanel({ refresh = 0 }: { refresh?: number }) {
 
   async function act(action: 'start' | 'stop' | 'undo', done?: string) {
     setBusy(action)
-    try { setState((await api.post<{ data: SortState }>('/api/v1/site-admin/category-sort', { action }, undefined, { silent: true })).data); if (done) toast.success(done) }
+    try {
+      const data = (await api.post<{ data: SortState }>('/api/v1/site-admin/category-sort', { action }, undefined, { silent: true })).data
+      if (isSortState(data)) setState(data); else await load()
+      if (done) toast.success(done)
+    }
     catch (reason) { toast.error(errorText(reason, 'Не вийшло. Спробуйте ще раз.')) } finally { setBusy('') }
   }
   if (missing || !state || !state.total) return null

@@ -180,7 +180,6 @@ try {
     await page.locator('[data-site-orders] button').first().click(); await page.locator('[data-site-order-card]').waitFor(); await shot('zamovlennya-kartka-verh')
     await page.locator('[data-site-order-card]').evaluate(node => node.scrollIntoView({ block: 'end' })); await shot('zamovlennya-kartka-knopky')
     await closeModal()
-    await open('sales', 'customers'); await shot('pokuptsi')
     await open('sales', 'reviews'); await shot('vidhuky')
     // ── Товари ──
     await open('goods', 'all'); await page.locator('[data-catalog-row]').first().waitFor(); await shot('tovary-spysok')
@@ -193,7 +192,10 @@ try {
     await closeModal()
     await page.locator('[data-catalog-row="ours"] button').first().click(); await page.locator('[data-site-own-card]').waitFor(); await shot('nash-tovar-kartka')
     await closeModal()
-    await open('goods', 'photos'); await shot('foto')
+    // 05.12.2026 (пакет 168): усе про фото — одна сторінка з трьох блоків; розкритий — пошук в інтернеті.
+    await open('goods', 'photos'); await page.locator('[data-site-photo-ai]').waitFor(); await shot('foto')
+    await page.locator('[data-site-fold="photo-ai"] summary').click()
+    await page.locator('[data-site-fold="photo-folder"] summary').click(); await page.locator('[data-site-fold="photo-found"] summary').click(); await shot('foto-z-papky')
     await open('goods', 'promos'); await shot('aktsii-spysok')
     await page.locator('[data-site-add="promos"]').click(); await page.locator('[data-site-editor="promos"]').waitFor(); await shot('aktsiya-forma')
     await closeModal()
@@ -212,9 +214,7 @@ try {
     await closeModal()
     // ── Налаштування ──
     await open('setup', 'settings'); await page.locator('[data-site-settings]').waitFor(); await shot('nalashtuvannya-saitu')
-    await open('setup', 'keys'); await page.locator('[data-site-keys]').waitFor(); await shot('klyuchi-api')
-    await open('setup', 'catalog'); await shot('kataloh-dlya-saitu')
-    await open('setup', 'access'); await shot('dostup')
+    await open('setup', 'keys'); await page.locator('[data-site-keys]').waitFor(); await shot('klyuchi-i-dostup')
     report.__errors = errors
   } finally { await browser.close() }
 } finally { await server.close() }

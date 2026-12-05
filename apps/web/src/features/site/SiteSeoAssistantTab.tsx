@@ -6,7 +6,6 @@ import { api } from '@/lib/api'
 import { ReplyText } from '@/features/ai/ReplyText'
 import { errorText, siteCall, SITE_URL } from './siteGateway'
 import { SITE_SETTING_FIELDS } from './SiteSimpleTabs'
-import { SiteCategorySortPanel } from './SiteCategorySortPanel'
 import { SiteTextJobPanel } from './SiteTextJobPanel'
 import { newRequestId, readPending, waitStoredReply, writePending } from './siteSeoReply'
 
@@ -104,7 +103,8 @@ export function SiteSeoAssistantTab() {
   const busy = sending || Boolean(applying)
   return (
     <div className="flex min-h-[60vh] flex-col gap-3" data-site-seo>
-      <SiteCategorySortPanel refresh={entries.length} />
+      {/* 05.12.2026 (пакет 168): смужка «Категорії для товарів постачальників» переїхала в «Товари → Каталог» —
+          це робота з каталогом, а не з текстами. */}
       <SiteTextJobPanel refresh={entries.length} />
       {/* 03.12.2026 (власник: «у Просуванні явно все незручно»): картка «Помічник із просування сайту» повторювала
           пояснення вкладки вгорі — прибрано; лишилось одне речення-підказка біля готових завдань. */}

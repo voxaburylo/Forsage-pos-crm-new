@@ -42,7 +42,7 @@ export function autotechnicsCredentials(stored: string): AutotechnicsCredentials
     const value = JSON.parse(stored) as Partial<AutotechnicsCredentials>
     if (typeof value.login === 'string' && typeof value.password === 'string' && value.login && value.password) return { login: value.login, password: value.password }
   } catch { /* нижче — помилка */ }
-  throw new AppError('SUPPLIER_CONFIG', 'Логін і пароль Автотехнікса не збережено — введіть їх у Сайт → Налаштування → «Ключі API»', 422)
+  throw new AppError('SUPPLIER_CONFIG', 'Логін і пароль Автотехнікса не збережено — введіть їх у Сайт → Налаштування → «Ключі й доступ»', 422)
 }
 
 type AdAnswer<T> = { data?: T; errors?: Array<{ title?: unknown; detail?: unknown }> }
