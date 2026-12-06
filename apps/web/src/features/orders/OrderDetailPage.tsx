@@ -27,7 +27,7 @@ import { loadSellerRequisites, loadOrderThumbnails, printOrderForm } from './ord
 import { isTerminalOrderStatus } from './orderStatus'
 import { allItemsReadyToIssue, allowedOrderStatusTransitions } from './orderWorkflow'
 import { itemReadyToHandOver } from './orderReadiness'
-import { isPickedStock, orderStage } from './orderStage'
+import { isPickedStock, orderStage, stageRepeatsStatus } from './orderStage'
 import { canUseOrderCash, orderEditPath } from './orderUx'
 import { useAuthStore } from '@/stores/authStore'
 import { OrderLanBadge, OrderLanNotice } from './OrderLanNotice'
@@ -523,7 +523,7 @@ export default function OrderDetailPage() {
                 ) : <Badge color={conf.color}>{conf.label}</Badge>}
                 {/* 30.11.2026 (пакет А): що з замовленням зараз — з позицій («Замовлено 1 з 2», «Прибуло — подзвонити»). */}
                 {/* 05.12.2026 (огляд зручності): той самий напис двічі поруч не показуємо. */}
-                {stage && stage.label !== conf.label && <span title={stage.hint} data-order-stage><Badge color={stage.color}>{stage.label}</Badge></span>}
+                {stage && !stageRepeatsStatus(stage.label, conf.label) && <span title={stage.hint} data-order-stage><Badge color={stage.color}>{stage.label}</Badge></span>}
                 {order.source === 'messenger' && <MessageSquare size={14} className="text-blue-400" />}
                 {order.source === 'phone' && <Phone size={14} className="text-green-400" />}
                 <span className="text-xs text-gray-400">{formatDate(order.created_at)}</span>

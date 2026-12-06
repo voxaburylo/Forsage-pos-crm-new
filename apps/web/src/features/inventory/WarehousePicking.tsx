@@ -19,6 +19,7 @@ import { DEFAULT_BIN_LABEL, loadProductLabelSettings, printLabels } from '@/feat
 import { playSuccessBeep, playWarning, playErrorTone } from '@/lib/audioService'
 import { formatOrderNo } from '@/features/orders/orderActions'
 import { PickingIntro } from './PickingIntro'
+import { needsPickupCellOnly, pickingButtonText } from './pickingRowState'
 
 function PickingSteps({ active }: { active: 1 | 2 | 3 }) {
   const steps = [
@@ -693,7 +694,11 @@ export default function WarehousePicking() {
                         <Badge color={order.status === 'ordered' ? 'yellow' : 'gray'}>
                           {order.status === 'ordered' ? 'Замовлено' : 'Нове'}
                         </Badge>
-                        {isReady ? (
+                        {needsPickupCellOnly(order) ? (
+                          <Badge color="blue">
+                            Зібрано — вкажіть комірку
+                          </Badge>
+                        ) : isReady ? (
                           <Badge color="green">
                             Можна збирати
                           </Badge>
@@ -727,7 +732,7 @@ export default function WarehousePicking() {
                         onClick={() => setSearchParams({ orderId: order.id })}
                         className="bg-yellow-500 hover:bg-yellow-600 text-black font-semibold text-xs"
                       >
-                        {pickedCount > 0 ? 'Продовжити збірку' : 'Почати збірку'}
+                        {pickingButtonText(order, pickedCount)}
                       </Button>
                     </div>
                   </div>
