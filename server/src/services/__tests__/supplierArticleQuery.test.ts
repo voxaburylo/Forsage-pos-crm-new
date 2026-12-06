@@ -38,24 +38,26 @@ describe('a pasted article with the maker’s name still finds the part', () => 
 
     it('«man W79»: nothing under MANW79, then W79 is found, and the named maker goes first', async () => {
       // MANW79: точний збіг і «починається з» — порожньо; W79 (короткий — лише точний збіг) знаходить.
-      // Перший запит (03.12.2026) — чи підключено Автотехнікс для живого пошуку; тут — ні.
-      query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [offer('KNECHT'), offer('MANN-FILTER')] }).mockResolvedValueOnce({ rows: [] })
+      // Перші два запити — чи підключено Автотехнікс (03.12.2026) і Еліт (06.12.2026) для живого пошуку; тут — ні.
+      query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [offer('KNECHT'), offer('MANN-FILTER')] }).mockResolvedValueOnce({ rows: [] })
       const found = await searchOffers('t', 'man W79', false)
-      expect(query.mock.calls[1][1]).toEqual(['t', 'MANW79'])
-      expect(query.mock.calls[3][1]).toEqual(['t', 'W79'])
+      expect(String(query.mock.calls[1][0])).toContain("provider = 'elit' AND enabled")
+      expect(query.mock.calls[2][1]).toEqual(['t', 'MANW79'])
+      expect(query.mock.calls[4][1]).toEqual(['t', 'W79'])
       // Обидва запити йдуть за індексом: точний збіг окремо, «починається з» — межами діапазону (не «АБО» на всю таблицю).
-      expect(String(query.mock.calls[1][0])).toContain('AND NOT o.hidden AND o.number_code = $2')
-      expect(String(query.mock.calls[1][0])).not.toContain('LIKE')
-      expect(String(query.mock.calls[2][0])).toContain("o.number_code > $2 AND o.number_code < $2 || chr(1114111) AND o.number_code LIKE $2 || '%'")
+      expect(String(query.mock.calls[2][0])).toContain('AND NOT o.hidden AND o.number_code = $2')
+      expect(String(query.mock.calls[2][0])).not.toContain('LIKE')
+      expect(String(query.mock.calls[3][0])).toContain("o.number_code > $2 AND o.number_code < $2 || chr(1114111) AND o.number_code LIKE $2 || '%'")
       expect(found.map(row => row.brand)).toEqual(['MANN-FILTER', 'KNECHT'])
       expect(found[0].name).toBe('Фільтр оливний двигуна RENAULT LOGAN s')
     })
 
     it('a plain article asks the database once; words without digits ask nothing', async () => {
-      // Запити: чи підключено Автотехнікс (ні) → точний збіг → склади.
-      query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [offer('MANN-FILTER')] }).mockResolvedValueOnce({ rows: [] })
+      // Запити: чи підключено Автотехнікс і Еліт (ні) → точний збіг → склади.
+      query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [offer('MANN-FILTER')] }).mockResolvedValueOnce({ rows: [] })
       expect(await searchOffers('t', 'W79', false)).toHaveLength(1)
-      expect(query).toHaveBeenCalledTimes(3)
+      expect(query).toHaveBeenCalledTimes(4)
       query.mockReset()
       expect(await searchOffers('t', 'фільтр масляний', false)).toEqual([])
       expect(query).not.toHaveBeenCalled()

@@ -5,8 +5,9 @@ import { leftText, type LoadProgress } from './LoadRing'
  * товари, кроси, опис: що є і що це дає сайту». Чотири плитки з числом; під числом — дрібно, скільки ще вантажиться.
  */
 export interface SupplierStatsSource {
-  provider: 'omega' | 'gpl' | 'autotechnics'; offers: number; total_offers: number; linked: number; crosses_done?: number; details_done?: number
+  provider: 'omega' | 'gpl' | 'autotechnics' | 'elit'; offers: number; total_offers: number; linked: number; crosses_done?: number; details_done?: number
   photos_have?: number; descriptions?: number; syncing: boolean; sync_page: number; last_full_sync_at: string | null
+  meta?: { elit_seed?: { asked?: number; found?: number; done?: boolean; note?: string } }
   progress?: { price: LoadProgress; crosses?: LoadProgress; details?: LoadProgress; photos?: LoadProgress }
 }
 export interface StatTile { key: 'goods' | 'photos' | 'crosses' | 'details'; label: string; value: number | null; note: string }
@@ -34,6 +35,17 @@ export function supplierTiles(conn: SupplierStatsSource): StatTile[] {
       { key: 'goods', label: 'Товари', value: conn.offers, note: `${priceNote} · у вас є ${n(conn.linked)}` },
       { key: 'photos', label: 'Фото', value: null, note: 'API фото не дає' },
       { key: 'crosses', label: 'Кроси', value: conn.crosses_done ?? 0, note: loadingNote(progress?.crosses) || 'з пошуку за артикулом' },
+      { key: 'details', label: 'Опис', value: null, note: 'API опису не дає' },
+    ]
+  }
+  // 06.12.2026: прайсу Еліт не дає — база набирається за номерами (наші картки, далі номери інших постачальників).
+  if (conn.provider === 'elit') {
+    const seed = conn.meta?.elit_seed
+    const seedNote = seed?.note ? 'набір зупинено' : seed?.done ? 'усі номери перевірено' : `перевірено номерів: ${n(seed?.asked ?? 0)}`
+    return [
+      { key: 'goods', label: 'Товари', value: conn.offers, note: `${seedNote} · у вас є ${n(conn.linked)}` },
+      { key: 'photos', label: 'Фото', value: null, note: 'API фото не дає' },
+      { key: 'crosses', label: 'Кроси', value: null, note: 'API кросів не дає' },
       { key: 'details', label: 'Опис', value: null, note: 'API опису не дає' },
     ]
   }
