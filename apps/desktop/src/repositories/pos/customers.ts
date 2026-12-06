@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { LocalPosShifts } from './shifts'
 import { customerPhoneKey, normalizeCustomerBarcode, validateCustomerChanges } from './customerValidation'
 import { idempotentMutation } from '../idempotentMutation'
+import { loadCustomerListExtras } from './customerListExtras'
 
 type CustomerSaveResult = { data: any; meta?: { reused: boolean; vehicle_added: boolean; card_attached?: boolean } }
 
@@ -131,8 +132,14 @@ export class LocalPosCustomers extends LocalPosShifts {
       LIMIT ? OFFSET ?
     `).all(...params, perPage, offset) as any[]
     const total = Number(totalRow?.total ?? 0)
+    // 06.12.2026: основне авто й покупки для рядка списку (customerListExtras.ts).
+    const extras = loadCustomerListExtras(this.db, tenantId, rows.map((row) => String(row.id)))
     return {
-      data: rows.map((row) => this.decorateCustomer(row)),
+      data: rows.map((row) => {
+        const extra = extras.get(String(row.id))
+        const customer = this.decorateCustomer(row)
+        return extra ? { ...customer, ...extra, primary_vin: extra.primary_vin ?? customer.primary_vin } : customer
+      }),
       pagination: { page, per_page: perPage, total, total_pages: Math.max(1, Math.ceil(total / perPage)) },
     }
   }

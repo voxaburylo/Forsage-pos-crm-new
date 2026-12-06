@@ -40,6 +40,8 @@ import { orderStageOr } from './orderStage'
 import { allItemsReadyToIssue } from './orderWorkflow'
 import { LoadingCards } from './OrderLoadingCards'
 import { orderItemPreview, readOrderList } from './orderConvenience'
+import { OrdersDesktopList } from './OrdersDesktopList'
+import { itemsToMarkOrdered, markOrdered } from './orderBulkOrdered'
 import { OrderReadError } from './OrderReadError'
 import { readOrderHistoryPage } from './orderHistoryPage'
 import { customerName } from './customerLabel'
@@ -837,14 +839,36 @@ interface OrdersTableProps {
   canDelete: boolean
   statusTab: Tab
   onStatusTab: (t: Tab) => void
+  /** Після масової дії — перечитати список. */
+  onReload: () => Promise<void> | void
 }
 
-function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, onNextPage, onPage, hasMore, onQuickView, onQuickOrder, onDelete, canDelete, statusTab, onStatusTab }: OrdersTableProps) {
+function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, onNextPage, onPage, hasMore, onQuickView, onQuickOrder, onDelete, canDelete, statusTab, onStatusTab, onReload }: OrdersTableProps) {
   const navigate = useNavigate()
+  // 06.12.2026 (власник: «вибираю пʼять і для всіх натискаю “замовлено постачальнику”»). Вибір живе, доки замовлення
+  // є у списку: після пошуку, іншої вкладки чи сторінки зайві галочки відпадають самі.
+  const [pickedIds, setPicked] = useState<Set<string>>(new Set())
+  const [marking, setMarking] = useState(false)
+  const pickedOrders = useMemo(() => orders.filter(order => pickedIds.has(order.id)), [orders, pickedIds])
+  const picked = useMemo(() => new Set(pickedOrders.map(order => order.id)), [pickedOrders])
+  const toMark = useMemo(() => itemsToMarkOrdered(pickedOrders), [pickedOrders])
+  async function markPickedOrdered() {
+    if (marking || toMark.length === 0) return
+    const ordersCount = new Set(toMark.map(target => target.orderId)).size
+    if (!window.confirm(`Відмітити «замовлено постачальнику» ${toMark.length} поз. у ${ordersCount} замовл.?`)) return
+    setMarking(true)
+    try {
+      const result = await markOrdered(toMark, (orderId, itemId) => orderApi.updateItemStatus(orderId, itemId, 'ordered', { silent: true }))
+      if (result.failed) toast.error(`Відмічено ${result.updated}, не вдалося ${result.failed} — спробуйте ще раз`)
+      else toast.success(`Замовлено постачальнику: ${result.updated} поз. у ${ordersCount} замовл.`)
+      setPicked(new Set())
+      await onReload()
+    } finally { setMarking(false) }
+  }
 
   return (
     <div className="flex-1 p-4 md:p-6 overflow-y-auto bg-gray-50/50">
-      <div className="max-w-7xl mx-auto space-y-6">
+      <div className="max-w-7xl mx-auto space-y-4">
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <h2 className="text-lg md:text-xl font-bold text-gray-900">База замовлень</h2>
@@ -872,6 +896,16 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
         {/* Фільтр за статусом — доступний прямо у списку (раніше був лише в інбоксі чатів) */}
         <OrderStatusTabs value={statusTab} onChange={onStatusTab} className="-mt-2" />
 
+        {picked.size > 0 && (
+          <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm shadow-md" data-orders-bulk>
+            <span className="font-semibold text-gray-900">Вибрано замовлень: {picked.size}</span>
+            <span className="text-gray-600">{toMark.length > 0 ? `· позицій до замовлення: ${toMark.length}` : '· у вибраних нічого замовляти не треба'}</span>
+            <span className="flex-1" />
+            <Button size="sm" loading={marking} disabled={toMark.length === 0} onClick={() => void markPickedOrdered()} data-orders-bulk-ordered>Замовлено постачальнику{toMark.length > 0 ? ` (${toMark.length})` : ''}</Button>
+            <Button size="sm" variant="ghost" disabled={marking} onClick={() => setPicked(new Set())}>Зняти вибір</Button>
+          </div>
+        )}
+
         {/* Mobile card layout (ORD-12) */}
         <div className="md:hidden space-y-3">
           {loading && orders.length === 0 ? (
@@ -891,7 +925,11 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
               <div key={o.id} onClick={() => onQuickView(o)}
                 className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-2.5 cursor-pointer active:bg-gray-50">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-gray-900 text-sm">{formatOrderNo(o)}</span>
+                  <label className="-m-2 flex min-w-0 cursor-pointer items-center gap-2 p-2" onClick={(e) => e.stopPropagation()}>
+                    <input type="checkbox" className="h-[18px] w-[18px]" aria-label={'Вибрати замовлення ' + formatOrderNo(o)} checked={picked.has(o.id)}
+                      onChange={(e) => setPicked(current => { const next = new Set(current); if (e.target.checked) next.add(o.id); else next.delete(o.id); return next })} />
+                    <span className="font-bold text-gray-900 text-sm">{formatOrderNo(o)}</span>
+                  </label>
                   <div className="flex items-center gap-1.5">
                     {o.status === 'completed' && hasDebt && <Badge color="red">Є борг</Badge>}
                     <Badge color={conf.color}>{conf.label}</Badge>
@@ -971,189 +1009,16 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
           )}
         </div>
 
-        {/* Table Card — desktop */}
-        <Card padding="none" className="overflow-hidden hidden md:block">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead className="sticky top-0 z-10 bg-gray-50">
-                <tr className="bg-gray-50 text-gray-400 text-xs font-bold uppercase tracking-wider border-b border-gray-100">
-                  <th className="px-5 py-4">Замовлення</th>
-                  <th className="px-5 py-4">Клієнт</th>
-                  <th className="px-5 py-4">Запчастини / VIN</th>
-                  <th className="px-5 py-4">Сума</th>
-                  <th className="px-5 py-4">Статус</th>
-                  <th className="px-5 py-4 text-right">Дії</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {loading && orders.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-5 py-8">
-                      <div className="space-y-3 animate-pulse" aria-label="Завантаження замовлень">
-                        {Array.from({ length: 4 }, (_, i) => (
-                          <div key={i} className="h-11 rounded-lg bg-gray-100" />
-                        ))}
-                      </div>
-                    </td>
-                  </tr>
-                ) : orders.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="px-5 py-14 text-center">
-                      <p className="text-gray-500 text-sm font-medium">{search ? 'Нічого не знайдено' : 'Тут поки порожньо'}</p>
-                      <p className="text-gray-400 text-xs mt-1">{search ? 'Спробуйте інший запит — №, ім’я, телефон чи авто' : 'Створіть перше замовлення, щоб воно з’явилося тут'}</p>
-                    </td>
-                  </tr>
-                )}
-                {orders.map((o: CustomerOrder) => {
-                  const paid = o.total_paid ?? o.prepayment ?? 0
-                  const preview = orderItemPreview(o.items, search)
-                  const hasDebt = orderHasDebt(o, paid)
-                  return (
-                    <tr key={o.id} onClick={() => onQuickView(o)} className="hover:bg-gray-50/30 transition-colors cursor-pointer">
-                      {/* Замовлення */}
-                      <td className="px-5 py-4 align-top">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-gray-900">{formatOrderNo(o)}</span>
-                          <span className="text-[10px] text-gray-500 bg-gray-100 rounded px-1.5 py-0.5 font-medium">
-                            {o.source === 'walk_in' ? 'Магазин' : o.source === 'phone' ? 'Телефон' : 'Чат'}
-                          </span>
-                        </div>
-                        <div className="text-xs text-gray-500 mt-1 flex items-center gap-1">
-                          <Clock size={11} className="text-gray-400 shrink-0" />
-                          {formatDateTime(o.created_at)}
-                        </div>
-                        {o.comment && (
-                          <div className="mt-1 max-w-[220px] truncate text-xs italic text-amber-700" title={o.comment}>
-                            📝 {o.comment}
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Клієнт */}
-                      <td className="px-5 py-4">
-                        <div className="font-bold text-gray-900">
-                          {o.customer ? customerName(o.customer) : '—'}
-                        </div>
-                        {o.customer?.phone && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              navigator.clipboard.writeText(o.customer?.phone ?? '')
-                              toast.success('Телефон скопійовано')
-                            }}
-                            className="mt-1 inline-flex items-center gap-1 font-mono text-xs text-gray-600 hover:text-gray-900"
-                            title="Скопіювати телефон"
-                          >
-                            {o.customer.phone} <Copy size={11} />
-                          </button>
-                        )}
-                      </td>
-
-                      {/* Запчастини та VIN */}
-                      <td className="px-5 py-4">
-                        <div className="max-w-[300px] space-y-1">
-                          {preview.items.map((item) => (
-                            <div key={item.id} className="truncate text-xs text-gray-700" title={item.name}>
-                              {item.name}{item.sku ? <span className="font-mono text-gray-400"> · {item.sku}</span> : null}
-                              <span className="text-gray-400"> × {item.qty}</span>
-                              {item.item_status === 'canceled' && <span className="text-gray-500"> · Скасовано</span>}
-                            </div>
-                          ))}
-                          <p className="text-xs text-gray-500">Позицій: {preview.total}{preview.remaining > 0 ? ` · ще ${preview.remaining}` : ''}</p>
-                          {o.vehicle_info?.vin && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                navigator.clipboard.writeText(o.vehicle_info?.vin ?? '')
-                                toast.success('VIN скопійовано')
-                              }}
-                              className="mt-1 inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-1 font-mono text-xs font-bold tracking-wide text-gray-800 hover:bg-gray-200"
-                              title="Скопіювати VIN"
-                            >
-                              {o.vehicle_info.vin} <Copy size={11} />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Сума */}
-                      <td className="px-5 py-4">
-                        <div className="font-bold text-gray-900">{formatMoney(o.total_amount)}</div>
-                        {paid > 0 && (
-                          <div className="text-[11px] text-blue-600 mt-0.5">
-                            Сплачено: {formatMoney(paid)}
-                          </div>
-                        )}
-                        {hasDebt && (
-                          <div className="text-[11px] text-red-500 font-semibold mt-0.5">
-                            Борг: {formatMoney(o.total_amount - paid)}
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Статус */}
-                      <td className="px-5 py-4">
-                        <div className="flex flex-col items-start gap-1.5">
-                        {(() => {
-                          // 30.11.2026 (пакет А): підпис стану — з позицій, а не лише збережене «Нове» / «Замовлено».
-                          const stage = orderStageOr(o, STATUS_CONFIG[o.status] ?? { label: o.status, color: 'gray' as BadgeColor })
-                          return (
-                            <span title={stage.hint} data-order-stage className={`px-2.5 py-1 rounded-full text-xs font-semibold cursor-help whitespace-nowrap ${
-                              stage.color === 'green' ? 'bg-green-50 text-green-700' :
-                              stage.color === 'red' ? 'bg-red-50 text-red-700' :
-                              stage.color === 'yellow' ? 'bg-yellow-50 text-yellow-700' :
-                              stage.color === 'orange' ? 'bg-orange-50 text-orange-700' :
-                              stage.color === 'blue' ? 'bg-blue-50 text-blue-700' :
-                              'bg-gray-50 text-gray-700'
-                            }`}>
-                              {stage.label}
-                            </span>
-                          )
-                        })()}
-                        <OrderLanBadge order={o} />
-                        {o.status === 'completed' && hasDebt && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-700">
-                            Є борг
-                          </span>
-                        )}
-                        </div>
-                      </td>
-
-                      {/* Дії */}
-                      <td className="px-5 py-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-                          {['lead', 'quoted'].includes(o.status) && !o.items.some((item) => item.is_draft_note) && (
-                            <Button size="sm" title="Оформити замовлення клієнта" onClick={() => onQuickOrder(o)}>
-                              Оформити
-                            </Button>
-                          )}
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            icon={<Copy size={13} />}
-                            title="Повторити замовлення"
-                            onClick={() => startRepeatOrder(o, navigate)}
-                          />
-                          <Button variant="secondary" size="sm" onClick={() => onQuickView(o)}>
-                            Відкрити
-                          </Button>
-                          {canDelete && canDeleteDraftOrder(o) && (
-                            <Button variant="danger-outline" size="sm" icon={<Trash2 size={13} />} title="Видалити замовлення" onClick={() => onDelete(o)} />
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-
+        {/* Список на ПК — картками, з галочками для масових дій (OrdersDesktopList.tsx, 06.12.2026). */}
+        <OrdersDesktopList orders={orders} loading={loading} search={search} picked={picked}
+          onPick={(order, on) => setPicked(current => { const next = new Set(current); if (on) next.add(order.id); else next.delete(order.id); return next })}
+          onPickAll={on => setPicked(on ? new Set(orders.map(order => order.id)) : new Set())}
+          stageOf={order => orderStageOr(order, STATUS_CONFIG[order.status] ?? { label: order.status, color: 'gray' as BadgeColor })}
+          onOpen={onQuickView} onQuickOrder={onQuickOrder} onRepeat={order => startRepeatOrder(order, navigate)} onDelete={onDelete} canDelete={canDelete}
+          footer={<>
           {/* Пагінація замовлень — ховаємо, коли все вміщається на одну сторінку */}
           {(offset > 0 || hasMore) && (
-            <div className="flex items-center justify-between px-5 py-4 bg-white border-t border-gray-100">
+            <div className="flex items-center justify-between rounded-xl border border-gray-200 bg-white px-4 py-3">
               <span className="text-xs text-gray-500">
                 Показано {orders.length} замовлень
               </span>
@@ -1178,8 +1043,7 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
               </div>
             </div>
           )}
-
-        </Card>
+          </>} />
       </div>
     </div>
   )
@@ -1941,6 +1805,7 @@ export default function OrdersPage() {
               canDelete={role === 'owner' || role === 'admin'}
               statusTab={tab}
               onStatusTab={setTab}
+              onReload={() => loadOrders(false)}
             />
           )}
         </div>

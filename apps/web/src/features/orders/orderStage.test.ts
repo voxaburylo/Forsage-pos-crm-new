@@ -84,7 +84,10 @@ describe('order stage in words, from its lines', () => {
     const card = readFileSync(new URL('./OrderDetailPage.tsx', import.meta.url), 'utf8')
     const list = readFileSync(new URL('./OrdersPage.tsx', import.meta.url), 'utf8')
     expect(card).toContain('const stage = orderStage(order)')
-    expect(list.match(/orderStageOr\(o,/g)?.length).toBe(2)
+    // 06.12.2026: список на ПК винесено в OrdersDesktopList.tsx — підпис стану йому передає OrdersPage.tsx (stageOf).
+    expect(list.match(/orderStageOr\(o,/g)?.length).toBe(1)
+    expect(list).toContain('stageOf={order => orderStageOr(order,')
+    expect(readFileSync(new URL('./OrdersDesktopList.tsx', import.meta.url), 'utf8')).toContain('const stage = stageOf(order)')
   })
 })
 

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { pool } from '../db/pg.js'
 import { AppError } from '../middleware/errorHandler.js'
 import { categoryRows, categorySubtree } from './siteCatalogCategories.js'
+import { articleQuery } from './supplierArticleQuery.js'
 import { loadLastSuppliers, loadWarehouses, shortestDays, stockLines, type StockLine } from './siteCatalogStock.js'
 
 /**
@@ -65,10 +66,20 @@ function sourceFilters(kind: 'ours' | 'supplier', terms: string[], flag: Catalog
   const alias = kind === 'ours' ? 'p' : 'o'
   if (Array.isArray(category)) { params.push(category); where.push(`${alias}.category_id = ANY($${params.length}::uuid[])`) }
   if (category === 'none') where.push(`(${alias}.category_id IS NULL OR NOT EXISTS (SELECT 1 FROM categories cx WHERE cx.id = ${alias}.category_id AND cx.deleted_at IS NULL))`)
+  const likes: string[] = []
   for (const term of terms) {
     params.push('%' + term + '%')
-    where.push(kind === 'ours' ? `p.search_text ILIKE $${params.length}` : `${OFFER_SEARCH_EXPR} LIKE $${params.length}`)
+    likes.push(kind === 'ours' ? `p.search_text ILIKE $${params.length}` : `${OFFER_SEARCH_EXPR} LIKE $${params.length}`)
   }
+  // 06.12.2026 (знімок власника: шукав «VL 834440» — знайшовся лише GPL «TVL 834440» без залишку, а Автотехнікс
+  // із 4 шт на складах — ні). У Автотехнікса «VL 834440» — код рядка, а номер деталі — «834440»; слова «vl» в назві
+  // й номері немає. Тому товар постачальника знаходиться ще й за точним номером-ключем (без пробілів, крапок і коду
+  // імпортера попереду) — тим самим розбором, що й підбір за артикулом. Індекс idx_supplier_offers_code.
+  const needles = kind === 'supplier' && likes.length ? articleQuery(terms.join(' ')).needles : []
+  if (needles.length) {
+    params.push(needles)
+    where.push(`((${likes.join(' AND ')}) OR o.number_code = ANY($${params.length}::text[]))`)
+  } else where.push(...likes)
   const column = (ours: string, offer: string) => kind === 'ours' ? ours : offer
   if (flag === 'no_barcode') where.push(`COALESCE(${column('p.barcode', 'COALESCE(o.custom_barcode, o.barcode)')}, '') = ''`)
   if (flag === 'no_photo') where.push(`COALESCE(${column('p.photo_url', 'o.image_url')}, '') = ''`)
