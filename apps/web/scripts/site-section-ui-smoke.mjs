@@ -93,18 +93,14 @@ try {
       const errors = []
       page.on('pageerror', error => errors.push(error.message))
       await page.goto(base + 'site-section-test')
-      // 05.12.2026: на телефоні розділи й сторінки — один випадний список «Розділ · Сторінка».
-      const phone = size.name === 'phone'
-      const phoneNav = page.locator('[data-site-phone-nav]')
+      // 06.12.2026, власник (скрин з iPhone): «випадне меню там, де воно не потрібне» — на телефоні знову ті самі кнопки
+      // розділів і рядок сторінок, що на ПК (з 05.12 там був один випадний список).
       const go = async (section, tab) => {
-        if (phone) { await phoneNav.selectOption(tab); return }
         await page.locator(`[data-site-section="${section}"]`).click()
         await page.locator(`[data-site-tab="${tab}"]`).click()
       }
-      const opened = tab => phone
-        ? page.waitForFunction(id => document.querySelector('[data-site-phone-nav]')?.value === id, tab)
-        : page.locator(`[data-site-tab="${tab}"][aria-selected="true"]`).waitFor()
-      await page.locator(phone ? '[data-site-phone-nav]' : '[data-site-tab="orders"]').waitFor({ timeout: process.env.CI ? 30000 : 15000 })
+      const opened = tab => page.locator(`[data-site-tab="${tab}"][aria-selected="true"]`).waitFor()
+      await page.locator('[data-site-tab="orders"]').waitFor({ timeout: process.env.CI ? 30000 : 15000 })
       await page.locator('[data-site-orders] button').first().waitFor()
       const top = await page.evaluate(() => {
         const tabs = document.querySelector('[role=tablist]'), main = document.getElementById('app-main-scroll'), body = document.querySelector('[data-site-body]')
@@ -121,17 +117,11 @@ try {
       }
       // Кожна вкладка каже, для чого вона; порожня — що на ній зробити.
       // 26.11.2026: чотири розділи (Товари, Замовлення, Вітрина, Налаштування); вкладка видна лише у своєму розділі.
-      if (phone) {
-        const texts = await phoneNav.locator('option').allInnerTexts()
-        assert.ok(texts.includes('Замовлення · Усі замовлення (1)') && texts.includes('Налаштування · Доступ'), `${label}: список сторінок ${texts.join(' | ')}`)
-        assert.equal(await phoneNav.inputValue(), 'orders', `${label}: відкрита сторінка`)
-        assert.equal(await page.locator('[data-site-nav]').isVisible(), false, `${label}: на телефоні видно ряди кнопок`)
-        const box = await phoneNav.boundingBox()
-        assert.ok(box && box.x >= 0 && box.x + box.width <= size.width + 1, `${label}: список за краєм екрана`)
-      } else {
+      // Випадного списку сторінок немає ні на ПК, ні на телефоні.
+      assert.equal(await page.locator('[data-site-phone-nav], [data-site-nav] select').count(), 0, `${label}: випадний список сторінок`)
+      assert.ok(await page.locator('[data-site-nav]').isVisible(), `${label}: кнопок розділів не видно`)
       assert.deepEqual(await page.locator('[data-site-section]').allInnerTexts(), ['Товари', 'Замовлення1', 'Вітрина', 'Просування', 'Налаштування'], `${label}: розділи`)
       assert.deepEqual(await page.locator('[data-site-tab]').evaluateAll(nodes => nodes.map(node => node.dataset.siteTab)), ['orders', 'reviews'], `${label}: вкладки розділу «Замовлення»`)
-      }
       // 05.12.2026 (пакет 168): коли зі звʼязком усе гаразд, смуги на всю ширину немає — лише позначка біля розділів (на ПК).
       assert.equal(await page.locator('p[data-site-link]').count(), 0, `${label}: смуга звʼязку займає рядок, хоча сайт на звʼязку`)
       const mark = page.locator('span[data-site-link="ok"]')
@@ -139,7 +129,7 @@ try {
       assert.equal(await mark.isVisible(), size.name !== 'phone', `${label}: позначка звʼязку`)
       assert.match(await mark.getAttribute('title'), /на звʼязку\. Товари, ціни й залишки з програми забрав/, `${label}: позначка без повного тексту`)
       const view = page.viewportSize()?.width ?? 0
-      if (!phone) {
+      {
       // Назви розділів не обрізаються.
       assert.ok(await page.locator('[data-site-section]').evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth)), `${label}: назва розділу обрізана`)
       // 26.11.2026, слово власника: «чотири колонки на всю ширину — некрасиво, багато порожнього місця»: розділи — за шириною слів.
@@ -198,11 +188,8 @@ try {
       assert.equal(await page.locator('[data-site-tab="products"]').count(), 0, `${label}: окремої вкладки «Товари на сайті» немає`)
       const seen = new Set()
       for (const tab of ['photos', 'categories', 'banners', 'promos', 'home', 'pages', 'reviews', 'settings', 'keys']) {
-        if (phone) for (const id of await phoneNav.locator('option').evaluateAll((nodes, ids) => nodes.map(node => node.value).filter(id => ids.includes(id)), Object.keys(SECTION).concat('all', 'promos', 'photos', 'categories', 'home', 'banners', 'pages', 'orders', 'reviews', 'settings', 'keys'))) seen.add(id)
-        else {
-          await page.locator(`[data-site-section="${SECTION[tab]}"]`).click()
-          for (const id of await page.locator('[data-site-tab]').evaluateAll(nodes => nodes.map(node => node.dataset.siteTab))) seen.add(id)
-        }
+        await page.locator(`[data-site-section="${SECTION[tab]}"]`).click()
+        for (const id of await page.locator('[data-site-tab]').evaluateAll(nodes => nodes.map(node => node.dataset.siteTab))) seen.add(id)
         await go(SECTION[tab], tab)
         const intro = page.locator('[data-site-intro]')
         await intro.waitFor()
