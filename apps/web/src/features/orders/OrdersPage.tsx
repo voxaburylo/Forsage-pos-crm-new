@@ -31,6 +31,8 @@ import { BoundedCache } from '@/lib/boundedCache'
 import { createReadPoller } from '@/lib/readPoller'
 import { isDesktopAccessLocked } from '@/lib/desktopAccessState'
 import { isDraftOrder as isDraft } from './orderQueues'
+import { orderHasDebt } from './orderListDebt'
+import { OrderNewButton } from './OrderNewButton'
 import { DraftsGrid } from './DraftsGrid'
 import { OrderStatusTabs, orderTabFromUrl } from './OrderStatusTabs'
 import { OptionSelect } from '@/components/OptionSelect'
@@ -882,7 +884,7 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
           ) : orders.map((o: CustomerOrder) => {
             const paid = o.total_paid ?? o.prepayment ?? 0
             const preview = orderItemPreview(o.items, search)
-            const hasDebt = o.status !== 'canceled' && o.total_amount > paid
+            const hasDebt = orderHasDebt(o, paid)
             // 30.11.2026 (пакет А): підпис стану — з позицій («Замовлено 1 з 2», «Прибуло — подзвонити»).
             const conf = orderStageOr(o, STATUS_CONFIG[o.status] ?? { label: o.status, color: 'gray' as BadgeColor })
             return (
@@ -1005,7 +1007,7 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
                 {orders.map((o: CustomerOrder) => {
                   const paid = o.total_paid ?? o.prepayment ?? 0
                   const preview = orderItemPreview(o.items, search)
-                  const hasDebt = o.status !== 'canceled' && o.total_amount > paid
+                  const hasDebt = orderHasDebt(o, paid)
                   return (
                     <tr key={o.id} onClick={() => onQuickView(o)} className="hover:bg-gray-50/30 transition-colors cursor-pointer">
                       {/* Замовлення */}
@@ -1727,11 +1729,7 @@ export default function OrdersPage() {
               <span className="hidden md:inline">{vehiclePhotoLoading ? 'Розпізнаю…' : 'Фото VIN / техпаспорта'}</span>
               <span className="md:hidden">{vehiclePhotoLoading ? '…' : 'Фото авто'}</span>
             </button>
-            <div className="flex items-center gap-1 rounded-xl bg-gray-50 p-0.5">
-              <Button size="sm" icon={<Plus size={14} />} onClick={() => viewNavigation.open('/orders/new')} title="Нове замовлення">
-                <span className="hidden sm:inline">Нове замовлення</span><span className="sm:hidden">Нове</span>
-              </Button>
-            </div>
+            <OrderNewButton onOpen={() => viewNavigation.open('/orders/new')} />
           </div>
           )}
         </header>

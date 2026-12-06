@@ -35,6 +35,7 @@ import { useStaffRights } from '@/lib/staffRights'
 import { readOrderItemPhotos } from './orderItemPhotos'
 import { availableStock, orderNumber, validateOrderRows, replaceOrderProduct } from './orderUx'
 import { useOrderProductSearch } from './useOrderProductSearch'
+import { OrderProductSearch } from './OrderProductSearch'
 import { useCustomerCardScan } from './useCustomerCardScan'
 import { useKeyboardPick } from '@/hooks/useKeyboardPick'
 import { isEditableTarget, isRecognizableText, placeRecognizedRow, readClipboard, skuKey, textToImages } from './orderClipboard'
@@ -1698,34 +1699,14 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             )}
 
             {/* ─── Єдине поле пошуку товару ─── */}
-            <Card>
-              <label className="block text-xs font-semibold text-gray-500 mb-1.5 uppercase tracking-wide">Пошук товару</label>
-              {replaceIndex !== null && <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-blue-50 p-2 text-sm text-blue-800">
-                <span>Заміна позиції {replaceIndex + 1}. Кількість і ціна продажу залишаться вашими.</span>
-                <button type="button" className="underline" onClick={() => { setReplaceIndex(null); setSearch('') }}>Скасувати заміну</button>
-              </div>}
-              <div className="relative">
-                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
-                <input
-                  ref={searchInputRef}
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => {
-                    // 30.11.2026 (пакет А): на складі порожньо — Enter бере «Раніше замовляли» або перший рядок «Де є», ↓ веде туди.
-                    if (!keyboardPick.onKeyDown(e) && searchRows.length === 0 && !searchLoading && pickSearchFallback(e.key, searchExtrasRef.current)) e.preventDefault()
-                  }}
-                  placeholder="Артикул, OEM, назва або штрихкод..."
-                  autoFocus
-                  className="w-full bg-white border border-gray-200 rounded-lg pl-9 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300"
-                />
-              </div>
-
-              {searchLoading && !loadingMore && (
-                <p className="mt-3 text-xs text-gray-400">Шукаю у власній базі…</p>
-              )}
-              {!searchLoading && searchError && (
-                <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">{searchError}</p>
-              )}
+            {/* 06.12.2026: поле й підписи — OrderProductSearch.tsx (піднімається вгору, щойно почали шукати). */}
+            <OrderProductSearch search={search} onSearch={setSearch} inputRef={searchInputRef}
+              onKeyDown={(e) => {
+                // 30.11.2026 (пакет А): на складі порожньо — Enter бере «Раніше замовляли» або перший рядок «Де є», ↓ веде туди.
+                if (!keyboardPick.onKeyDown(e) && searchRows.length === 0 && !searchLoading && pickSearchFallback(e.key, searchExtrasRef.current)) e.preventDefault()
+              }}
+              replaceIndex={replaceIndex} onCancelReplace={() => { setReplaceIndex(null); setSearch('') }}
+              loading={searchLoading && !loadingMore} error={!searchLoading ? searchError : null}>
 
               {/* 30.11.2026 (пакет Б): одна таблиця — наші картки, товари постачальників і аналоги (OrderSearchTable.tsx). */}
               {/* 27.11.2026: пошук віддавав рівно 50 товарів і мовчав, що їх більше. 05.12.2026: одна кнопка «Показати ще»
@@ -1755,7 +1736,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
               {replaceIndex !== null && !searchLoading && !searchError && search.trim().length >= 2 && searchResults.length === 0 && <p className="mt-2 text-sm text-gray-500">Товар не знайдено. Змініть запит або скасуйте заміну.</p>}
 
-            </Card>
+            </OrderProductSearch>
 
             {/* ─── Додані позиції замовлення ─── */}
             <Card padding="none">

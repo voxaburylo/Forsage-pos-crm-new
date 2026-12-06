@@ -75,6 +75,11 @@ interface Props {
 const field = 'w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300'
 const caption = 'mb-0.5 block text-[11px] text-gray-500'
 
+/** Телефон: поле назви вміщує ~20 знаків — довша назва показується ще й повністю під полем (06.12.2026). */
+export function phoneNameWraps(name: string): boolean {
+  return name.trim().length > 20
+}
+
 export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, onRemove, onReplace, onMarkup, onMarkupTable, onBuyCommitted, onNameCommitted, onSkuCommitted, onCreateSupplier, showPurchase = false, onPickOurCard, onPickAnalogCard }: Props) {
   const nameInput = useRef<HTMLInputElement>(null)
   // 05.12.2026: що було в полі, коли в нього стали курсором, — щоб відрізнити «змінили» від «пройшли повз».
@@ -91,7 +96,6 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
   const service = row.item_type === 'service'
   const shortage = !backorder && !service && row.stock !== undefined && orderNumber(row.qty) > row.stock
   const sum = Math.round(orderNumber(row.sell_price) * 100) * (orderNumber(row.qty) || 0)
-  const extra = more ? '' : 'hidden lg:block'
 
   // 04.12.2026: один список «Де взяти» — наш склад і склади постачальників цього номера, найдешевший першим.
   const source = !locked && !service ? (
@@ -132,10 +136,14 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
         <div className="hidden shrink-0 items-center gap-2 lg:flex">{source}{stock}{replace}</div>
         <button type="button" onClick={onRemove} title="Видалити рядок" aria-label={`Видалити позицію ${index + 1}`} className="shrink-0 rounded p-1.5 text-red-600 hover:bg-red-50"><Trash2 size={16} /></button>
       </div>
+      {/* 06.12.2026 (огляд зручності, «Виправляй все»): на телефоні довга назва обрізалась у полі («Фильтр масляный MANN…») —
+          під полем вона видна повністю, з переносом. */}
+      {phoneNameWraps(row.name) && <p className="ml-7 mt-0.5 break-words text-xs text-gray-600 lg:hidden" data-order-line-full-name>{row.name}</p>}
 
       {/* Рядок 2: на телефоні — кількість, продаж, сума (решта під «ще»); на ПК — усі поля в один ряд. */}
       <div className="mt-1.5 grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2 lg:ml-7 lg:flex lg:flex-wrap">
-        <label className={`col-span-4 -order-2 lg:order-1 lg:w-36 ${extra}`}>
+        {/* 06.12.2026: артикул на телефоні видно одразу, не під «ще». */}
+        <label className="col-span-4 -order-2 lg:order-1 lg:w-36" data-order-line-sku-block>
           <span className={caption}>Артикул / OEM</span>
           {/* 03.12.2026: номер у полі артикулу при порожній назві теж підтягує назву (як з поля назви). */}
           <input value={row.sku} onChange={(event) => onPatch({ sku: event.target.value })} className={field} data-order-line-sku

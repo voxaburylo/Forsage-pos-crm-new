@@ -78,7 +78,12 @@ describe('order line: the name takes the whole width, the price follows the mark
   it('on a phone the secondary fields are under «ще»; a line without a purchase price opens them at once', () => {
     const filled = render(line({ buy_price: '100', sell_price: '180' }))
     expect(filled).toContain('aria-expanded="false"')
-    expect(filled).toMatch(/class="col-span-4 -order-2 lg:order-1 lg:w-36 hidden lg:block"/)
+    // 06.12.2026 (огляд зручності): артикул на телефоні видно одразу, не під «ще»; довга назва — ще й повністю під полем.
+    expect(filled).toMatch(/class="col-span-4 -order-2 lg:order-1 lg:w-36" data-order-line-sku-block/)
+    expect(render(line({ name: 'Свічка NGK 7090', buy_price: '100', sell_price: '180' }))).not.toContain('data-order-line-full-name')
+    const long = render(line({ name: 'Фильтр масляный MANN W79 (Омега)', buy_price: '100', sell_price: '180' }))
+    expect(long).toContain('data-order-line-full-name')
+    expect(long).toContain('lg:hidden" data-order-line-full-name="true">Фильтр масляный MANN W79 (Омега)</p>')
     const empty = render(line())
     expect(empty).toContain('aria-expanded="true"')
     expect(empty).toContain('Вкажіть закупку')

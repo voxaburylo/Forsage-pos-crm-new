@@ -56,6 +56,16 @@ export function orderStage(order: { status: string; items?: readonly StageItem[]
   return { label: 'Замовити постачальнику', color: 'orange', hint: `Позицій під замовлення: ${toOrder} — їх ще не замовили` }
 }
 
+/**
+ * 06.12.2026 (огляд зручності, «Виправляй все»): у картці поруч стояли список «До видачі» і плашка «Зібрано — до видачі» —
+ * той самий стан двічі. Плашку не показуємо, коли вона закінчується тим самим словом, що вже вибране в списку.
+ * «Замовлено 1 з 2» поруч із «Замовлено» лишається — там є нове (скільки).
+ */
+export function stageRepeatsStatus(stageLabel: string, statusLabel: string): boolean {
+  const stage = stageLabel.trim().toLocaleLowerCase('uk'), status = statusLabel.trim().toLocaleLowerCase('uk')
+  return status.length > 0 && (stage === status || stage.endsWith(` ${status}`))
+}
+
 /** Підпис стану для списку й картки: спершу з позицій, інакше — збережений стан. */
 export function orderStageOr<T extends { label: string; color: string; hint?: string }>(order: { status: string; items?: readonly StageItem[] }, fallback: T): { label: string; color: T['color'] | StageColor; hint?: string } {
   return orderStage(order) ?? fallback
