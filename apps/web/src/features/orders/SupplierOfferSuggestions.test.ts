@@ -19,9 +19,10 @@ describe('supplier offers in the order form', () => {
     expect(isAssistantPath('/api/v1/supplier-offers/search?q=36489')).toBe(true)
     expect(isAssistantPath('/api/v1/supplier-api')).toBe(true)
     expect(isAssistantPath('/api/v1/supplier-offersx')).toBe(false)
-    // 05.12.2026: вказівника в «Налаштуваннях» немає — ключі постачальників у «Сайт → Налаштування → Ключі й доступ».
+    // 06.12.2026 (слово власника): ключі постачальників — у «Налаштування → Постачальники», лише власнику.
     expect(SETTINGS_TABS.some(tab => tab.id === 'ai')).toBe(true)
-    expect(readFileSync(new URL('../site/siteSections.ts', import.meta.url), 'utf8')).toContain("{ id: 'keys', label: 'Ключі й доступ', ownerOnly: true }")
+    expect(SETTINGS_TABS.find(tab => tab.id === 'suppliers')).toMatchObject({ label: 'Постачальники', ownerOnly: true })
+    expect(readFileSync(new URL('../settings/SettingsPage.tsx', import.meta.url), 'utf8')).toContain('<SupplierApiCard />')
     const form = readFileSync(new URL('./OrderFormPage.tsx', import.meta.url), 'utf8')
     // 30.11.2026: зелений блок замінено таблицею «Де є» — та сама дія «додати під замовлення».
     expect(form).toContain('onPickProduct={addProductAsItem} onPickOffer={addSupplierOffer} onPickPlain={addPlainLine} onSearch={setSearch} />')

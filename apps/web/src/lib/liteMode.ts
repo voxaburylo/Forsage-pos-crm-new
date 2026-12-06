@@ -13,6 +13,14 @@ export function readLiteModeSetting(): LiteModeSetting {
   } catch { return 'auto' }
 }
 
+/**
+ * 06.12.2026, слово власника («там тільки вибір “автоматично” — це й так зрозуміло»): перемикач режиму для старого ПК
+ * показуємо лише тоді, коли його колись вибрали вручну, — щоб його можна було повернути.
+ */
+export function liteModeKeptManually(setting: LiteModeSetting = readLiteModeSetting()): boolean {
+  return setting !== 'auto'
+}
+
 export function weakDevice(nav: { hardwareConcurrency?: number; deviceMemory?: number } = navigator as never): boolean {
   const cores = nav.hardwareConcurrency ?? 8
   const memory = nav.deviceMemory ?? 8

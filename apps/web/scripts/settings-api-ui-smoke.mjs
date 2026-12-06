@@ -1,7 +1,9 @@
 // 25.11.2026, фото власника з iPhone (Налаштування → «API-ключі»): верхня панель вкладок частково перекривала
 // сторінку при прокручуванні; склади займали багато місця; не видно, чи йде завантаження складу.
-// Справжня оболонка (Layout), справжні вкладки налаштувань і картка постачальників зі штучними даними.
-// Перевіряє: над панеллю немає щілини, крізь яку видно сторінку; підключення й склади згорнуті; кружечки є.
+// 06.12.2026, слово власника («чого ці налаштування лежать у сайті?.. зроби нормальні налаштування серйозного рівня»):
+// розділи — списком з описом (на ПК колонкою зліва, на телефоні — список → розділ зі стрілкою назад), ключі постачальників —
+// у розділі «Постачальники»; додано Еліт. Справжня оболонка (Layout), справжній список розділів і картка постачальників зі
+// штучними даними. Перевіряє: список і розділ на ПК поруч, на телефоні по черзі; постачальники й склади згорнуті; кружечки є.
 // Жодних живих даних і мережі.
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
@@ -37,12 +39,16 @@ const modules = {
 const entry = `
 import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter}from'react-router-dom';
 import{Layout}from'/src/components/Layout.tsx';import'/src/index.css';
-import{SettingsTabsProvider,SettingsTabBar,SettingsSection}from'/src/features/settings/SettingsTabs.tsx';
+import{SettingsTabsProvider,SettingsSection,visibleSettingsTabs}from'/src/features/settings/SettingsTabs.tsx';
+import{SettingsNav,SettingsBody}from'/src/features/settings/SettingsNav.tsx';
 import{SupplierApiCard}from'/src/features/settings/SupplierApiCard.tsx';
-localStorage.setItem('forsage.settings.tab','ai');
-function Page(){return <Layout title="Налаштування магазину"><SettingsTabsProvider><SettingsTabBar/>
-  <SettingsSection tab="ai" title="API-ключі постачальників"><div className="rounded-xl bg-white p-4"><p className="mb-3 font-semibold">Постачальники за API</p><SupplierApiCard/></div></SettingsSection>
-  <div style={{height:1500}} data-filler/></SettingsTabsProvider></Layout>}
+localStorage.setItem('forsage.settings.tab','suppliers');
+const tabs=visibleSettingsTabs({owner:true,desktop:false});
+function Page(){return <Layout title="Налаштування магазину"><SettingsTabsProvider allowed={tabs.map(tab=>tab.id)}>
+  <div className="lg:flex lg:items-start lg:gap-6"><SettingsNav tabs={tabs}/><SettingsBody tabs={tabs}>
+  <SettingsSection tab="suppliers" title="Постачальники з API"><SupplierApiCard/></SettingsSection>
+  <SettingsSection tab="shop" title="Основна інформація"><div className="rounded-xl bg-white p-4" data-shop-block>Магазин</div></SettingsSection>
+  <div style={{height:1500,order:999}} data-filler/></SettingsBody></div></SettingsTabsProvider></Layout>}
 createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/settings']}><Page/></MemoryRouter>);
 `
 const server = await createServer({
@@ -75,17 +81,47 @@ try {
     try {
       for (const size of SIZES) {
         const label = `${engine} ${size.name}`
-        const page = await browser.newPage({ viewport: { width: size.width, height: size.height }, hasTouch: size.name === 'iphone', isMobile: engine === 'chromium' && size.name === 'iphone' })
+        const phone = size.name === 'iphone'
+        const page = await browser.newPage({ viewport: { width: size.width, height: size.height }, hasTouch: phone, isMobile: engine === 'chromium' && phone })
         const errors = []; page.on('pageerror', error => errors.push(String(error))); page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()) })
         await page.goto(base + 'settings-api-test')
-        await page.locator('[data-supplier-warehouses]').waitFor({ state: 'attached', timeout: 20_000 }).catch(async error => { throw new Error(label + ': ' + errors.join(' | ') + ' :: ' + (await page.locator('body').innerText()).slice(0, 400), { cause: error }) })
-        // Підключення й склади згорнуті; кружечок видно в заголовку.
-        // 26.11.2026 (фото власника): один блок на постачальника; склади — усередині нього.
-        // 03.12.2026 (пакет 150): третій блок — Автотехнікс; у цих даних його не підключено, тож він відкритий.
-        assert.equal(await page.locator('details[data-supplier-fold]').count(), 3, label + ': Омега, GPL, Автотехнікс')
-        assert.equal(await page.locator('details[data-supplier-fold="autotechnics"]').evaluate(node => node.open), true, label + ': Автотехнікс без підключення — відкритий')
+        const nav = page.locator('[data-settings-nav]')
+        const body = page.locator('[data-settings-body]')
+        await nav.waitFor({ state: 'attached', timeout: 20_000 }).catch(async error => { throw new Error(label + ': ' + errors.join(' | ') + ' :: ' + (await page.locator('body').innerText()).slice(0, 400), { cause: error }) })
+        // У браузері немає розділів головного ПК («Копії й безпека», «Цей компʼютер»); «Постачальники» — у власника.
+        const items = await page.locator('[data-settings-nav-item]').evaluateAll(nodes => nodes.map(node => node.dataset.settingsNavItem))
+        assert.deepEqual(items, ['shop', 'prices', 'till', 'suppliers', 'telegram', 'ai'], label)
+        // Кожен розділ — назва й опис одним рядком під нею.
+        assert.match(await page.locator('[data-settings-nav-item="suppliers"]').innerText(), /Постачальники\s+Омега, GPL, Автотехнікс, Еліт/, label)
+        if (phone) {
+          // Телефон: спершу список розділів, розділ відкривається натиском, назад — «Усі налаштування».
+          assert.ok(await nav.isVisible(), label + ': список розділів')
+          assert.ok(!(await body.isVisible()), label + ': розділ до натиску не показується')
+          await page.locator('[data-settings-nav-item="suppliers"]').click()
+          assert.ok(await body.isVisible(), label + ': розділ відкрився')
+          assert.ok(!(await nav.isVisible()), label + ': список сховався')
+          assert.ok(await page.getByRole('button', { name: 'Усі налаштування' }).isVisible(), label + ': стрілка назад')
+        } else {
+          // ПК: список колонкою зліва, розділ справа, стрілки назад немає.
+          assert.ok(await nav.isVisible() && await body.isVisible(), label + ': список і розділ разом')
+          const [navBox, bodyBox] = [await nav.boundingBox(), await body.boundingBox()]
+          assert.ok(navBox.x + navBox.width <= bodyBox.x, `${label}: список не зліва ${JSON.stringify({ navBox, bodyBox })}`)
+          assert.ok(!(await page.getByRole('button', { name: 'Усі налаштування' }).isVisible()), label + ': стрілка назад на ПК зайва')
+          assert.equal(await page.locator('[data-settings-nav-item="suppliers"]').getAttribute('aria-selected'), 'true', label)
+        }
+        assert.equal((await page.locator('[data-settings-heading] h2').innerText()).trim(), 'Постачальники', label)
+        await page.locator('[data-supplier-warehouses]').waitFor({ state: 'attached', timeout: 20_000 })
+        if (shot && engine === 'chromium') await page.screenshot({ path: `${shot}-${size.name}-top.png` })
+        // Заголовок розділу — над першим блоком, без порожнини між ними.
+        const heading = await page.locator('[data-settings-heading]').boundingBox()
+        const firstFold = await page.locator('details[data-supplier-fold]').first().boundingBox()
+        assert.ok(firstFold.y - (heading.y + heading.height) < 80, `${label}: порожнина між заголовком і першим блоком ${JSON.stringify({ heading, firstFold })}`)
+        // Один блок на постачальника; склади — усередині нього. Непідключені (GPL, Автотехнікс, Еліт) відкриті.
+        assert.equal(await page.locator('details[data-supplier-fold]').count(), 4, label + ': Омега, GPL, Автотехнікс, Еліт')
+        for (const open of ['gpl', 'autotechnics', 'elit']) {
+          assert.equal(await page.locator(`details[data-supplier-fold="${open}"]`).evaluate(node => node.open), true, `${label}: ${open} без підключення — відкритий`)
+        }
         assert.equal(await page.locator('details[data-supplier-fold="Омега"]').evaluate(node => node.open), false, label + ': налаштована Омега згорнута')
-        assert.equal(await page.locator('details[data-supplier-fold="gpl"]').evaluate(node => node.open), true, label + ': GPL без доступу — відкритий')
         // У заголовку — загальний стан усіх завантажень (кроси ще вантажаться — отже, не «завантажено»).
         assert.match(await page.locator('details[data-supplier-fold="Омега"] summary').innerText(), /9 %.*лишилось ≈ 16 дн/s, label)
         await page.locator('details[data-supplier-fold="Омега"] summary').click()
@@ -99,38 +135,27 @@ try {
         assert.ok(rows <= 2, `${label}: плитки в ${rows} ряди`)
         assert.ok(await page.locator('details[data-supplier-fold="Омега"] [data-supplier-warehouses]').isVisible(), label + ': склади — усередині блоку Омеги')
         assert.equal(await page.locator('[data-supplier-warehouses] li [data-load-ring]').count(), 0, label + ': кружечок біля складу прибрано')
-        // Прокручуємо: панель вкладок прилягає до верху робочої області, над нею сторінку не видно.
-        const main = page.locator('#app-main-scroll')
-        await main.evaluate(node => { node.scrollTop = 600 })
-        await page.waitForTimeout(100)
-        const gap = await page.evaluate(() => {
-          const mainBox = document.querySelector('#app-main-scroll').getBoundingClientRect()
-          const bar = document.querySelector('[data-settings-tabbar]')
-          const barBox = bar.getBoundingClientRect()
-          const hits = []
-          for (const dy of [0.5, 2, 6, 10, 14]) {
-            const hit = document.elementFromPoint(mainBox.left + mainBox.width / 2, mainBox.top + dy)
-            hits.push(Boolean(hit && (bar === hit || bar.contains(hit))))
-          }
-          const tabs = bar.querySelector('[role="tablist"]').getBoundingClientRect()
-          return { barTop: barBox.top - mainBox.top, tabsTop: tabs.top - mainBox.top, hits, background: getComputedStyle(bar).backgroundColor }
-        })
-        assert.ok(gap.hits.every(Boolean), `${label}: над вкладками видно сторінку ${JSON.stringify(gap)}`)
-        assert.ok(gap.tabsTop >= 0 && gap.tabsTop <= 26, `${label}: вкладки біля верху ${JSON.stringify(gap)}`)
-        assert.doesNotMatch(gap.background, /rgba\(.*, 0\.\d+\)/, `${label}: фон панелі суцільний`)
-        if (shot && size.name === 'iphone' && engine === 'chromium') {
-          await main.evaluate(node => { node.scrollTop = 0 })
-          await page.screenshot({ path: shot + '-top.png' })
-          await main.evaluate(node => { node.scrollTop = 600 })
-          await page.screenshot({ path: shot + '-scrolled.png' })
+        // Нічого не вилазить за правий край екрана.
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+        assert.ok(overflow <= 1, `${label}: сторінка ширша за екран на ${overflow}px`)
+        if (shot && engine === 'chromium') await page.screenshot({ path: `${shot}-${size.name}-suppliers.png` })
+        // Інший розділ: на телефоні — назад до списку, на ПК — одразу в списку зліва.
+        if (phone) {
+          await page.getByRole('button', { name: 'Усі налаштування' }).click()
+          assert.ok(await nav.isVisible(), label + ': назад до списку')
+          if (shot && engine === 'chromium') await page.screenshot({ path: `${shot}-${size.name}-list.png` })
         }
-        results.push(`${label}: OK (${JSON.stringify(gap)})`)
+        await page.locator('[data-settings-nav-item="shop"]').click()
+        assert.ok(await page.locator('[data-shop-block]').isVisible(), label + ': розділ «Магазин»')
+        assert.equal(await page.locator('details[data-supplier-fold]').evaluateAll(nodes => nodes.filter(node => node.offsetParent !== null).length), 0, label + ': постачальники сховались')
+        assert.deepEqual(errors, [], label)
+        results.push(`${label}: OK`)
         await page.close()
       }
     } finally { await browser.close() }
   }
   console.log(results.join('\n'))
-  console.log('PASS settings API tab: flush tab bar, folded suppliers and warehouses, four tiles (goods, photos, crosses, description)')
+  console.log('PASS settings: sections list (PC column, phone list → section → back), suppliers incl. Elit folded, four tiles')
 } finally {
   await server.close()
 }

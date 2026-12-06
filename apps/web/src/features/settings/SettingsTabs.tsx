@@ -13,18 +13,29 @@ import { SETTINGS_RARE_ORDER, SETTINGS_SAVE_ORDER, settingsBlockOrder } from './
  * У кожного блока — рядок «що це і коли потрібно». Рідкісне й небезпечне сховане за «Рідко потрібне».
  * Старі посилання й закладки (?tab=network тощо) ведуть у нові вкладки.
  */
+/**
+ * 06.12.2026, слово власника («чого ці налаштування лежать у сайті?.. що це за вкладка “Цей ПК”, там тільки вибір
+ * “автоматично”… зроби нормальні налаштування серйозного рівня»; «Так, роби»): розділи — списком з описом (на ПК колонкою
+ * зліва, на телефоні — список, з якого відкривається розділ; SettingsNav.tsx). Ключі постачальників і пошуку фото
+ * повернулись сюди з «Сайту» — розділ «Постачальники» (лише власник). Розділи, де все працює лише на самому ПК
+ * («Копії й безпека», «Цей компʼютер»), у браузері не показуються — там вони були порожні.
+ */
+export interface SettingsTabMeta { id: string; label: string; hint: string; desktopOnly?: boolean; ownerOnly?: boolean }
 export const SETTINGS_TABS = [
-  { id: 'shop', label: 'Магазин' },
-  { id: 'prices', label: 'Ціни і знижки' },
-  { id: 'till', label: 'Каса і друк' },
-  { id: 'telegram', label: 'Telegram' },
-  // 05.12.2026 (власник: «роби всі рекомендації»): «ПК і копії» (9 блоків) розділено на «Копії» й «Цей ПК і мережа»;
-  // вказівник «Ключі API» прибрано (ключі — у «Сайт → Налаштування → Ключі й доступ»), декодер VIN — у «Магазин»,
-  // тож остання вкладка — лише помічник. Старі посилання ?tab=api і ?tab=ai ведуть сюди ж.
-  { id: 'copies', label: 'Копії' },
-  { id: 'pc', label: 'Цей ПК і мережа' },
-  { id: 'ai', label: 'ШІ-помічник' },
-] as const
+  { id: 'shop', label: 'Магазин', hint: 'Назва, адреса, телефон, реквізити для документів' },
+  { id: 'prices', label: 'Продаж і ціни', hint: 'Націнки, округлення, знижки, повернення й борг' },
+  { id: 'till', label: 'Каса і друк', hint: 'Чек, принтер етикеток, ПРРО' },
+  { id: 'suppliers', label: 'Постачальники', hint: 'Омега, GPL, Автотехнікс, Еліт, пошук фото', ownerOnly: true },
+  { id: 'telegram', label: 'Повідомлення', hint: 'Telegram: звіти й тривоги власнику, канали клієнтам' },
+  { id: 'ai', label: 'ШІ-помічник', hint: 'Ключ, правила помічника, витрати' },
+  { id: 'copies', label: 'Копії й безпека', hint: 'Хмара, флешка, відновлення бази', desktopOnly: true },
+  { id: 'pc', label: 'Цей компʼютер', hint: 'Мережа з ПК менеджера, версія, журнал проблем', desktopOnly: true },
+] as const satisfies readonly SettingsTabMeta[]
+
+/** Які розділи бачить цей вхід: «Постачальники» — лише власник; розділи головного ПК — лише в програмі на ПК. */
+export function visibleSettingsTabs(options: { owner: boolean; desktop: boolean }): readonly SettingsTabMeta[] {
+  return SETTINGS_TABS.filter(tab => (!('ownerOnly' in tab) || options.owner) && (!('desktopOnly' in tab) || options.desktop))
+}
 type VisibleTabId = (typeof SETTINGS_TABS)[number]['id']
 /**
  * 'catalog' і 'audit' — блоки, що пішли з вкладок налаштувань: довідники товарів відкриваються з «Товарів»,
@@ -34,7 +45,7 @@ export type SettingsTabId = VisibleTabId | 'catalog' | 'audit'
 
 /** Куди ведуть вкладки, яких більше немає. */
 export const OLD_SETTINGS_TABS: Readonly<Record<string, SettingsTabId>> = {
-  products: 'prices', sales: 'prices', notifications: 'telegram', network: 'pc', service: 'pc', api: 'ai', backup: 'copies', backups: 'copies',
+  products: 'prices', sales: 'prices', notifications: 'telegram', network: 'pc', service: 'pc', api: 'suppliers', keys: 'suppliers', backup: 'copies', backups: 'copies',
 }
 const HIDDEN_TABS: readonly SettingsTabId[] = ['catalog', 'audit']
 
@@ -70,26 +81,35 @@ export function settingsSectionVisible(section: { tab: SettingsTabId; title: str
 type State = {
   active: SettingsTabId; setActive: (tab: SettingsTabId) => void; query: string; setQuery: (query: string) => void
   showRare: boolean; setShowRare: (show: boolean) => void
+  /** Телефон: показано список розділів (true) чи сам розділ (false). На ПК список видно завжди. */
+  listOpen: boolean; setListOpen: (open: boolean) => void
 }
 const SettingsTabsContext = createContext<State | null>(null)
 
-export function SettingsTabsProvider({ children }: { children: ReactNode }) {
-  const [active, setActiveState] = useState<SettingsTabId>(initialTab)
+/** Відкрито за посиланням на розділ (?tab=…) — на телефоні одразу розділ, а не список. */
+const openedByLink = () => { try { return Boolean(new URLSearchParams(window.location.search).get('tab')) } catch { return false } }
+
+export function SettingsTabsProvider({ children, allowed }: { children: ReactNode; allowed?: readonly string[] }) {
+  const [chosen, setActiveState] = useState<SettingsTabId>(initialTab)
   const [query, setQuery] = useState('')
   const [showRare, setShowRare] = useState(false)
+  const [listOpen, setListOpen] = useState(() => !openedByLink())
+  // Запамʼятаний розділ, якого тут немає (наприклад, «Цей компʼютер» у браузері), — «Магазин».
+  const active: SettingsTabId = allowed && !allowed.includes(chosen) && !HIDDEN_TABS.includes(chosen) ? 'shop' : chosen
   const value = useMemo<State>(() => ({
-    active, query, setQuery, showRare, setShowRare,
+    active, query, setQuery, showRare, setShowRare, listOpen, setListOpen,
     setActive: tab => {
       setActiveState(tab)
       setQuery('')
       setShowRare(false)
+      setListOpen(false)
       try { window.localStorage.setItem(STORAGE_KEY, tab) } catch { /* optional */ }
     },
-  }), [active, query, showRare])
+  }), [active, query, showRare, listOpen])
   return <SettingsTabsContext.Provider value={value}>{children}</SettingsTabsContext.Provider>
 }
 
-function useSettingsTabs(): State {
+export function useSettingsTabs(): State {
   const state = useContext(SettingsTabsContext)
   if (!state) throw new Error('SettingsTabsProvider missing')
   return state
@@ -138,7 +158,7 @@ const RARE_HINTS: Partial<Record<SettingsTabId, string>> = {
   shop: 'декодер VIN',
   till: 'фіскалізація, швидкі кнопки каси',
   copies: 'відновлення з копії',
-  pc: 'режим для старого ПК, журнал відправлених',
+  pc: 'журнал відправлених (і режим старого ПК, якщо його вмикали)',
 }
 
 /** Унизу вкладки: розгорнути рідкісні й небезпечні блоки цієї вкладки. */

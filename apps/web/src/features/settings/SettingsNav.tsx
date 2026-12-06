@@ -1,0 +1,70 @@
+import type { ReactNode } from 'react'
+import { Bell, Bot, ChevronLeft, ChevronRight, HardDrive, Monitor, Percent, Printer, Search, Store, Truck } from 'lucide-react'
+import { useSettingsTabs, type SettingsTabMeta } from './SettingsTabs'
+
+/**
+ * 06.12.2026, слово власника: «зроби нормальні налаштування серйозного рівня програми». Розділи — списком з іконкою й
+ * описом: на ПК колонкою зліва (розділ — справа), на телефоні спершу список, натиснув — відкрився розділ зі стрілкою назад.
+ * Самі блоки, поля й збереження не змінювались — SettingsSection ховає чужі (SettingsTabs.tsx).
+ */
+const ICONS: Record<string, ReactNode> = {
+  shop: <Store size={18} />, prices: <Percent size={18} />, till: <Printer size={18} />, suppliers: <Truck size={18} />,
+  telegram: <Bell size={18} />, ai: <Bot size={18} />, copies: <HardDrive size={18} />, pc: <Monitor size={18} />,
+}
+
+export function SettingsNav({ tabs }: { tabs: readonly SettingsTabMeta[] }) {
+  const { active, setActive, query, setQuery, listOpen } = useSettingsTabs()
+  const searching = Boolean(query.trim())
+  return (
+    <nav aria-label="Розділи налаштувань" data-settings-nav
+      className={`${listOpen || searching ? 'block' : 'hidden'} lg:sticky lg:top-4 lg:block lg:w-72 lg:shrink-0`}>
+      <label className="mb-2 flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2">
+        <Search size={14} className="text-gray-400" />
+        <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Пошук: принтер, націнка, копія…"
+          aria-label="Пошук налаштування" className="w-full bg-transparent text-sm outline-none" />
+      </label>
+      <ul role="tablist" aria-orientation="vertical" className={`${searching ? 'hidden lg:block' : ''} overflow-hidden rounded-xl border border-gray-200 bg-white`}>
+        {tabs.map(tab => {
+          const current = !searching && active === tab.id
+          return (
+            <li key={tab.id} className="border-b border-gray-100 last:border-b-0">
+              <button type="button" role="tab" aria-selected={current} data-settings-nav-item={tab.id} onClick={() => setActive(tab.id as never)}
+                className={`flex w-full items-center gap-3 px-3 py-3 text-left transition-colors ${current ? 'bg-amber-50' : 'hover:bg-gray-50'}`}>
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${current ? 'bg-accent text-gray-900' : 'bg-gray-100 text-gray-600'}`}>{ICONS[tab.id]}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-gray-900">{tab.label}</span>
+                  <span className="block text-xs leading-snug text-gray-500">{tab.hint}</span>
+                </span>
+                <ChevronRight size={16} className="shrink-0 text-gray-300 lg:hidden" aria-hidden="true" />
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </nav>
+  )
+}
+
+/** Вміст розділу: заголовок з описом; на телефоні — стрілка «Усі налаштування» назад до списку. */
+export function SettingsBody({ tabs, children }: { tabs: readonly SettingsTabMeta[]; children: ReactNode }) {
+  const { active, query, listOpen, setListOpen, setQuery } = useSettingsTabs()
+  const searching = Boolean(query.trim())
+  const tab = tabs.find(item => item.id === active)
+  return (
+    <div data-settings-body className={`${listOpen && !searching ? 'hidden lg:flex' : 'flex'} min-w-0 max-w-2xl flex-1 flex-col`}>
+      <div style={{ order: 0 }} className="mb-1" data-settings-heading>
+        <button type="button" onClick={() => { setQuery(''); setListOpen(true) }}
+          className="mb-2 inline-flex items-center gap-1 rounded-lg py-1 pr-2 text-sm font-medium text-gray-600 hover:text-gray-900 lg:hidden">
+          <ChevronLeft size={16} aria-hidden="true" />Усі налаштування
+        </button>
+        {searching
+          ? <h2 className="text-lg font-semibold text-gray-900">Знайдено за «{query.trim()}»</h2>
+          : tab && <>
+            <h2 className="text-lg font-semibold text-gray-900">{tab.label}</h2>
+            <p className="text-sm text-gray-500">{tab.hint}</p>
+          </>}
+      </div>
+      {children}
+    </div>
+  )
+}

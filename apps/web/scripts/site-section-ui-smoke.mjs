@@ -123,7 +123,7 @@ try {
       // 26.11.2026: чотири розділи (Товари, Замовлення, Вітрина, Налаштування); вкладка видна лише у своєму розділі.
       if (phone) {
         const texts = await phoneNav.locator('option').allInnerTexts()
-        assert.ok(texts.includes('Замовлення · Усі замовлення (1)') && texts.includes('Налаштування · Ключі й доступ'), `${label}: список сторінок ${texts.join(' | ')}`)
+        assert.ok(texts.includes('Замовлення · Усі замовлення (1)') && texts.includes('Налаштування · Доступ'), `${label}: список сторінок ${texts.join(' | ')}`)
         assert.equal(await phoneNav.inputValue(), 'orders', `${label}: відкрита сторінка`)
         assert.equal(await page.locator('[data-site-nav]').isVisible(), false, `${label}: на телефоні видно ряди кнопок`)
         const box = await phoneNav.boundingBox()
@@ -223,7 +223,7 @@ try {
           assert.ok(await page.locator('[data-site-fold]').evaluateAll((nodes, width) => nodes.every(node => node.getBoundingClientRect().right <= width + 1), view), `${label}: блок фото за краєм екрана`)
         }
         if (tab === 'keys') {
-          // Ключі й список «кому відкрито розділ» — одна сторінка.
+          // 06.12.2026: ключі — у «Налаштування → Постачальники», тут список «кому відкрито розділ» і вказівник.
           await page.locator('[data-site-keys]').waitFor()
           assert.match(await page.locator('[data-site-access]').innerText(), /Ельдар/, `${label}: списку доступу немає на сторінці ключів`)
         }

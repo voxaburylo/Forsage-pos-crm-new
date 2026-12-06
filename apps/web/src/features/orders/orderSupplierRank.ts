@@ -45,7 +45,7 @@ export function bestOfferPick(query: string, offers: readonly SupplierOffer[]): 
 
 /* ── Постачальник підключення й картка постачальника в програмі ───────────────────────────────────────────── */
 
-const ALIASES = [['omega', 'омега'], ['gpl', 'гпл'], ['автотехнікс', 'автотехникс', 'autotechnics', 'autotechnix', 'adua', 'ad']]
+const ALIASES = [['omega', 'омега'], ['gpl', 'гпл'], ['автотехнікс', 'автотехникс', 'autotechnics', 'autotechnix', 'adua', 'ad'], ['еліт', 'елит', 'elit']]
 
 /** «GPL» у підключенні й «Гпл» у картці — той самий постачальник. */
 export function sameSupplierName(a: string | null | undefined, b: string | null | undefined): boolean {

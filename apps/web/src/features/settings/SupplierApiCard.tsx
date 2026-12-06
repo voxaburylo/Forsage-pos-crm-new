@@ -7,12 +7,13 @@ import { LoadRing, type LoadProgress } from './LoadRing'
 import { SupplierStats } from './SupplierStats'
 
 /**
- * Сайт → Налаштування → «Ключі й доступ» (до 05.12.2026 — «Ключі API»; 27.11.2026 переїхало з «Налаштування → API-ключі»; слово власника 24.11.2026): постачальники, які дають товари за ключем API.
+ * Налаштування → «Постачальники» (06.12.2026, слово власника; до того — «Сайт → Ключі й доступ», до 05.12.2026 — «Ключі API»; 27.11.2026 переїхало з «Налаштування → API-ключі»; слово власника 24.11.2026): постачальники, які дають товари за ключем API.
  * Їхні товари — «чернетка під замовлення»: у номенклатуру складу не йдуть; у бланку замовлення за артикулом видно
  * ціну, склад, залишок і строк. Ключ зберігає лише сервер; тут видно тільки його кінець.
  */
 interface Warehouse { id: string; code: string; name: string; city: string | null; days_to_ship: number | null; is_active: boolean }
-interface Connection { id: string; provider: 'omega' | 'gpl' | 'autotechnics'; name: string; key_hint: string; meta?: { price_names?: string[]; purchase_price_name?: string | null }; enabled: boolean; syncing: boolean; sync_page: number
+interface Connection { id: string; provider: 'omega' | 'gpl' | 'autotechnics' | 'elit'; name: string; key_hint: string
+  meta?: { price_names?: string[]; purchase_price_name?: string | null; elit_seed?: { asked?: number; found?: number; done?: boolean; note?: string }; elit_sample?: Record<string, unknown> }; enabled: boolean; syncing: boolean; sync_page: number
   last_full_sync_at: string | null; last_error: string | null; total_offers: number; offers: number; linked: number; crosses_done?: number; crosses_total?: number; details_done?: number; photos_have?: number; descriptions?: number; warehouses: Warehouse[]
   progress?: { overall?: LoadProgress; price: LoadProgress; crosses?: LoadProgress; details?: LoadProgress; photos?: LoadProgress } }
 
@@ -29,6 +30,9 @@ export function SupplierApiCard() {
   // 03.12.2026: Автотехнікс (api.ad.ua) — так само логін і пароль.
   const [adLogin, setAdLogin] = useState('')
   const [adPassword, setAdPassword] = useState('')
+  // 06.12.2026: Еліт (eConnector) — логін і пароль каталогу eCAT.
+  const [elLogin, setElLogin] = useState('')
+  const [elPassword, setElPassword] = useState('')
   const [busy, setBusy] = useState('')
   const [days, setDays] = useState<Record<string, string>>({})
 
@@ -60,6 +64,7 @@ export function SupplierApiCard() {
   const omega = rows?.find(row => row.provider === 'omega') ?? null
   const gpl = rows?.find(row => row.provider === 'gpl') ?? null
   const ad = rows?.find(row => row.provider === 'autotechnics') ?? null
+  const el = rows?.find(row => row.provider === 'elit') ?? null
 
   async function act(label: string, run: () => Promise<{ data: Connection[] }>, done: string) {
     setBusy(label)
@@ -72,6 +77,8 @@ export function SupplierApiCard() {
     .then(() => { setGplLogin(''); setGplPassword('') })
   const saveAd = () => act('ad-key', () => api.put(BASE, { provider: 'autotechnics', name: ad?.name ?? 'Автотехнікс', enabled: true, login: adLogin.trim(), password: adPassword }, { silent: true, timeoutMs: 40_000 }), 'Логін і пароль перевірено в Автотехнікса й збережено')
     .then(() => { setAdLogin(''); setAdPassword('') })
+  const saveEl = () => act('el-key', () => api.put(BASE, { provider: 'elit', name: el?.name ?? 'Еліт', enabled: true, login: elLogin.trim(), password: elPassword }, { silent: true, timeoutMs: 40_000 }), 'Логін і пароль перевірено в Еліта й збережено')
+    .then(() => { setElLogin(''); setElPassword('') })
   const toggleOf = (conn: Connection, enabled: boolean) => act('toggle' + conn.id, () => api.put(BASE, { provider: conn.provider, name: conn.name, enabled }, { silent: true, timeoutMs: 15_000 }), enabled ? 'Увімкнено' : 'Вимкнено')
   const syncOf = (conn: Connection) => act('sync' + conn.id, () => api.post(BASE + '/' + conn.id + '/sync', {}, undefined, { silent: true, timeoutMs: 15_000 }), 'Оновлення почнеться протягом 5 хвилин')
   const removeOf = (conn: Connection) => window.confirm('Видалити підключення «' + conn.name + '» разом із його товарами під замовлення? Ваші картки й залишки складу не зміняться.')
@@ -162,6 +169,39 @@ export function SupplierApiCard() {
               <Button size="sm" variant="danger-outline" icon={<Trash2 size={14} />} loading={busy === 'remove' + ad.id} onClick={() => void removeOf(ad)}>Видалити підключення</Button>
             </div>
             {warehousesOf(ad)}
+          </>
+        )}
+      </Fold>
+      {/* 06.12.2026 (власник: «підключай ціни й залишки, викачуй, щоб уся база була в нас»): прайсу Еліт не дає — база набирається за номерами. */}
+      <Fold open={!el} title="Еліт" hint="econnector.elit.cz · ціни й залишки за номерами · прайсу цілком Еліт не дає, тому база набирається сама: спершу номери ваших карток, далі номери інших постачальників"
+        aside={el && <ConnectionAside conn={el} />} data="elit">
+        {el && <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" className="h-5 w-5 rounded border-gray-300 text-accent" checked={el.enabled} onChange={event => void toggleOf(el, event.target.checked)} />Увімкнено</label>}
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <div className="min-w-[12rem] flex-1">
+            <Input label={el ? `Логін (збережено: ${el.key_hint.replace(/^логін /, '')})` : 'Логін Еліта (eCAT)'} autoComplete="off" value={elLogin}
+              placeholder={el ? 'Новий логін — лише якщо треба замінити' : 'Логін від каталогу eCAT'} onChange={event => setElLogin(event.target.value)} />
+          </div>
+          <div className="min-w-[12rem] flex-1">
+            <Input label="Пароль Еліта" type="password" autoComplete="new-password" value={elPassword} placeholder="Пароль від каталогу eCAT" onChange={event => setElPassword(event.target.value)} />
+          </div>
+          <Button icon={<KeyRound size={14} />} loading={busy === 'el-key'} disabled={elLogin.trim().length < 2 || elPassword.length < 4} onClick={() => void saveEl()}>{el ? 'Замінити доступ' : 'Підключити'}</Button>
+        </div>
+        {el && (
+          <>
+            <SupplierStats conn={el} />
+            {/* Розрахунок закупки ще не звірено з кабінетом eCAT — показуємо сирі числа останнього знайденого товару. */}
+            {el.meta?.elit_sample && (
+              <p className="mt-1 text-xs text-gray-600" data-elit-sample>
+                Для звірки з eCAT: {String(el.meta.elit_sample.activeNo || el.meta.elit_sample.internalNo)} — базова ціна {String(el.meta.elit_sample.retailPrice)},
+                знижка {String(el.meta.elit_sample.discountPct)} %, ПДВ {String(el.meta.elit_sample.vatPct)} % → закупка в програмі <b>{(Number(el.meta.elit_sample.purchase_kop) / 100).toFixed(2)} грн</b>
+              </p>
+            )}
+            {el.meta?.elit_seed?.note &&<p role="alert" className="mt-1 text-sm text-amber-800" data-elit-seed-note>{el.meta.elit_seed.note}</p>}
+            {el.last_error && <p role="alert" className="mt-1 text-sm text-red-700">Остання помилка: {el.last_error}</p>}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button size="sm" variant="danger-outline" icon={<Trash2 size={14} />} loading={busy === 'remove' + el.id} onClick={() => void removeOf(el)}>Видалити підключення</Button>
+            </div>
+            {warehousesOf(el)}
           </>
         )}
       </Fold>

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { OLD_SETTINGS_TABS, SETTINGS_TABS, resolveSettingsTab, settingsSectionVisible } from './SettingsTabs'
+import { OLD_SETTINGS_TABS, SETTINGS_TABS, resolveSettingsTab, settingsSectionVisible, visibleSettingsTabs } from './SettingsTabs'
 import { SETTINGS_BLOCK_ORDER, SETTINGS_BLOCK_ORDER_AFTER_SAVE, SETTINGS_RARE_ORDER, SETTINGS_SAVE_ORDER, settingsBlockOrder } from './settingsOrder'
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8')
@@ -14,17 +14,20 @@ it('shows a block on its own tab, and anywhere when the search matches', () => {
 })
 
 // 23.11.2026 (план B4, слово власника: «багато підвкладок… упорядкувати»).
-describe('settings layout: seven tabs by meaning', () => {
+describe('settings layout: sections by meaning', () => {
   const page = read('./SettingsPage.tsx')
   const sections = [...page.matchAll(/<SettingsSection tab="([a-z]+)"( rare)? title="([^"]*)"\s+hint="([^"]*)">/g)]
     .map(match => ({ tab: match[1], rare: Boolean(match[2]), title: match[3], hint: match[4] }))
 
-  it('seven tabs: copies apart from this computer, no «Ключі API» pointer', () => {
+  it('eight sections; supplier keys back from «Сайт»; no «Ключі API» pointer', () => {
     // 04.12.2026 (власник: «бардак»): вкладки «API-ключі» з однією кнопкою-вказівником більше немає.
     // 05.12.2026 (власник: «роби всі рекомендації»): «ПК і копії» розділено, вказівник «Ключі API» прибрано.
-    expect(SETTINGS_TABS.map(tab => tab.label)).toEqual(['Магазин', 'Ціни і знижки', 'Каса і друк', 'Telegram', 'Копії', 'Цей ПК і мережа', 'ШІ-помічник'])
+    // 06.12.2026 (власник: «чого ці налаштування лежать у сайті?.. зроби нормальні налаштування»): список розділів з описом.
+    expect(SETTINGS_TABS.map(tab => tab.label)).toEqual(['Магазин', 'Продаж і ціни', 'Каса і друк', 'Постачальники', 'Повідомлення', 'ШІ-помічник', 'Копії й безпека', 'Цей компʼютер'])
+    for (const tab of SETTINGS_TABS) expect(tab.hint.length, tab.id).toBeGreaterThan(15)
     expect(sections.find(section => section.title.startsWith('Ключі API'))).toBeUndefined()
-    expect(resolveSettingsTab('api')).toBe('ai')
+    expect(resolveSettingsTab('api')).toBe('suppliers')
+    expect(resolveSettingsTab('keys')).toBe('suppliers')
     expect(resolveSettingsTab('backup')).toBe('copies')
   })
 
@@ -52,12 +55,14 @@ describe('settings layout: seven tabs by meaning', () => {
       expect(form.includes(`title="${start}`), start).toBe(true)
     }
     expect(page).toContain('<form onSubmit={handleSubmit} className="contents">')
-    expect(page).toContain('className="flex max-w-2xl flex-col" data-settings-body')
+    // 06.12.2026: тіло розділу — колонка в SettingsNav.tsx (SettingsBody), щоб order розставляв блоки.
+    expect(read('./SettingsNav.tsx')).toMatch(/data-settings-body className=\{`[^`]*\bflex-col`\}/)
+    expect(page).toContain('<SettingsBody tabs={settingsTabs}>')
   })
 
   it('every block is on a real tab and says in one line what it is for', () => {
-    expect(sections).toHaveLength(26)
-    expect(page.match(/<SettingsSection /g)).toHaveLength(26)
+    expect(sections).toHaveLength(28)
+    expect(page.match(/<SettingsSection /g)).toHaveLength(28)
     const known = new Set<string>([...SETTINGS_TABS.map(tab => tab.id), 'catalog', 'audit'])
     for (const section of sections) {
       expect(known.has(section.tab), section.title).toBe(true)
@@ -94,7 +99,7 @@ describe('settings layout: seven tabs by meaning', () => {
   })
 
   it('old links and bookmarks lead to the new tabs', () => {
-    expect(OLD_SETTINGS_TABS).toEqual({ products: 'prices', sales: 'prices', notifications: 'telegram', network: 'pc', service: 'pc', api: 'ai', backup: 'copies', backups: 'copies' })
+    expect(OLD_SETTINGS_TABS).toEqual({ products: 'prices', sales: 'prices', notifications: 'telegram', network: 'pc', service: 'pc', api: 'suppliers', keys: 'suppliers', backup: 'copies', backups: 'copies' })
     for (const [old, next] of Object.entries(OLD_SETTINGS_TABS)) expect(resolveSettingsTab(old)).toBe(next)
     for (const tab of SETTINGS_TABS) expect(resolveSettingsTab(tab.id)).toBe(tab.id)
     for (const bad of [null, undefined, '', 'nope', '<script>']) expect(resolveSettingsTab(bad)).toBeNull()
@@ -115,5 +120,43 @@ describe('settings layout: seven tabs by meaning', () => {
     expect(page).toContain("<SettingsFormOnly tabs={['shop', 'prices', 'till', 'telegram', 'ai']} rareTabs={['shop', 'till']}>")
     expect(read('./SettingsTabs.tsx')).toContain('showRare && !query.trim() && rareTabs.includes(active) ? SETTINGS_RARE_ORDER + 50 : SETTINGS_SAVE_ORDER')
     expect(page).not.toContain('Чернова номенклатура</p>')
+  })
+})
+
+// 06.12.2026, слово власника: «чого ці налаштування лежать у сайті?.. що це за вкладка “Цей ПК”, там тільки вибір
+// “автоматично”… зроби нормальні налаштування серйозного рівня»; «Так, роби».
+describe('settings as a list of sections', () => {
+  const page = read('./SettingsPage.tsx')
+  const ids = (owner: boolean, desktop: boolean) => visibleSettingsTabs({ owner, desktop }).map(tab => tab.id)
+
+  it('suppliers only for the owner; this computer and copies only in the PC program', () => {
+    expect(ids(true, true)).toEqual(['shop', 'prices', 'till', 'suppliers', 'telegram', 'ai', 'copies', 'pc'])
+    expect(ids(true, false)).toEqual(['shop', 'prices', 'till', 'suppliers', 'telegram', 'ai'])
+    expect(ids(false, true)).toEqual(['shop', 'prices', 'till', 'telegram', 'ai', 'copies', 'pc'])
+    expect(ids(false, false)).toEqual(['shop', 'prices', 'till', 'telegram', 'ai'])
+    expect(page).toContain("visibleSettingsTabs({ owner: currentRole === 'owner', desktop: isDesktopRuntime() })")
+    expect(page).toContain('<SettingsTabsProvider allowed={settingsTabs.map(tab => tab.id)}>')
+    expect(read('./SettingsTabs.tsx')).toContain("allowed && !allowed.includes(chosen) && !HIDDEN_TABS.includes(chosen) ? 'shop' : chosen")
+  })
+
+  it('supplier keys and the photo search key live in «Постачальники», shown to the owner only', () => {
+    const suppliers = page.slice(page.indexOf('title="Постачальники з API'), page.indexOf('title="Категорії бренди'))
+    expect(suppliers).toContain('<SupplierApiCard />')
+    expect(suppliers).toContain('<PhotoAiSettingsCard />')
+    expect(page.match(/\{currentRole === 'owner' && \(\s*<SettingsSection tab="suppliers"/g)).toHaveLength(2)
+    expect(page).not.toContain('<SettingsSection tab="suppliers" rare')
+  })
+
+  it('the old-PC mode switch shows only where it was once set by hand', () => {
+    expect(page).toContain('{liteModeKeptManually() && (')
+    const block = page.slice(page.indexOf('{liteModeKeptManually() && ('), page.indexOf('<LiteModeCard />'))
+    expect(block).toContain('title="Полегшений режим')
+  })
+
+  it('the list has an icon and a one-line description for every section; on a phone there is a way back', () => {
+    const nav = read('./SettingsNav.tsx')
+    for (const tab of SETTINGS_TABS) expect(nav, tab.id).toContain(` ${tab.id}: <`)
+    expect(nav).toContain('Усі налаштування')
+    expect(nav).toContain('{tab.hint}')
   })
 })
