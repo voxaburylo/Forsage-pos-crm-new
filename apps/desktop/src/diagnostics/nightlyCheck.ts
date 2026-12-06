@@ -50,12 +50,14 @@ export function runNightlyCheck(db: LocalDatabase, options: { tenantId?: string;
 
   // 3. Залишок картки проти останнього руху по ній: кожна зміна залишку записує «стало стільки-то».
   // Якщо залишок у картці інший — його змінили повз облік руху.
+  // 05.12.2026: останній рух — за порядком запису (rowid), не за датою: старі рухи синхронізації з сервером
+  // (до 06.09) записані заднім числом, і сортування за датою давало хибні 267 товарів замість 1.
   const LEDGER = `
     FROM products p
     JOIN inventory_movements m ON m.rowid = (
       SELECT x.rowid FROM inventory_movements x
       WHERE x.product_id = p.id AND x.tenant_id = p.tenant_id AND x.deleted_at IS NULL
-      ORDER BY x.created_at DESC, x.rowid DESC LIMIT 1)
+      ORDER BY x.rowid DESC LIMIT 1)
     WHERE p.tenant_id = ? AND p.deleted_at IS NULL AND ABS(p.qty_on_hand - m.qty_after) > 0.0005`
   const ledgerCount = Number(all('SELECT COUNT(*) AS total' + LEDGER, tenant)[0]?.total) || 0
   if (ledgerCount) {

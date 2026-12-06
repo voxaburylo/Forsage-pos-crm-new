@@ -8,6 +8,8 @@ import { listSupplierOrderLines, type SupplierOrderLine } from './orders/supplie
 import { hasInitialStatus, initialOrderStatus, isNotebookInitialStatus, REGISTERED_INITIAL_STATUS } from './orders/orderInitialStatus'
 import { itemReadyToHandOver, orderStatusAfterSave, orderStatusFromItems, type ReadinessItem } from './orders/orderItemReadiness'
 import { ORDER_VEHICLE_SEARCH_SQL } from './orders/orderListSearch'
+import { assertHandOverNotBelowCost } from './orders/orderHandOverCost'
+import { nextOrderNumber } from './orders/orderNumber'
 import { LocalStaffRepository } from './staffRepository'
 import { addStockQuantity, stockQuantity, subtractStockQuantity } from './stockQuantity'
 import { reserveHolders, reservedStockProblem } from './pos/reservedStock'
@@ -1492,6 +1494,10 @@ export class LocalOrderRepository {
         }
       })
 
+      // 05.12.2026: правило каси «не нижче закупки» діє й на видачу замовлення (orders/orderHandOverCost.ts).
+      assertHandOverNotBelowCost(preparedItems.map((item: any) => ({
+        name: item.description, qty: item.qty, unitPrice: item.unit_price, unitCost: item.purchase_price,
+      })), num(order.discount_amount))
       // Бонуси в чеку — як на касі: входять у знижку, гроші — лише готівка/картка/переказ.
       const bonusesSpent = paymentTotals.bonus
       const discount = Math.max(0, Math.round(num(order.discount_amount))) + bonusesSpent
@@ -1704,14 +1710,7 @@ export class LocalOrderRepository {
   }
 
   private nextOrderNumber(tenantId: string, timestamp: string): number {
-    const scope = `${tenantId}:order`
-    const row = this.db.prepare(`
-      INSERT INTO local_sequences(scope, value, updated_at)
-      VALUES (?, 1, ?)
-      ON CONFLICT(scope) DO UPDATE SET value = value + 1, updated_at = excluded.updated_at
-      RETURNING value
-    `).get(scope, timestamp) as { value: number } | undefined
-    return Number(row?.value ?? 1)
+    return nextOrderNumber(this.db, tenantId, timestamp)
   }
   private decorateOrders(rows: any[], tenantId: string): any[] {
     if (!rows.length) return []

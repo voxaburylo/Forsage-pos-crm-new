@@ -17,6 +17,7 @@ import { readSupplyWriteState, assertCleanDraft, assertPostedSupplyMovements, ve
 import { captureSupplyCreation, verifyCreatedSupply, supplyCreationConflict } from './supplyCreationSafety'
 import { assertDocumentRevision, documentRevision } from './documentRevision'
 import { readSupplyTerminalReceipt, saveSupplyTerminalReceipt, supplyTerminalFingerprint, supplyMovementFingerprint, assertSupplyTerminalMovements, assertDeletedSupplyAbsent, assertSupplyTerminalRetry, assertUnpaidSupplyTerminal } from './supplyTerminalState'
+import { raisedRetailPrice, readRetailSettings } from './supply/retailAfterPurchaseRise'
 import { checkedSupplyMoney as checkedMoney, normalizeSupplyItem, checkedAiSupplyUnit, checkedAiSupplyQuantity, checkedAiSupplyPrice } from './supplyValidation'
 
 // Immutable document contents captured with the local transaction, never from
@@ -760,16 +761,20 @@ export class LocalSupplyRepository {
       if (before.lines.length !== items.length) throw supplyWriteConflict()
       const products = new Map<string, any>(before.products.map(row => [row.id, row]))
       const movements: any[] = []
+      const retailSettings = readRetailSettings(this.db)
 
       for (const item of items) {
         const product = products.get(item.product_id)
         const newQty = addStockQuantity(Number(product.qty_on_hand), item.qty)
+        // 05.12.2026: закупка стала вищою за ціну продажу — ціна піднімається за сіткою (supply/retailAfterPurchaseRise.ts).
+        const retail = raisedRetailPrice({ retail: Number(product.retail_price), purchase: item.purchase_price, categoryId: product.category_id ?? null }, retailSettings)
+          ?? product.retail_price
         const changed = this.db.prepare(`
-          UPDATE products SET qty_on_hand = ?, purchase_price = ?, dirty_at = ?, updated_at = ?
+          UPDATE products SET qty_on_hand = ?, purchase_price = ?, retail_price = ?, dirty_at = ?, updated_at = ?
           WHERE id = ? AND tenant_id = ?
-        `).run(newQty, item.purchase_price, timestamp, timestamp, item.product_id, tenantId)
+        `).run(newQty, item.purchase_price, retail, timestamp, timestamp, item.product_id, tenantId)
         if (changed.changes !== 1) throw supplyWriteConflict()
-        products.set(item.product_id, {...product, qty_on_hand: newQty, purchase_price: item.purchase_price, dirty_at: timestamp, updated_at: timestamp})
+        products.set(item.product_id, {...product, qty_on_hand: newQty, purchase_price: item.purchase_price, retail_price: retail, dirty_at: timestamp, updated_at: timestamp})
         const movement = {
           id: randomUUID(), tenant_id: tenantId, product_id: item.product_id,
           source_type: 'supply_invoice', source_id: id, qty_delta: item.qty, qty_after: newQty,
