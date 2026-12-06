@@ -120,9 +120,10 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                     <span className={`min-w-0 flex-1 truncate ${item.item_status === 'canceled' ? 'text-gray-400 line-through' : 'text-gray-800'}`}>{item.name}</span>
                     {item.sku && <span className="shrink-0 font-mono text-[11px] text-gray-400">{item.sku}</span>}
                     <span className="w-9 shrink-0 text-right tabular-nums text-gray-600">× {item.qty}</span>
+                    {item.item_status === 'canceled' && <span className="shrink-0 text-[11px] text-gray-500">Скасовано</span>}
                   </div>
                 ))}
-                {preview.remaining > 0 && <p className="text-[11px] text-gray-500">ще {preview.remaining} поз. (усього {preview.total})</p>}
+                {preview.remaining > 0 && <p className="text-[11px] text-gray-500">Позицій: {preview.total} · ще {preview.remaining}</p>}
                 {preview.total === 0 && <p className="text-xs text-gray-400">Без позицій</p>}
                 {order.comment && <p className="truncate text-xs italic text-amber-700" title={order.comment}>📝 {order.comment}</p>}
               </div>

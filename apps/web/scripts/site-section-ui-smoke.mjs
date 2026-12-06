@@ -110,7 +110,10 @@ try {
       assert.equal(await page.locator('[data-site-phone-nav], [data-site-nav] select, [data-site-sections], [data-site-subtabs], [role=tablist]').count(), 0, `${label}: старе меню`)
       assert.ok(await page.locator('[data-site-nav]').isVisible(), `${label}: меню не видно`)
       // Три пункти, у кожному — підпункти; спершу робота з товарами, фото й описами.
-      assert.deepEqual(await page.locator('[data-site-section] > p').allInnerTexts().then(list => list.map(text => text.toLowerCase())), ['товари', 'замовлення', 'вітрина'], `${label}: пункти меню`)
+      // 06.12.2026, власник: «не треба підписувати Товари, Замовлення, Вітрина» — видимих заголовків немає, назву розділу
+      // чує лише читач екрана (aria-label у списку).
+      assert.equal(await page.locator('[data-site-section] > p').count(), 0, `${label}: заголовки розділів меню`)
+      assert.deepEqual(await page.locator('[data-site-section] > ul').evaluateAll(list => list.map(node => node.getAttribute('aria-label'))), ['Товари', 'Замовлення', 'Вітрина'], `${label}: пункти меню`)
       assert.deepEqual(await page.locator('[data-site-item]').evaluateAll(nodes => nodes.map(node => node.dataset.siteItem)),
         ['all', 'photos', 'seo', 'promos', 'orders', 'reviews', 'home', 'categories', 'pages', 'forum'], `${label}: підпункти`)
       assert.match(await page.locator('[data-site-item="orders"]').innerText(), /Замовлення\s*1/, `${label}: лічильник нових замовлень`)
