@@ -5,7 +5,7 @@ import {
   connectionSchema, listConnections, removeConnection, requestSyncNow, saveConnection, saveWarehouse, searchOffers, warehouseSchema,
 } from '../services/supplierApiService.js'
 
-/** Сайт → Налаштування → «Ключі й доступ»: лише власник. Ключ постачальника назовні не віддається. */
+/** Налаштування → «Постачальники» (06.12.2026; до того — «Сайт → Ключі й доступ»): лише власник. Ключ постачальника назовні не віддається. */
 export const supplierApiRouter = Router()
 supplierApiRouter.use(requireAuth, requireRole('owner'))
 supplierApiRouter.get('/', async (req, res, next) => {

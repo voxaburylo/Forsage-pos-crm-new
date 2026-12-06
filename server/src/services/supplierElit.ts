@@ -42,7 +42,7 @@ export function elitCredentials(stored: string): ElitCredentials {
     if (typeof value.login === 'string' && typeof value.password === 'string' && value.login && value.password)
       return { login: value.login, password: value.password, company: typeof value.company === 'string' && value.company ? value.company : ELIT_COMPANY }
   } catch { /* нижче — помилка */ }
-  throw new AppError('SUPPLIER_CONFIG', 'Логін і пароль Еліта не збережено — введіть їх у Сайт → Налаштування → «Ключі й доступ»', 422)
+  throw new AppError('SUPPLIER_CONFIG', 'Логін і пароль Еліта не збережено — введіть їх у Налаштування → «Постачальники»', 422)
 }
 
 // ── XML ─────────────────────────────────────────────────────────────────────────────────────────

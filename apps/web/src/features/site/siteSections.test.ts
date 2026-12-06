@@ -27,11 +27,13 @@ describe('«Сайт» after the tidy-up: 13 pages instead of 17', () => {
     for (const junk of [null, undefined, '', 'products', 'toString', '__proto__']) expect(resolveSiteTab(junk), String(junk)).toBe('orders')
   })
 
-  it('only the owner sees keys and the access list', () => {
+  it('only the owner sees the access list; supplier keys moved to «Налаштування → Постачальники»', () => {
     expect(SITE_TABS.filter(tab => tab.ownerOnly).map(tab => tab.id)).toEqual(['keys'])
     const keys = read('SiteKeysTab.tsx')
-    expect(keys).toContain('<SupplierApiCard />')
-    expect(keys).toContain('<PhotoAiSettingsCard />')
+    // 06.12.2026, слово власника: «чого ці налаштування лежать у сайті?» — ключі тут більше не показуються.
+    expect(keys).not.toContain('<SupplierApiCard />')
+    expect(keys).not.toContain('<PhotoAiSettingsCard />')
+    expect(keys).toContain('<Link to="/settings?tab=suppliers"')
     expect(keys).toContain('<SiteAccessTab />')
     expect(read('SitePage.tsx')).toContain("{current === 'keys' && owner && <SiteKeysTab />}")
   })

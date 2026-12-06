@@ -26,7 +26,11 @@ import { OutboxJournalCard } from './OutboxJournalCard'
 import { LabelPrinterCard } from './LabelPrinterCard'
 import { SettingsLinksCard } from './SettingsLinksCard'
 import { CatalogDictionaries } from '@/features/admin/AdminPage'
-import { SettingsFormOnly, SettingsRareToggle, SettingsSection, SettingsTabBar, SettingsTabsProvider } from './SettingsTabs'
+import { SettingsFormOnly, SettingsRareToggle, SettingsSection, SettingsTabsProvider, visibleSettingsTabs } from './SettingsTabs'
+import { SettingsBody, SettingsNav } from './SettingsNav'
+import { SupplierApiCard } from './SupplierApiCard'
+import { PhotoAiSettingsCard } from '@/features/photoAi/PhotoAiSettingsCard'
+import { liteModeKeptManually } from '@/lib/liteMode'
 import { OwnerBotConnect } from './OwnerBotConnect'
 import { LanUpdateStatus } from './LanUpdateStatus'
 
@@ -353,13 +357,29 @@ export default function SettingsPage() {
   )
 
   const markupRules = form.markup_rules ?? []
+  // 06.12.2026: розділи списком (SettingsNav.tsx); «Постачальники» — лише власник, розділи головного ПК — лише на ПК.
+  const settingsTabs = visibleSettingsTabs({ owner: currentRole === 'owner', desktop: isDesktopRuntime() })
 
   return (
     <Layout title="Налаштування магазину">
-      <SettingsTabsProvider>
+      <SettingsTabsProvider allowed={settingsTabs.map(tab => tab.id)}>
+      <div className="lg:flex lg:items-start lg:gap-6">
+      <SettingsNav tabs={settingsTabs} />
       {/* 04.12.2026: блоки розставляє settingsOrder.ts (CSS order), тому контейнер — колонка, а форма «прозора» для розкладки. */}
-      <div className="flex max-w-2xl flex-col" data-settings-body>
-        <SettingsTabBar />
+      <SettingsBody tabs={settingsTabs}>
+        {/* 06.12.2026 (власник: «чого ці налаштування лежать у сайті?»): ключі постачальників і пошуку фото — тут, лише власнику. */}
+        {currentRole === 'owner' && (
+          <SettingsSection tab="suppliers" title="Постачальники з API Омега GPL Автотехнікс Еліт ключ логін пароль склади"
+            hint="Товари постачальників під замовлення: ціна, склад, залишок. На склад магазину не додаються; на сайті показуються разом із нашими.">
+            <SupplierApiCard />
+          </SettingsSection>
+        )}
+        {currentRole === 'owner' && (
+          <SettingsSection tab="suppliers" title="Фото ШІ пошук фото Serper ключ"
+            hint="Пошук фото товарів в інтернеті: ключ Serper.dev і правила. Сам пошук — у «Товари → Фото» і в картці товару.">
+            <PhotoAiSettingsCard />
+          </SettingsSection>
+        )}
         {/* 21.11.2026 (план «порядок у налаштуваннях»): довідники товарів і повідомлення — тут, а не на прихованих сторінках. */}
         <SettingsSection tab="catalog" title="Категорії бренди довідники товарів"
           hint="Категорії, бренди й номенклатура постачальників. Відкривається також із «Товари» → «Довідники».">
@@ -1109,18 +1129,22 @@ export default function SettingsPage() {
         hint="Повертає базу з копії. Потрібно лише після поломки комп’ютера або переїзду на новий.">
         {isDesktopRuntime() && <CloudRestoreCard />}
         </SettingsSection>
+        {/* 06.12.2026 (власник: «там тільки вибір “автоматично” — це й так зрозуміло»): перемикач показуємо лише там, де
+            режим колись поставили вручну, — щоб його можна було повернути на «Автоматично». */}
+        {liteModeKeptManually() && (
         <SettingsSection tab="pc" rare title="Полегшений режим старий ПК швидкість анімації"
           hint="Вимикає анімації, щоб програма йшла швидше на слабкому комп’ютері.">
         <LiteModeCard />
         </SettingsSection>
+        )}
         {(currentRole === 'owner' || currentRole === 'admin') && (
         <SettingsSection tab="pc" rare title="Журнал відправлених операцій місце в базі стиснути"
           hint="Стискає старі відправлені записи каси (понад 90 днів), щоб база не росла даремно.">
         <OutboxJournalCard />
         </SettingsSection>
         )}
-        {/* 27.11.2026, слово власника: ключі API (постачальники, Serper для фото) — у «Сайт → Налаштування → Ключі й доступ».
-            05.12.2026 (власник: «роби всі рекомендації»): блок-вказівник туди прибрано — ключі там і лишились. */}
+        {/* 27.11.2026 ключі API переїхали в «Сайт», 06.12.2026 (слово власника) — назад сюди, розділ «Постачальники» (вгорі). */}
+      </SettingsBody>
       </div>
 
 
