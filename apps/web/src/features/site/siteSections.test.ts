@@ -6,36 +6,37 @@ import { SITE_SECTIONS, SITE_TABS, SITE_TAB_INTRO, resolveSiteTab, siteSectionOf
 // 05.12.2026 (пакет 168, слово власника «Так, роби» на рекомендації «як навести порядки у вкладці сайт»).
 const read = (name: string) => readFileSync(path.join(__dirname, name), 'utf8')
 
-describe('«Сайт» after the tidy-up: 13 pages instead of 17', () => {
-  it('five sections, thirteen pages, each page in exactly one section', () => {
-    expect(SITE_SECTIONS.map(section => section.id)).toEqual(['goods', 'sales', 'showcase', 'promo', 'setup'])
-    expect(SITE_TABS).toHaveLength(13)
-    expect(new Set(SITE_TABS.map(tab => tab.id)).size).toBe(13)
+// 06.12.2026, слово власника: «урізати ці 13 кнопок… пунктами й підпунктами; так само й на ПК; найважливіше для роботи —
+// фото, товари, замовлення, описи; те, що стосується налаштувань, — у налаштування».
+describe('«Сайт»: three sections, ten pages, work first, settings moved to «Налаштування»', () => {
+  it('three sections, ten pages, each page in exactly one section; products, photos and descriptions first', () => {
+    expect(SITE_SECTIONS.map(section => section.id)).toEqual(['goods', 'sales', 'showcase'])
+    expect(SITE_TABS.map(tab => tab.id)).toEqual(['all', 'photos', 'seo', 'promos', 'orders', 'reviews', 'home', 'categories', 'pages', 'forum'])
+    expect(new Set(SITE_TABS.map(tab => tab.id)).size).toBe(10)
     for (const tab of SITE_TABS) expect(SITE_SECTIONS.find(section => section.id === siteSectionOf(tab.id))?.tabs).toContain(tab)
   })
 
-  it('a page remembered by the device before the tidy-up opens where it lives now', () => {
+  it('a page remembered by the device earlier opens where it lives now', () => {
     expect(resolveSiteTab('photo_ai')).toBe('photos')
-    expect(resolveSiteTab('access')).toBe('keys')
-    // Сховані сторінки — перша сторінка їхнього розділу.
-    expect(resolveSiteTab('catalog')).toBe('settings')
+    expect(resolveSiteTab('banners')).toBe('home')
+    expect(resolveSiteTab('catalog')).toBe('all')
     expect(resolveSiteTab('customers')).toBe('orders')
-    // 05.12.2026: вказівник із «Налаштувань» прибрано (слово власника), слово 'keys' лишається адресою сторінки.
-    expect(resolveSiteTab('keys')).toBe('keys')
-    expect(read('../settings/SettingsPage.tsx')).not.toContain("localStorage.setItem('forsage.site.tab', 'keys')")
+    // Налаштування сайту й доступ — тепер у «Налаштування → Сайт»; запамʼятана сторінка відкриває «Замовлення».
+    for (const gone of ['settings', 'keys', 'access']) expect(resolveSiteTab(gone), gone).toBe('orders')
     for (const tab of SITE_TABS) expect(resolveSiteTab(tab.id)).toBe(tab.id)
     for (const junk of [null, undefined, '', 'products', 'toString', '__proto__']) expect(resolveSiteTab(junk), String(junk)).toBe('orders')
   })
 
-  it('only the owner sees the access list; supplier keys moved to «Налаштування → Постачальники»', () => {
-    expect(SITE_TABS.filter(tab => tab.ownerOnly).map(tab => tab.id)).toEqual(['keys'])
-    const keys = read('SiteKeysTab.tsx')
-    // 06.12.2026, слово власника: «чого ці налаштування лежать у сайті?» — ключі тут більше не показуються.
-    expect(keys).not.toContain('<SupplierApiCard />')
-    expect(keys).not.toContain('<PhotoAiSettingsCard />')
-    expect(keys).toContain('<Link to="/settings?tab=suppliers"')
-    expect(keys).toContain('<SiteAccessTab />')
-    expect(read('SitePage.tsx')).toContain("{current === 'keys' && owner && <SiteKeysTab />}")
+  it('site settings and the access list live in «Налаштування → Сайт», for the owner only', () => {
+    const page = read('SitePage.tsx')
+    expect(page).not.toContain('SiteSettingsTab')
+    expect(page).not.toContain('SiteAccessTab')
+    expect(page).not.toContain('SiteKeysTab')
+    const settings = read('../settings/SettingsPage.tsx')
+    expect(settings).toMatch(/\{currentRole === 'owner' && \(\s*<SettingsSection tab="site" title="Сайт: контакти[^"]*"\s+hint="[^"]*">\s*<SiteSettingsTab \/>/)
+    expect(settings).toMatch(/\{currentRole === 'owner' && \(\s*<SettingsSection tab="site" title="Доступ до розділу «Сайт»[^"]*"\s+hint="[^"]*">\s*<SiteAccessTab \/>/)
+    // Банери — на сторінці головної.
+    expect(page).toMatch(/current === 'home' && <>\s*<SiteHomeTab \/>[\s\S]{0,200}<SiteCrudTab config=\{BANNERS\} \/>/)
   })
 
   it('the intro of a page is one short sentence', () => {

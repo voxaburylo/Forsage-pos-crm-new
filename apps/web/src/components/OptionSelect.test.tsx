@@ -20,9 +20,11 @@ describe('choice lists instead of button rows', () => {
   it('the approved screens use the list', () => {
     for (const file of ['../features/orders/OrderStatusTabs.tsx', '../features/orders/OrdersPage.tsx', '../pages/DashboardPage.tsx',
       '../features/suppliers/SupplierPOsPage.tsx', '../features/site/SiteSimpleTabs.tsx', '../features/settings/LanSettingsCard.tsx',
-      '../features/site/SitePage.tsx', '../features/analytics/ControlReportPage.tsx']) expect(read(file), file).toContain('<OptionSelect ')
-    // На ПК «Сайт» і «Контроль» лишаються вкладками; список — лише на телефоні.
-    expect(read('../features/site/SitePage.tsx')).toContain('className="sm:hidden"')
+      '../features/analytics/ControlReportPage.tsx']) expect(read(file), file).toContain('<OptionSelect ')
+    // 06.12.2026, власник (скрин з iPhone): у «Сайті» випадний список сторінок прибрано — кнопки розділів і на телефоні.
+    expect(read('../features/site/SitePage.tsx')).not.toContain('<OptionSelect ')
+    expect(read('../features/site/SitePage.tsx')).toContain('<SiteNav current={current}')
+    // На ПК «Контроль» лишається вкладками; список — лише на телефоні.
     expect(read('../features/analytics/ControlReportPage.tsx')).toContain('mb-3 sm:hidden')
     expect(read('./AnalyticsNav.tsx')).toContain('py-2 sm:hidden')
     expect(read('./AnalyticsNav.tsx')).toContain('py-2 max-sm:hidden')

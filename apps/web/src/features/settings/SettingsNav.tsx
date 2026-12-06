@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Bell, Bot, ChevronLeft, ChevronRight, HardDrive, Monitor, Percent, Printer, Search, Store, Truck } from 'lucide-react'
+import { Bell, Bot, ChevronLeft, ChevronRight, Globe, HardDrive, Monitor, Percent, Printer, Search, Store, Truck } from 'lucide-react'
 import { useSettingsTabs, type SettingsTabMeta } from './SettingsTabs'
 
 /**
@@ -8,7 +8,7 @@ import { useSettingsTabs, type SettingsTabMeta } from './SettingsTabs'
  * Самі блоки, поля й збереження не змінювались — SettingsSection ховає чужі (SettingsTabs.tsx).
  */
 const ICONS: Record<string, ReactNode> = {
-  shop: <Store size={18} />, prices: <Percent size={18} />, till: <Printer size={18} />, suppliers: <Truck size={18} />,
+  shop: <Store size={18} />, prices: <Percent size={18} />, till: <Printer size={18} />, suppliers: <Truck size={18} />, site: <Globe size={18} />,
   telegram: <Bell size={18} />, ai: <Bot size={18} />, copies: <HardDrive size={18} />, pc: <Monitor size={18} />,
 }
 

@@ -90,7 +90,7 @@ try {
         await nav.waitFor({ state: 'attached', timeout: 20_000 }).catch(async error => { throw new Error(label + ': ' + errors.join(' | ') + ' :: ' + (await page.locator('body').innerText()).slice(0, 400), { cause: error }) })
         // У браузері немає розділів головного ПК («Копії й безпека», «Цей компʼютер»); «Постачальники» — у власника.
         const items = await page.locator('[data-settings-nav-item]').evaluateAll(nodes => nodes.map(node => node.dataset.settingsNavItem))
-        assert.deepEqual(items, ['shop', 'prices', 'till', 'suppliers', 'telegram', 'ai'], label)
+        assert.deepEqual(items, ['shop', 'prices', 'till', 'suppliers', 'site', 'telegram', 'ai'], label)
         // Кожен розділ — назва й опис одним рядком під нею.
         assert.match(await page.locator('[data-settings-nav-item="suppliers"]').innerText(), /Постачальники\s+Омега, GPL, Автотехнікс, Еліт/, label)
         if (phone) {

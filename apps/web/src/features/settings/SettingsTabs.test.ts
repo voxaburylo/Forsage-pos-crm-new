@@ -19,11 +19,11 @@ describe('settings layout: sections by meaning', () => {
   const sections = [...page.matchAll(/<SettingsSection tab="([a-z]+)"( rare)? title="([^"]*)"\s+hint="([^"]*)">/g)]
     .map(match => ({ tab: match[1], rare: Boolean(match[2]), title: match[3], hint: match[4] }))
 
-  it('eight sections; supplier keys back from «Сайт»; no «Ключі API» pointer', () => {
+  it('nine sections; supplier keys and site settings back from «Сайт»; no «Ключі API» pointer', () => {
     // 04.12.2026 (власник: «бардак»): вкладки «API-ключі» з однією кнопкою-вказівником більше немає.
     // 05.12.2026 (власник: «роби всі рекомендації»): «ПК і копії» розділено, вказівник «Ключі API» прибрано.
     // 06.12.2026 (власник: «чого ці налаштування лежать у сайті?.. зроби нормальні налаштування»): список розділів з описом.
-    expect(SETTINGS_TABS.map(tab => tab.label)).toEqual(['Магазин', 'Продаж і ціни', 'Каса і друк', 'Постачальники', 'Повідомлення', 'ШІ-помічник', 'Копії й безпека', 'Цей компʼютер'])
+    expect(SETTINGS_TABS.map(tab => tab.label)).toEqual(['Магазин', 'Продаж і ціни', 'Каса і друк', 'Постачальники', 'Сайт', 'Повідомлення', 'ШІ-помічник', 'Копії й безпека', 'Цей компʼютер'])
     for (const tab of SETTINGS_TABS) expect(tab.hint.length, tab.id).toBeGreaterThan(15)
     expect(sections.find(section => section.title.startsWith('Ключі API'))).toBeUndefined()
     expect(resolveSettingsTab('api')).toBe('suppliers')
@@ -61,8 +61,8 @@ describe('settings layout: sections by meaning', () => {
   })
 
   it('every block is on a real tab and says in one line what it is for', () => {
-    expect(sections).toHaveLength(28)
-    expect(page.match(/<SettingsSection /g)).toHaveLength(28)
+    expect(sections).toHaveLength(30)
+    expect(page.match(/<SettingsSection /g)).toHaveLength(30)
     const known = new Set<string>([...SETTINGS_TABS.map(tab => tab.id), 'catalog', 'audit'])
     for (const section of sections) {
       expect(known.has(section.tab), section.title).toBe(true)
@@ -129,9 +129,9 @@ describe('settings as a list of sections', () => {
   const page = read('./SettingsPage.tsx')
   const ids = (owner: boolean, desktop: boolean) => visibleSettingsTabs({ owner, desktop }).map(tab => tab.id)
 
-  it('suppliers only for the owner; this computer and copies only in the PC program', () => {
-    expect(ids(true, true)).toEqual(['shop', 'prices', 'till', 'suppliers', 'telegram', 'ai', 'copies', 'pc'])
-    expect(ids(true, false)).toEqual(['shop', 'prices', 'till', 'suppliers', 'telegram', 'ai'])
+  it('suppliers and site only for the owner; this computer and copies only in the PC program', () => {
+    expect(ids(true, true)).toEqual(['shop', 'prices', 'till', 'suppliers', 'site', 'telegram', 'ai', 'copies', 'pc'])
+    expect(ids(true, false)).toEqual(['shop', 'prices', 'till', 'suppliers', 'site', 'telegram', 'ai'])
     expect(ids(false, true)).toEqual(['shop', 'prices', 'till', 'telegram', 'ai', 'copies', 'pc'])
     expect(ids(false, false)).toEqual(['shop', 'prices', 'till', 'telegram', 'ai'])
     expect(page).toContain("visibleSettingsTabs({ owner: currentRole === 'owner', desktop: isDesktopRuntime() })")

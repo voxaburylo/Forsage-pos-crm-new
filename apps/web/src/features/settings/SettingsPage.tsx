@@ -30,6 +30,8 @@ import { SettingsFormOnly, SettingsRareToggle, SettingsSection, SettingsTabsProv
 import { SettingsBody, SettingsNav } from './SettingsNav'
 import { SupplierApiCard } from './SupplierApiCard'
 import { PhotoAiSettingsCard } from '@/features/photoAi/PhotoAiSettingsCard'
+import { SiteSettingsTab } from '@/features/site/SiteSimpleTabs'
+import { SiteAccessTab } from '@/features/site/siteAccess'
 import { liteModeKeptManually } from '@/lib/liteMode'
 import { OwnerBotConnect } from './OwnerBotConnect'
 import { LanUpdateStatus } from './LanUpdateStatus'
@@ -378,6 +380,20 @@ export default function SettingsPage() {
           <SettingsSection tab="suppliers" title="Фото ШІ пошук фото Serper ключ"
             hint="Пошук фото товарів в інтернеті: ключ Serper.dev і правила. Сам пошук — у «Товари → Фото» і в картці товару.">
             <PhotoAiSettingsCard />
+          </SettingsSection>
+        )}
+        {/* 06.12.2026 (власник: «те, що стосується налаштувань, винеси в налаштування»): налаштування сайту й список доступу
+            переїхали сюди з розділу «Сайт». Лише власнику. */}
+        {currentRole === 'owner' && (
+          <SettingsSection tab="site" title="Сайт: контакти продавець лічильники пошуковики телефон адреса viber telegram"
+            hint="Що сайт показує покупцям: телефони, адреса, продавець; заголовок для пошуковиків; лічильники відвідувань.">
+            <SiteSettingsTab />
+          </SettingsSection>
+        )}
+        {currentRole === 'owner' && (
+          <SettingsSection tab="site" title="Доступ до розділу «Сайт» працівники"
+            hint="Кому з працівників відкрито розділ «Сайт» у меню програми.">
+            <SiteAccessTab />
           </SettingsSection>
         )}
         {/* 21.11.2026 (план «порядок у налаштуваннях»): довідники товарів і повідомлення — тут, а не на прихованих сторінках. */}
