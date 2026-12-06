@@ -139,9 +139,10 @@ try {
   for (const width of [1440, 390]) {
     const preview = await setup('/orders?search=SKU-29', false, width)
     await preview.locator('p:visible').filter({ hasText: /^Позицій: 29 · ще 26$/ }).waitFor()
-    const content = width > 500 ? preview.locator('table tbody tr').first() : preview.locator('div.md\\:hidden.space-y-3 > div').first()
+    // 06.12.2026: список на ПК — картки замовлень (OrdersDesktopList.tsx), а не рядки таблиці.
+    const content = width > 500 ? preview.locator('[data-order-card]').first() : preview.locator('div.md\\:hidden.space-y-3 > div').first()
     const text = await content.innerText()
-    assert.match(text, /Фільтр 29.*SKU-29/)
+    assert.match(text, /Фільтр 29[\s·]+SKU-29/)
     assert.match(text, /Скасовано/)
     assert.match(text, /Позицій: 29 · ще 26/)
     assert.ok(text.indexOf('Фільтр 29') < text.indexOf('Фільтр 0'), 'matching final item is first')

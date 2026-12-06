@@ -122,8 +122,10 @@ export default function SupplierOrderPage() {
           const items = orderedItemIds(bucket, edits).length
           return (
             // Не Card: він не передає data-атрибути й додає внутрішній відступ навколо шапки групи.
-            <section key={bucket.key} className="overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm" data-supplier-group={bucket.key}>
-              <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 bg-gray-50 px-3 py-2.5 sm:px-4">
+            // 06.12.2026 (знімок власника: «кнопка “Ще” обрізана»): без overflow-hidden — інакше список під «Ще» різався
+            // краєм згорнутої групи. Кути шапки заокруглюємо самі.
+            <section key={bucket.key} className="rounded-xl border border-gray-100 bg-white shadow-sm" data-supplier-group={bucket.key}>
+              <div className={`flex flex-wrap items-center gap-2 rounded-t-xl bg-gray-50 px-3 py-2.5 sm:px-4 ${expanded || bucket.key === NO_SUPPLIER_KEY ? 'border-b border-gray-100' : 'rounded-b-xl'}`}>
                 <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={expanded} onClick={() => setOpen(current => { const next = new Set(current); if (next.has(bucket.key)) next.delete(bucket.key); else next.add(bucket.key); return next })}>
                   <ChevronDown size={16} className={`shrink-0 text-gray-400 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
                   <span className="min-w-0">
@@ -137,7 +139,7 @@ export default function SupplierOrderPage() {
                     {/* 05.12.2026 (пакет 170): Excel, PDF і друк — у «Ще», на виду одна кнопка листа. */}
                     <details className="relative" data-supplier-more>
                       <summary className="cursor-pointer list-none rounded-lg border border-gray-200 bg-white px-3 py-1 text-sm font-medium">Ще</summary>
-                      <div className="absolute right-0 z-10 mt-1 flex min-w-40 flex-col gap-1 rounded-xl border border-gray-200 bg-white p-2 shadow-lg">
+                      <div className="absolute right-0 z-30 mt-1 flex min-w-40 flex-col gap-1 rounded-xl border border-gray-200 bg-white p-2 shadow-lg">
                         <Button size="sm" variant="secondary" icon={<FileSpreadsheet size={14} />} onClick={() => void excel(bucket)}>Excel</Button>
                         <Button size="sm" variant="secondary" icon={<FileText size={14} />} onClick={() => print(bucket, true)}>PDF</Button>
                         <Button size="sm" variant="secondary" icon={<Printer size={14} />} onClick={() => print(bucket, false)}>Друк</Button>

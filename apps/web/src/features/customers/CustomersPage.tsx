@@ -7,10 +7,10 @@ import type { Customer } from '@/types/customer'
 import { Layout } from '@/components/Layout'
 import { Button, Card } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
-import { formatMoney } from '@/lib/utils'
+import { formatDate, formatMoney } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { desktopBridge } from '@/lib/desktopBridge'
-import { mergeCustomerPage } from './customerUi'
+import { customerDiscountText, mergeCustomerPage } from './customerUi'
 import { canEditCustomerCard } from './customerEditPermissions'
 import { useListViewState, useViewNavigation } from '@/hooks/useViewNavigation'
 
@@ -360,7 +360,11 @@ export default function CustomersPage() {
                       {initial}
                     </div>
 
-                    <div className="flex-1 min-w-0">
+                    {/* 06.12.2026, слово власника (знімок списку): «у картці клієнта купа вільного місця — виведи більше: основну
+                        машину (якщо їх багато — найпопулярнішу), знижку й так далі». На ПК рядок — чотири колонки: клієнт ·
+                        авто · картка · покупки; на телефоні — те саме стовпчиком. */}
+                    <div className="flex-1 min-w-0 lg:grid lg:grid-cols-[minmax(11rem,1.2fr)_minmax(11rem,1fr)_minmax(10rem,0.9fr)_minmax(11rem,1fr)] lg:items-start lg:gap-x-4">
+                      <div className="min-w-0">
                       {/* Рядок 1: імʼя + бейджі */}
                       <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                         <button type="button"
@@ -385,10 +389,6 @@ export default function CustomersPage() {
                         )}
                       </div>
 
-                      {((c.deposit_balance ?? 0) > 0 || c.bonus_balance > 0) && <p className="mt-1 text-xs text-gray-600">
-                        {(c.deposit_balance ?? 0) > 0 && <span className="mr-3 text-emerald-700">Кошти: {formatMoney(c.deposit_balance!)}</span>}
-                        {c.bonus_balance > 0 && <span className="text-amber-700">Бонуси: {formatMoney(c.bonus_balance)}</span>}
-                      </p>}
                       {/* Рядок 2: телефон (якщо є) + теги */}
                       {(c.phone || (c.tags?.length ?? 0) > 0) && (
                         <div className="flex items-center flex-wrap gap-2 mt-0.5">
@@ -408,8 +408,34 @@ export default function CustomersPage() {
                         </div>
                       )}
 
+                      </div>
+
+                      <div className="min-w-0" data-customer-car>
+                      {c.main_car && (
+                        <p className="mt-1.5 flex items-center gap-1.5 text-sm font-semibold text-gray-900 lg:mt-0">
+                          <Car size={14} className="shrink-0 text-gray-400" /><span className="truncate">{c.main_car}</span>
+                        </p>
+                      )}
+                      {/* Рядок 3: VIN — великий, клік = копіювати */}
+                      {c.primary_vin && (
+                        <button
+                          onClick={() => copyToClipboard(c.primary_vin, 'VIN')}
+                          title="Клік — копіювати VIN"
+                          className="mt-1 inline-flex items-center gap-2 font-mono text-sm font-semibold tracking-wider uppercase text-gray-800 bg-gray-100 hover:bg-yellow-100 active:bg-yellow-200 px-2.5 py-1 rounded-lg transition-colors max-w-full"
+                        >
+                          <Car size={14} className="opacity-50 shrink-0" />
+                          <span className="truncate">{c.primary_vin}</span>
+                          {(c.car_count ?? 0) > 1 && (
+                            <span className="text-[10px] font-sans text-gray-400 shrink-0">+{(c.car_count ?? 1) - 1} авто</span>
+                          )}
+                          <Copy size={13} className="opacity-40 shrink-0" />
+                        </button>
+                      )}
+                      </div>
+
+                      <div className="min-w-0">
                       {/* Штрихкод картки — завжди під рукою, редагується прямо у списку */}
-                      <div className="mt-1.5 flex items-center gap-1.5">
+                      <div className="mt-1.5 flex items-center gap-1.5 lg:mt-0">
                         {editBarcodeId === c.id ? (
                           <div className="flex max-w-full items-center gap-1.5">
                             <Barcode size={14} className="shrink-0 text-yellow-600" />
@@ -463,21 +489,17 @@ export default function CustomersPage() {
                         )}
                       </div>
 
-                      {/* Рядок 3: VIN — великий, клік = копіювати */}
-                      {c.primary_vin && (
-                        <button
-                          onClick={() => copyToClipboard(c.primary_vin, 'VIN')}
-                          title="Клік — копіювати VIN"
-                          className="mt-1.5 inline-flex items-center gap-2 font-mono text-sm font-semibold tracking-wider uppercase text-gray-800 bg-gray-100 hover:bg-yellow-100 active:bg-yellow-200 px-2.5 py-1 rounded-lg transition-colors max-w-full"
-                        >
-                          <Car size={14} className="opacity-50 shrink-0" />
-                          <span className="truncate">{c.primary_vin}</span>
-                          {(c.car_count ?? 0) > 1 && (
-                            <span className="text-[10px] font-sans text-gray-400 shrink-0">+{(c.car_count ?? 1) - 1} авто</span>
-                          )}
-                          <Copy size={13} className="opacity-40 shrink-0" />
-                        </button>
-                      )}
+                      </div>
+
+                      <div className="mt-1.5 min-w-0 space-y-0.5 text-xs text-gray-600 lg:mt-0" data-customer-stats>
+                        {customerDiscountText(c) && <p><span className="rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-700">{customerDiscountText(c)}</span></p>}
+                        {(c.purchases_count ?? 0) > 0 && <p>Покупок: <span className="font-semibold text-gray-900">{c.purchases_count}</span> на <span className="font-semibold text-gray-900">{formatMoney(c.purchases_total ?? 0)}</span></p>}
+                        {c.last_purchase_at && <p>Остання покупка: <span className="font-medium text-gray-800">{formatDate(c.last_purchase_at)}</span></p>}
+                      {((c.deposit_balance ?? 0) > 0 || c.bonus_balance > 0) && <p className="mt-0.5 text-xs text-gray-600">
+                        {(c.deposit_balance ?? 0) > 0 && <span className="mr-3 text-emerald-700">Кошти: {formatMoney(c.deposit_balance!)}</span>}
+                        {c.bonus_balance > 0 && <span className="text-amber-700">Бонуси: {formatMoney(c.bonus_balance)}</span>}
+                      </p>}
+                      </div>
                     </div>
 
                     {/* Швидкі дії */}

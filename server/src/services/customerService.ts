@@ -2,6 +2,7 @@ import { db } from '../db/supabase.js'
 import { runTransaction } from '../db/pg.js'
 import { AppError } from '../middleware/errorHandler.js'
 import { normalizePhone } from '../validators/customerSchema.js'
+import { loadCustomerListExtras, type CustomerListExtras } from './customerListExtras.js'
 import type {
   CreateCustomerInput, UpdateCustomerInput,
   CustomerListQuery, PayDebtInput,
@@ -68,14 +69,18 @@ export async function listCustomers(query: CustomerListQuery, tenantId: string) 
   const { data, error, count } = await q
   if (error) throw new AppError('DB_ERROR', error.message, 500)
 
-  // Додаємо VIN першого авто до кожного клієнта
+  // 06.12.2026: основне авто (найчастіше в замовленнях) і покупки для рядка списку. Якщо порахувати не вдалося —
+  // список усе одно показуємо, як раніше: з VIN першого авто.
+  const extras = await loadCustomerListExtras(tenantId, (data ?? []).map((c: any) => String(c.id))).catch(() => new Map<string, CustomerListExtras>())
   const enriched = (data ?? []).map((c: any) => {
     const activeCars = Array.isArray(c.customer_cars)
       ? c.customer_cars.filter((vehicle: any) => !vehicle.deleted_at)
       : []
+    const extra = extras.get(String(c.id))
     return {
       ...c,
-      primary_vin: activeCars.find((vehicle: any) => vehicle.vin)?.vin ?? null,
+      ...(extra ?? {}),
+      primary_vin: extra?.primary_vin ?? activeCars.find((vehicle: any) => vehicle.vin)?.vin ?? null,
       car_count: activeCars.length,
       customer_cars: undefined,
     }

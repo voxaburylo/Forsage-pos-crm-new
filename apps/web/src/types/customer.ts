@@ -25,6 +25,12 @@ export interface Customer {
   card_barcode: string | null
   primary_vin: string | null  // VIN першого авто
   car_count?: number          // скільки авто у клієнта
+  // 06.12.2026 (власник: «більше інформації в рядку клієнта»): основне авто — те, що найчастіше в замовленнях
+  // (primary_vin — його VIN); покупки — проведені продажі.
+  main_car?: string | null
+  purchases_count?: number
+  purchases_total?: number    // копійки
+  last_purchase_at?: string | null
   created_at: string
   updated_at: string
   deleted_at: string | null

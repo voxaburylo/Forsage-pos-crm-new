@@ -1,0 +1,159 @@
+import type { ReactNode } from 'react'
+import { Car, Clock, Copy, Trash2 } from 'lucide-react'
+import { Button } from '@/components/ui'
+import { toast } from '@/components/ui/Toast'
+import { formatDateTime, formatMoney } from '@/lib/utils'
+import { formatOrderNo } from './orderActions'
+import { customerName } from './customerLabel'
+import { orderItemPreview } from './orderConvenience'
+import { orderHasDebt } from './orderListDebt'
+import { isDraftOrder } from './orderQueues'
+import { canDeleteDraftOrder } from './orderStatus'
+import { OrderLanBadge } from './OrderLanNotice'
+
+/**
+ * Список замовлень на ПК (06.12.2026, слово власника до знімка «База замовлень»: «купа вільного місця, інформація не
+ * впорядкована; найважливіше винеси сюди, розміри раціональніше, чітко відділи замовлення від замовлення»; і «масові
+ * дії: вибираю пʼять і для всіх натискаю “замовлено постачальнику”»).
+ *
+ * Було: таблиця, де рядки ділила ледь помітна лінія, а між станом і кнопками лишалась порожнеча на третину екрана.
+ * Тепер кожне замовлення — окрема картка з кольоровою смужкою стану зліва; колонка запчастин забирає вільну ширину;
+ * авто стоїть біля клієнта; кількість — у кінці рядка запчастини; замість порожнього місця під сумою — «Оплачено»
+ * або «Борг». Зліва — галочка для масових дій (панель дій — у OrdersPage.tsx).
+ * Винесено з OrdersPage.tsx окремим файлом — правило власника про великі файли.
+ */
+type StageColor = 'green' | 'orange' | 'red' | 'blue' | 'gray' | 'yellow'
+export interface ListOrder {
+  lan_sync?: { state: 'pending' | 'blocked' | 'cached'; message: string }
+  id: string; order_number: number | null; kp_number: string | null; status: string; source: string
+  prepayment: number; total_amount: number; total_paid: number; comment: string | null; created_at: string
+  vehicle_info: { make?: string; model?: string; year?: number; vin?: string } | null
+  customer: { id: string; phone: string; full_name: string | null } | null
+  items: Array<{ id: string; name: string; sku: string | null; qty: number; item_status: string; is_draft_note?: boolean }>
+}
+
+const SOURCE_LABEL: Record<string, string> = { walk_in: 'Магазин', phone: 'Телефон', site: 'Сайт', telegram_bot: 'Telegram', mobile_draft: 'Мобільний' }
+const STAGE_BADGE: Record<StageColor, string> = {
+  green: 'bg-green-50 text-green-700', red: 'bg-red-50 text-red-700', yellow: 'bg-yellow-50 text-yellow-800',
+  orange: 'bg-orange-50 text-orange-700', blue: 'bg-blue-50 text-blue-700', gray: 'bg-gray-100 text-gray-700',
+}
+const STAGE_EDGE: Record<StageColor, string> = {
+  green: 'border-l-green-500', red: 'border-l-red-400', yellow: 'border-l-yellow-400',
+  orange: 'border-l-orange-400', blue: 'border-l-blue-400', gray: 'border-l-gray-300',
+}
+/** Одна сітка для шапки й рядків: галочка · замовлення · клієнт і авто · запчастини (уся вільна ширина) · сума · стан і дії. */
+// Остання колонка — сталої ширини, а не «за вмістом»: кожна картка — своя сітка, і з «auto» колонки не збігались би між рядками.
+const GRID = 'grid grid-cols-[1.75rem_7.5rem_minmax(10rem,1fr)_minmax(13rem,2fr)_8.5rem_15.5rem] items-start gap-x-4'
+
+const copy = (text: string, done: string) => { void navigator.clipboard.writeText(text); toast.success(done) }
+
+export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search, picked, onPick, onPickAll, stageOf, onOpen, onQuickOrder, onRepeat, onDelete, canDelete, footer }: {
+  orders: T[]; loading: boolean; search: string
+  picked: ReadonlySet<string>; onPick: (order: T, on: boolean) => void; onPickAll: (on: boolean) => void
+  stageOf: (order: T) => { label: string; color: string; hint?: string }
+  onOpen: (order: T) => void; onQuickOrder: (order: T) => void; onRepeat: (order: T) => void; onDelete: (order: T) => void
+  canDelete: boolean; footer?: ReactNode
+}) {
+  const allPicked = orders.length > 0 && orders.every(order => picked.has(order.id))
+  return (
+    <div className="hidden overflow-x-auto md:block" data-orders-list>
+      <div className="min-w-[980px] space-y-2">
+        <div className={`${GRID} px-3 text-[11px] font-semibold uppercase tracking-wide text-gray-400`}>
+          <label className="-m-1 flex cursor-pointer items-center p-1"><input type="checkbox" className="h-4 w-4" aria-label="Вибрати всі замовлення на сторінці" checked={allPicked} onChange={event => onPickAll(event.target.checked)} /></label>
+          <span>Замовлення</span><span>Клієнт і авто</span><span>Запчастини</span><span>Сума</span><span className="text-right">Стан і дії</span>
+        </div>
+        {loading && orders.length === 0 && (
+          <div className="animate-pulse space-y-2" aria-label="Завантаження замовлень">
+            {Array.from({ length: 4 }, (_, i) => <div key={i} className="h-16 rounded-xl bg-gray-100" />)}
+          </div>
+        )}
+        {!loading && orders.length === 0 && (
+          <div className="rounded-xl border border-gray-200 bg-white px-5 py-12 text-center">
+            <p className="text-sm font-medium text-gray-500">{search ? 'Нічого не знайдено' : 'Тут поки порожньо'}</p>
+            <p className="mt-1 text-xs text-gray-400">{search ? 'Спробуйте інший запит — №, ім’я, телефон чи авто' : 'Створіть перше замовлення, щоб воно з’явилося тут'}</p>
+          </div>
+        )}
+        {orders.map(order => {
+          const paid = order.total_paid ?? order.prepayment ?? 0
+          const preview = orderItemPreview(order.items, search)
+          const hasDebt = orderHasDebt(order, paid)
+          const stage = stageOf(order)
+          const color = (stage.color in STAGE_BADGE ? stage.color : 'gray') as StageColor
+          const car = [order.vehicle_info?.make, order.vehicle_info?.model, order.vehicle_info?.year ? `(${order.vehicle_info.year})` : ''].filter(Boolean).join(' ')
+          const vin = order.vehicle_info?.vin
+          const isPicked = picked.has(order.id)
+          return (
+            <div key={order.id} onClick={() => onOpen(order)} data-order-card={order.id}
+              className={`${GRID} cursor-pointer rounded-xl border border-l-4 bg-white px-3 py-2.5 text-sm shadow-sm transition-colors hover:border-gray-300 ${STAGE_EDGE[color]} ${isPicked ? 'border-yellow-300 bg-yellow-50/40' : 'border-gray-200'}`}>
+              <label className="-m-1 flex cursor-pointer items-center p-1" onClick={event => event.stopPropagation()}>
+                <input type="checkbox" className="h-4 w-4" aria-label={'Вибрати замовлення ' + formatOrderNo(order)} checked={isPicked} onChange={event => onPick(order, event.target.checked)} />
+              </label>
+
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-base font-bold leading-tight text-gray-900">{formatOrderNo(order)}</span>
+                  <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-500">{SOURCE_LABEL[order.source] ?? 'Чат'}</span>
+                </div>
+                <div className="mt-0.5 flex items-center gap-1 text-[11px] text-gray-500"><Clock size={10} className="shrink-0 text-gray-400" />{formatDateTime(order.created_at)}</div>
+              </div>
+
+              <div className="min-w-0">
+                <div className="truncate font-semibold text-gray-900">{order.customer ? customerName(order.customer) : '—'}</div>
+                {order.customer?.phone && (
+                  <button type="button" title="Скопіювати телефон" className="inline-flex items-center gap-1 font-mono text-xs text-gray-600 hover:text-gray-900"
+                    onClick={event => { event.stopPropagation(); copy(order.customer?.phone ?? '', 'Телефон скопійовано') }}>
+                    {order.customer.phone} <Copy size={11} />
+                  </button>
+                )}
+                {car && <div className="mt-0.5 flex items-center gap-1 truncate text-xs text-gray-700"><Car size={12} className="shrink-0 text-gray-400" />{car}</div>}
+                {vin && (
+                  <button type="button" title="Скопіювати VIN" className="mt-0.5 flex max-w-full items-center gap-1 font-mono text-[11px] tracking-wide text-gray-500 hover:text-gray-900"
+                    onClick={event => { event.stopPropagation(); copy(vin, 'VIN скопійовано') }}>
+                    {!car && <Car size={12} className="shrink-0 text-gray-400" />}<span className="truncate">{vin}</span> <Copy size={10} className="shrink-0" />
+                  </button>
+                )}
+              </div>
+
+              <div className="min-w-0 space-y-0.5">
+                {preview.items.map(item => (
+                  <div key={item.id} className="flex items-baseline gap-2 text-xs" title={item.name}>
+                    <span className={`min-w-0 flex-1 truncate ${item.item_status === 'canceled' ? 'text-gray-400 line-through' : 'text-gray-800'}`}>{item.name}</span>
+                    {item.sku && <span className="shrink-0 font-mono text-[11px] text-gray-400">{item.sku}</span>}
+                    <span className="w-9 shrink-0 text-right tabular-nums text-gray-600">× {item.qty}</span>
+                    {item.item_status === 'canceled' && <span className="shrink-0 text-[11px] text-gray-500">Скасовано</span>}
+                  </div>
+                ))}
+                {preview.remaining > 0 && <p className="text-[11px] text-gray-500">Позицій: {preview.total} · ще {preview.remaining}</p>}
+                {preview.total === 0 && <p className="text-xs text-gray-400">Без позицій</p>}
+                {order.comment && <p className="truncate text-xs italic text-amber-700" title={order.comment}>📝 {order.comment}</p>}
+              </div>
+
+              <div>
+                <div className="font-bold tabular-nums text-gray-900">{formatMoney(order.total_amount)}</div>
+                {hasDebt
+                  ? <div className="mt-0.5 inline-block rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-semibold text-red-600">Борг {formatMoney(order.total_amount - paid)}</div>
+                  : order.total_amount > 0 && paid >= order.total_amount && !isDraftOrder(order) && order.status !== 'canceled'
+                    ? <div className="mt-0.5 inline-block rounded bg-green-50 px-1.5 py-0.5 text-[11px] font-semibold text-green-700">Оплачено</div> : null}
+                {hasDebt && paid > 0 && <div className="mt-0.5 text-[11px] text-blue-600">Сплачено {formatMoney(paid)}</div>}
+              </div>
+
+              <div className="flex flex-col items-end gap-1.5">
+                <div className="flex flex-wrap items-center justify-end gap-1">
+                  <span title={stage.hint} data-order-stage className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${stage.hint ? 'cursor-help' : ''} ${STAGE_BADGE[color]}`}>{stage.label}</span>
+                  <OrderLanBadge order={order} />
+                </div>
+                <div className="flex items-center justify-end gap-1.5" onClick={event => event.stopPropagation()}>
+                  {isDraftOrder(order) && !order.items.some(item => item.is_draft_note) && <Button size="sm" title="Оформити замовлення клієнта" onClick={() => onQuickOrder(order)}>Оформити</Button>}
+                  <Button variant="secondary" size="sm" icon={<Copy size={13} />} title="Повторити замовлення" onClick={() => onRepeat(order)} />
+                  <Button variant="secondary" size="sm" onClick={() => onOpen(order)}>Відкрити</Button>
+                  {canDelete && canDeleteDraftOrder(order) && <Button variant="danger-outline" size="sm" icon={<Trash2 size={13} />} title="Видалити замовлення" onClick={() => onDelete(order)} />}
+                </div>
+              </div>
+            </div>
+          )
+        })}
+        {footer}
+      </div>
+    </div>
+  )
+}

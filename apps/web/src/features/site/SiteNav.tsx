@@ -15,9 +15,10 @@ export function SiteNav({ current, open, onPick, badge, footer }: {
       className={`${open ? 'block' : 'hidden'} lg:sticky lg:top-4 lg:block lg:w-52 lg:shrink-0`}>
       <div className="overflow-hidden rounded-xl border border-gray-200 bg-white py-1">
         {SITE_SECTIONS.map(section => (
-          <div key={section.id} data-site-section={section.id} className="py-1">
-            <p className="px-3 pb-0.5 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-400">{section.label}</p>
-            <ul>
+          <div key={section.id} data-site-section={section.id} className="border-t border-gray-100 py-1 first:border-t-0">
+            {/* 06.12.2026, слово власника (знімок меню): «не треба підписувати Товари, Замовлення, Вітрина — це й так
+                зрозуміло, прибери ці неактивні записи». Розділи лишились — їх розділяє тонка лінія; назву чує читач екрана. */}
+            <ul aria-label={section.label}>
               {section.tabs.map(tab => {
                 const active = tab.id === current
                 return (
