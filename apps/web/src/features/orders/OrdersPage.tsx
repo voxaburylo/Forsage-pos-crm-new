@@ -41,7 +41,7 @@ import { allItemsReadyToIssue } from './orderWorkflow'
 import { LoadingCards } from './OrderLoadingCards'
 import { orderItemPreview, readOrderList } from './orderConvenience'
 import { OrdersDesktopList } from './OrdersDesktopList'
-import { itemsToMarkOrdered, markOrdered } from './orderBulkOrdered'
+import { itemsToMarkArrived, itemsToMarkOrdered, markOrdered } from './orderBulkOrdered'
 import { OrderReadError } from './OrderReadError'
 import { readOrderHistoryPage } from './orderHistoryPage'
 import { customerName } from './customerLabel'
@@ -852,6 +852,19 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
   const pickedOrders = useMemo(() => orders.filter(order => pickedIds.has(order.id)), [orders, pickedIds])
   const picked = useMemo(() => new Set(pickedOrders.map(order => order.id)), [pickedOrders])
   const toMark = useMemo(() => itemsToMarkOrdered(pickedOrders), [pickedOrders])
+  const toArrive = useMemo(() => itemsToMarkArrived(pickedOrders), [pickedOrders])
+  async function markPickedArrived() {
+    if (marking || toArrive.length === 0) return
+    const ordersCount = new Set(toArrive.map(target => target.orderId)).size
+    if (!window.confirm(`Відмітити «приїхало» ${toArrive.length} поз. у ${ordersCount} замовл.?`)) return
+    setMarking(true)
+    try {
+      await orderApi.bulkArrival(toArrive.map(target => target.itemId), { silent: true })
+      toast.success(`Приїхало: ${toArrive.length} поз. у ${ordersCount} замовл.`)
+      setPicked(new Set())
+      await onReload()
+    } catch (error) { toast.error(getErrorMessage(error, 'Не вдалося відмітити «приїхало»')) } finally { setMarking(false) }
+  }
   async function markPickedOrdered() {
     if (marking || toMark.length === 0) return
     const ordersCount = new Set(toMark.map(target => target.orderId)).size
@@ -899,9 +912,10 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
         {picked.size > 0 && (
           <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm shadow-md" data-orders-bulk>
             <span className="font-semibold text-gray-900">Вибрано замовлень: {picked.size}</span>
-            <span className="text-gray-600">{toMark.length > 0 ? `· позицій до замовлення: ${toMark.length}` : '· у вибраних нічого замовляти не треба'}</span>
+            <span className="text-gray-600">{toMark.length || toArrive.length ? '· ' + [toMark.length ? `замовити: ${toMark.length} поз.` : '', toArrive.length ? `чекаємо: ${toArrive.length} поз.` : ''].filter(Boolean).join(' · ') : '· у вибраних нічого замовляти чи приймати'}</span>
             <span className="flex-1" />
             <Button size="sm" loading={marking} disabled={toMark.length === 0} onClick={() => void markPickedOrdered()} data-orders-bulk-ordered>Замовлено постачальнику{toMark.length > 0 ? ` (${toMark.length})` : ''}</Button>
+            <Button size="sm" variant="secondary" loading={marking} disabled={toArrive.length === 0} onClick={() => void markPickedArrived()} data-orders-bulk-arrived>Приїхало{toArrive.length > 0 ? ` (${toArrive.length})` : ''}</Button>
             <Button size="sm" variant="ghost" disabled={marking} onClick={() => setPicked(new Set())}>Зняти вибір</Button>
           </div>
         )}

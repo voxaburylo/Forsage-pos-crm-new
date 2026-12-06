@@ -30,10 +30,12 @@ export interface CatalogRow {
   hidden: boolean; linked: boolean; custom: boolean
   // 29.11.2026: склади постачальника й останній прихід нашого товару (siteStock.tsx).
   stock?: StockLine[]; days?: number | null; last_supplier?: string | null; last_received?: string | null
+  /** 06.12.2026: штрихкод узято в іншого постачальника (той самий виробник і номер). */
+  barcode_from?: string
 }
 interface CatalogPage { rows: CatalogRow[]; total: number; ours_total: number; page: number; pages: number }
 interface OfferCard {
-  key: string; supplier: string; number: string; brand: string | null; name: string; custom_name: string | null; barcode: string | null; custom_barcode: string | null
+  key: string; supplier: string; number: string; brand: string | null; name: string; custom_name: string | null; barcode: string | null; barcode_from?: string; custom_barcode: string | null
   retail_price: number; custom_price: number | null; purchase_price?: number; hidden: boolean; image_url: string | null; description: string | null; category_name: string | null
   total_qty: number; stock: Array<{ warehouse: string; qty: number; days_to_ship: number | null; active: boolean }>; product_id: string | null
 }
@@ -226,7 +228,7 @@ export function SiteAllProductsTab() {
                     <StockCell row={row} wrap className="lg:hidden" />
                   </button>
                   <StockCell row={row} className="hidden w-60 shrink-0 lg:block xl:w-80" />
-                  <span className="hidden w-28 truncate font-mono text-xs text-gray-600 sm:block">{row.barcode || <span className="text-gray-300">—</span>}</span>
+                  <span className={`hidden w-28 truncate font-mono text-xs sm:block ${row.barcode_from ? 'text-gray-400' : 'text-gray-600'}`} title={row.barcode_from ? 'Штрихкод від ' + row.barcode_from + ' (той самий товар)' : undefined}>{row.barcode || <span className="text-gray-300">—</span>}</span>
                   <span className="w-[4.6rem] shrink-0 text-right text-[13px] tabular-nums sm:w-24 sm:text-sm">{formatMoney(row.price)}</span>
                   <span className={`w-8 shrink-0 text-right tabular-nums sm:w-12 ${row.qty > 0 ? "text-gray-700" : "text-gray-300"}`}>{qtyText(row.qty)}</span>
                   <button type="button" aria-label={"Відкрити " + row.name} className="hidden rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700 sm:block"
@@ -323,7 +325,7 @@ function OfferCardModal({ offerKey, onClose, onSaved }: { offerKey: string; onCl
           <label className="block"><span className="text-xs text-gray-500">Наша назва (прайс її не перезапише). Порожньо — назва постачальника: {card.name}</span>
             <input value={name} onChange={event => setName(event.target.value)} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2" /></label>
           <div className="flex flex-wrap gap-2">
-            <label className="min-w-[10rem] flex-1"><span className="text-xs text-gray-500">Штрихкод{card.barcode ? ` (у постачальника ${card.barcode})` : ''}</span>
+            <label className="min-w-[10rem] flex-1"><span className="text-xs text-gray-500">Штрихкод{card.barcode ? ` (${card.barcode_from ? 'від ' + card.barcode_from : 'у постачальника'} ${card.barcode})` : ''}</span>
               <input value={barcode} onChange={event => setBarcode(event.target.value)} inputMode="numeric" className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 font-mono" /></label>
             <label className="w-40"><span className="text-xs text-gray-500">Ціна для сайту, грн</span>
               <input value={price} onChange={event => setPrice(event.target.value)} inputMode="decimal" placeholder={String(card.retail_price / 100)} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2" /></label>

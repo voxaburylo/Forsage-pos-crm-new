@@ -3,6 +3,7 @@ import { pool } from '../db/pg.js'
 import { AppError } from '../middleware/errorHandler.js'
 import { categoryRows, categorySubtree } from './siteCatalogCategories.js'
 import { articleQuery } from './supplierArticleQuery.js'
+import { borrowedBarcodes } from './supplierBorrowedBarcode.js'
 import { loadLastSuppliers, loadWarehouses, shortestDays, stockLines, type StockLine } from './siteCatalogStock.js'
 
 /**
@@ -40,6 +41,8 @@ export type CatalogRow = {
   hidden: boolean; linked: boolean; custom: boolean
   /** Товар постачальника: залишки по складах (більші першими) і найкоротший строк відправки, днів. */
   stock?: StockLine[]; days?: number | null
+  /** Штрихкод узято в іншого постачальника (того самого товару) — його назва. */
+  barcode_from?: string
   /** Наш товар: від кого й коли останній проведений прихід. */
   last_supplier?: string | null; last_received?: string | null
 }
@@ -130,7 +133,7 @@ export async function listSiteCatalog(tenantId: string, role: string, query: Cat
               COALESCE(o.custom_barcode, o.barcode) AS barcode, COALESCE(o.custom_price, o.retail_price) AS price, o.purchase_price AS purchase,
               o.total_qty AS qty, o.image_url AS photo, COALESCE(oc.name, o.category_name) AS category, sc.name AS supplier, o.hidden, o.product_id IS NOT NULL AS linked,
               (o.custom_name IS NOT NULL OR o.custom_barcode IS NOT NULL OR o.custom_price IS NOT NULL) AS custom,
-              o.connection_id::text AS connection_id, o.stock
+              o.connection_id::text AS connection_id, o.stock, o.number_code
          FROM supplier_offers o JOIN supplier_api_connections sc ON sc.id = o.connection_id
          LEFT JOIN categories oc ON oc.id = o.category_id AND oc.deleted_at IS NULL
         WHERE ${offersWhere} ORDER BY ${catalogOrder('supplier', query.sort)} LIMIT ${left} OFFSET ${offersOffset}`, offersParams)
@@ -138,14 +141,18 @@ export async function listSiteCatalog(tenantId: string, role: string, query: Cat
   }
   const total = oursTotal + offersTotal
   const purchase = SEES_PURCHASE.has(role)
-  const [warehouses, lastSuppliers] = await Promise.all([
+  const [warehouses, lastSuppliers, borrowed] = await Promise.all([
     loadWarehouses(rows.filter(row => row.kind === 'supplier').map(row => String(row.connection_id))),
     loadLastSuppliers(tenantId, rows.filter(row => row.kind === 'ours').map(row => String(row.id))),
+    // 06.12.2026: товару без штрихкоду (GPL) — штрихкод того самого товару в іншого постачальника (supplierBorrowedBarcode.ts).
+    borrowedBarcodes(tenantId, rows.filter(row => row.kind === 'supplier' && !row.barcode)
+      .map(row => ({ key: String(row.id), connection_id: String(row.connection_id), number_code: row.number_code, number: row.sku, brand: row.brand, name: row.name }))).catch(() => new Map()),
   ])
   const extra = (row: any): Partial<CatalogRow> => {
     if (row.kind === 'supplier') {
       const stock = stockLines(row.stock, warehouses.get(String(row.connection_id)))
-      return { stock, days: shortestDays(stock) }
+      const other = borrowed.get(String(row.id))
+      return { stock, days: shortestDays(stock), ...(other ? { barcode: other.barcode, barcode_from: other.supplier } : {}) }
     }
     const last = lastSuppliers.get(String(row.id))
     return { last_supplier: last?.supplier ?? null, last_received: last?.received_at ?? null }
@@ -182,9 +189,11 @@ export async function getSupplierOffer(tenantId: string, role: string, key: stri
     const w: any = byCode.get(String(s?.w))
     return { warehouse: w?.name ?? String(s?.w ?? ''), qty: Number(s?.q) || 0, days_to_ship: w?.days_to_ship ?? null, active: w ? Boolean(w.is_active) : true }
   }).filter((s: { qty: number }) => s.qty > 0)
+  const other = row.barcode || row.custom_barcode ? undefined
+    : (await borrowedBarcodes(tenantId, [{ key, connection_id: connectionId, number_code: row.number_code, number: row.number, brand: row.brand, name: row.name }]).catch(() => new Map())).get(key)
   return {
     key, supplier: row.supplier, number: row.number, brand: row.brand, name: row.name, custom_name: row.custom_name,
-    barcode: row.barcode, custom_barcode: row.custom_barcode, retail_price: Number(row.retail_price) || 0, custom_price: row.custom_price == null ? null : Number(row.custom_price),
+    barcode: row.barcode ?? other?.barcode ?? null, ...(other && !row.barcode ? { barcode_from: other.supplier } : {}), custom_barcode: row.custom_barcode, retail_price: Number(row.retail_price) || 0, custom_price: row.custom_price == null ? null : Number(row.custom_price),
     ...(SEES_PURCHASE.has(role) ? { purchase_price: Number(row.purchase_price) || 0 } : {}),
     hidden: Boolean(row.hidden), image_url: row.image_url, description: row.description, category_name: row.category_name,
     total_qty: Number(row.total_qty) || 0, stock, product_id: row.product_id, updated_at: row.updated_at,
