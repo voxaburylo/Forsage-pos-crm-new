@@ -95,33 +95,54 @@ try {
       await page.goto(base + 'site-section-test')
       // 06.12.2026, власник (скрин з iPhone): «випадне меню там, де воно не потрібне» — на телефоні знову ті самі кнопки
       // розділів і рядок сторінок, що на ПК (з 05.12 там був один випадний список).
-      const go = async (section, tab) => {
-        await page.locator(`[data-site-section="${section}"]`).click()
-        await page.locator(`[data-site-tab="${tab}"]`).click()
+      // 06.12.2026, слово власника: «урізати ці 13 кнопок… пунктами й підпунктами; так само й на ПК». Меню SiteNav:
+      // на ПК — колонка зліва, сторінка справа; на телефоні — спершу список, пункт → сторінка, «‹ Сайт» → назад до списку.
+      const phone = size.name === 'phone'
+      const go = async tab => {
+        if (phone && !(await page.locator('[data-site-nav]').isVisible())) await page.locator('[data-site-back]').click()
+        await page.locator(`[data-site-item="${tab}"]`).click()
+        await page.locator(`[data-site-page="${tab}"]`).waitFor()
       }
-      const opened = tab => page.locator(`[data-site-tab="${tab}"][aria-selected="true"]`).waitFor()
-      await page.locator('[data-site-tab="orders"]').waitFor({ timeout: process.env.CI ? 30000 : 15000 })
+      const opened = tab => page.locator(`[data-site-item="${tab}"][aria-current="page"]`).waitFor({ state: 'attached' })
+      const label = `${size.name} ${size.width}x${size.height}`
+      await page.locator('[data-site-item="orders"]').waitFor({ timeout: process.env.CI ? 30000 : 15000 })
+      // Випадного списку сторінок і старих рядків кнопок немає ні на ПК, ні на телефоні.
+      assert.equal(await page.locator('[data-site-phone-nav], [data-site-nav] select, [data-site-sections], [data-site-subtabs], [role=tablist]').count(), 0, `${label}: старе меню`)
+      assert.ok(await page.locator('[data-site-nav]').isVisible(), `${label}: меню не видно`)
+      // Три пункти, у кожному — підпункти; спершу робота з товарами, фото й описами.
+      assert.deepEqual(await page.locator('[data-site-section] > p').allInnerTexts().then(list => list.map(text => text.toLowerCase())), ['товари', 'замовлення', 'вітрина'], `${label}: пункти меню`)
+      assert.deepEqual(await page.locator('[data-site-item]').evaluateAll(nodes => nodes.map(node => node.dataset.siteItem)),
+        ['all', 'photos', 'seo', 'promos', 'orders', 'reviews', 'home', 'categories', 'pages', 'forum'], `${label}: підпункти`)
+      assert.match(await page.locator('[data-site-item="orders"]').innerText(), /Замовлення\s*1/, `${label}: лічильник нових замовлень`)
+      // Налаштування сайту й ключі — у «Налаштуваннях» програми, не тут.
+      assert.equal(await page.locator('[data-site-item="settings"], [data-site-item="keys"], [data-site-item="access"]').count(), 0, `${label}: налаштування лишились у «Сайті»`)
+      if (phone) {
+        // Телефон: спершу лише список, сторінки не видно; пункт відкриває сторінку на весь екран.
+        assert.equal(await page.locator('[data-site-page]').isVisible(), false, `${label}: сторінка поверх списку`)
+        await page.locator('[data-site-item="orders"]').click()
+        assert.equal(await page.locator('[data-site-nav]').isVisible(), false, `${label}: список не сховався`)
+        assert.ok(await page.locator('[data-site-back]').isVisible(), `${label}: немає «назад»`)
+      } else {
+        assert.equal(await page.locator('[data-site-back]').isVisible(), false, `${label}: «назад» на ПК`)
+      }
       await page.locator('[data-site-orders] button').first().waitFor()
       const top = await page.evaluate(() => {
-        const tabs = document.querySelector('[role=tablist]'), main = document.getElementById('app-main-scroll'), body = document.querySelector('[data-site-body]')
-        return { tabsScroll: tabs.scrollWidth - tabs.clientWidth, mainWidth: main.clientWidth, bodyWidth: body ? Math.round(body.getBoundingClientRect().width) : 0,
+        const main = document.getElementById('app-main-scroll'), body = document.querySelector('[data-site-body]')
+        const nav = document.querySelector('[data-site-nav]').getBoundingClientRect(), content = document.querySelector('[data-site-page]').getBoundingClientRect()
+        return { mainWidth: main.clientWidth, bodyWidth: body ? Math.round(body.getBoundingClientRect().width) : 0, navWidth: nav.width,
+          side: nav.right <= content.left + 1 && Math.abs(nav.top - content.top) < 40, pageWidth: content.width,
           mainScroll: main.scrollWidth - main.clientWidth, docWidth: document.documentElement.scrollWidth, viewWidth: window.innerWidth }
       })
-      const label = `${size.name} ${size.width}x${size.height}`
       if (shots) await page.screenshot({ path: path.join(shots, `site-${size.name}-orders.png`) })
       assert.ok(top.docWidth <= top.viewWidth && top.mainScroll === 0, `${label}: сторінка їде вбік`)
-      if (size.width >= 1024) {
-        // На ПК усі вкладки видно одразу — жодного повзунка, і розділ не затиснутий у вузьку колонку.
-        assert.equal(top.tabsScroll, 0, `${label}: вкладки не вміщаються й прокручуються на ${top.tabsScroll}px`)
+      if (!phone) {
+        // ПК: меню — вузька колонка зліва, сторінка поруч і займає решту ширини.
+        assert.ok(top.side, `${label}: меню не зліва від сторінки`)
+        assert.ok(top.navWidth <= 240, `${label}: меню широке (${Math.round(top.navWidth)}px)`)
         assert.ok(top.bodyWidth >= Math.min(top.mainWidth - 80, 1200), `${label}: розділ вузький (${top.bodyWidth} з ${top.mainWidth})`)
+        assert.ok(top.pageWidth >= top.bodyWidth - 280, `${label}: сторінка вузька (${Math.round(top.pageWidth)} з ${top.bodyWidth})`)
       }
-      // Кожна вкладка каже, для чого вона; порожня — що на ній зробити.
-      // 26.11.2026: чотири розділи (Товари, Замовлення, Вітрина, Налаштування); вкладка видна лише у своєму розділі.
-      // Випадного списку сторінок немає ні на ПК, ні на телефоні.
-      assert.equal(await page.locator('[data-site-phone-nav], [data-site-nav] select').count(), 0, `${label}: випадний список сторінок`)
-      assert.ok(await page.locator('[data-site-nav]').isVisible(), `${label}: кнопок розділів не видно`)
-      assert.deepEqual(await page.locator('[data-site-section]').allInnerTexts(), ['Товари', 'Замовлення1', 'Вітрина', 'Просування', 'Налаштування'], `${label}: розділи`)
-      assert.deepEqual(await page.locator('[data-site-tab]').evaluateAll(nodes => nodes.map(node => node.dataset.siteTab)), ['orders', 'reviews'], `${label}: вкладки розділу «Замовлення»`)
+      assert.match(await page.locator('[data-site-title]').innerText(), /Замовлення/, `${label}: заголовок сторінки`)
       // 05.12.2026 (пакет 168): коли зі звʼязком усе гаразд, смуги на всю ширину немає — лише позначка біля розділів (на ПК).
       assert.equal(await page.locator('p[data-site-link]').count(), 0, `${label}: смуга звʼязку займає рядок, хоча сайт на звʼязку`)
       const mark = page.locator('span[data-site-link="ok"]')
@@ -129,34 +150,18 @@ try {
       assert.equal(await mark.isVisible(), size.name !== 'phone', `${label}: позначка звʼязку`)
       assert.match(await mark.getAttribute('title'), /на звʼязку\. Товари, ціни й залишки з програми забрав/, `${label}: позначка без повного тексту`)
       const view = page.viewportSize()?.width ?? 0
-      {
-      // Назви розділів не обрізаються.
-      assert.ok(await page.locator('[data-site-section]').evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth)), `${label}: назва розділу обрізана`)
-      // 26.11.2026, слово власника: «чотири колонки на всю ширину — некрасиво, багато порожнього місця»: розділи — за шириною слів.
-      const bar = await page.locator('[data-site-sections]').boundingBox()
-      if (size.width >= 1024) assert.ok(bar && bar.width < 520, `${label}: розділи розтягнуті на ${Math.round(bar?.width ?? 0)}px`)
-      // 29.11.2026 (аудит, знімки з телефона): на вузькому екрані розділи переносяться в другий рядок — краще, ніж
-      // ховатись за краєм; на ПК — один рядок. Усі розділи завжди видно повністю.
-      if (size.width >= 1024) assert.ok(bar && bar.height < 48, `${label}: розділи у кілька рядків (${Math.round(bar?.height ?? 0)}px)`)
-      else assert.ok(bar && bar.height < 100, `${label}: розділи займають ${Math.round(bar?.height ?? 0)}px`)
-      // 04.12.2026 (власник: «задвоєння кнопок, одна постійно виділена»): вкладки розділу — окремим рядком ПІД розділами,
-      // і зафарбована жовтим лише одна кнопка (розділ); вибрана вкладка — підкреслена, без заливки.
-      const levels = await page.evaluate(() => {
-        const sections = document.querySelector('[data-site-sections]').getBoundingClientRect()
-        const subtabs = document.querySelector('[data-site-subtabs]').getBoundingClientRect()
-        const filled = [...document.querySelectorAll('[data-site-nav] button')].filter(node => {
-          const color = getComputedStyle(node).backgroundColor
-          return color !== 'rgba(0, 0, 0, 0)' && color !== 'transparent'
-        }).length
-        return { below: subtabs.top >= sections.bottom - 1, left: Math.abs(subtabs.left - sections.left) < 12, filled }
-      })
-      assert.ok(levels.below && levels.left, `${label}: вкладки розділу не окремим рядком під розділами`)
-      assert.equal(levels.filled, 1, `${label}: зафарбованих кнопок у шапці розділу ${levels.filled}, має бути одна`)
-      assert.ok(await page.locator('[data-site-section], [data-site-tab]').evaluateAll((nodes, width) => nodes.every(node => node.getBoundingClientRect().right <= width + 1), view), `${label}: розділ чи вкладка за краєм екрана`)
-      }
+      // Виділено лише вибраний підпункт; назви не обрізаються й не виходять за край екрана.
+      if (phone) await page.locator('[data-site-back]').click()
+      const items = await page.locator('[data-site-item]').evaluateAll((nodes, width) => ({
+        filled: nodes.filter(node => !['rgba(0, 0, 0, 0)', 'transparent'].includes(getComputedStyle(node).backgroundColor)).map(node => node.dataset.siteItem),
+        cut: nodes.filter(node => node.scrollWidth > node.clientWidth + 1 || node.getBoundingClientRect().right > width + 1).map(node => node.dataset.siteItem),
+      }), view)
+      assert.deepEqual(items.filled, ['orders'], `${label}: виділені пункти`)
+      assert.deepEqual(items.cut, [], `${label}: пункт обрізаний чи за краєм`)
+      if (shots && phone) await page.screenshot({ path: path.join(shots, `site-${size.name}-menu.png`) })
 
       // «Товари → категорії → товари в категорії; або “усі товари” — усе підряд».
-      await go('goods', 'all')
+      await go('all')
       if (size.name === 'phone') await page.locator('[data-site-category-toggle]').click()
       // «Усі» і «Без відбору» — в одному ряду (власник: «навіщо одне під одним, коли праворуч купа місця»).
       const filterTops = await page.locator('[data-site-filters] select').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().top)))
@@ -184,19 +189,23 @@ try {
       await page.waitForFunction(() => /category=(&|$)/.test(window.__catalogCalls.at(-1)))
       if (shots) await page.screenshot({ path: path.join(shots, `site-${size.name}-goods.png`) })
 
-      const SECTION = { reviews: 'sales', photos: 'goods', categories: 'showcase', promos: 'goods', home: 'showcase', banners: 'showcase', pages: 'showcase', settings: 'setup', keys: 'setup' }
-      assert.equal(await page.locator('[data-site-tab="products"]').count(), 0, `${label}: окремої вкладки «Товари на сайті» немає`)
       const seen = new Set()
-      for (const tab of ['photos', 'categories', 'banners', 'promos', 'home', 'pages', 'reviews', 'settings', 'keys']) {
-        await page.locator(`[data-site-section="${SECTION[tab]}"]`).click()
-        for (const id of await page.locator('[data-site-tab]').evaluateAll(nodes => nodes.map(node => node.dataset.siteTab))) seen.add(id)
-        await go(SECTION[tab], tab)
+      for (const tab of ['photos', 'categories', 'promos', 'home', 'pages', 'reviews']) {
+        await go(tab)
+        seen.add(tab)
+        await opened(tab)
         const intro = page.locator('[data-site-intro]')
         await intro.waitFor()
         assert.ok((await intro.innerText()).trim().length > 30, `${label}: вкладка ${tab} без пояснення`)
-        if (['banners', 'promos', 'reviews'].includes(tab)) {
-          await page.locator('[data-site-empty]').waitFor()
-          assert.ok((await page.locator('[data-site-empty]').innerText()).trim().length > 25, `${label}: порожня вкладка ${tab} нічого не пояснює`)
+        if (['promos', 'reviews'].includes(tab)) {
+          await page.locator('[data-site-empty]').first().waitFor()
+          assert.ok((await page.locator('[data-site-empty]').first().innerText()).trim().length > 25, `${label}: порожня вкладка ${tab} нічого не пояснює`)
+        }
+        if (tab === 'home') {
+          // 06.12.2026: банери — слайди вгорі головної, тому на тій самій сторінці під блоками головної.
+          await page.locator('[data-site-banners]').waitFor()
+          await page.locator('[data-site-empty]').first().waitFor()
+          assert.ok((await page.locator('[data-site-empty]').first().innerText()).trim().length > 25, `${label}: порожні банери нічого не пояснюють`)
         }
         if (tab === 'photos') {
           // Три блоки на одній сторінці: пошук в інтернеті розкрито, решта згорнуті й розкриваються натиском.
@@ -209,21 +218,17 @@ try {
           await page.locator('[data-site-auto-photos]').waitFor()
           assert.ok(await page.locator('[data-site-fold]').evaluateAll((nodes, width) => nodes.every(node => node.getBoundingClientRect().right <= width + 1), view), `${label}: блок фото за краєм екрана`)
         }
-        if (tab === 'keys') {
-          // 06.12.2026: ключі — у «Налаштування → Постачальники», тут список «кому відкрито розділ» і вказівник.
-          await page.locator('[data-site-keys]').waitFor()
-          assert.match(await page.locator('[data-site-access]').innerText(), /Ельдар/, `${label}: списку доступу немає на сторінці ключів`)
-        }
         if (tab === 'pages') assert.ok((await page.locator('[data-site-list="pages"]').innerText()).includes('Доставка'), `${label}: інфо-сторінка без назви`)
         if (shots && size.name !== 'pc-wide') await page.screenshot({ path: path.join(shots, `site-${size.name}-${tab}.png`) })
       }
-      // Сховані й обʼєднані сторінки окремими вкладками не показуються; запамʼятана стара вкладка відкриває нове місце.
-      for (const gone of ['customers', 'catalog', 'access', 'photo_ai']) assert.ok(!seen.has(gone), `${label}: вкладка ${gone} досі в меню`)
-      // Пройдено чотири розділи з пʼяти (без «Просування» з його двома сторінками): 13 − 2.
-      assert.equal(seen.size, 13 - 2, `${label}: сторінок у пройдених розділах ${seen.size}`)
-      await page.evaluate(() => localStorage.setItem('forsage.site.tab', 'access'))
-      await page.reload()
-      await opened('keys')
+      assert.equal(seen.size, 6, `${label}: пройдено сторінок ${seen.size}`)
+      // Сховані й перенесені сторінки в меню не показуються; запамʼятана стара сторінка відкриває нове місце.
+      assert.equal(await page.locator('[data-site-item="customers"], [data-site-item="catalog"], [data-site-item="photo_ai"], [data-site-item="banners"]').count(), 0, `${label}: стара сторінка в меню`)
+      for (const [old, now] of [['access', 'orders'], ['settings', 'orders'], ['keys', 'orders'], ['banners', 'home']]) {
+        await page.evaluate(value => localStorage.setItem('forsage.site.tab', value), old)
+        await page.reload()
+        await opened(now)
+      }
       await page.evaluate(() => localStorage.setItem('forsage.site.tab', 'photo_ai'))
       await page.reload()
       await opened('photos')

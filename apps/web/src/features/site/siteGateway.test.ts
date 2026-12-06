@@ -86,15 +86,12 @@ describe('site section through the gateway', () => {
     expect(SITE_SECTIONS.map(section => [section.label, section.tabs.map(tab => tab.label)])).toEqual([
       // 26.11.2026: «товари → категорії → товари в категорії»: категорії — ліворуч у «Товарах»; меню сайту — у «Вітрині».
       // 05.12.2026 (пакет 168): «Фото» і «Фото ШІ» — одна сторінка; «Покупці» сховано.
-      ['Товари', ['Каталог', 'Фото', 'Акції']], // 29.11.2026: «Товари» → «Товари за категоріями» звучало двічі
-      ['Замовлення', ['Усі замовлення', 'Відгуки']], // 29.11.2026: назва вкладки не повторює розділ
-      ['Вітрина', ['Головна сторінка', 'Меню каталогу', 'Банери', 'Сторінки і статті']],
-      // 26.11.2026: ШІ-помічник сайту (SEO, описи, форум).
-      ['Просування', ['Тексти й SEO', 'Форум']], // 29.11.2026: «Просування» і «ШІ-помічник» звучали як одне й те саме
-      // 27.11.2026: ключі API (постачальники, Serper для фото) переїхали сюди з загальних налаштувань.
-      // 05.12.2026 (пакет 168): «Ключі API» і «Доступ» — одна сторінка; «Каталог для сайту» сховано.
-      // 06.12.2026 (слово власника): ключі — у «Налаштування → Постачальники», тут лише «Доступ».
-      ['Налаштування', ['Основне', 'Доступ']], // 29.11.2026: план 2.3
+      // 06.12.2026 (слово власника: «урізати 13 кнопок… найважливіше для роботи — фото, товари, замовлення, описи; налаштування —
+      // у налаштування»): три розділи, 10 сторінок; описи (ШІ-помічник сайту) — у «Товарах», банери — на сторінці головної,
+      // форум — у «Вітрині»; налаштування сайту й доступ — у «Налаштування → Сайт».
+      ['Товари', ['Каталог', 'Фото', 'Описи й SEO', 'Акції']],
+      ['Замовлення', ['Замовлення', 'Відгуки']],
+      ['Вітрина', ['Головна й банери', 'Меню каталогу', 'Сторінки і статті', 'Форум']],
     ])
     expect(new Set(SITE_TABS.map(tab => tab.id)).size).toBe(SITE_TABS.length)
   })
@@ -136,15 +133,20 @@ describe('site section is readable and the menu is not cluttered', () => {
     // Сайт нумерує категорії числами: «усередині якої» йде числом, а не рядком.
     expect(formToPayload(CATEGORIES.fields, rowToForm(CATEGORIES.fields, { id: 20, name: 'Фільтри', parent_id: 1, program_category_ids: [] }))).toMatchObject({ id: 20, parent_id: 1 })
   })
-  it('the section uses the page width, tabs wrap on a PC; internal consumption left the menu for the inventory tabs', () => {
+  it('the section uses the page width with a menu of items and sub-items; internal consumption left the menu for the inventory tabs', () => {
     const page = read('./SitePage.tsx')
-    expect(page).toContain('className="w-full space-y-3" data-site-body')
-    // 29.11.2026 (аудит, телефон): вкладки переносяться в другий рядок і на телефоні — нічого не ховається за краєм.
-    expect(page).toContain('className="flex flex-wrap gap-x-5 border-b border-gray-200" data-site-subtabs')
-    // 04.12.2026 (власник): розділи й вкладки — два окремі рядки, жовтою кнопкою виділено лише розділ.
-    expect(page).not.toContain('lg:flex-row')
-    expect(page).not.toContain('bg-yellow-100')
-    expect(page.match(/bg-yellow-400/g)).toHaveLength(1)
+    // 06.12.2026 (власник: «пунктами й підпунктами… так само й на ПК»): меню зліва на ПК, сторінка — решта ширини.
+    expect(page).toContain('className="w-full lg:flex lg:items-start lg:gap-5" data-site-body')
+    expect(page).toContain('<SiteNav current={current} open={listOpen} onPick={pick}')
+    expect(page).not.toContain('data-site-subtabs')
+    expect(page).not.toContain('<OptionSelect')
+    // На телефоні — спершу меню, сторінка зі стрілкою назад.
+    expect(page).toContain("className={`${listOpen ? 'hidden lg:block' : 'block'} min-w-0 flex-1 space-y-3`}")
+    expect(page).toContain('data-site-back')
+    const nav = read('./SiteNav.tsx')
+    expect(nav).toContain("className={`${open ? 'block' : 'hidden'} lg:sticky lg:top-4 lg:block lg:w-52 lg:shrink-0`}")
+    expect(nav).toContain("aria-current={active ? 'page' : undefined}")
+    expect(page).not.toContain('bg-yellow-400')
     expect(page).not.toContain('max-lg:overflow-x-auto')
     expect(page).not.toContain('max-w-4xl')
     expect(read('../../components/Sidebar.tsx')).not.toMatch(/to: '\/internal'/)

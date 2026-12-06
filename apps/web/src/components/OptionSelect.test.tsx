@@ -23,7 +23,7 @@ describe('choice lists instead of button rows', () => {
       '../features/analytics/ControlReportPage.tsx']) expect(read(file), file).toContain('<OptionSelect ')
     // 06.12.2026, власник (скрин з iPhone): у «Сайті» випадний список сторінок прибрано — кнопки розділів і на телефоні.
     expect(read('../features/site/SitePage.tsx')).not.toContain('<OptionSelect ')
-    expect(read('../features/site/SitePage.tsx')).toContain('<div className="space-y-1" data-site-nav>')
+    expect(read('../features/site/SitePage.tsx')).toContain('<SiteNav current={current}')
     // На ПК «Контроль» лишається вкладками; список — лише на телефоні.
     expect(read('../features/analytics/ControlReportPage.tsx')).toContain('mb-3 sm:hidden')
     expect(read('./AnalyticsNav.tsx')).toContain('py-2 sm:hidden')

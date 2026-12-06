@@ -1,19 +1,18 @@
 import { useEffect, useState } from 'react'
-import { ExternalLink, PlugZap } from 'lucide-react'
+import { ChevronLeft, ExternalLink, PlugZap } from 'lucide-react'
 import { Layout } from '@/components/Layout'
 import { Button } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { SITE_URL, errorText, siteCall, useSiteUnseenCount } from './siteGateway'
 import { SiteOrdersTab } from './SiteOrdersTab'
-import { SiteHomeTab, SiteReviewsTab, SiteSettingsTab } from './SiteSimpleTabs'
+import { SiteHomeTab, SiteReviewsTab } from './SiteSimpleTabs'
 import { BANNERS, CATEGORIES, PAGES, PROMOS, SiteCrudTab } from './SiteCrudTab'
 import { SitePhotosPage } from './SitePhotosPage'
 import { SiteAllProductsTab } from './SiteAllProductsTab'
-import { useSiteSection } from './siteAccess'
 import { SiteSeoAssistantTab } from './SiteSeoAssistantTab'
 import { SiteForumTab } from './SiteForumTab'
-import { SiteKeysTab } from './SiteKeysTab'
-import { SITE_SECTIONS, SITE_TABS, SITE_TAB_INTRO, resolveSiteTab, siteSectionOf, type SectionId, type SiteTab, type TabId } from './siteSections'
+import { SITE_SECTIONS, SITE_TABS, SITE_TAB_INTRO, resolveSiteTab, siteSectionOf, type TabId } from './siteSections'
+import { SiteNav } from './SiteNav'
 
 // Будова розділу (розділи, сторінки, пояснення) — у siteSections.ts; звідси вона лише показується.
 export { SITE_SECTIONS, SITE_TABS, SITE_TAB_INTRO }
@@ -36,7 +35,7 @@ function storedTab(): TabId {
 }
 
 /**
- * «Сайт» (рішення власника 24.11.2026) — у власника (і в програмі, і у вебі з дому) та в тих, кому він дав доступ («Сайт → Налаштування → Доступ»). Звідси керується сайт forsage-tires.com:
+ * «Сайт» (рішення власника 24.11.2026) — у власника (і в програмі, і у вебі з дому) та в тих, кому він дав доступ («Налаштування → Сайт»). Звідси керується сайт forsage-tires.com:
  * замовлення сайту, його клієнти, описи й фото товарів, категорії, банери, акції, головна, сторінки, відгуки, налаштування.
  * Сайт живе у своїй базі; кожна дія йде на сервер програми, а він — на шлюз сайту. Гроші приймає лише каса.
  */
@@ -62,71 +61,54 @@ export default function SitePage() {
     siteCall<{ site?: unknown; catalog_sync?: unknown }>('ping').then(answer => { if (alive) setLink(siteLinkText(answer)) }, reason => { if (alive) setLink({ state: 'down', text: errorText(reason, 'Немає звʼязку із сайтом') }) })
     return () => { alive = false }
   }, [])
-  const { owner } = useSiteSection()
-  const allowed = (item: SiteTab) => owner || !item.ownerOnly
-  const current = owner || allowed(SITE_TABS.find(item => item.id === tab)!) ? tab : 'orders'
-  const section: SectionId = siteSectionOf(current)
+  const current: TabId = tab
+  const section = SITE_SECTIONS.find(item => item.id === siteSectionOf(current))!
+  const page = section.tabs.find(item => item.id === current)!
+  // Телефон: спершу список сторінок, натиснули пункт — сторінка зі стрілкою назад. На ПК видно обидва.
+  const [listOpen, setListOpen] = useState(true)
+  const pick = (next: TabId) => { setTab(next); setListOpen(false) }
   const linkBad = link.state === 'stale' || link.state === 'down'
-  const sectionTabs = SITE_SECTIONS.find(item => item.id === section)!.tabs.filter(allowed)
   const badge = (show: boolean) => show && unseen > 0 ? <span className="ml-1.5 rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-semibold text-white" data-site-unseen>{unseen}</span> : null
   return (
     <Layout title="Сайт" actions={<><Button size="sm" variant="secondary" icon={<PlugZap size={14} />} loading={checking} onClick={() => void ping()} data-site-ping className="max-sm:hidden">Перевірити звʼязок</Button>
       <Button size="sm" variant="secondary" icon={<ExternalLink size={14} />} onClick={() => window.open(SITE_URL, '_blank', 'noopener,noreferrer')} data-site-open>Відкрити сайт</Button></>}>
-      <div className="w-full space-y-3" data-site-body>
-        {/* 05.12.2026 (пакет 168): смуга на всю ширину — лише коли зі звʼязком щось не так. Коли все гаразд, досить
-            зеленої позначки праворуч від розділів (повний текст — у підказці й кнопкою «Перевірити звʼязок»). */}
-        {linkBad && <p role="status" data-site-link={link.state} className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">{link.text}</p>}
-        {/* 29.11.2026, власник (скрин): «одна виділена жовта вкладка, друга прозора» — розділ тепер насичено жовтий, вкладка розділу — світло-жовта з рамкою.
-            26.11.2026, слово власника: «чотири колонки на всю ширину — некрасиво, багато порожнього місця». Розділи — компактний
-            перемикач за шириною слів, вкладки розділу — поруч в одному рядку. 29.11.2026 (аудит, знімки з телефона): на вузькому екрані вкладки
-            переносяться в другий рядок, а не ховаються за краєм — гортання рядка ніхто не помічав. */}
-        {/* 04.12.2026, власник (головний ПК): «вгорі знову задвоєння кнопок, одна постійно виділена, купа незрозумілих кнопок
-            налаштувань». Розділи й вкладки стояли в одному рядку, обидва рівні — жовтими кнопками: читалось як дев'ять кнопок із
-            двома натиснутими. Тепер це два окремі рядки: зверху розділи (єдина жовта кнопка), під ними — сторінки вибраного
-            розділу простими підкресленими написами, як вкладки в усій програмі. */}
-        {/* 05.12.2026 на телефоні тут був один випадний список «Розділ · Сторінка» з усіма 13 сторінками. 06.12.2026, власник
-            (скрин з iPhone): «чому верхні меню стали випадним списком… випадне меню там, де воно не потрібне» — прибрано, на
-            телефоні ті самі два рядки, що на ПК: розділи кнопками, під ними сторінки розділу. */}
-        <div className="space-y-1" data-site-nav>
-          <div className="flex items-center gap-3">
-          <div role="tablist" aria-label="Розділи сайту" className="flex w-max max-w-full flex-wrap gap-0.5 rounded-lg bg-gray-100 p-0.5 lg:flex-nowrap" data-site-sections>
-            {SITE_SECTIONS.map(item => (
-              <button key={item.id} type="button" role="tab" aria-selected={section === item.id} data-site-section={item.id}
-                ref={section === item.id ? node => node?.scrollIntoView?.({ inline: 'center', block: 'nearest' }) : undefined}
-                onClick={() => { if (section !== item.id) setTab(item.tabs.find(allowed)!.id) }}
-                className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm max-sm:px-2.5 ${section === item.id ? 'bg-yellow-400 font-semibold text-gray-900 shadow-sm' : 'text-gray-600 hover:bg-white hover:text-gray-900'}`}>
-                {item.label}{badge(item.id === 'sales')}
-              </button>
-            ))}
+      {/* 06.12.2026, слово власника: «урізати ці 13 кнопок… пунктами й підпунктами; так само й на ПК; найважливіше для роботи —
+          фото, товари, замовлення, описи». Замість двох рядків кнопок (розділи й сторінки) — меню SiteNav.tsx. */}
+      <div className="w-full lg:flex lg:items-start lg:gap-5" data-site-body>
+        <SiteNav current={current} open={listOpen} onPick={pick} badge={id => badge(id === 'orders')}
+          footer={!linkBad && <span role="status" data-site-link={link.state} title={link.text} className={`mt-2 flex items-center gap-1.5 px-1 text-xs max-sm:hidden ${link.state === 'ok' ? 'text-emerald-700' : 'text-gray-500'}`}>
+            <span aria-hidden="true" className={`h-2 w-2 rounded-full ${link.state === 'ok' ? 'bg-emerald-500' : 'bg-gray-300'}`} />{link.state === 'ok' ? 'сайт на звʼязку' : 'перевіряємо звʼязок…'}</span>} />
+        <div className={`${listOpen ? 'hidden lg:block' : 'block'} min-w-0 flex-1 space-y-3`} data-site-page={current}>
+          <div>
+            <button type="button" onClick={() => setListOpen(true)} data-site-back
+              className="mb-1 inline-flex items-center gap-1 rounded-lg py-1 pr-2 text-sm font-medium text-gray-600 hover:text-gray-900 lg:hidden">
+              <ChevronLeft size={16} aria-hidden="true" />Сайт
+            </button>
+            <h2 className="flex items-center text-lg font-semibold text-gray-900" data-site-title>
+              {section.label !== page.label && <span className="mr-2 text-sm font-normal text-gray-400">{section.label} ·</span>}{page.label}{badge(current === 'orders')}
+            </h2>
+            {/* Пояснення — дрібним рядком без рамки; повністю — натиснути. */}
+            <button type="button" data-site-intro onClick={() => setIntroOpen(value => !value)} title={introOpen ? 'Згорнути' : 'Показати повністю'}
+              className={`w-full text-left text-xs leading-relaxed text-gray-500 hover:text-gray-700 ${introOpen ? '' : 'line-clamp-1'}`}>{SITE_TAB_INTRO[current]}</button>
           </div>
-          {!linkBad && <span role="status" data-site-link={link.state} title={link.text} className={`inline-flex shrink-0 items-center gap-1.5 text-xs max-sm:hidden ${link.state === 'ok' ? 'text-emerald-700' : 'text-gray-500'}`}>
-            <span aria-hidden="true" className={`h-2 w-2 rounded-full ${link.state === 'ok' ? 'bg-emerald-500' : 'bg-gray-300'}`} />{link.state === 'ok' ? 'сайт на звʼязку' : 'перевіряємо звʼязок…'}</span>}
-          </div>
-          <div role="tablist" aria-label="Вкладки розділу" className="flex flex-wrap gap-x-5 border-b border-gray-200" data-site-subtabs>
-            {sectionTabs.map(item => (
-              <button key={item.id} type="button" role="tab" aria-selected={current === item.id} data-site-tab={item.id} onClick={() => setTab(item.id)}
-                className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-1 py-2 text-sm ${current === item.id ? 'border-[#FFD000] font-semibold text-gray-900' : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-900'}`}>
-                {item.label}{badge(item.id === 'orders')}
-              </button>
-            ))}
-          </div>
+          {/* 05.12.2026 (пакет 168): смуга — лише коли зі звʼязком щось не так; коли все гаразд, досить позначки під меню. */}
+          {linkBad && <p role="status" data-site-link={link.state} className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">{link.text}</p>}
+          {current === 'all' && <SiteAllProductsTab />}
+          {current === 'photos' && <SitePhotosPage />}
+          {current === 'seo' && <SiteSeoAssistantTab />}
+          {current === 'promos' && <SiteCrudTab config={PROMOS} />}
+          {current === 'orders' && <SiteOrdersTab />}
+          {current === 'reviews' && <SiteReviewsTab />}
+          {/* 06.12.2026: банери — це слайди вгорі головної, тож одна сторінка. */}
+          {current === 'home' && <>
+            <SiteHomeTab />
+            <h3 className="pt-2 text-base font-semibold text-gray-900" data-site-banners>Банери</h3>
+            <SiteCrudTab config={BANNERS} />
+          </>}
+          {current === 'categories' && <SiteCrudTab config={CATEGORIES} />}
+          {current === 'pages' && <SiteCrudTab config={PAGES} />}
+          {current === 'forum' && <SiteForumTab />}
         </div>
-        {/* Пояснення — дрібним рядком без рамки; повністю — натиснути. */}
-        <button type="button" data-site-intro onClick={() => setIntroOpen(value => !value)} title={introOpen ? 'Згорнути' : 'Показати повністю'}
-          className={`w-full text-left text-xs leading-relaxed text-gray-500 hover:text-gray-700 ${introOpen ? '' : 'line-clamp-1'}`}>{SITE_TAB_INTRO[current]}</button>
-        {current === 'seo' && <SiteSeoAssistantTab />}
-        {current === 'forum' && <SiteForumTab />}
-        {current === 'all' && <SiteAllProductsTab />}
-        {current === 'photos' && <SitePhotosPage />}
-        {current === 'categories' && <SiteCrudTab config={CATEGORIES} />}
-        {current === 'promos' && <SiteCrudTab config={PROMOS} />}
-        {current === 'orders' && <SiteOrdersTab />}
-        {current === 'reviews' && <SiteReviewsTab />}
-        {current === 'home' && <SiteHomeTab />}
-        {current === 'banners' && <SiteCrudTab config={BANNERS} />}
-        {current === 'pages' && <SiteCrudTab config={PAGES} />}
-        {current === 'settings' && <SiteSettingsTab />}
-        {current === 'keys' && owner && <SiteKeysTab />}
       </div>
     </Layout>
   )

@@ -163,7 +163,7 @@ try {
     page.on('pageerror', error => errors.push(error.message))
     page.on('dialog', dialog => void dialog.dismiss())
     await page.goto(base + 'site-phone-test')
-    await page.locator('[data-site-tab="orders"]').waitFor({ timeout: 30000 })
+    await page.locator('[data-site-item="orders"]').waitFor({ timeout: 30000 })
     let index = 0
     const shot = async name => {
       await page.waitForTimeout(450)
@@ -172,7 +172,8 @@ try {
       await page.screenshot({ path: path.join(shots, file) })
       report[name] = { file, ...(await page.evaluate(measure)) }
     }
-    const open = async (section, tab) => { await page.locator(`[data-site-section="${section}"]`).click(); await page.locator(`[data-site-tab="${tab}"]`).click() }
+    // 06.12.2026: меню пунктами й підпунктами — на телефоні спершу список, сторінка зі стрілкою «‹ Сайт» назад.
+    const open = async (_section, tab) => { if (!(await page.locator('[data-site-nav]').isVisible())) await page.locator('[data-site-back]').click(); await page.locator(`[data-site-item="${tab}"]`).click() }
     const closeModal = async () => { await page.keyboard.press('Escape'); await page.waitForTimeout(250) }
 
     // ── Замовлення ──
@@ -204,17 +205,13 @@ try {
     await open('showcase', 'categories'); await shot('menyu-katalohu')
     await page.locator('[data-site-add="categories"]').click(); await page.locator('[data-site-editor="categories"]').waitFor(); await shot('menyu-katalohu-forma')
     await closeModal()
-    await open('showcase', 'banners'); await shot('banery')
     await open('showcase', 'pages'); await shot('storinky')
-    // ── Просування ──
+    // ── Описи й SEO, форум ──
     await open('promo', 'seo'); await page.locator('[data-site-seo]').waitFor(); await shot('pomichnyk-verh')
     await page.locator('[data-site-seo-form]').evaluate(node => node.scrollIntoView({ block: 'end' })); await shot('pomichnyk-pole-vvodu')
     await open('promo', 'forum'); await page.locator('[data-site-forum-topics] button').first().waitFor(); await shot('forum-spysok')
     await page.locator('[data-site-forum-topics] button').first().click(); await page.locator('[data-site-forum-topic]').waitFor(); await shot('forum-tema')
     await closeModal()
-    // ── Налаштування ──
-    await open('setup', 'settings'); await page.locator('[data-site-settings]').waitFor(); await shot('nalashtuvannya-saitu')
-    await open('setup', 'keys'); await page.locator('[data-site-keys]').waitFor(); await shot('klyuchi-i-dostup')
     report.__errors = errors
   } finally { await browser.close() }
 } finally { await server.close() }
