@@ -78,7 +78,7 @@ export function mergeLiveOffers(copy: readonly unknown[], live: ReadonlyArray<{ 
   return [...copy.map(offer => fresh.get(key(offer)) ?? offer), ...live.filter(offer => !inCopy.has(key(offer)))].slice(0, 30)
 }
 
-/** null — цим шляхом піти не можна (не головний ПК або в нього ще немає ключа зв'язку): екран працює по-старому. */
+/** null — цим шляхом піти не можна (не головний ПК; без ключа звʼязку — нічого не знайшлось у копії): екран працює по-старому. */
 export function registerSupplierOffersRelay(deps: SupplierOffersRelayDeps): void {
   const now = deps.now ?? Date.now
   let offlineUntil = 0
@@ -86,7 +86,7 @@ export function registerSupplierOffersRelay(deps: SupplierOffersRelayDeps): void
     const session = deps.session()
     const path = supplierOffersPath(input)
     if (!path) throw new Error('Некоректний запит до товарів постачальників')
-    if (!deps.isMainTill() || !deps.link().available()) return null
+    if (!deps.isMainTill()) return null
     const live = () => deps.link().assistant({ method: 'GET', path, role: session.role, staffId: session.id })
     const request = input as { kind: string; q: string }
     const startedAt = now()
@@ -102,6 +102,10 @@ export function registerSupplierOffersRelay(deps: SupplierOffersRelayDeps): void
       const offers = fresh ? mergeLiveOffers(found?.offers ?? [], fresh) : found!.offers
       return { status: 200, content_type: 'application/json', text: JSON.stringify({ data: offers, copy: { at: found?.at ?? null } }) }
     }
+    // 07.12.2026 (перевірка на копії каси на прохання власника «чи приходять артикули від усіх постачальників»): без ключа
+    // зв'язку з сервером (ще не виданий або сервер його відхилив) копію прайсів раніше не питали зовсім — бланк писав
+    // «Постачальників зараз не видно», хоча копія лежала на диску. Сервер цим шляхом не спитати, але копія й живий пошук є.
+    if (!deps.link().available()) return fromCopy()
     if (request.kind !== 'search' || (!deps.copy?.() && !deps.direct?.())) return live()
     if (now() < offlineUntil) { const copied = await fromCopy(); if (copied) return copied }
     let timer: unknown = null

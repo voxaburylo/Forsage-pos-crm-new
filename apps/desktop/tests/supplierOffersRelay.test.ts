@@ -59,6 +59,22 @@ describe('supplier goods for the order form reach the manager PC through the mai
     expect(assistant).toHaveBeenCalledTimes(1)
   })
 
+  // 07.12.2026 (перевірка на копії каси): без ключа звʼязку копію прайсів не питали — бланк писав «Постачальників не видно».
+  it('without a link key the main PC still answers a number search from its price copy; the server is not asked', async () => {
+    const handlers = new Map<string, (event: unknown, input: unknown) => unknown>()
+    const assistant = vi.fn(async () => ({ status: 200, content_type: 'application/json', text: '{"data":[]}' }))
+    registerSupplierOffersRelay({ handle: (channel, handler) => { handlers.set(channel, handler) }, session: () => ({ id: 'staff-7', role: 'manager' }),
+      isMainTill: () => true, link: () => ({ available: () => false, assistant }),
+      copy: () => ({ search: () => ({ offers: [{ supplier: 'Омега', external_id: 'o-1', number: 'MZAB-056s' }], at: '2026-12-07T15:00:00.000Z' }) }) })
+    const run = handlers.get(SUPPLIER_OFFERS_CHANNEL)!
+    const answer = await run(null, { kind: 'search', q: 'MZAB-056s' }) as { status: number; text: string }
+    expect(answer.status).toBe(200)
+    expect(JSON.parse(answer.text)).toEqual({ data: [{ supplier: 'Омега', external_id: 'o-1', number: 'MZAB-056s' }], copy: { at: '2026-12-07T15:00:00.000Z' } })
+    // Кроси й опис без сервера не відповідає ніхто — екран працює по-старому.
+    expect(await run(null, { kind: 'crosses', q: 'MZAB-056s' })).toBeNull()
+    expect(assistant).not.toHaveBeenCalled()
+  })
+
   it('is wired into the program and the screen falls back to it when the PC has no key of its own', () => {
     const read = (...parts: string[]) => readFileSync(path.join(__dirname, '..', ...parts), 'utf8')
     // 04.12.2026: підключення винесено з main.ts у supplierCopy/wiring.ts (разом із копією прайсів для роботи без інтернету).
