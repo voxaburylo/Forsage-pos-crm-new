@@ -502,8 +502,10 @@ export default function CustomersPage() {
                       </div>
                     </div>
 
-                    {/* Швидкі дії */}
-                    <div className="basis-full sm:basis-auto flex flex-wrap items-center justify-end gap-1 pl-10 sm:pl-0 opacity-80 sm:opacity-60 group-hover:opacity-100 transition-opacity sm:shrink-0">
+                    {/* Швидкі дії. 07.12.2026 (власник, знімок списку: «штрихкод і VIN код з'їхав»): на ПК блок однакової
+                        ширини в кожному рядку — інакше «Нагадати» (борг) чи кнопка VIN звужували колонки, і штрихкод
+                        та покупки в такому рядку стояли лівіше, ніж в інших. */}
+                    <div className="basis-full sm:basis-auto flex flex-wrap items-center justify-end gap-1 pl-10 sm:pl-0 opacity-80 sm:opacity-60 group-hover:opacity-100 transition-opacity sm:shrink-0 lg:w-56" data-customer-actions>
                       {c.debt_balance > 0 && (
                         <button
                           onClick={() => copyToClipboard(

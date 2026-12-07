@@ -21,7 +21,7 @@ import { Button, Input, Card } from '@/components/ui'
 import { AddLineButton } from '@/components/ui/AddLineButton'
 import { OrderItemsHeader } from './OrderItemsHeader'
 import { formOrderViberText } from './orderViberText'
-import { printInvoice, printDeliveryNote, loadSellerRequisites, hasSellerRequisites, loadOrderThumbnails, printOrderForm } from './orderDocuments'
+import { printOrderFormDocument } from './orderFormPrint'
 import { toast } from '@/components/ui/Toast'
 import { OrderPartSuggestions, type OrderPartSuggestion } from './OrderPartSuggestions'
 import { looksLikeArticle, type SupplierOfferPick } from './SupplierOfferSuggestions'
@@ -45,7 +45,7 @@ import { useAbandonedFormDraft, useOpenCleanForm } from './useAbandonedFormDraft
 import { OrderNoVehicleRow } from './OrderNoVehicleRow'
 import { missingPurchaseError } from './orderPriceView'
 import { beginOrderSaveAttempt, checkOrderSaveAttempt, clearOrderSaveAttempt, readOrderSaveAttempt } from './orderSaveAttempt'
-import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
+import { isDesktopRuntime } from '@/lib/desktopBridge'
 import { saveOrderForm } from './orderFormSave'
 import { normalizeSupplierName, type Supplier } from './SupplierQuickPicker'
 import { OrderFormActions } from './OrderFormActions'
@@ -933,29 +933,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     } as unknown as CustomerOrder
   }
 
-  function printDoc(kind: 'invoice' | 'delivery' | 'form') {
-    const validItems = items.filter((r) => r.name.trim())
-    if (!validItems.length) { toast.error('Немає позицій для документа'); return }
-    const seller = loadSellerRequisites()
-    if (kind !== 'form' && !hasSellerRequisites(seller)) toast.warning('Реквізити продавця не заповнені (Налаштування → Реквізити продавця)')
-    const order = buildOrderForDocs()
-    if (kind === 'form') {
-      // Бланк замовлення з мініатюрами (23.11.2026, план 4.3); реквізити продавця тут не обов'язкові.
-      // 24.11.2026 (план C2): мініатюри позицій зі скриншота кошика чи довідника — теж на бланку.
-      const drafts = Object.fromEntries(items.filter((r) => r.name.trim()).flatMap((row, index) => row.photo_data_url ? [['item:' + (row.id ?? String(index)), row.photo_data_url]] : []))
-      void loadOrderThumbnails(order, desktopBridge()?.catalog?.photoThumbnails).then(thumbnails => {
-        try { printOrderForm(order, seller, { ...drafts, ...thumbnails }) }
-        catch { toast.error('Не вдалося сформувати бланк. Перевірте, чи не заблоковані спливаючі вікна.') }
-      })
-      return
-    }
-    try {
-      if (kind === 'invoice') printInvoice(order, seller)
-      else printDeliveryNote(order, seller)
-    } catch {
-      toast.error('Не вдалося сформувати документ. Перевірте, чи не заблоковані спливаючі вікна.')
-    }
-  }
+  // Рахунок-фактура, видаткова накладна, бланк — orderFormPrint.ts.
+  function printDoc(kind: 'invoice' | 'delivery' | 'form') { printOrderFormDocument(kind, items, buildOrderForDocs) }
 
   // Items manipulation
   function removeItem(i: number) { setItems((p) => p.filter((_, idx) => idx !== i)); setReplaceIndex(null) }

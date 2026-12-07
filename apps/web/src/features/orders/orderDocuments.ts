@@ -5,7 +5,7 @@ import { orderDiscount, orderPaidAmount } from './orderMoney'
 
 // ─────────────────────────────────────────────────────────────
 // Реквізити продавця (зберігаються локально на пристрої).
-// Редагуються в Налаштуваннях → «Реквізити продавця».
+// Редагуються в Налаштуваннях → «Магазин» → «Реквізити продавця».
 // ─────────────────────────────────────────────────────────────
 export interface SellerRequisites {
   name: string      // ФОП Прізвище І.Б. / ТОВ «Назва»
@@ -129,7 +129,7 @@ function sellerBlock(s: SellerRequisites): string {
   if (s.bank) rows.push(`<div>Банк: ${esc(s.bank)}</div>`)
   if (s.address) rows.push(`<div>Адреса: ${esc(s.address)}</div>`)
   if (s.phone) rows.push(`<div>Тел.: ${esc(s.phone)}</div>`)
-  if (!rows.length) rows.push('<div class="muted">Реквізити продавця не заповнені (Налаштування → Реквізити продавця)</div>')
+  if (!rows.length) rows.push('<div class="muted">Реквізити продавця не заповнені (Налаштування → Магазин → Реквізити продавця)</div>')
   return rows.join('')
 }
 
