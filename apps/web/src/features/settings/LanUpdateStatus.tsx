@@ -18,9 +18,11 @@ export function lanUpdateLines(report: LanUpdateReport): Array<{ tone: 'ok' | 'w
   else if (state === 'failed' || state === 'rolled-back') lines.push({ tone: 'bad', text: `Остання установка оновлення не вдалася${report.outcome?.message ? ': ' + report.outcome.message : ''}. Програма повторить при наступному закритті.` })
   if (state === 'waiting') lines.push({ tone: 'warn', text: 'Оновлення встановлюється (після закриття програми). Зачекайте кілька хвилин і відкрийте програму знову.' })
   if (state === 'unknown') lines.push({ tone: 'bad', text: `Попередня установка оновлення перервалась${report.outcome?.message ? ' (' + report.outcome.message + ')' : ''}. Програма сама зніме це блокування протягом години; якщо напис не зник — оновіть програму флешкою з архіву «Форсаж — ПК менеджера».` })
-  if (report.staged) lines.push({ tone: 'ok', text: 'Нову версію завантажено. Натисніть «Оновити зараз» — програма закриється, оновиться й відкриється сама (1–2 хв). Або вона встановиться, коли ви закриєте програму.' })
-  else if (report.error) lines.push({ tone: 'warn', text: `Нову версію не вдалося завантажити з головного ПК${report.checkedAt ? ' (' + when(report.checkedAt) + ')' : ''}: ${report.error}` })
-  else if (report.checkedAt) lines.push({ tone: 'ok', text: `Перевірено ${when(report.checkedAt)}: на головному ПК немає новішої версії.` })
+  // 07.12.2026: версія приходить з головного ПК у мережі або з хмари (коли головного ПК не видно чи в нього старіша).
+  const from = report.source === 'cloud' ? ' з хмари' : report.source === 'lan' ? ' з головного ПК' : ''
+  if (report.staged) lines.push({ tone: 'ok', text: `Нову версію завантажено${from}. Натисніть «Оновити зараз» — програма закриється, оновиться й відкриється сама (1–2 хв). Або вона встановиться, коли ви закриєте програму.` })
+  else if (report.error) lines.push({ tone: 'warn', text: `Нову версію не вдалося завантажити${report.checkedAt ? ' (' + when(report.checkedAt) + ')' : ''}: ${report.error}` })
+  else if (report.checkedAt) lines.push({ tone: 'ok', text: `Перевірено ${when(report.checkedAt)}: новішої версії немає.` })
   else lines.push({ tone: 'warn', text: 'Оновлення ще не перевірялось (перевірка — після входу й далі кожні 5 хвилин).' })
   if (report.installError) lines.push({ tone: 'bad', text: `Оновлення не встановилось при закритті: ${report.installError}` })
   // 28.11.2026: швидкий запуск. Не помилка, якщо не вдалося: програма працює як раніше, лише повільніше стартує.
@@ -53,7 +55,7 @@ export function LanUpdateStatus({ report }: { report: LanUpdateReport }) {
   const color = { ok: 'text-emerald-900', warn: 'text-amber-800', bad: 'text-red-700' }
   return (
     <div className="mt-2 space-y-1 rounded-lg bg-white/80 px-2 py-1 text-xs" data-lan-update-status>
-      <p className="font-semibold text-gray-800">Оновлення з головного ПК</p>
+      <p className="font-semibold text-gray-800">Оновлення програми</p>
       {lanUpdateLines(report).map((line, index) => <p key={index} className={color[line.tone]}>{line.text}</p>)}
       {report.staged && <UpdateNowButton />}
       {report.executable && <p className="truncate font-mono text-[10px] text-gray-500">{report.executable}</p>}

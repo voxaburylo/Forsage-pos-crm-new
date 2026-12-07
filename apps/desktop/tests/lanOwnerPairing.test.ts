@@ -33,17 +33,28 @@ const passwords: Record<string, { profile: LanSession; password: string }> = {
   '0670000002': { profile: manager, password: 'manager-secret' },
   '0670000003': { profile: cashier, password: 'cashier-secret' },
 }
+// Двоє з однаковим паролем — пароль не каже, хто це (як staffRepository.loginWithPasswordOnly).
+const duplicates = ['0670000004', '0670000005']
 async function authenticate(phone: string, password: string) {
+  if (!phone) {
+    if (password === 'same-secret') throw new Error('Цей пароль мають кілька працівників. Власник має змінити пароль одному з них (Працівники).')
+    const found = Object.entries(passwords).find(([, row]) => row.password === password)
+    if (!found) throw new Error('Невірний пароль')
+    phone = found[0]
+  }
+  if (duplicates.includes(phone) && password === 'same-secret') return { ...manager, full_name: 'manager', phone, is_active: true }
   const row = passwords[phone]
   if (!row || row.password !== password) throw new Error('Невірний номер телефону або пароль')
   return { ...row.profile, full_name: row.profile.role, phone, is_active: true }
 }
 
-async function startHub(allowed: string[]) {
+/** allowed: список відмічених або 'all' — усі працівники (типово з 07.12.2026). */
+async function startHub(allowed: string[] | 'all') {
   const hubPort = await port()
   const sessions: LanSession[] = []
   const hub = new LocalNetworkCoordinator(root(), async (_channel, _args, session) => { sessions.push(session); return 'ok' }, id => staff[id] ?? null, { discovery: false, authenticate })
-  peers.push(hub); await hub.update({ mode: 'hub', port: hubPort, accessKey: code, allowedUserIds: allowed })
+  peers.push(hub)
+  await hub.update(allowed === 'all' ? { mode: 'hub', port: hubPort, accessKey: code, staffAccess: 'all' } : { mode: 'hub', port: hubPort, accessKey: code, allowedUserIds: allowed })
   return { hub, hubPort, sessions }
 }
 
@@ -68,16 +79,31 @@ describe('owner pairing over the local network', () => {
     expect(await client.loginRemote('0670000002', 'manager-secret')).toMatchObject({ id: manager.id })
   })
 
-  it('a wrong password or a non-owner role is refused and nothing is saved; repeated failures lock pairing for a while', async () => {
+  it('a wrong password or an unticked employee is refused and nothing is saved; repeated failures lock pairing for a while', async () => {
     const { hubPort } = await startHub([manager.id])
     const directory = root(), client = new LocalNetworkCoordinator(directory, async () => null, () => null, { discovery: false }); peers.push(client)
     await expect(client.pairWithOwner({ hubAddress: `127.0.0.1:${hubPort}`, phone: '0670000001', password: 'wrong' })).rejects.toThrow('Невірний номер телефону або пароль')
-    await expect(client.pairWithOwner({ hubAddress: `127.0.0.1:${hubPort}`, phone: '0670000002', password: 'manager-secret' })).rejects.toThrow('лише власник або адміністратор')
+    // Правильний пароль невідміченого касира — відмова, але не «невдала спроба».
+    await expect(client.pairWithOwner({ hubAddress: `127.0.0.1:${hubPort}`, phone: '0670000003', password: 'cashier-secret' })).rejects.toThrow('Власник не дозволив цьому працівнику')
     expect(client.getStatus().mode).toBe('standalone')
-    for (let i = 0; i < 3; i++) await expect(client.pairWithOwner({ hubAddress: `127.0.0.1:${hubPort}`, phone: '0670000001', password: 'wrong' })).rejects.toThrow()
+    for (let i = 0; i < 4; i++) await expect(client.pairWithOwner({ hubAddress: `127.0.0.1:${hubPort}`, phone: '0670000001', password: 'wrong' })).rejects.toThrow()
     // П'ять невдалих — далі навіть правильний пароль чекає.
     await expect(client.pairWithOwner({ hubAddress: `127.0.0.1:${hubPort}`, phone: '0670000001', password: 'owner-secret-s' })).rejects.toThrow('Забагато невдалих спроб')
     expect(client.getStatus().mode).toBe('standalone')
+  })
+
+  it('by default any employee pairs a new PC with only their own password and then works; a shared password asks for the phone', async () => {
+    const { hub, hubPort, sessions } = await startHub('all')
+    expect(hub.getStatus()).toMatchObject({ staffAccess: 'all' })
+    const client = new LocalNetworkCoordinator(root(), async () => null, () => null, { discovery: false }); peers.push(client)
+    await expect(client.pairWithOwner({ hubAddress: `127.0.0.1:${hubPort}`, phone: '', password: 'same-secret' })).rejects.toThrow('Вкажіть ще номер телефону')
+    await expect(client.pairWithOwner({ hubAddress: `127.0.0.1:${hubPort}`, phone: '', password: 'nope' })).rejects.toThrow('Невірний пароль')
+    await client.pairWithOwner({ hubAddress: `127.0.0.1:${hubPort}`, phone: '', password: 'cashier-secret' })
+    expect(client.getStatus()).toMatchObject({ mode: 'client', connected: true })
+    // Той самий пароль одразу входить (екран робить це сам — lanAutoLogin.ts), і касир працює з головним ПК.
+    expect(await client.loginRemote('', 'cashier-secret')).toMatchObject({ id: cashier.id })
+    expect(await client.invoke('desktop:orders:list', [], cashier)).toBe('ok')
+    expect(sessions.map(session => session.id)).toEqual([cashier.id])
   })
 
   it('a session key is shared only by the two ends; garbage is rejected without details', async () => {
@@ -104,10 +130,12 @@ describe('owner pairing over the local network', () => {
   it('pair input: the owner way needs phone and password, the code way stays as it was', () => {
     expect(parsePairInput({ hubAddress: '192.168.0.5', ownerPhone: ' 0670000001 ', ownerPassword: 's' })).toEqual({ kind: 'owner', hubAddress: '192.168.0.5', phone: '0670000001', password: 's', port: undefined })
     expect(parsePairInput({ hubAddress: '192.168.0.5', accessKey: code, port: 3210 })).toEqual({ kind: 'code', hubAddress: '192.168.0.5', accessKey: code, port: 3210 })
-    expect(() => parsePairInput({ hubAddress: '192.168.0.5', ownerPhone: '', ownerPassword: 's' })).toThrow('телефону')
+    // Номер телефону не обовʼязковий — працівника визначає пароль.
+    expect(parsePairInput({ hubAddress: '192.168.0.5', ownerPassword: 's' })).toEqual({ kind: 'owner', hubAddress: '192.168.0.5', phone: '', password: 's', port: undefined })
     expect(() => parsePairInput({ hubAddress: '192.168.0.5', ownerPhone: '1', ownerPassword: '' })).toThrow('пароль')
     expect(() => parsePairInput({ hubAddress: '', accessKey: code })).toThrow()
-    expect(() => ownerPairRequest({ action: 'owner-pair', phone: '', password: 'x' })).toThrow()
+    expect(ownerPairRequest({ action: 'owner-pair', password: 'x' })).toEqual({ phone: '', password: 'x' })
+    expect(() => ownerPairRequest({ action: 'owner-pair', phone: '', password: '' })).toThrow()
   })
 })
 
@@ -116,7 +144,10 @@ describe('several employees may work from other PCs', () => {
     expect(allowedUserIds({ allowedUserId: 'manager-1' })).toEqual(['manager-1'])
     expect(allowedUserIds({ allowedUserId: 'manager-1', allowedUserIds: ['a', ' a ', '', 'b'] })).toEqual(['a', 'b'])
     expect(normalizeAllowedUserIds('x')).toEqual([])
-    expect(isAllowedUser({ allowedUserId: 'm', allowedUserIds: ['m', 'c'] }, 'c')).toBe(true)
+    expect(isAllowedUser({ allowedUserId: 'm', allowedUserIds: ['m', 'c'], staffAccess: 'list' }, 'c')).toBe(true)
+    expect(isAllowedUser({ allowedUserId: 'm', staffAccess: 'list' }, 'c')).toBe(false)
+    // Без позначки — усі працівники (рішення власника 07.12.2026).
+    expect(isAllowedUser({ allowedUserId: 'm' }, 'c')).toBe(true)
   })
 
   it('every ticked employee works from another PC; an unticked one gets a clear refusal; the owner always may', async () => {
@@ -136,11 +167,14 @@ describe('several employees may work from other PCs', () => {
     await expect(narrow.hub.update({ mode: 'hub', port: narrow.hubPort, accessKey: code, allowedUserIds: [] })).rejects.toThrow('Оберіть працівників')
   })
 
-  it('an old settings file with one allowedUserId is read as a list of one', async () => {
+  it('an old settings file with one allowedUserId keeps the list but now lets every employee in (the owner can narrow it)', async () => {
     const directory = root(), hubPort = await port()
     writeFileSync(path.join(directory, 'lan-config.json'), JSON.stringify({ mode: 'hub', port: hubPort, hubAddress: '', accessKey: code, allowedUserId: manager.id }))
-    const hub = new LocalNetworkCoordinator(directory, async () => 'ok', id => staff[id] ?? null, { discovery: false }); peers.push(hub)
+    const hub = new LocalNetworkCoordinator(directory, async () => 'ok', id => staff[id] ?? null, { discovery: false, authenticate }); peers.push(hub)
     await hub.startConfigured()
-    expect(hub.getStatus()).toMatchObject({ allowedUserId: manager.id, allowedUserIds: [manager.id] })
+    expect(hub.getStatus()).toMatchObject({ allowedUserId: manager.id, allowedUserIds: [manager.id], staffAccess: 'all' })
+    const client = new LocalNetworkCoordinator(root(), async () => null, () => null, { discovery: false }); peers.push(client)
+    await client.pairRemote({ hubAddress: `127.0.0.1:${hubPort}`, accessKey: code })
+    expect(await client.invoke('desktop:orders:list', [], cashier)).toBe('ok')
   })
 })

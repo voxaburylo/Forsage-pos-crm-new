@@ -97,7 +97,7 @@ import { LanOrderQueue } from './lan/orderQueue'
 import { buildLanDiagnosis, readFirewallState, requestFirewallRule } from './lan/diagnostics'
 import { assertLanIdentityConnection, canPairEmptyClient, cacheLanIdentity, hasLanIdentity, loginLanClient } from './lan/clientIdentity'
 import { createPortableReleaseSource, readPortableUpdateOutcome } from './updates/portableUpdate'
-import { ManagerUpdateClient } from './updates/managerUpdateClient'
+import { createDesktopUpdates } from './updates/desktopUpdates'
 import { applyStagedMainTillAtStartup, startupUpdateInput } from './updates/mainTillStartup'
 import { markExitingForUpdate, markTillWindowOpened, quitWhenAllWindowsClosed, restartBackgroundOnQuit } from './updates/updateExitGuard'
 import { openUpdateSplash } from './updates/updateSplashWindow'
@@ -246,13 +246,15 @@ let lanOrderQueue: LanOrderQueue | null = null
 let lanOrderClient: LanOrderClient | null = null
 let lanOrderTimer: ReturnType<typeof setInterval> | null = null
 let lanPairInProgress = false
-/** Оновлення ПК менеджера з головного ПК, «Оновити зараз» і швидкий запуск — див. updates/managerUpdateClient.ts. */
-const managerUpdates = new ManagerUpdateClient({
+/** Оновлення: ПК менеджера — з головного ПК або хмари, «Оновити зараз», швидкий запуск; каса — з хмари при відкритті (updates/desktopUpdates.ts). */
+const { managerUpdates, tillCloud } = createDesktopUpdates({
   packaged: app.isPackaged, releaseId: desktopBuildInfo?.releaseId, env: process.env, execPath: process.execPath,
   isClient: () => localNetwork?.getStatus().mode === 'client',
+  isMainTill: () => isMainTill(),
   busy: () => databaseMaintenance,
   session: () => { try { return requireDesktopSession() } catch { return null } },
   network: () => localNetwork,
+  supabaseUrl: () => { try { return requireTrustedAuthConfig().supabaseUrl } catch { return null } },
   record: (event, details) => blackBox?.record(event, details),
 })
 const lanUpdateReport = () => managerUpdates.report()
@@ -1602,6 +1604,7 @@ app.whenReady().then(async () => {
   }, 15_000)
   lanOrderTimer.unref()
   managerUpdates.start()
+  tillCloud.start()
   // 28.11.2026: швидкий запуск ПК менеджера — через 20 с після старту (копія ~250 МБ у фоні, не заважає роботі);
   // не вдалося — ще дві спроби (через 3 і 15 хв).
   managerUpdates.scheduleFolderSync()
@@ -2810,7 +2813,7 @@ app.on('before-quit', (event) => {
   disposePrintWarmShell()
   if (lanOrderTimer) clearInterval(lanOrderTimer)
   lanOrderTimer = null
-  managerUpdates.stop()
+  managerUpdates.stop(); tillCloud.stop()
   stopBackupScheduler?.()
   stopBackupScheduler = null
   void (async () => {
@@ -2818,7 +2821,7 @@ app.on('before-quit', (event) => {
       await localNetwork?.stop()
       // Не закриваємо SQLite під оплатою/фіскальною відповіддю, що ще триває.
       await Promise.allSettled([...activeDesktopCommands])
-      await managerUpdates.settle()
+      await managerUpdates.settle(); await tillCloud.settle()
       await lanOrderQueue?.settle()
       cashalot?.stopWorker()
       tillDeviceLink?.stop(); outboxPusher?.stop()

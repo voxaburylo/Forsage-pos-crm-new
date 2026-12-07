@@ -11,7 +11,8 @@ describe('new PC pairs by the owner login', () => {
   it('the owner way sends phone and password, never a code; the code way is unchanged', () => {
     expect(lanOwnerPairInput(' 192.168.0.5 ', ' 0670000001 ', 'pass s', '')).toEqual({ hubAddress: '192.168.0.5', ownerPhone: '0670000001', ownerPassword: 'pass s' })
     expect(lanOwnerPairInput('192.168.0.5', '067', 'p', '3210')).toMatchObject({ port: 3210 })
-    expect(() => lanOwnerPairInput('192.168.0.5', '', 'p', '')).toThrow('телефону')
+    // Номер не обовʼязковий: працівника визначає пароль.
+    expect(lanOwnerPairInput('192.168.0.5', ' ', 'p', '')).toEqual({ hubAddress: '192.168.0.5', ownerPassword: 'p' })
     expect(() => lanOwnerPairInput('192.168.0.5', '067', '', '')).toThrow('пароль')
     expect(() => lanOwnerPairInput('', '067', 'p', '')).toThrow('адресу')
     expect(lanPairInput('192.168.0.5', ' abc ', '')).toEqual({ hubAddress: '192.168.0.5', accessKey: 'abc' })
@@ -21,7 +22,10 @@ describe('new PC pairs by the owner login', () => {
     const screen = read('./LanFirstRun.tsx')
     expect(screen).toContain('const [useCode, setUseCode] = useState(false)')
     expect(screen).toContain('data-lan-owner-pair')
-    expect(screen).toContain("'Ввести код підключення замість логіну'")
+    expect(screen).toContain("'Ввести код підключення замість пароля'")
+    // Підключено паролем — той самий пароль одразу входить у програму.
+    expect(screen).toContain('await loginAfterPairing(credentials.phone, credentials.password)')
+    expect(read('./lanAutoLogin.ts')).toContain('signInByPassword(password)')
     expect(screen).toContain("setCode(''); setOwnerPassword('')")
   })
 })
@@ -37,8 +41,11 @@ describe('several employees may work from other PCs', () => {
 
   it('the settings card saves the whole list', () => {
     const card = read('../settings/LanSettingsCard.tsx')
-    expect(card).toContain('lan!.update({ mode, port, hubAddress, accessKey, allowedUserIds })')
-    expect(card).toContain('<LanAllowedStaff staff={staff} value={allowedUserIds} onChange={setAllowedUserIds} />')
+    expect(card).toContain('lan!.update({ mode, port, hubAddress, accessKey, allowedUserIds, staffAccess })')
+    expect(card).toContain('<LanAllowedStaff staff={staff} value={allowedUserIds} onChange={setAllowedUserIds} access={staffAccess} onAccessChange={setStaffAccess} />')
     expect(card).not.toContain('Оберіть менеджера')
+    // Типово — усі працівники; галочки лише коли власник обмежує.
+    expect(card).toContain("useState<LanStaffAccess>('all')")
+    expect(read('../settings/LanAllowedStaff.tsx')).toContain("{access === 'list' && (")
   })
 })

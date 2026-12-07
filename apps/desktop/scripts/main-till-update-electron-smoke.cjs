@@ -64,6 +64,43 @@ const sha = file => createHash('sha256').update(plain.readFileSync(file)).digest
     const managerAsar = path.join(managerFolderPaths(managerRoot).appDir, 'resources', 'app.asar')
     assert.equal(plain.statSync(managerAsar).isFile(), true, 'ПК менеджера: app.asar — файл, а не розгорнута тека')
     assert.equal(sha(managerAsar), sha(realAsar), 'ПК менеджера: app.asar скопійовано без змін')
+
+    // 07.12.2026: каса бере нову версію з хмари (mainTillCloudUpdate.ts) — шматки стиснутого app.asar збираються в
+    // ФАЙЛ app.asar підготовленої теки, і та сама установка при відкритті його приймає.
+    const zlib = require('node:zlib')
+    const { stageMainTillFromCloud } = require('../dist/updates/mainTillCloudUpdate.js')
+    const { CloudPartStore } = require('../dist/updates/cloudRelease.js')
+    const cloudRoot = path.join(root, 'cloud-till')
+    const releaseId = '20261208T090000-bbbbbbbbbbbb'
+    const objects = new Map()
+    const cloudFile = (relative, data, gzip) => {
+      const stored = gzip ? zlib.gzipSync(data) : data
+      const parts = []
+      for (let offset = 0; offset < stored.length; offset += 512 * 1024) {
+        const chunk = stored.subarray(offset, offset + 512 * 1024)
+        const hash = createHash('sha256').update(chunk).digest('hex')
+        objects.set(`releases/${releaseId}/${hash}.bin`, chunk)
+        parts.push({ key: `releases/${releaseId}/${hash}.bin`, sha256: hash, size: chunk.length })
+      }
+      return { path: relative, sha256: createHash('sha256').update(data).digest('hex'), size: data.length, gzip, parts }
+    }
+    const asarData = plain.readFileSync(realAsar)
+    const cloudManifest = { protocol: 1, releaseId, createdAt: new Date().toISOString(), sourceCommit: null, partBytes: 512 * 1024,
+      portable: cloudFile('Forsage-portable.exe', Buffer.from('MZ portable s'), false),
+      app: [cloudFile('Forsage.exe', Buffer.from('MZ app s'), true), cloudFile('resources/app.asar', asarData, true)] }
+    const fakeFetch = async url => {
+      const data = objects.get(url.split('/forsage-releases/')[1])
+      return data ? { ok: true, status: 200, arrayBuffer: async () => data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) } : { ok: false, status: 400, arrayBuffer: async () => new ArrayBuffer(0) }
+    }
+    await stageMainTillFromCloud({ localAppData: cloudRoot, manifest: cloudManifest, portableDestination: path.join(root, 'till-portable.exe'),
+      parts: new CloudPartStore({ supabaseUrl: 'https://example.supabase.co', directory: path.join(cloudRoot, 'parts'), fetch: fakeFetch }) })
+    const cloudPaths = mainTillPaths(cloudRoot)
+    const cloudAsar = path.join(cloudPaths.stagedApp, 'resources', 'app.asar')
+    assert.equal(plain.statSync(cloudAsar).isFile(), true, 'з хмари: app.asar — файл')
+    assert.equal(sha(cloudAsar), sha(realAsar), 'з хмари: app.asar зібрано без змін')
+    const stagedManifest = JSON.parse(plain.readFileSync(cloudPaths.manifest, 'utf8'))
+    await prepareMainTillSwap(stagedManifest, cloudRoot)
+    assert.equal(sha(path.join(cloudPaths.pending, 'resources', 'app.asar')), sha(realAsar), 'з хмари: установка при відкритті приймає версію')
     console.log(JSON.stringify({ passed: true, electron: process.versions.electron, asarBytes: plain.statSync(realAsar).size }))
   } finally {
     // Electron може ще тримати відкритим архів, який сам розкрив (до виправлення) — прибирання не має ховати справжню помилку.

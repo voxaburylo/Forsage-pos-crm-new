@@ -15,10 +15,12 @@ export function parsePairInput(input: unknown): PairInput {
     throw new Error('Некоректні налаштування підключення')
   }
   const port = candidate.port as number | undefined
+  // 07.12.2026 (пізніше): пароль будь-якого дозволеного працівника; номер телефону — лише коли пароль однаковий у двох.
   if (candidate.ownerPhone !== undefined || candidate.ownerPassword !== undefined) {
-    if (typeof candidate.ownerPhone !== 'string' || !candidate.ownerPhone.trim() || candidate.ownerPhone.length > 64) throw new Error('Вкажіть номер телефону власника чи адміністратора')
+    const phone = candidate.ownerPhone === undefined ? '' : candidate.ownerPhone
+    if (typeof phone !== 'string' || phone.length > 64) throw new Error('Некоректний номер телефону')
     if (typeof candidate.ownerPassword !== 'string' || !candidate.ownerPassword || candidate.ownerPassword.length > 1024) throw new Error('Вкажіть пароль')
-    return { kind: 'owner', hubAddress: candidate.hubAddress, phone: candidate.ownerPhone.trim(), password: candidate.ownerPassword, port }
+    return { kind: 'owner', hubAddress: candidate.hubAddress, phone: phone.trim(), password: candidate.ownerPassword, port }
   }
   if (typeof candidate.accessKey !== 'string' || candidate.accessKey.length > 256) throw new Error('Некоректні налаштування підключення')
   return { kind: 'code', hubAddress: candidate.hubAddress, accessKey: candidate.accessKey, port }

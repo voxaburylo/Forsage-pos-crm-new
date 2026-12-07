@@ -6,7 +6,7 @@ import { toast } from '@/components/ui/Toast'
 import { desktopBridge, type DesktopLanMode, type DesktopLanStatus } from '@/lib/desktopBridge'
 import { LanReadinessPanel } from './LanReadinessPanel'
 import { PhoneWifiCard } from './PhoneWifiCard'
-import { LanAllowedStaff, lanStaffCandidates } from './LanAllowedStaff'
+import { LanAllowedStaff, lanStaffCandidates, type LanStaffAccess } from './LanAllowedStaff'
 
 function modeDescription(mode: DesktopLanMode): string {
   if (mode === 'hub') return 'Головна база магазину. Компʼютер менеджера працює з нею напряму через локальну мережу.'
@@ -21,6 +21,7 @@ export function LanSettingsCard() {
   const [hubAddress, setHubAddress] = useState('')
   const [accessKey, setAccessKey] = useState('')
   const [allowedUserIds, setAllowedUserIds] = useState<string[]>([])
+  const [staffAccess, setStaffAccess] = useState<LanStaffAccess>('all')
   const [staff, setStaff] = useState<Array<{ id: string; full_name: string; role: string }>>([])
   const [port, setPort] = useState(3210)
   const [saving, setSaving] = useState(false)
@@ -32,6 +33,7 @@ export function LanSettingsCard() {
     setHubAddress(value.hubAddress)
     setAccessKey(value.accessKey)
     setAllowedUserIds(value.allowedUserIds?.length ? value.allowedUserIds : value.allowedUserId ? [value.allowedUserId] : [])
+    setStaffAccess(value.staffAccess === 'list' ? 'list' : 'all')
     setPort(value.port)
   }
 
@@ -53,7 +55,7 @@ export function LanSettingsCard() {
   async function save() {
     setSaving(true)
     try {
-      const next = await lan!.update({ mode, port, hubAddress, accessKey, allowedUserIds })
+      const next = await lan!.update({ mode, port, hubAddress, accessKey, allowedUserIds, staffAccess })
       applyStatus(next)
       toast.success(mode === 'hub'
         ? 'Головний ПК відкрито для локальної мережі'
@@ -108,7 +110,7 @@ export function LanSettingsCard() {
             {status?.running ? <CheckCircle2 size={17} /> : <WifiOff size={17} />}
             {status?.running ? 'Головний ПК доступний у мережі' : 'Збережіть, щоб увімкнути головний ПК'}
           </div>
-          <LanAllowedStaff staff={staff} value={allowedUserIds} onChange={setAllowedUserIds} />
+          <LanAllowedStaff staff={staff} value={allowedUserIds} onChange={setAllowedUserIds} access={staffAccess} onAccessChange={setStaffAccess} />
           {hubUrls.length > 0 && (
             <div>
               <p className="mb-1 text-xs font-semibold text-gray-600">Адреса для ПК менеджера</p>
