@@ -52,13 +52,27 @@ export function normalizeDiscoveredHubs(value: unknown): DesktopLanDiscoveredHub
   return hubs
 }
 
-export function lanPairInput(hubAddress: string, accessKey: string, port: string) {
-  const address = hubAddress.trim(), key = accessKey.trim()
+function pairTarget(hubAddress: string, port: string) {
+  const address = hubAddress.trim()
   if (!address) throw new Error('Виберіть головний ПК або введіть його адресу')
-  if (!key) throw new Error('Введіть код підключення з головного ПК')
   const number = port.trim() ? Number(port) : undefined
   if (number !== undefined && (!Number.isSafeInteger(number) || number < 1024 || number > 65535)) {
     throw new Error('Порт має бути цілим числом від 1024 до 65535')
   }
-  return { hubAddress: address, accessKey: key, ...(number === undefined ? {} : { port: number }) }
+  return { hubAddress: address, ...(number === undefined ? {} : { port: number }) }
+}
+
+export function lanPairInput(hubAddress: string, accessKey: string, port: string) {
+  const key = accessKey.trim()
+  const target = pairTarget(hubAddress, port)
+  if (!key) throw new Error('Введіть код підключення з головного ПК')
+  return { ...target, accessKey: key }
+}
+
+/** 07.12.2026: підключення логіном власника чи адміністратора — головний ПК сам перевіряє пароль і віддає код. */
+export function lanOwnerPairInput(hubAddress: string, phone: string, password: string, port: string) {
+  const target = pairTarget(hubAddress, port)
+  if (!phone.trim()) throw new Error('Вкажіть номер телефону власника чи адміністратора')
+  if (!password) throw new Error('Вкажіть пароль')
+  return { ...target, ownerPhone: phone.trim(), ownerPassword: password }
 }
