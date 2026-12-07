@@ -19,6 +19,9 @@ describe('manager PC update status in plain words', () => {
   it('shows a failed download with its reason and a ready update', () => {
     expect(lanUpdateLines({ ...base, checkedAt: '2026-11-25T16:00:00Z', error: 'Головний ПК недоступний' }).some(line => line.text.includes('Головний ПК недоступний'))).toBe(true)
     expect(lanUpdateLines({ ...base, staged: '20261125T155106-f8ba36942fe9' }).some(line => line.text.includes('Оновити зараз'))).toBe(true)
+    // 07.12.2026: версія з хмари — так і написано; «новішої немає» без згадки лише головного ПК.
+    expect(lanUpdateLines({ ...base, staged: '20261208T090000-aaaaaaaaaaaa', source: 'cloud' }).some(line => line.text.includes('завантажено з хмари'))).toBe(true)
+    expect(lanUpdateLines({ ...base, checkedAt: '2026-12-07T09:00:00Z' }).some(line => line.text.includes('новішої версії немає'))).toBe(true)
   })
   // 28.11.2026: швидкий запуск із постійної теки — звичайний стан, невдача не червона (програма працює як раніше).
   it('fast start: running from the folder, ready with the desktop shortcut, or not prepared yet', () => {

@@ -122,6 +122,8 @@ export interface LanUpdateReport {
   /** 28.11.2026: швидкий запуск — копія програми в постійній теці (стан останньої спроби) і чи запущено саме з неї. */
   folder?: { state: 'pending' | 'current' | 'installed' | 'failed'; error?: string; shortcuts?: number } | null
   fastStart?: boolean
+  /** 07.12.2026: звідки взято завантажену версію — з головного ПК чи з хмари. */
+  source?: 'lan' | 'cloud' | null
 }
 
 export interface NegativeStockRow {

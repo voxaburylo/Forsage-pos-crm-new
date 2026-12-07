@@ -2,7 +2,7 @@ import path from 'node:path'
 import type { LanSession, LanUpdateChunk, LanUpdateMetadata } from '../lan/localNetwork'
 import { resolvePortableExecutable } from './installedPortable'
 import { ensureManagerShortcut, installManagerAppFolder } from './managerAppFolder'
-import { downloadPortableUpdate, launchPortableUpdateAfterQuit, readPortableUpdateOutcome, settleInterruptedPortableUpdate, type StagedUpdate } from './portableUpdate'
+import { downloadPortableUpdate, launchPortableUpdateAfterQuit, readPortableUpdateOutcome, settleInterruptedPortableUpdate, type StagedUpdate, type UpdateTransport } from './portableUpdate'
 
 /**
  * Оновлення ПК менеджера з головного ПК (винесено з main.ts 28.11.2026).
@@ -26,13 +26,17 @@ export interface ManagerUpdateDeps {
   session: () => LanSession | null
   network: () => ManagerUpdateNetwork | null
   record: (event: string, details?: unknown) => void
+  /** 07.12.2026: версія з хмари (cloudRelease.ts) — коли головний ПК недоступний або в нього немає новішої. */
+  cloud?: (signal: AbortSignal) => UpdateTransport | null
 }
+type Source = 'lan' | 'cloud'
+const SOURCE_NAME: Record<Source, string> = { lan: 'головний ПК', cloud: 'хмара' }
 type FolderStatus = { state: 'pending' | 'current' | 'installed' | 'failed'; error?: string; shortcuts?: number }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 300)
 
 export class ManagerUpdateClient {
-  private status: { checkedAt: string | null; error: string | null; installError: string | null } = { checkedAt: null, error: null, installError: null }
+  private status: { checkedAt: string | null; error: string | null; installError: string | null; source: Source | null } = { checkedAt: null, error: null, installError: null, source: null }
   private staged: StagedUpdate | null = null
   private flight: Promise<void> | null = null
   private abort: AbortController | null = null
@@ -67,25 +71,43 @@ export class ManagerUpdateClient {
     const localAppData = env.LOCALAPPDATA
     if (this.deps.busy() || !packaged || !this.portableExecutable() || !localAppData || !releaseId || !this.deps.isClient()) return Promise.resolve()
     const session = this.deps.session(), network = this.deps.network()
-    if (!session || !network) return Promise.resolve()
     this.abort = new AbortController()
     const signal = this.abort.signal
+    // Спершу головний ПК у мережі (без інтернету, швидко), потім — хмара (07.12.2026).
+    const sources: Array<{ source: Source; transport: UpdateTransport }> = []
+    if (session && network) sources.push({ source: 'lan', transport: {
+      describe: () => network.requestUpdateMetadata(session, signal),
+      chunk: input => network.requestUpdateChunk(input, session, signal),
+    } })
+    const cloud = this.deps.cloud?.(signal)
+    if (cloud) sources.push({ source: 'cloud', transport: cloud })
+    if (!sources.length) { this.abort = null; return Promise.resolve() }
     // 25.11.2026: перервана установка (вимкнули ПК) більше не блокує оновлення назавжди — див. settleInterruptedPortableUpdate.
     this.flight = settleInterruptedPortableUpdate(localAppData)
       .then(state => { if (state) this.deps.record('lan-update-settled', { state }) })
       .catch(error => { this.deps.record('lan-update-settle-failed', { error }) })
-      .then(() => downloadPortableUpdate({ localAppData, currentReleaseId: releaseId, signal, transport: {
-        describe: () => network.requestUpdateMetadata(session, signal),
-        chunk: input => network.requestUpdateChunk(input, session, signal),
-      } }))
-      .then(result => {
-        this.status.checkedAt = new Date().toISOString(); this.status.error = null
-        if (result.state === 'ready') { this.staged = result.update; this.deps.record('lan-update-ready', { release: result.update.releaseId }) }
-      })
-      .catch(error => {
-        // Offline is expected. No repeated global banner, no attempt to use the cloud.
-        this.status.checkedAt = new Date().toISOString(); this.status.error = errorText(error)
-        this.deps.record('lan-update-deferred', { error })
+      .then(async () => {
+        const errors: string[] = []
+        let checked = false
+        for (const { source, transport } of sources) {
+          try {
+            const result = await downloadPortableUpdate({ localAppData, currentReleaseId: releaseId, signal, transport })
+            checked = true
+            if (result.state === 'ready') {
+              this.staged = result.update; this.status.source = source
+              this.deps.record('lan-update-ready', { release: result.update.releaseId, source })
+              break
+            }
+          } catch (error) {
+            // Без мережі чи інтернету — звичайна річ: лише запис у чорну скриньку, без тривог.
+            errors.push(`${SOURCE_NAME[source]}: ${errorText(error)}`)
+            this.deps.record('lan-update-deferred', { error, source })
+          }
+          if (signal.aborted) break
+        }
+        this.status.checkedAt = new Date().toISOString()
+        // Хоч одне джерело відповіло «новішої немає» — це не помилка.
+        this.status.error = this.staged || checked ? null : errors.join('; ').slice(0, 300) || null
       })
       .finally(() => { this.flight = null; this.abort = null })
     return this.flight
@@ -93,7 +115,7 @@ export class ManagerUpdateClient {
 
   /** «Оновити зараз»: після закриття помічник поставить нову версію й відкриє програму знову. */
   requestRelaunch() {
-    if (!this.staged) throw Error('Нову версію ще не завантажено з головного ПК')
+    if (!this.staged) throw Error('Нову версію ще не завантажено')
     this.relaunch = true
   }
 
