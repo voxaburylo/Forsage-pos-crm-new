@@ -28,8 +28,8 @@ describe('order form without duplicated controls', () => {
   it('on a PC the last block does not repeat the customer, car and total of the header and the bottom bar', () => {
     const form = read('OrderFormPage.tsx')
     expect(form).toContain('{!isDesktop && <Card className="space-y-4">')
-    // Сума під позиціями — лише коли є передоплата (інакше та сама цифра вже в панелі).
-    expect(form).toContain('{hasValidItems && totalPaid > 0 && (')
+    // Сума під позиціями — лише коли є передоплата чи знижка (інакше та сама цифра вже в панелі). 07.12.2026: + знижка.
+    expect(form).toContain('{hasValidItems && (totalPaid > 0 || discountKop > 0) && (')
   })
 
   it('the bottom bar: no «До деталей»; documents under «Документи» (05.12.2026, пакет 170 — on PC too), «Для Вайбера» in view', () => {

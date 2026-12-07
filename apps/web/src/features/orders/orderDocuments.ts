@@ -1,6 +1,7 @@
 import { PrintService } from '@/lib/printService'
 import { formatDate } from '@/lib/utils'
 import type { CustomerOrder } from './orderApi'
+import { orderDiscount, orderPaidAmount } from './orderMoney'
 
 // ─────────────────────────────────────────────────────────────
 // Реквізити продавця (зберігаються локально на пристрої).
@@ -132,10 +133,25 @@ function sellerBlock(s: SellerRequisites): string {
   return rows.join('')
 }
 
+/**
+ * Позиції, за які клієнт платить. 07.12.2026 (перевірка власника): у рахунку й накладній «Разом до сплати» і сума
+ * прописом враховували СКАСОВАНІ позиції — клієнт отримував документ на більшу суму. Скасовані й повернуті сюди не йдуть.
+ */
+function payableItems(order: CustomerOrder) {
+  return order.items.filter((i) => !(i as { is_draft_note?: boolean }).is_draft_note && i.item_status !== 'canceled' && i.item_status !== 'returned')
+}
+
+/** Рядки «Знижка» й «До сплати» під таблицею, коли замовлення має знижку (ставить каса). */
+function discountFoot(order: CustomerOrder, total: number): { discount: number; due: number; html: string } {
+  const discount = Math.min(orderDiscount(order) / 100, total)
+  if (discount <= 0) return { discount: 0, due: total, html: '' }
+  const due = total - discount
+  return { discount, due, html: `<tr><td colspan="5" class="r">Знижка:</td><td class="r">−${money(discount)}</td></tr><tr><td colspan="5" class="r">До сплати зі знижкою:</td><td class="r">${money(due)}</td></tr>` }
+}
+
 function itemsTable(order: CustomerOrder): { html: string; total: number } {
   let total = 0
-  const rows = order.items
-    .filter((i) => !(i as { is_draft_note?: boolean }).is_draft_note)
+  const rows = payableItems(order)
     .map((item, i) => {
       const unit = item.sell_price / 100
       const sum = unit * item.qty
@@ -189,6 +205,7 @@ function printDoc(title: string, bodyHtml: string) {
 /** Рахунок-фактура на оплату. */
 export function printInvoice(order: CustomerOrder, seller: SellerRequisites) {
   const { html: rows, total } = itemsTable(order)
+  const foot = discountFoot(order, total)
   const body = `
     <div class="doc">
       <div class="head">
@@ -212,10 +229,10 @@ export function printInvoice(order: CustomerOrder, seller: SellerRequisites) {
         </thead>
         <tbody>${rows}</tbody>
         <tfoot>
-          <tr><td colspan="5" class="r">Разом до сплати:</td><td class="r">${money(total)}</td></tr>
+          <tr><td colspan="5" class="r">${foot.discount ? 'Разом:' : 'Разом до сплати:'}</td><td class="r">${money(total)}</td></tr>${foot.html}
         </tfoot>
       </table>
-      <div class="totalWords">Усього до сплати: <span class="strong">${esc(hryvniaToWords(total))}</span></div>
+      <div class="totalWords">Усього до сплати: <span class="strong">${esc(hryvniaToWords(foot.due))}</span></div>
       <div class="signs">
         <div class="sign">Виписав(ла): <div class="line">${esc(seller.director || seller.name || '')}</div></div>
         <div class="sign">Отримав(ла): <div class="line">підпис покупця</div></div>
@@ -227,7 +244,8 @@ export function printInvoice(order: CustomerOrder, seller: SellerRequisites) {
 /** Видаткова накладна. */
 export function printDeliveryNote(order: CustomerOrder, seller: SellerRequisites) {
   const { html: rows, total } = itemsTable(order)
-  const itemCount = order.items.filter((i) => !(i as { is_draft_note?: boolean }).is_draft_note).length
+  const foot = discountFoot(order, total)
+  const itemCount = payableItems(order).length
   const body = `
     <div class="doc">
       <div class="head">
@@ -251,10 +269,10 @@ export function printDeliveryNote(order: CustomerOrder, seller: SellerRequisites
         </thead>
         <tbody>${rows}</tbody>
         <tfoot>
-          <tr><td colspan="5" class="r">Разом:</td><td class="r">${money(total)}</td></tr>
+          <tr><td colspan="5" class="r">Разом:</td><td class="r">${money(total)}</td></tr>${foot.html}
         </tfoot>
       </table>
-      <div class="totalWords">Усього найменувань ${itemCount}, на суму <span class="strong">${esc(hryvniaToWords(total))}</span></div>
+      <div class="totalWords">Усього найменувань ${itemCount}, на суму <span class="strong">${esc(hryvniaToWords(foot.due))}</span></div>
       <div class="signs">
         <div class="sign">Відпустив(ла): <div class="line">${esc(seller.director || seller.name || '')}</div></div>
         <div class="sign">Отримав(ла): <div class="line">підпис одержувача</div></div>
@@ -290,7 +308,8 @@ export function orderFormHtml(order: CustomerOrder, seller: SellerRequisites, th
   let total = 0
   const rows = lines.map((item, index) => {
     const sum = (item.sell_price / 100) * item.qty
-    total += sum
+    // 07.12.2026: повернута позиція лишається в бланку (зі станом), але до сплати не входить.
+    if (item.item_status !== 'returned') total += sum
     return `
       <tr>
         <td class="c">${index + 1}</td>
@@ -302,8 +321,9 @@ export function orderFormHtml(order: CustomerOrder, seller: SellerRequisites, th
         <td>${esc(orderItemStateText(item))}</td>
       </tr>`
   }).join('')
-  const paid = Math.max(0, (order.total_paid ?? order.prepayment ?? 0) / 100)
-  const due = Math.max(0, total - paid)
+  const paid = orderPaidAmount(order) / 100
+  const discount = Math.min(orderDiscount(order) / 100, total)
+  const due = Math.max(0, total - discount - paid)
   const v = order.vehicle_info
   const car = [v?.make, v?.model, v?.year].filter(Boolean).join(' ')
   const shop = seller.name || 'Форсаж'
@@ -323,6 +343,7 @@ export function orderFormHtml(order: CustomerOrder, seller: SellerRequisites, th
       </table>
       <table class="sum">
         <tr><td>Разом</td><td class="r">${money(total)} грн</td></tr>
+        ${discount > 0 ? `<tr><td>Знижка</td><td class="r">−${money(discount)} грн</td></tr>` : ''}
         <tr><td>Внесено</td><td class="r">${money(paid)} грн</td></tr>
         <tr class="due"><td>До сплати</td><td class="r">${money(due)} грн</td></tr>
       </table>

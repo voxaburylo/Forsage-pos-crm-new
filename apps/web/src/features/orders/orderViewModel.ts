@@ -1,4 +1,5 @@
 import type { CustomerOrder, CustomerOrderStatus, ItemStatus } from './orderApi'
+import { orderDue } from './orderMoney'
 
 /** Перегляд замовлень у вебі: лише читання копії з каси. */
 export const ORDER_STATUS_LABEL: Record<CustomerOrderStatus, string> = {
@@ -29,13 +30,12 @@ export function orderGroup(status: CustomerOrderStatus): Exclude<OrderViewGroup,
 }
 
 /** Борг клієнта за замовленням у копійках (не менше нуля). Скасоване не винне нічого. */
-export function orderDebt(order: Pick<CustomerOrder, 'total_amount' | 'total_paid' | 'status'>): number {
-  if (order.status === 'canceled') return 0
-  return Math.max(0, Number(order.total_amount || 0) - Number(order.total_paid || 0))
+export function orderDebt(order: Pick<CustomerOrder, 'total_amount' | 'total_paid' | 'status'> & Partial<Pick<CustomerOrder, 'discount_amount' | 'prepayment'>>): number {
+  return orderDue(order) // 07.12.2026: зі знижкою (orderMoney.ts)
 }
 
 export type PaymentState = 'paid' | 'partial' | 'unpaid'
-export function orderPaymentState(order: Pick<CustomerOrder, 'total_amount' | 'total_paid' | 'status'>): PaymentState {
+export function orderPaymentState(order: Pick<CustomerOrder, 'total_amount' | 'total_paid' | 'status'> & Partial<Pick<CustomerOrder, 'discount_amount' | 'prepayment'>>): PaymentState {
   if (orderDebt(order) === 0) return 'paid'
   return Number(order.total_paid || 0) > 0 ? 'partial' : 'unpaid'
 }

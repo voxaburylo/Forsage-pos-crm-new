@@ -2,19 +2,22 @@ import { formatMoney, formatDate } from "@/lib/utils"
 import { PrintService } from "@/lib/printService"
 import { renderBarcodeSvg } from "@/lib/barcodeSvg"
 import type { CustomerOrder } from "./orderApi"
+import { orderDiscount, orderDue, orderPaidAmount } from "./orderMoney"
 
 export function printOrderReceipt(order: CustomerOrder, shopName = "ФОРСАЖ") {
   const receiptWidth = Number(localStorage.getItem("forsage_receipt_width_mm")) === 80 ? 80 : 58
   const sidePadding = receiptWidth === 80 ? 4 : 3
   const customer = order.customer
   const vehicle = order.vehicle_info
-  const totalPaid = order.total_paid ?? order.prepayment
-  const remaining = Math.max(0, order.total_amount - totalPaid)
+  // 07.12.2026: залишок зі знижкою (orderMoney.ts); скасовані позиції в квитанції не друкуємо.
+  const totalPaid = orderPaidAmount(order)
+  const discount = orderDiscount(order)
+  const remaining = orderDue(order)
   const isFullyPaid = remaining === 0
 
   const esc = PrintService.escapeHtml
 
-  const itemsHtml = order.items.map((item, i) => `
+  const itemsHtml = order.items.filter(item => item.item_status !== 'canceled' && !item.is_draft_note).map((item, i) => `
     <div style="margin-bottom: 1mm;">
       <div>${i + 1}. ${esc(item.name)}</div>
       <div style="display: flex; justify-content: space-between; padding-left: 3mm; font-size: 9px;">
@@ -47,9 +50,13 @@ export function printOrderReceipt(order: CustomerOrder, shopName = "ФОРСАЖ
       <div class="rp-bold" style="margin-bottom: 1mm;">ДЕТАЛІ</div>
       ${itemsHtml}
       <hr class="rp-dash" />
+      ${discount > 0 ? `
+        <div class="rp-row" style="font-size: 9px;"><span>Сума:</span><span>${formatMoney(order.total_amount)}</span></div>
+        <div class="rp-row" style="font-size: 9px;"><span>Знижка:</span><span>−${formatMoney(discount)}</span></div>
+      ` : ""}
       <div class="rp-row rp-total">
         <span>ЗАГАЛЬНА СУМА:</span>
-        <span>${formatMoney(order.total_amount)}</span>
+        <span>${formatMoney(order.total_amount - discount)}</span>
       </div>
       ${totalPaid > 0 ? `
         <div class="rp-row" style="font-size: 9px; color: #2563eb;">

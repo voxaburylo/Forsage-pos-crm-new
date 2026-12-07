@@ -1,5 +1,6 @@
 import type { CustomerOrder } from './orderApi'
 import { skuKey } from './orderClipboard'
+import { orderDue } from './orderMoney'
 
 /**
  * Текст замовлення для Вайбера — клієнту на узгодження цін (05.12.2026, пакет 170, слово власника):
@@ -84,7 +85,7 @@ export function carText(vehicle: { make?: string | null; model?: string | null; 
 
 /** Текст збереженого замовлення. */
 export function orderViberText(order: CustomerOrder): string {
-  const paid = (order.total_paid ?? order.prepayment ?? 0) >= order.total_amount && order.total_amount > 0
+  const paid = order.total_amount > 0 && orderDue(order) === 0 // 07.12.2026: зі знижкою (orderMoney.ts)
   return viberText({
     vin: order.vehicle_info?.vin ?? null,
     car: carText(order.vehicle_info),

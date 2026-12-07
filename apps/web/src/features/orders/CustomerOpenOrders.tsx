@@ -3,6 +3,7 @@ import { formatDate, formatMoney } from '@/lib/utils'
 import { orderApi, type CustomerOrder } from './orderApi'
 import { formatOrderNo } from './orderActions'
 import { orderStage } from './orderStage'
+import { orderPayable } from './orderMoney'
 
 /**
  * «У клієнта вже є відкрите замовлення» (30.11.2026, план замовлень, пакет Б, п. 10).
@@ -27,7 +28,7 @@ export function openOrderLines(orders: readonly CustomerOrder[], currentOrderId?
     .slice(0, 3)
     .map(order => ({
       id: order.id, number: formatOrderNo(order), date: formatDate(order.created_at),
-      lines: order.items.filter(item => item.item_status !== 'canceled').length, total: Number(order.total_amount) || 0,
+      lines: order.items.filter(item => item.item_status !== 'canceled').length, total: orderPayable(order), // 07.12.2026: зі знижкою (orderMoney.ts)
       stage: (orderStage(order)?.label ?? STATUS_TEXT[order.status] ?? order.status).toLocaleLowerCase('uk-UA'),
     }))
 }

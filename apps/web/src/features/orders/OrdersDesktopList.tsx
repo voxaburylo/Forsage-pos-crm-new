@@ -7,6 +7,7 @@ import { formatOrderNo } from './orderActions'
 import { customerName } from './customerLabel'
 import { orderItemPreview } from './orderConvenience'
 import { orderHasDebt } from './orderListDebt'
+import { orderDue, orderPaidAmount, orderPayable } from './orderMoney'
 import { isDraftOrder } from './orderQueues'
 import { canDeleteDraftOrder } from './orderStatus'
 import { OrderLanBadge } from './OrderLanNotice'
@@ -26,7 +27,7 @@ type StageColor = 'green' | 'orange' | 'red' | 'blue' | 'gray' | 'yellow'
 export interface ListOrder {
   lan_sync?: { state: 'pending' | 'blocked' | 'cached'; message: string }
   id: string; order_number: number | null; kp_number: string | null; status: string; source: string
-  prepayment: number; total_amount: number; total_paid: number; comment: string | null; created_at: string
+  prepayment: number; total_amount: number; total_paid: number; discount_amount?: number | null; comment: string | null; created_at: string
   vehicle_info: { make?: string; model?: string; year?: number; vin?: string } | null
   customer: { id: string; phone: string; full_name: string | null } | null
   items: Array<{ id: string; name: string; sku: string | null; qty: number; item_status: string; is_draft_note?: boolean }>
@@ -43,7 +44,18 @@ const STAGE_EDGE: Record<StageColor, string> = {
 }
 /** Одна сітка для шапки й рядків: галочка · замовлення · клієнт і авто · запчастини (уся вільна ширина) · сума · стан і дії. */
 // Остання колонка — сталої ширини, а не «за вмістом»: кожна картка — своя сітка, і з «auto» колонки не збігались би між рядками.
-const GRID = 'grid grid-cols-[1.75rem_7.5rem_minmax(10rem,1fr)_minmax(13rem,2fr)_8.5rem_15.5rem] items-start gap-x-4'
+// 07.12.2026 (перевірка власника, ноутбук ~1024): шість колонок не вміщались — стан і «Відкрити» йшли за правий край,
+// назви різались до «Комплект зч…». Тепер шість колонок — лише на широкому екрані (xl); вужче картка в три колонки:
+// зліва галочка, посередині номер → клієнт і авто → запчастини, справа сума, стан і кнопки.
+const WIDE = 'xl:grid-cols-[1.75rem_7.5rem_minmax(10rem,1fr)_minmax(13rem,2fr)_8.5rem_15.5rem] xl:gap-x-4 xl:gap-y-0'
+const GRID = 'grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 ' + WIDE
+const AT = {
+  order: 'col-start-2 row-start-1 xl:col-start-auto xl:row-start-auto',
+  client: 'col-start-2 row-start-2 xl:col-start-auto xl:row-start-auto',
+  parts: 'col-start-2 row-start-3 xl:col-start-auto xl:row-start-auto',
+  sum: 'col-start-3 row-start-1 text-right xl:col-start-auto xl:row-start-auto xl:text-left',
+  actions: 'col-start-3 row-start-2 row-span-2 xl:col-start-auto xl:row-start-auto xl:row-span-1',
+}
 
 const copy = (text: string, done: string) => { void navigator.clipboard.writeText(text); toast.success(done) }
 
@@ -57,8 +69,8 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
   const allPicked = orders.length > 0 && orders.every(order => picked.has(order.id))
   return (
     <div className="hidden overflow-x-auto md:block" data-orders-list>
-      <div className="min-w-[980px] space-y-2">
-        <div className={`${GRID} px-3 text-[11px] font-semibold uppercase tracking-wide text-gray-400`}>
+      <div className="space-y-2">
+        <div className={`${GRID} hidden px-3 text-[11px] font-semibold uppercase tracking-wide text-gray-400 xl:grid`}>
           <label className="-m-1 flex cursor-pointer items-center p-1"><input type="checkbox" className="h-4 w-4" aria-label="Вибрати всі замовлення на сторінці" checked={allPicked} onChange={event => onPickAll(event.target.checked)} /></label>
           <span>Замовлення</span><span>Клієнт і авто</span><span>Запчастини</span><span>Сума</span><span className="text-right">Стан і дії</span>
         </div>
@@ -74,7 +86,7 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
           </div>
         )}
         {orders.map(order => {
-          const paid = order.total_paid ?? order.prepayment ?? 0
+          const paid = orderPaidAmount(order)
           const preview = orderItemPreview(order.items, search)
           const hasDebt = orderHasDebt(order, paid)
           const stage = stageOf(order)
@@ -89,23 +101,24 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                 <input type="checkbox" className="h-4 w-4" aria-label={'Вибрати замовлення ' + formatOrderNo(order)} checked={isPicked} onChange={event => onPick(order, event.target.checked)} />
               </label>
 
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
+              <div className={'min-w-0 ' + AT.order}>
+                <div className="flex flex-wrap items-center gap-x-1.5">
                   <span className="text-base font-bold leading-tight text-gray-900">{formatOrderNo(order)}</span>
                   <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-500">{SOURCE_LABEL[order.source] ?? 'Чат'}</span>
+                  <span className="text-[11px] text-gray-500 xl:hidden">{formatDateTime(order.created_at)}</span>
                 </div>
-                <div className="mt-0.5 flex items-center gap-1 text-[11px] text-gray-500"><Clock size={10} className="shrink-0 text-gray-400" />{formatDateTime(order.created_at)}</div>
+                <div className="mt-0.5 flex items-center gap-1 text-[11px] text-gray-500 max-xl:hidden"><Clock size={10} className="shrink-0 text-gray-400" />{formatDateTime(order.created_at)}</div>
               </div>
 
-              <div className="min-w-0">
-                <div className="truncate font-semibold text-gray-900">{order.customer ? customerName(order.customer) : '—'}</div>
+              <div className={'min-w-0 ' + AT.client}>
+                <div className="line-clamp-2 break-words font-semibold text-gray-900" title={order.customer ? customerName(order.customer) : undefined}>{order.customer ? customerName(order.customer) : '—'}</div>
                 {order.customer?.phone && (
                   <button type="button" title="Скопіювати телефон" className="inline-flex items-center gap-1 font-mono text-xs text-gray-600 hover:text-gray-900"
                     onClick={event => { event.stopPropagation(); copy(order.customer?.phone ?? '', 'Телефон скопійовано') }}>
                     {order.customer.phone} <Copy size={11} />
                   </button>
                 )}
-                {car && <div className="mt-0.5 flex items-center gap-1 truncate text-xs text-gray-700"><Car size={12} className="shrink-0 text-gray-400" />{car}</div>}
+                {car && <div className="mt-0.5 flex items-center gap-1 text-xs text-gray-700" title={car}><Car size={12} className="shrink-0 text-gray-400" /><span className="line-clamp-2 break-words">{car}</span></div>}
                 {vin && (
                   <button type="button" title="Скопіювати VIN" className="mt-0.5 flex max-w-full items-center gap-1 font-mono text-[11px] tracking-wide text-gray-500 hover:text-gray-900"
                     onClick={event => { event.stopPropagation(); copy(vin, 'VIN скопійовано') }}>
@@ -114,10 +127,10 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                 )}
               </div>
 
-              <div className="min-w-0 space-y-0.5">
+              <div className={'min-w-0 space-y-0.5 ' + AT.parts}>
                 {preview.items.map(item => (
                   <div key={item.id} className="flex items-baseline gap-2 text-xs" title={item.name}>
-                    <span className={`min-w-0 flex-1 truncate ${item.item_status === 'canceled' ? 'text-gray-400 line-through' : 'text-gray-800'}`}>{item.name}</span>
+                    <span className={`line-clamp-2 min-w-0 flex-1 break-words ${item.item_status === 'canceled' ? 'text-gray-400 line-through' : 'text-gray-800'}`}>{item.name}</span>
                     {item.sku && <span className="shrink-0 font-mono text-[11px] text-gray-400">{item.sku}</span>}
                     <span className="w-9 shrink-0 text-right tabular-nums text-gray-600">× {item.qty}</span>
                     {item.item_status === 'canceled' && <span className="shrink-0 text-[11px] text-gray-500">Скасовано</span>}
@@ -125,19 +138,20 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                 ))}
                 {preview.remaining > 0 && <p className="text-[11px] text-gray-500">Позицій: {preview.total} · ще {preview.remaining}</p>}
                 {preview.total === 0 && <p className="text-xs text-gray-400">Без позицій</p>}
-                {order.comment && <p className="truncate text-xs italic text-amber-700" title={order.comment}>📝 {order.comment}</p>}
+                {order.comment && <p className="line-clamp-2 break-words text-xs italic text-amber-700" title={order.comment}>📝 {order.comment}</p>}
               </div>
 
-              <div>
-                <div className="font-bold tabular-nums text-gray-900">{formatMoney(order.total_amount)}</div>
+              <div className={AT.sum}>
+                {/* 07.12.2026: сума й борг — зі знижкою (orderMoney.ts), як рахує каса. */}
+                <div className="font-bold tabular-nums text-gray-900">{formatMoney(orderPayable(order))}</div>
                 {hasDebt
-                  ? <div className="mt-0.5 inline-block rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-semibold text-red-600">Борг {formatMoney(order.total_amount - paid)}</div>
-                  : order.total_amount > 0 && paid >= order.total_amount && !isDraftOrder(order) && order.status !== 'canceled'
+                  ? <div className="mt-0.5 inline-block rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-semibold text-red-600">Борг {formatMoney(orderDue(order))}</div>
+                  : order.total_amount > 0 && orderDue(order) === 0 && !isDraftOrder(order) && order.status !== 'canceled'
                     ? <div className="mt-0.5 inline-block rounded bg-green-50 px-1.5 py-0.5 text-[11px] font-semibold text-green-700">Оплачено</div> : null}
                 {hasDebt && paid > 0 && <div className="mt-0.5 text-[11px] text-blue-600">Сплачено {formatMoney(paid)}</div>}
               </div>
 
-              <div className="flex flex-col items-end gap-1.5">
+              <div className={'flex flex-col items-end gap-1.5 ' + AT.actions}>
                 <div className="flex flex-wrap items-center justify-end gap-1">
                   <span title={stage.hint} data-order-stage className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${stage.hint ? 'cursor-help' : ''} ${STAGE_BADGE[color]}`}>{stage.label}</span>
                   <OrderLanBadge order={order} />

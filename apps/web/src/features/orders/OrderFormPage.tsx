@@ -88,6 +88,7 @@ function getRecentItems(key: string): string[] {
 
 import { formatMoney } from '@/lib/utils'
 import type { Customer, CustomerVehicle } from '@/types/customer'
+import { orderDiscount, orderPaidAmount } from './orderMoney'
 
 // ─── Helpers ───
 const VIN_WMI: Record<string, string> = {
@@ -127,6 +128,7 @@ interface FormBackup {
   newCustName: string; newCustPhone: string; newVehBrand: string; newVehModel: string
   newVehYear: string; newVehVin: string; showAddCustomer: boolean; showAddVehicle: boolean
   draftHint: CustomerOrder | null; totalPaid: number; loadedStatus: string
+  orderDiscountKop?: number
 }
 
 export default function OrderFormPage() {
@@ -170,6 +172,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   const [restoredOpen, setRestoredOpen] = useState(() => !!backup && !id && !sourceDraftId && orderFormHasInput(backup))
   const [formReady, setFormReady] = useState(!initialBackup.error && !backup && !id && !sourceDraftId)
   const [totalPaid, setTotalPaid] = useState(0)
+  // 07.12.2026: знижка на все замовлення (ставить каса) — «До сплати» тут рахував без неї.
+  const [orderDiscountKop, setOrderDiscountKop] = useState(0)
   const [loadedStatus, setLoadedStatus] = useState('lead')
   const [draftHint, setDraftHint] = useState<CustomerOrder | null>(null)
   const [draftHintOpen, setDraftHintOpen] = useState(!!sourceDraftId)
@@ -363,7 +367,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         if (!o?.updated_at) throw new Error('Не отримано актуальну версію замовлення')
         const request = ++customerVehicleRequest.current
         setLoadedOrderVersion(o.updated_at)
-        setTotalPaid(o.total_paid ?? o.prepayment ?? 0)
+        setTotalPaid(orderPaidAmount(o))
+        setOrderDiscountKop(orderDiscount(o))
         setLoadedStatus(o.status)
         setCustomerId(o.customer_id ?? '')
         // Keep the order's own vehicle data even if the customer/garage request is offline.
@@ -495,12 +500,12 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     setNewCustName(backup.newCustName ?? ''); setNewCustPhone(backup.newCustPhone ?? '')
     setNewVehBrand(backup.newVehBrand ?? ''); setNewVehModel(backup.newVehModel ?? ''); setNewVehYear(backup.newVehYear ?? ''); setNewVehVin(backup.newVehVin ?? '')
     setShowAddCustomer(backup.showAddCustomer ?? false); setShowAddVehicle(backup.showAddVehicle ?? false)
-    setDraftHint(backup.draftHint ?? null); setTotalPaid(backup.totalPaid ?? 0); setLoadedStatus(backup.loadedStatus ?? 'lead')
+    setDraftHint(backup.draftHint ?? null); setTotalPaid(backup.totalPaid ?? 0); setOrderDiscountKop(backup.orderDiscountKop ?? 0); setLoadedStatus(backup.loadedStatus ?? 'lead')
     setFormReady(true)
   }, [backup])
 
   const snapshot: FormBackup = { items, customerId, selectedCustomer, selectedVehicle, vehicles, loadedVehicleInfo, loadedOrderVersion, comment, isUrgent, step,
-    newCustName, newCustPhone, newVehBrand, newVehModel, newVehYear, newVehVin, showAddCustomer, showAddVehicle, draftHint, totalPaid, loadedStatus }
+    newCustName, newCustPhone, newVehBrand, newVehModel, newVehYear, newVehVin, showAddCustomer, showAddVehicle, draftHint, totalPaid, loadedStatus, orderDiscountKop }
   const snapshotRef = useRef(snapshot)
   const readyRef = useRef(formReady)
   useLayoutEffect(() => { snapshotRef.current = snapshot; readyRef.current = formReady })
@@ -1153,7 +1158,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   useLineSupplierHints<ItemRow>({ items, setItems, suppliers, ready: suppliersReady, create: createSupplierFromName })
 
   // Сума до сплати: знижка береться з картки клієнта у касі, у замовленні її не дублюємо.
-  const toPayKop = Math.max(0, totalKop - totalPaid)
+  const discountKop = Math.min(orderDiscountKop, totalKop)
+  const toPayKop = Math.max(0, totalKop - discountKop - totalPaid)
   // Save a draft without advancing supply status. Only explicit registration activates it.
   async function handleSave(action: 'save' | 'order' = 'save') {
     if (savingRef.current || pendingSave || initialBackup.error) return
@@ -1693,7 +1699,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
               </div>
               <div className="text-right">
                 <p className="text-xs text-gray-400 uppercase tracking-wider font-semibold">Сума замовлення</p>
-                <p className="text-lg font-bold text-yellow-600">{formatMoney(totalKop)}</p>
+                <p className="text-lg font-bold text-yellow-600">{formatMoney(totalKop - discountKop)}</p>
+                {discountKop > 0 && <p className="text-xs text-gray-500">знижка −{formatMoney(discountKop)}</p>}
               </div>
             </div>
             )}
@@ -1756,9 +1763,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
               {/* Підсумок під таблицею позицій (23.11.2026, план 4.3): разом, внесено, до сплати.
                   03.12.2026: лише коли є передоплата — інакше та сама сума вже в нижній панелі (ПК) і в «Специфікації» (телефон). */}
-              {hasValidItems && totalPaid > 0 && (
+              {hasValidItems && (totalPaid > 0 || discountKop > 0) && (
                 <div className="flex flex-wrap items-baseline justify-end gap-x-6 gap-y-1 border-t border-gray-100 px-4 py-3 text-sm" data-order-items-total>
                   <span className="text-gray-600">Разом: <b className="text-gray-900">{formatMoney(totalKop)}</b></span>
+                  {discountKop > 0 && <span className="text-gray-600">Знижка: <b>−{formatMoney(discountKop)}</b></span>}
                   {totalPaid > 0 && <span className="text-green-700">Внесено: <b>{formatMoney(totalPaid)}</b></span>}
                   <span className="text-gray-600">До сплати: <b className="text-lg text-yellow-700">{formatMoney(toPayKop)}</b></span>
                 </div>
@@ -1835,6 +1843,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                     <span className="text-gray-500">Загальна сума товарів:</span>
                     <span className="font-semibold text-gray-800">{formatMoney(totalKop)}</span>
                   </div>
+                  {discountKop > 0 && <div className="flex justify-between"><span className="text-gray-500">Знижка:</span><span className="font-semibold text-gray-800">−{formatMoney(discountKop)}</span></div>}
                   <div className="flex justify-between items-center border-t border-gray-100 pt-2">
                     <span className="text-gray-500 font-semibold">До сплати:</span>
                     <span className="text-xl font-extrabold text-yellow-600">
