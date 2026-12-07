@@ -46,7 +46,10 @@ export function SubNavTabs({ tabs, currentRole }: SubNavTabsProps) {
   return (
     // max-w-none (29.11.2026): смуга вкладок на всю ширину — загальне правило .app-main > * (max-width: 100%) разом із
     // від'ємними відступами обрізало її на 48 px до правого краю.
-    <div className="flex border-b border-gray-100 mb-4 -mx-4 px-4 -mt-4 md:-mx-6 md:px-6 md:-mt-6 max-w-none bg-white shrink-0" data-sub-nav-tabs>
+    // 07.12.2026 (фото власника «верхні кнопки обрізані»): від'ємні відступи — лише в робочій області сторінки
+    // (index.css, .app-main > [data-sub-nav-tabs]). У «Замовленнях» смуга стоїть одразу під власною шапкою, і -mt-6
+    // насували її на 24 px поверх шапки — низ кнопок «Фото VIN / техпаспорта» й «Нове замовлення» ховався під нею.
+    <div className="flex border-b border-gray-100 px-4 md:px-6 max-w-none bg-white shrink-0" data-sub-nav-tabs>
       <div className="flex flex-wrap gap-x-5 gap-y-0">
         {visibleTabs.map((tab) => {
           const isActive = (() => {

@@ -148,6 +148,10 @@ html, body {
   :where([data-app-actions]) > :where(div, span) { flex-wrap: wrap; justify-content: flex-end; }
   :where([data-app-actions]) :where(button, a) { white-space: nowrap; }
   :where(.app-main) > * { min-width: 0; max-width: 100%; }
+  /* 07.12.2026: смуга вкладок розділу (SubNavTabs) у робочій області тягнеться до країв і до шапки через її відступи
+     (p-4, md:p-6). Поза робочою областю (шапка «Замовлень») — без від'ємних відступів, інакше налазить на шапку. */
+  .app-main > [data-sub-nav-tabs] { margin: -1rem -1rem 1rem; }
+  @media (min-width: 768px) { .app-main > [data-sub-nav-tabs] { margin: -1.5rem -1.5rem 1rem; } }
   /* Широка таблиця прокручується у власній рамці, а не разом зі сторінкою. */
   .app-main :where(div:has(> table)) { max-width: 100%; overflow-x: auto; }
   /* Довге слово чи широкий блок не розпирає сторінку — на будь-якому екрані. */

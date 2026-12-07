@@ -92,6 +92,14 @@ export function registerSupplierOffersRelay(deps: SupplierOffersRelayDeps): void
       }
       // Сервер відповів, але сам не зміг (5xx) — теж беремо копію; відмову (4xx) і звичайну відповідь віддаємо як є.
       if (answer.status >= 500) return fromCopy() ?? answer
+      // 07.12.2026 (власник: «постачальників більше не видно»): Vercel призупинив сервер і на кожен запит відповідає 402
+      // DEPLOYMENT_DISABLED. Це не відмова в правах, а «сервера немає» — відповідає копія, і хвилину сервер не чекаємо.
+      if (answer.status === 402) {
+        const copied = fromCopy()
+        if (!copied) return answer
+        offlineUntil = now() + OFFLINE_HOLD_MS
+        return copied
+      }
       offlineUntil = 0
       return answer
     } catch (error) {
