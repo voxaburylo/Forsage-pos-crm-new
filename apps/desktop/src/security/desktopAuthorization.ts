@@ -201,6 +201,8 @@ const PREFIX_RULES: Array<[string, readonly DesktopRole[]]> = [
   ['desktop:staff:', OWNER_ROLES],
   // 30.11.2026: товари постачальників для бланка замовлення через головний ПК (link/supplierOffersRelay.ts) — лише читання.
   ['desktop:supplier-offers:', ['owner', 'admin', 'manager', 'cashier']],
+  // 07.12.2026 (пакет 181): доступи постачальників на головному ПК — лише власник (як «Налаштування → Постачальники», пакет 174).
+  ['desktop:supplier-access:', ['owner']],
   // 03.12.2026: прайси постачальників, прихід, переміщення й резерви — і касиру (видалення — окремими правилами вище).
   ['desktop:supplier-catalog:', RECEIVING_ROLES],
   ['desktop:supply:', RECEIVING_ROLES],

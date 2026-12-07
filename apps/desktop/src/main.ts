@@ -102,6 +102,7 @@ import { applyStagedMainTillAtStartup, startupUpdateInput } from './updates/main
 import { markExitingForUpdate, markTillWindowOpened, quitWhenAllWindowsClosed, restartBackgroundOnQuit } from './updates/updateExitGuard'
 import { openUpdateSplash } from './updates/updateSplashWindow'
 import { wireSupplierOffers } from './supplierCopy/wiring'
+import { readRetailSettings } from './repositories/supply/retailAfterPurchaseRise'
 import { finishMainTillUpdate, mainTillFailure } from './updates/mainTillUpdate'
 import { portableNewerThanFolder } from './updates/managerAppFolder'
 import { LanOrderClient } from './lan/orderClient'
@@ -2063,7 +2064,9 @@ app.whenReady().then(async () => {
   wireSupplierOffers({ handle: handleDesktopIpc, session: requireDesktopSession, isMainTill, link: getTillDeviceLink,
     dataRoot: () => desktopDataRoot, canSync: () => !databaseMaintenance, onEvent: (event, details) => blackBox?.record(event, details),
     // 04.12.2026: фото постачальників — на диск головного ПК, лише з нашого сховища (supplierCopy/photoMirror.ts).
-    photoHost: () => new URL(requireTrustedAuthConfig().supabaseUrl).hostname })
+    photoHost: () => new URL(requireTrustedAuthConfig().supabaseUrl).hostname,
+    // 07.12.2026 (пакет 181): доступи постачальників на головному ПК і ціна живих рядків за сіткою каси (supplierDirect/).
+    safeStorage, retailSettings: () => readRetailSettings(requireLocalDatabase()) })
   // Вікно програми просить передати зміни зараз. null — ключа ПК ще немає: тоді вікно надсилає по-старому, своєю сесією.
   handleDesktopIpc('desktop:link:push-outbox', () => getOutboxPusher().pushNow())
   // Ключ видає сервер власнику чи адміністратору; сюди його приносить вікно програми одразу після видачі.

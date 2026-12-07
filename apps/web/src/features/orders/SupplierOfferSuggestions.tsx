@@ -12,6 +12,8 @@ export interface SupplierOffer {
   stock: Array<{ warehouse: string; city: string | null; qty: number; days_to_ship: number | null }>
   /** 04.12.2026: товар прийшов не з сервера, а з копії прайсів на головному ПК (немає інтернету); час звірки копії. */
   copy_at?: string
+  /** 07.12.2026 (пакет 181): головний ПК щойно спитав постачальника сам, без сервера — ціна й залишок свіжі. */
+  live?: true
 }
 export interface SupplierOfferPick { offer: SupplierOffer; warehouse: SupplierOffer['stock'][number] | null }
 

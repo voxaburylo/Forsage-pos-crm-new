@@ -549,7 +549,22 @@ export interface TillLinkStatus {
   main_till: boolean
 }
 
+/** 07.12.2026 (пакет 181): доступи постачальників, якими головний ПК ходить до них сам (без сервера). */
+export type SupplierAccessProvider = 'autotechnics' | 'omega' | 'gpl'
+export interface SupplierAccessAnswer {
+  main_till: boolean
+  protected_storage: boolean
+  providers: Array<{ provider: SupplierAccessProvider; saved: boolean; hint: string | null; saved_at: string | null }>
+  live: { last_ok_at: string | null; last_error: string | null; last_error_at: string | null }
+}
+
 export interface ForsageDesktopBridge {
+  /** 07.12.2026: лише на головному ПК і лише власнику; старі збірки цього не мають. */
+  supplierAccess?: {
+    status: () => Promise<SupplierAccessAnswer>
+    save: (input: { provider: SupplierAccessProvider; key?: string; login?: string; password?: string }) => Promise<SupplierAccessAnswer>
+    remove: (input: { provider: SupplierAccessProvider }) => Promise<SupplierAccessAnswer>
+  }
   /** 30.11.2026: товари постачальників (лише читання) — і з ПК менеджера, через головний ПК. null — цим шляхом не можна. */
   supplierOffers?: {
     get: (input: { kind: 'search' | 'crosses' | 'details' | 'by-barcode'; q: string }) => Promise<{ status: number; content_type: string; text: string } | null>

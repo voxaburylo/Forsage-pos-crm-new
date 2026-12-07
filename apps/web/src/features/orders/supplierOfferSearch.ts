@@ -18,7 +18,8 @@ export function readSupplierSearch(answer: unknown): SupplierSearchAnswer {
   if (!body?.copy || typeof body.copy !== 'object') return { offers, copyAt: null }
   const copyAt = typeof body.copy.at === 'string' && !Number.isNaN(Date.parse(body.copy.at)) ? body.copy.at : ''
   // Позначка їде з кожним товаром: рядок замовлення й підказки знають, що це не свіжа відповідь.
-  return { offers: offers.map(offer => ({ ...offer, copy_at: copyAt })), copyAt }
+  // 07.12.2026 (пакет 181): товар, який головний ПК щойно спитав у постачальника сам (live), — свіжий, без позначки.
+  return { offers: offers.map(offer => offer.live ? offer : ({ ...offer, copy_at: copyAt })), copyAt }
 }
 
 export async function searchSupplierOffers(query: string): Promise<SupplierSearchAnswer> {

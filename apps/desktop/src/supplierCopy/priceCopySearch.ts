@@ -17,6 +17,8 @@ export interface CopyOffer {
   retail_price: number; purchase_price?: number; total_qty: number; product_id: string | null
   stock: Array<{ warehouse: string; city: string | null; qty: number; days_to_ship: number | null; active: boolean }>
   updated_at: string; description: null; category_name: null
+  /** 07.12.2026 (пакет 181): рядок щойно отримано від постачальника головним ПК (supplierDirect/liveSearch.ts), а не з копії. */
+  live?: true
 }
 
 export function searchCopy(store: Pick<PriceCopyStore, 'byNumber' | 'warehouses'>, query: string, withPurchase: boolean, copiedAt: string): CopyOffer[] {

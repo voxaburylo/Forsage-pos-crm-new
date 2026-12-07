@@ -19,6 +19,12 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       // 04.12.2026: фото товару постачальника з диска головного ПК (працює без інтернету).
       photo: (input: { url: string }) => ipcRenderer.invoke('desktop:supplier-offers:photo', input),
     },
+    // 07.12.2026 (пакет 181): доступи постачальників на головному ПК — без сервера на Vercel (лише власник, лише цей ПК).
+    supplierAccess: {
+      status: () => ipcRenderer.invoke('desktop:supplier-access:status'),
+      save: (input: { provider: 'autotechnics' | 'omega' | 'gpl'; key?: string; login?: string; password?: string }) => ipcRenderer.invoke('desktop:supplier-access:save', input),
+      remove: (input: { provider: 'autotechnics' | 'omega' | 'gpl' }) => ipcRenderer.invoke('desktop:supplier-access:remove', input),
+    },
     auth: {
       login: (phone: string, password: string) => ipcRenderer.invoke('desktop:auth:login', phone, password),
       loginByPassword: (password: string) => ipcRenderer.invoke('desktop:auth:login-password', password),

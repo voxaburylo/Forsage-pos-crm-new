@@ -164,6 +164,8 @@ export function isLanProxyChannel(channel: string): boolean {
     'desktop:problems:',
     // 24.11.2026 (план C9): обслуговування бази — лише про ЦЕЙ компʼютер.
     'desktop:maintenance:',
+    // 07.12.2026 (пакет 181): доступи постачальників (паролі, ключ Омеги) живуть лише на ЦЬОМУ компʼютері — головному ПК.
+    'desktop:supplier-access:',
   ].some((prefix) => channel.startsWith(prefix))
 }
 

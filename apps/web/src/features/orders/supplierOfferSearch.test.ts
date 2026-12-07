@@ -27,6 +27,13 @@ describe('supplier goods from the price copy of the main PC', () => {
     for (const broken of [null, undefined, 'text s', {}, { data: 'x' }, { data: null, copy: null }]) expect(readSupplierSearch(broken)).toEqual({ offers: [], copyAt: null })
   })
 
+  // 07.12.2026 (пакет 181): головний ПК сам спитав Автотехнікс — такий товар свіжий, позначки копії на ньому немає.
+  it('a good the main PC just asked the supplier for carries no copy mark', () => {
+    const mixed = readSupplierSearch({ data: [offer({ external_id: 'o1', supplier: 'Омега' }), offer({ live: true })], copy: { at } })
+    expect(mixed.offers.map(item => item.copy_at)).toEqual([at, undefined])
+    expect(copySuffix(mixed.offers[1])).toBe('')
+  })
+
   it('says plainly that it is a copy and of what time', () => {
     expect(copyTime(at)).toBe('04.12 10:05')
     expect(copyTime('')).toBe('')

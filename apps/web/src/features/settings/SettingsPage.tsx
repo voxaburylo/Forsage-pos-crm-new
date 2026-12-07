@@ -29,6 +29,7 @@ import { CatalogDictionaries } from '@/features/admin/AdminPage'
 import { SettingsFormOnly, SettingsRareToggle, SettingsSection, SettingsTabsProvider, visibleSettingsTabs } from './SettingsTabs'
 import { SettingsBody, SettingsNav } from './SettingsNav'
 import { SupplierApiCard } from './SupplierApiCard'
+import { MainPcSupplierAccess } from './MainPcSupplierAccess'
 import { PhotoAiSettingsCard } from '@/features/photoAi/PhotoAiSettingsCard'
 import { SiteSettingsTab } from '@/features/site/SiteSimpleTabs'
 import { SiteAccessTab } from '@/features/site/siteAccess'
@@ -373,6 +374,8 @@ export default function SettingsPage() {
         {currentRole === 'owner' && (
           <SettingsSection tab="suppliers" title="Постачальники з API Омега GPL Автотехнікс Еліт ключ логін пароль склади"
             hint="Товари постачальників під замовлення: ціна, склад, залишок. На склад магазину не додаються; на сайті показуються разом із нашими.">
+            {/* 07.12.2026 (пакет 181): доступи, якими головний ПК ходить до постачальників сам (лише на головному ПК). */}
+            <MainPcSupplierAccess />
             <SupplierApiCard />
           </SettingsSection>
         )}
