@@ -60,19 +60,35 @@ try {
   const phone = page => page.getByLabel('Логін (номер телефону)', { exact: true })
   const password = page => page.getByLabel('Пароль', { exact: true })
   const noCloud = async page => assert.deepEqual(await page.evaluate(() => fixture.cloud), [])
-  // 07.12.2026: типово новий ПК підключається логіном власника; код — запасна кнопка.
-  const codeWay = page => page.getByRole('button', { name: 'Ввести код підключення замість логіну', exact: true }).click()
+  // 07.12.2026: типово новий ПК підключається паролем працівника й одразу входить; код — запасна кнопка.
+  const codeWay = page => page.getByRole('button', { name: 'Ввести код підключення замість пароля', exact: true }).click()
 
   const owner = await setup()
   await owner.getByLabel('Головний ПК', { exact: true }).waitFor()
   assert.equal(await owner.getByLabel('Код підключення', { exact: true }).count(), 0)
   assert.equal(await connect(owner).isDisabled(), true)
-  await owner.getByLabel('Номер телефону власника', { exact: true }).fill(' 0670000001 ')
-  await owner.getByLabel('Пароль власника', { exact: true }).fill('synthetic-owner-password')
-  await connect(owner).click(); await ready(owner)
-  assert.deepEqual(await owner.evaluate(() => fixture.pairs[0]), { hubAddress: '192.168.1.10', ownerPhone: '0670000001', ownerPassword: 'synthetic-owner-password' })
-  assert.equal(await owner.evaluate(() => JSON.stringify(localStorage).includes('synthetic-owner-password')), false)
-  await noCloud(owner); await owner.close(); passed.push('owner login pairs a new PC by default, password not kept')
+  // Вхід лише паролем (як у справжній програмі ПК менеджера) — лише в цьому випадку, інші перевіряють вхід з номером.
+  await owner.evaluate(() => { fixture.bridge.auth.loginByPassword = async password => { fixture.logins.push({ phone: '', password }); return fixture.user } })
+  await owner.getByLabel('Пароль працівника', { exact: true }).fill('synthetic-staff-password')
+  await connect(owner).click()
+  await owner.waitForFunction(() => document.querySelector('[data-testid=location]')?.textContent === '/orders')
+  assert.deepEqual(await owner.evaluate(() => fixture.pairs[0]), { hubAddress: '192.168.1.10', ownerPassword: 'synthetic-staff-password' })
+  assert.deepEqual(await owner.evaluate(() => fixture.logins), [{ phone: '', password: 'synthetic-staff-password' }])
+  assert.equal(await owner.evaluate(() => JSON.stringify(localStorage).includes('synthetic-staff-password')), false)
+  // Вхід лише паролем іде тим самим шляхом, що й на звичайному екрані входу ПК менеджера (signInByPassword):
+  // він, як і раніше, у фоні пробує хмарну сесію. Підключення ж (pair) хмару не чіпає.
+  assert.deepEqual(await owner.evaluate(() => fixture.cloud), ['login'])
+  await owner.close(); passed.push('staff password pairs a new PC and signs in at once, password not kept')
+
+  const withPhone = await setup()
+  await withPhone.getByLabel('Головний ПК', { exact: true }).waitFor()
+  await withPhone.getByRole('button', { name: 'Вказати ще номер телефону', exact: true }).click()
+  await withPhone.getByLabel('Номер телефону працівника', { exact: true }).fill(' 0670000001 ')
+  await withPhone.getByLabel('Пароль працівника', { exact: true }).fill('synthetic-staff-password')
+  await connect(withPhone).click()
+  await withPhone.waitForFunction(() => document.querySelector('[data-testid=location]')?.textContent === '/orders')
+  assert.deepEqual(await withPhone.evaluate(() => fixture.pairs[0]), { hubAddress: '192.168.1.10', ownerPhone: '0670000001', ownerPassword: 'synthetic-staff-password' })
+  await noCloud(withPhone); await withPhone.close(); passed.push('phone can be added when two employees share a password')
 
   const fresh = await setup({ holdPair: true })
   await fresh.getByLabel('Головний ПК', { exact: true }).waitFor()

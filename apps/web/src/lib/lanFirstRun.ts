@@ -69,10 +69,12 @@ export function lanPairInput(hubAddress: string, accessKey: string, port: string
   return { ...target, accessKey: key }
 }
 
-/** 07.12.2026: підключення логіном власника чи адміністратора — головний ПК сам перевіряє пароль і віддає код. */
+/**
+ * 07.12.2026: підключення паролем працівника — головний ПК сам перевіряє пароль і віддає код.
+ * Номер телефону не обовʼязковий (як і на екрані входу); потрібен, лише коли однаковий пароль у двох працівників.
+ */
 export function lanOwnerPairInput(hubAddress: string, phone: string, password: string, port: string) {
   const target = pairTarget(hubAddress, port)
-  if (!phone.trim()) throw new Error('Вкажіть номер телефону власника чи адміністратора')
   if (!password) throw new Error('Вкажіть пароль')
-  return { ...target, ownerPhone: phone.trim(), ownerPassword: password }
+  return { ...target, ...(phone.trim() ? { ownerPhone: phone.trim() } : {}), ownerPassword: password }
 }

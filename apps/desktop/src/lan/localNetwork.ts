@@ -13,7 +13,7 @@ import { LAN_BOOTSTRAP_VERSION, LanReplayGuard, lanRelayId, lanRequestContext, n
 import { decodeTransport, encodeTransport } from './transportCodec'
 import { describeNoRoute, InternetRelay, RelayError, type InternetRelayDeps, type RelayHubAnswer, type RelayHubTime } from './internetRelay'
 import { canPairOtherPc, createPairKeys, OWNER_PAIR_PATH, OwnerPairLimiter, ownerPairRequest, pairSessionCode } from './ownerPairing'
-import { allowedUserIds, isAllowedUser, normalizeAllowedUserIds } from './allowedUsers'
+import { allowedUserIds, anyStaffAllowed, isAllowedUser, normalizeAllowedUserIds, staffAccessOf, type StaffAccess } from './allowedUsers'
 
 export type LanMode = 'standalone' | 'hub' | 'client'
 
@@ -25,6 +25,8 @@ export interface LanConfig {
   allowedUserId: string
   /** 07.12.2026: кілька працівників, яким можна працювати з інших ПК (allowedUsers.ts). allowedUserId — перший із них. */
   allowedUserIds?: string[]
+  /** 07.12.2026: 'all' (типово) — з інших ПК працюють усі активні працівники; 'list' — лише відмічені. */
+  staffAccess?: StaffAccess
   secureTransport?: 1
 }
 
@@ -112,6 +114,7 @@ function loadConfig(dataRoot: string): LanConfig {
       accessKey: String(parsed.accessKey ?? '').trim(),
       allowedUserId: allowed[0] ?? '',
       ...(allowed.length ? { allowedUserIds: allowed } : {}),
+      staffAccess: staffAccessOf(parsed),
       ...(parsed.secureTransport === 1 ? { secureTransport: 1 as const } : {}),
     }
   } catch {
@@ -229,9 +232,12 @@ export class LocalNetworkCoordinator {
       ? (input.allowedUserIds !== undefined ? normalizeAllowedUserIds(input.allowedUserIds)
         : input.allowedUserId !== undefined ? normalizeAllowedUserIds([input.allowedUserId]) : allowedUserIds(this.config))
       : []
-    if (mode === 'hub' && !allowed.length) throw new Error('Оберіть працівників, яким дозволено працювати з інших ПК')
+    // Старий екран (лише allowedUserId/allowedUserIds без staffAccess) означає «лише відмічені».
+    const staffAccess: StaffAccess = input.staffAccess === 'all' || input.staffAccess === 'list' ? input.staffAccess
+      : input.allowedUserIds !== undefined || input.allowedUserId !== undefined ? 'list' : staffAccessOf(this.config)
+    if (mode === 'hub' && staffAccess === 'list' && !allowed.length) throw new Error('Оберіть працівників, яким дозволено працювати з інших ПК')
 
-    this.config = { mode, port, hubAddress, accessKey, allowedUserId: allowed[0] ?? '', ...(allowed.length ? { allowedUserIds: allowed } : {}) }
+    this.config = { mode, port, hubAddress, accessKey, allowedUserId: allowed[0] ?? '', ...(allowed.length ? { allowedUserIds: allowed } : {}), ...(mode === 'hub' ? { staffAccess } : {}) }
     writeFileSync(path.join(this.dataRoot, CONFIG_FILE), JSON.stringify(this.config, null, 2), 'utf8')
     await this.restart()
     if (mode === 'client') await this.testConnection()
@@ -474,10 +480,15 @@ export class LocalNetworkCoordinator {
         if (!this.services.authenticate) throw new Error('Головний ПК не підтримує підключення без інтернету')
         let profile: Partial<LanPublicProfile> | null
         try { profile = await this.services.authenticate(phone, password) as Partial<LanPublicProfile> | null }
-        catch { this.pairLimiter.fail(); throw new Error('Невірний номер телефону або пароль') }
-        if (!profile || profile.is_active !== true || !canPairOtherPc(profile.role)) {
-          this.pairLimiter.fail()
-          throw new Error('Підключити новий ПК може лише власник або адміністратор')
+        catch (error) {
+          // Однаковий пароль у двох працівників — не невдала спроба: новий ПК попросить номер телефону.
+          if (error instanceof Error && error.message.includes('кілька працівників')) throw new Error('Цей пароль мають кілька працівників. Вкажіть ще номер телефону.')
+          this.pairLimiter.fail(); throw new Error(phone ? 'Невірний номер телефону або пароль' : 'Невірний пароль')
+        }
+        if (!profile || profile.is_active !== true) { this.pairLimiter.fail(); throw new Error('Працівник не знайдений або заблокований на головному ПК') }
+        // Правильний пароль, але працівнику не дозволено працювати з інших ПК, — не «невдала спроба», а відмова.
+        if (!canPairOtherPc(profile.role, typeof profile.id === 'string' && isAllowedUser(this.config, profile.id))) {
+          throw new Error('Власник не дозволив цьому працівнику працювати з інших ПК. Головний ПК → «Налаштування» → мережа.')
         }
         this.pairLimiter.succeed()
         return sealLanEnvelope({ ok: true, result: { accessKey: this.config.accessKey } }, code, 'response', envelope)
@@ -535,8 +546,8 @@ export class LocalNetworkCoordinator {
   }
 
   private currentHubSession(userId?: unknown, tenantId?: unknown): LanSession {
+    if (!anyStaffAllowed(this.config)) throw new Error('Цей код підключення видано іншому працівнику')
     const allowed = allowedUserIds(this.config)
-    if (!allowed.length) throw new Error('Цей код підключення видано іншому працівнику')
     // 21.11.2026 (прохання власника): з ПК менеджера, крім працівника, якому видано код,
     // може входити й активний власник (його пароль так само перевіряє головний ПК).
     // 07.12.2026: дозволених працівників може бути кілька (allowedUsers.ts).
@@ -562,13 +573,13 @@ export class LocalNetworkCoordinator {
     // 04.12.2026: оновлення програми (≈100 МБ шматками) через сервер не передається — лише в локальній мережі.
     if (source === 'relay' && (input.action === 'update-metadata' || input.action === 'update-chunk')) throw new Error('Оновлення програми передається лише в локальній мережі з головним ПК')
     if (input.action === 'probe') {
-      this.currentHubSession()
+      if (!anyStaffAllowed(this.config)) throw new Error('Цей код підключення видано іншому працівнику')
       return { service: 'forsage-lan', version: LAN_PROTOCOL_VERSION, bootstrap: LAN_BOOTSTRAP_VERSION, offlineAuth: Boolean(this.services.authenticate), updates: Boolean(this.services.updateMetadata && this.services.updateChunk) } satisfies LanBootstrapCapability
     }
     if (input.action === 'login') {
       if (!this.services.authenticate) throw new Error('Головний ПК не підтримує перший вхід без інтернету')
       if (typeof input.phone !== 'string' || input.phone.length > 64 || typeof input.password !== 'string' || !input.password || input.password.length > 1024) throw new Error('Введіть пароль')
-      if (!allowedUserIds(this.config).length) throw new Error('Цей код підключення видано іншому працівнику')
+      if (!anyStaffAllowed(this.config)) throw new Error('Цей код підключення видано іншому працівнику')
       const profile = await this.services.authenticate(input.phone, input.password) as Partial<LanPublicProfile> | null
       const session = this.currentHubSession(profile?.id, profile?.tenant_id)
       if (!profile || profile.id !== session.id || profile.tenant_id !== session.tenant_id || profile.role !== session.role || profile.is_active !== true) throw new Error('Працівник не знайдений або заблокований на головному ПК')

@@ -46,9 +46,14 @@ export function pairSessionCode(ownPrivateKey: KeyObject, otherPublicKey: unknow
   return Buffer.from(hkdfSync('sha256', shared, Buffer.from(hubNonce, 'hex'), PAIR_INFO, 16)).toString('hex')
 }
 
-/** Ролі, яким можна підключати новий ПК. */
-export function canPairOtherPc(role: unknown): boolean {
-  return role === 'owner' || role === 'admin'
+/**
+ * Хто може підключити новий ПК. 07.12.2026 (власник: «ввести пароль сотрудника и работать»): не лише власник
+ * і адміністратор, а й будь-який працівник, якому дозволено працювати з інших ПК (allowedUsers.ts).
+ * Шиномонтажник у програму не входить — і новий ПК не підключає.
+ */
+export function canPairOtherPc(role: unknown, allowedOnOtherPcs = false): boolean {
+  if (role === 'owner' || role === 'admin') return true
+  return allowedOnOtherPcs && typeof role === 'string' && role !== '' && role !== 'tire_worker'
 }
 
 /**
@@ -72,13 +77,16 @@ export class OwnerPairLimiter {
   succeed(): void { this.failures = [] }
 }
 
-/** Що новий ПК надсилає головному (усередині зашифрованого конверта). */
+/**
+ * Що новий ПК надсилає головному (усередині зашифрованого конверта). Номер телефону можна не вказувати —
+ * як і на екрані входу, працівника визначає сам пароль (номер потрібен, лише коли однаковий пароль мають двоє).
+ */
 export function ownerPairRequest(value: unknown): { phone: string; password: string } {
   const input = value as { action?: unknown; phone?: unknown; password?: unknown } | null
   if (input?.action !== 'owner-pair') throw new Error('Некоректний запит підключення')
   const phone = typeof input.phone === 'string' ? input.phone.trim() : ''
   const password = typeof input.password === 'string' ? input.password : ''
-  if (!phone || phone.length > 64) throw new Error('Вкажіть номер телефону власника чи адміністратора')
+  if (phone.length > 64) throw new Error('Некоректний номер телефону')
   if (!password || password.length > 1024) throw new Error('Вкажіть пароль')
   return { phone, password }
 }
