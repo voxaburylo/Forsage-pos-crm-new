@@ -45,6 +45,7 @@ import { itemsToMarkArrived, itemsToMarkOrdered, markOrdered } from './orderBulk
 import { OrderReadError } from './OrderReadError'
 import { readOrderHistoryPage } from './orderHistoryPage'
 import { customerName } from './customerLabel'
+import { orderDue, orderPaidAmount, orderPayable } from './orderMoney'
 
 // ───────────────────────── Constants ─────────────────────────
 
@@ -930,7 +931,7 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
               <p className="text-gray-400 text-xs mt-1">{search ? 'Спробуйте інший запит — №, ім’я, телефон чи авто' : 'Створіть перше замовлення, щоб воно з’явилося тут'}</p>
             </div>
           ) : orders.map((o: CustomerOrder) => {
-            const paid = o.total_paid ?? o.prepayment ?? 0
+            const paid = orderPaidAmount(o)
             const preview = orderItemPreview(o.items, search)
             const hasDebt = orderHasDebt(o, paid)
             // 30.11.2026 (пакет А): підпис стану — з позицій («Замовлено 1 з 2», «Прибуло — подзвонити»).
@@ -994,9 +995,9 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
                 {o.comment && <p className="line-clamp-2 text-xs italic text-amber-700">📝 {o.comment}</p>}
                 <div className="flex items-end justify-between pt-2 border-t border-gray-50">
                   <div className="text-xs space-y-0.5">
-                    <div className="font-bold text-gray-900 text-sm">{formatMoney(o.total_amount)}</div>
+                    <div className="font-bold text-gray-900 text-sm">{formatMoney(orderPayable(o))}</div>
                     {paid > 0 && <div className="text-blue-600">Сплачено: {formatMoney(paid)}</div>}
-                    {hasDebt && <div className="text-red-500 font-semibold">Борг: {formatMoney(o.total_amount - paid)}</div>}
+                    {hasDebt && <div className="text-red-500 font-semibold">Борг: {formatMoney(orderDue(o))}</div>}
                   </div>
                   <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                     {['lead', 'quoted'].includes(o.status) && !o.items.some((item) => item.is_draft_note) && (
@@ -1982,9 +1983,9 @@ function OrderInlineView({
   const conf = STATUS_CONFIG[order.status] ?? { label: order.status, color: 'gray' as BadgeColor }
   const srcConf = SOURCE_CONFIG[order.source] ?? { label: order.source, icon: <AlertCircle size={10} /> }
   const draft = isDraft(order)
-  const totalPaid = order.total_paid ?? order.prepayment
-  // Скасоване замовлення не має «залишку до сплати» — обов'язань немає
-  const remaining = order.status === 'canceled' ? 0 : order.total_amount - totalPaid
+  // 07.12.2026: зі знижкою, одне правило з касою (orderMoney.ts).
+  const totalPaid = orderPaidAmount(order)
+  const remaining = orderDue(order)
   // 30.11.2026 (пакет А): товар зі складу з бронню готовий до видачі так само, як прибулий.
   const allArrived = allItemsReadyToIssue(order)
   const allHanded = order.items.every((i) => ['handed', 'canceled'].includes(i.item_status))
@@ -2036,7 +2037,8 @@ function OrderInlineView({
               {order.comment && <p className="text-xs text-gray-500 italic">{order.comment}</p>}
             </div>
             <div className="text-right shrink-0 space-y-1">
-              <div className="text-2xl font-bold text-gray-900">{formatMoney(order.total_amount)}</div>
+              <div className="text-2xl font-bold text-gray-900">{formatMoney(orderPayable(order))}</div>
+              {orderPayable(order) < order.total_amount && <div className="text-xs text-gray-500">знижка −{formatMoney(order.total_amount - orderPayable(order))}</div>}
               {coreDepositTotal > 0 && (
                 <div className="text-xs text-yellow-600 font-medium">у т.ч. застава: {formatMoney(coreDepositTotal)}</div>
               )}

@@ -1,3 +1,4 @@
+import { orderPayable } from './orderMoney'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Search, ChevronRight, Monitor } from 'lucide-react'
@@ -113,7 +114,7 @@ function OrderRow({ order, onOpen }: { order: CustomerOrder; onOpen: () => void 
         <PaymentBadge order={order} />
         {overdue && <Badge color="red">Минув строк видачі</Badge>}
         {order.pickup_cell && <span className="text-xs text-gray-500">Комірка {order.pickup_cell}</span>}
-        <span className="ml-auto text-sm font-bold text-gray-800">{formatMoney(order.total_amount)}</span>
+        <span className="ml-auto text-sm font-bold text-gray-800">{formatMoney(orderPayable(order))}</span>
       </div>
     </button>
   )

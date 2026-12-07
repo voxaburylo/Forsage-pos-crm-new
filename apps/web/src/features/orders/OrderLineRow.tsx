@@ -96,16 +96,20 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
   const service = row.item_type === 'service'
   const shortage = !backorder && !service && row.stock !== undefined && orderNumber(row.qty) > row.stock
   const sum = Math.round(orderNumber(row.sell_price) * 100) * (orderNumber(row.qty) || 0)
+  // 07.12.2026 (перевірка власника): скасована чи повернута позиція в «Разом» не входить, але виглядала як звичайна —
+  // зі своєю сумою й «Під замовлення». Тепер вона сіра, з позначкою, а сума закреслена.
+  const outOfTotal = row.item_status === 'canceled' || row.item_status === 'returned'
 
   // 04.12.2026: один список «Де взяти» — наш склад і склади постачальників цього номера, найдешевший першим.
   const source = !locked && !service ? (
     <OrderLineSourcePicker row={row} index={index} showPurchase={showPurchase} supplierName={suppliers.find(supplier => supplier.id === row.supplier_id)?.name ?? row.supplier_hint ?? ''} onPatch={onPatch} onPickOurCard={product => onPickOurCard?.(product)} />
-  ) : <span className={backorder ? 'whitespace-nowrap text-xs text-orange-700' : 'whitespace-nowrap text-xs text-green-700'}>{backorder ? 'Під замовлення' : 'Зі складу'}</span>
+  ) : outOfTotal ? <span className="whitespace-nowrap rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-600" data-order-line-out>{row.item_status === 'canceled' ? 'Скасовано' : 'Повернуто'} · не в сумі</span>
+    : <span className={backorder ? 'whitespace-nowrap text-xs text-orange-700' : 'whitespace-nowrap text-xs text-green-700'}>{backorder ? 'Під замовлення' : 'Зі складу'}</span>
   const stock = !backorder && row.stock !== undefined && !service ? <span className="whitespace-nowrap text-xs text-gray-500">Доступно: {row.stock}</span> : null
   const replace = !locked ? <button type="button" onClick={onReplace} className="whitespace-nowrap rounded-lg border border-gray-200 px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50">Замінити товар</button> : null
 
   return (
-    <div className={(backorder ? 'bg-amber-50/40 ' : '') + 'px-3 py-2 sm:px-4'} data-order-line={backorder ? 'supplier' : 'warehouse'}>
+    <div className={(outOfTotal ? 'bg-gray-50 opacity-60 ' : backorder ? 'bg-amber-50/40 ' : '') + 'px-3 py-2 sm:px-4'} data-order-line={backorder ? 'supplier' : 'warehouse'}>
       {/* Рядок 1: номер, назва на всю ширину, джерело й дії. */}
       <div className="flex items-center gap-2">
         <span className="w-5 shrink-0 text-sm font-semibold text-gray-500">{index + 1}</span>
@@ -134,6 +138,7 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
           )}
         </label>
         <div className="hidden shrink-0 items-center gap-2 lg:flex">{source}{stock}{replace}</div>
+        {outOfTotal && <span className="shrink-0 lg:hidden">{source}</span>}
         <button type="button" onClick={onRemove} title="Видалити рядок" aria-label={`Видалити позицію ${index + 1}`} className="shrink-0 rounded p-1.5 text-red-600 hover:bg-red-50"><Trash2 size={16} /></button>
       </div>
       {/* 06.12.2026 (огляд зручності, «Виправляй все»): на телефоні довга назва обрізалась у полі («Фильтр масляный MANN…») —
@@ -181,7 +186,7 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
         </label>
         <p className="pb-1.5 text-right text-sm text-gray-700 lg:order-5 lg:w-24" data-order-line-sum>
           <span className={caption + ' text-right'}>Сума</span>
-          <span className="font-semibold">{formatMoney(sum)}</span>
+          <span className={outOfTotal ? 'font-semibold text-gray-400 line-through' : 'font-semibold'}>{formatMoney(sum)}</span>
         </p>
         <button type="button" onClick={() => setMore(!more)} aria-expanded={more} className="mb-1 flex items-center gap-0.5 rounded px-1 py-1 text-xs font-medium text-blue-700 lg:hidden" data-order-line-more>
           {more ? 'менше' : 'ще'}<ChevronDown size={14} className={more ? 'rotate-180' : ''} />

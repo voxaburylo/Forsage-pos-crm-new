@@ -36,6 +36,7 @@ import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { HandOverOrderButton } from './HandOverOrderButton'
 import { useStaffRights } from '@/lib/staffRights'
 import { itemPurchaseText } from './orderPriceView'
+import { orderDiscount, orderDue, orderPaidAmount } from './orderMoney'
 
 interface Payment {
   id: string
@@ -118,6 +119,8 @@ const ITEM_STATUS_COLOR: Record<ItemStatus, BadgeColor> = {
 }
 
 function itemStatusLabel(item: CustomerOrder['items'][number], localState?: CustomerOrder['lan_sync'], orderStatus = 'new'): string {
+  // 07.12.2026: робота (послуга) — не товар на полиці; «На складі · заброньовано» про неї вводило в оману.
+  if (item.item_type === 'service') return item.item_status === 'pending' ? 'Робота' : item.item_status === 'handed' ? 'Виконано' : ITEM_STATUS_LABEL[item.item_status]
   if (localState && item.item_status === 'pending' && item.source_type === 'warehouse') return 'Резерв потребує підтвердження'
   if (item.item_status === 'pending' && item.source_type === 'supplier') return 'Під замовлення'
   // 30.11.2026 (пакет А): складський товар оформленого замовлення заброньований і готовий до видачі; чернетка броні не тримає.
@@ -312,9 +315,11 @@ export default function OrderDetailPage() {
 
   const conf = STATUS_CONFIG[order.status] ?? { label: order.status, color: 'gray' as const }
   const stage = orderStage(order)
-  const totalPaid = order.total_paid ?? order.prepayment
-  // Скасоване замовлення не має «залишку до сплати» — обов'язань немає
-  const remaining = order.status === 'canceled' ? 0 : order.total_amount - totalPaid
+  // 07.12.2026: одне правило з касою — знижка віднімається (orderMoney.ts). Було «сума − сплачено»: повністю
+  // оплачене замовлення зі знижкою показувало «Залишок» на суму знижки. Скасоване нічого не винне.
+  const totalPaid = orderPaidAmount(order)
+  const discount = orderDiscount(order)
+  const remaining = orderDue(order)
   // 30.11.2026 (пакет А): товар зі складу з бронню готовий до видачі так само, як прибулий.
   const allArrived = allItemsReadyToIssue(order)
   const allHanded  = order.items.every((i) => ['handed', 'canceled', 'returned'].includes(i.item_status))
@@ -506,7 +511,8 @@ export default function OrderDetailPage() {
 
         {/* Шапка */}
         <Card>
-          <div className="flex items-start justify-between gap-4">
+          {/* 07.12.2026: на телефоні блок суми — під даними клієнта (раніше виходив за правий край екрана). */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
             <div className="space-y-2">
               <div className="flex items-center gap-3 flex-wrap">
                 {canCancel && !isDraft ? (
@@ -613,11 +619,12 @@ export default function OrderDetailPage() {
               </div>
             </div>
 
-            <div className="text-right space-y-1 shrink-0">
+            <div className="space-y-1 border-t border-gray-100 pt-3 sm:shrink-0 sm:border-0 sm:pt-0 sm:text-right">
               <div>
                 <span className="text-xs text-gray-400">Сума замовлення</span>
-                <div className="text-2xl font-bold text-gray-900">{formatMoney(order.total_amount)}</div>
+                <div className="text-2xl font-bold text-gray-900">{formatMoney(order.total_amount - discount)}</div>
               </div>
+              {discount > 0 && <div className="text-xs text-gray-500">Позиції {formatMoney(order.total_amount)} · знижка −{formatMoney(discount)}</div>}
               {totalPaid > 0 && (
                 <div className="text-sm text-green-600">Сплачено: {formatMoney(totalPaid)}</div>
               )}
@@ -719,9 +726,15 @@ export default function OrderDetailPage() {
 
           <div className="mt-3 pt-3 border-t border-gray-100 space-y-1 text-sm">
             <div className="flex justify-between text-gray-600">
-              <span>Загальна сума:</span>
+              <span>{discount > 0 ? 'Сума позицій:' : 'Загальна сума:'}</span>
               <span className="font-semibold">{formatMoney(order.total_amount)}</span>
             </div>
+            {discount > 0 && (
+              <>
+                <div className="flex justify-between text-gray-600"><span>Знижка:</span><span className="font-semibold">−{formatMoney(discount)}</span></div>
+                <div className="flex justify-between text-gray-900"><span>До оплати:</span><span className="font-semibold">{formatMoney(order.total_amount - discount)}</span></div>
+              </>
+            )}
             <div className="flex justify-between text-green-600">
               <span>Сплачено:</span>
               <span className="font-semibold">{formatMoney(totalPaid)}</span>

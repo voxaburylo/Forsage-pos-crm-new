@@ -14,6 +14,7 @@ import { Button, Card, Badge, Modal, Input } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { formatDate } from '@/lib/utils'
 import { pickingApi, type EnrichedCustomerOrder, type EnrichedOrderItem } from './pickingApi'
+import { isPickLine } from './pickLine'
 import { printPickingList } from '@/features/orders/PickingListPrint'
 import { DEFAULT_BIN_LABEL, loadProductLabelSettings, printLabels } from '@/features/labels/LabelDesigner'
 import { playSuccessBeep, playWarning, playErrorTone } from '@/lib/audioService'
@@ -150,7 +151,7 @@ export default function WarehousePicking() {
       // Завершувати збірку можна лише коли зібрано склад і вже надійшли
       // всі позиції постачальників.
       const allWarehousePicked = updatedItems
-        .filter(i => i.source_type === 'warehouse')
+        .filter(isPickLine)
         .every(i => i.item_status === 'arrived' || i.item_status === 'handed')
       const allSupplierItemsReady = updatedItems
         .filter(i => i.source_type === 'supplier')
@@ -186,7 +187,7 @@ export default function WarehousePicking() {
       setCurrentOrder({ ...(orderRef.current ?? currentOrder), items: updatedItems })
 
       const allWarehousePicked = updatedItems
-        .filter((i) => i.source_type === 'warehouse')
+        .filter(isPickLine)
         .every((i) => i.item_status === 'arrived' || i.item_status === 'handed')
       const allSupplierReady = updatedItems
         .filter((i) => i.source_type === 'supplier')
@@ -201,7 +202,7 @@ export default function WarehousePicking() {
   // Зібрати всі товари складу в один клік
   async function handlePickAll() {
     if (!currentOrder) return
-    const pendingItems = currentOrder.items.filter(i => i.source_type === 'warehouse' && i.item_status === 'pending')
+    const pendingItems = currentOrder.items.filter(i => isPickLine(i) && i.item_status === 'pending')
     if (pendingItems.length === 0) return
     // 30.11.2026: підтвердження — вікном програми (ConfirmDialog нижче), а не системним вікном браузера.
     setLoadingDetail(true)
@@ -365,7 +366,7 @@ export default function WarehousePicking() {
     }
 
     const warehouseItems = currentOrder.items
-      .filter(i => i.source_type === 'warehouse')
+      .filter(isPickLine)
       .sort((a, b) => {
         if (!a.storage_bin && !b.storage_bin) return 0
         if (!a.storage_bin) return 1
@@ -675,7 +676,7 @@ export default function WarehousePicking() {
           ) : (
             <div className="divide-y divide-gray-100">
               {(showAllPickOrders ? filteredOrders : filteredOrders.slice(0, PICK_RENDER_CAP)).map(order => {
-                const warehouseItems = order.items.filter(i => i.source_type === 'warehouse')
+                const warehouseItems = order.items.filter(isPickLine)
                 const pickedCount = warehouseItems.filter(i =>
                   i.item_status === 'arrived' || i.item_status === 'handed'
                 ).length
@@ -683,7 +684,8 @@ export default function WarehousePicking() {
 
                 return (
                   <div key={order.id} className="p-4 flex items-center justify-between hover:bg-gray-50/50 transition-colors flex-wrap gap-3">
-                    <div className="space-y-1">
+                    {/* 07.12.2026: min-w-0 — на телефоні довге ім'я клієнта й коментар розпирали рядок за край екрана. */}
+                    <div className="min-w-0 w-full space-y-1 sm:w-auto sm:flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <button 
                           onClick={() => setSearchParams({ orderId: order.id })}
@@ -711,13 +713,13 @@ export default function WarehousePicking() {
                       <div className="text-xs text-gray-400 flex gap-3 flex-wrap">
                         <span>Створено: {formatDate(order.created_at)}</span>
                         {order.customer && (
-                          <span className="text-gray-600 font-medium">
+                          <span className="min-w-0 break-words text-gray-600 font-medium">
                             Клієнт: {order.customer.full_name || 'Невідомо'} ({order.customer.phone})
                           </span>
                         )}
                       </div>
                       {order.comment && (
-                        <p className="text-xs italic text-gray-400 max-w-md truncate">Коментар: {order.comment}</p>
+                        <p className="text-xs italic text-gray-400 max-w-md line-clamp-2 break-words">Коментар: {order.comment}</p>
                       )}
                     </div>
                     <div className="flex items-center gap-4">

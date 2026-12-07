@@ -2,6 +2,7 @@ import { api } from '@/lib/api'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { requestDesktopSync } from '@/features/products/productApi'
 import type { CustomerOrder } from '@/features/orders/orderApi'
+import { isPickLine } from './pickLine'
 
 export interface EnrichedOrderItem {
   id: string
@@ -11,6 +12,7 @@ export interface EnrichedOrderItem {
   product_id: string | null
   supplier_id: string | null
   source_type: 'warehouse' | 'supplier'
+  item_type?: 'product' | 'service'
   item_status: 'pending' | 'ordered' | 'arrived' | 'handed' | 'canceled'
   buy_price: number
   sell_price: number
@@ -36,14 +38,16 @@ function enrich(order: any): EnrichedCustomerOrder {
 export const PICKING_STATUSES = ['new', 'ordered', 'in_progress', 'arrived', 'called', 'no_answer', 'ready']
 
 /** «Нове» замовлення потрапляє в чергу, лише коли в ньому є що взяти зі складу (самі деталі під замовлення — нічого збирати). */
-export function inPickingQueue(order: { status: string; pickup_cell?: string | null; items?: Array<{ source_type?: string | null; item_status?: string | null }> }): boolean {
+export { isPickLine }
+
+export function inPickingQueue(order: { status: string; pickup_cell?: string | null; items?: Array<{ source_type?: string | null; item_status?: string | null; item_type?: string | null }> }): boolean {
   if (!PICKING_STATUSES.includes(order.status)) return false
   // 30.11.2026 (прохід на копії бази): зібране замовлення з коміркою видачі лишалось у черзі з кнопкою «Продовжити збірку» —
   // черга = лише те, де ще є що робити. Усе зібрано й комірку вказано — далі ним займається видача.
-  const live = (order.items ?? []).filter(item => item.item_status !== 'canceled')
+  const live = (order.items ?? []).filter(item => item.item_status !== 'canceled' && item.item_type !== 'service')
   if (String(order.pickup_cell ?? '').trim() && live.length > 0 && live.every(item => item.item_status === 'arrived' || item.item_status === 'handed')) return false
   if (order.status !== 'new') return true
-  return (order.items ?? []).some(item => item.source_type === 'warehouse' && item.item_status !== 'canceled')
+  return (order.items ?? []).some(isPickLine)
 }
 
 async function localOrders(): Promise<EnrichedCustomerOrder[]> {
