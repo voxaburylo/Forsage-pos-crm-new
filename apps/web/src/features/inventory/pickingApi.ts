@@ -2,6 +2,7 @@ import { api } from '@/lib/api'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { requestDesktopSync } from '@/features/products/productApi'
 import type { CustomerOrder } from '@/features/orders/orderApi'
+import { isPickLine } from './pickLine'
 
 export interface EnrichedOrderItem {
   id: string
@@ -18,15 +19,6 @@ export interface EnrichedOrderItem {
   qty: number
   expected_date: string | null
   storage_bin: string | null
-}
-
-/**
- * Що збирати з полиці (07.12.2026, перевірка власника «шукай ще проблеми»): товар зі складу, не робота і не скасований.
- * Було: збірка рахувала й роботу («Заміна зчеплення» — «Зібрано 1 з 2», її не зібрати ніколи), і скасовану позицію
- * складу — тоді «усе зібрано» не наставало і збірку не можна було завершити.
- */
-export function isPickLine(item: { source_type?: string | null; item_status?: string | null; item_type?: string | null }): boolean {
-  return item.source_type === 'warehouse' && item.item_type !== 'service' && item.item_status !== 'canceled' && item.item_status !== 'returned'
 }
 
 export interface EnrichedCustomerOrder extends Omit<CustomerOrder, 'items'> {
@@ -46,6 +38,8 @@ function enrich(order: any): EnrichedCustomerOrder {
 export const PICKING_STATUSES = ['new', 'ordered', 'in_progress', 'arrived', 'called', 'no_answer', 'ready']
 
 /** «Нове» замовлення потрапляє в чергу, лише коли в ньому є що взяти зі складу (самі деталі під замовлення — нічого збирати). */
+export { isPickLine }
+
 export function inPickingQueue(order: { status: string; pickup_cell?: string | null; items?: Array<{ source_type?: string | null; item_status?: string | null; item_type?: string | null }> }): boolean {
   if (!PICKING_STATUSES.includes(order.status)) return false
   // 30.11.2026 (прохід на копії бази): зібране замовлення з коміркою видачі лишалось у черзі з кнопкою «Продовжити збірку» —
