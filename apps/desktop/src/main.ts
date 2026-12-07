@@ -120,6 +120,7 @@ import { spawn } from 'node:child_process'
 import { rehearsalRootFrom, runStartupRehearsal } from './diagnostics/startupRehearsal'
 import { uploadCardPhoto } from './link/cardPhotoUpload'
 import { PC_PAIRING_CHANNEL, pcPairingAnswer } from './lan/pcPairing'
+import { parsePairInput } from './lan/pairInput'
 import { allStaffRights, effectiveStaffRights, RIGHT_CHANNELS, rightRefusal, setStaffRight, WRITEOFF_CREATE_CHANNELS, writeoffRefusal } from './security/staffRights'
 import { visibleTillSettings } from './security/settingsVisibility'
 import { compactOutbox, previewOutboxCompaction } from './repositories/outboxCompaction'
@@ -1643,17 +1644,13 @@ app.whenReady().then(async () => {
     if (desktopAuthSession || !canPairEmptyClient(requireLocalDatabase(), localNetwork!.getStatus().mode, lanOrderQueue!.hasPending())) {
       throw new Error('На цьому ПК вже є профіль або дані. Початкове підключення не змінено.')
     }
-    if (!input || typeof input !== 'object') throw new Error('Вкажіть головний ПК та код підключення')
-    const candidate = input as Record<string, unknown>
-    if (typeof candidate.hubAddress !== 'string' || candidate.hubAddress.length > 256
-      || typeof candidate.accessKey !== 'string' || candidate.accessKey.length > 256
-      || (candidate.port !== undefined && (!Number.isInteger(candidate.port) || Number(candidate.port) < 1024 || Number(candidate.port) > 65535))) {
-      throw new Error('Некоректні налаштування підключення')
-    }
+    // 07.12.2026: код підключення або телефон і пароль власника (lan/pairInput.ts, lan/ownerPairing.ts).
+    const candidate = parsePairInput(input)
     lanPairInProgress = true
     desktopLoginGeneration++
     try {
-      await localNetwork!.pairRemote({ hubAddress: candidate.hubAddress, accessKey: candidate.accessKey, port: candidate.port as number | undefined })
+      if (candidate.kind === 'owner') await localNetwork!.pairWithOwner({ hubAddress: candidate.hubAddress, port: candidate.port, phone: candidate.phone, password: candidate.password })
+      else await localNetwork!.pairRemote({ hubAddress: candidate.hubAddress, accessKey: candidate.accessKey, port: candidate.port })
       return { mode: 'client', configured: true }
     } finally { lanPairInProgress = false }
   })

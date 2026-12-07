@@ -6,6 +6,7 @@ import { toast } from '@/components/ui/Toast'
 import { desktopBridge, type DesktopLanMode, type DesktopLanStatus } from '@/lib/desktopBridge'
 import { LanReadinessPanel } from './LanReadinessPanel'
 import { PhoneWifiCard } from './PhoneWifiCard'
+import { LanAllowedStaff, lanStaffCandidates } from './LanAllowedStaff'
 
 function modeDescription(mode: DesktopLanMode): string {
   if (mode === 'hub') return 'Головна база магазину. Компʼютер менеджера працює з нею напряму через локальну мережу.'
@@ -19,7 +20,7 @@ export function LanSettingsCard() {
   const [mode, setMode] = useState<DesktopLanMode>('standalone')
   const [hubAddress, setHubAddress] = useState('')
   const [accessKey, setAccessKey] = useState('')
-  const [allowedUserId, setAllowedUserId] = useState('')
+  const [allowedUserIds, setAllowedUserIds] = useState<string[]>([])
   const [staff, setStaff] = useState<Array<{ id: string; full_name: string; role: string }>>([])
   const [port, setPort] = useState(3210)
   const [saving, setSaving] = useState(false)
@@ -30,7 +31,7 @@ export function LanSettingsCard() {
     setMode(value.mode)
     setHubAddress(value.hubAddress)
     setAccessKey(value.accessKey)
-    setAllowedUserId(value.allowedUserId)
+    setAllowedUserIds(value.allowedUserIds?.length ? value.allowedUserIds : value.allowedUserId ? [value.allowedUserId] : [])
     setPort(value.port)
   }
 
@@ -38,7 +39,7 @@ export function LanSettingsCard() {
     if (!lan) return
     lan.getStatus().then(applyStatus).catch(() => {})
     desktopBridge()?.catalog.listStaff?.()
-      .then((rows) => setStaff((rows ?? []).filter((row) => row.is_active !== false && ['manager', 'owner', 'admin'].includes(row.role))))
+      .then((rows) => setStaff(lanStaffCandidates(rows ?? [])))
       .catch(() => setStaff([]))
   }, [lan])
 
@@ -52,7 +53,7 @@ export function LanSettingsCard() {
   async function save() {
     setSaving(true)
     try {
-      const next = await lan!.update({ mode, port, hubAddress, accessKey, allowedUserId })
+      const next = await lan!.update({ mode, port, hubAddress, accessKey, allowedUserIds })
       applyStatus(next)
       toast.success(mode === 'hub'
         ? 'Головний ПК відкрито для локальної мережі'
@@ -107,15 +108,7 @@ export function LanSettingsCard() {
             {status?.running ? <CheckCircle2 size={17} /> : <WifiOff size={17} />}
             {status?.running ? 'Головний ПК доступний у мережі' : 'Збережіть, щоб увімкнути головний ПК'}
           </div>
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-gray-600">Хто працюватиме з другого компʼютера</span>
-            <select value={allowedUserId} onChange={(event) => setAllowedUserId(event.target.value)}
-              className="w-full rounded-lg border border-emerald-200 bg-white px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-200">
-              <option value="">Оберіть менеджера</option>
-              {staff.map((user) => <option key={user.id} value={user.id}>{user.full_name} — {user.role}</option>)}
-            </select>
-            <p className="mt-1 text-[11px] text-emerald-800">Код вводиться один раз під час першого запуску нового ПК менеджера. Після підключення працівник входить за своїм звичайним номером телефону та паролем; доступ надається лише вибраному обліковому запису.</p>
-          </label>
+          <LanAllowedStaff staff={staff} value={allowedUserIds} onChange={setAllowedUserIds} />
           {hubUrls.length > 0 && (
             <div>
               <p className="mb-1 text-xs font-semibold text-gray-600">Адреса для ПК менеджера</p>

@@ -12,6 +12,8 @@ import { discoverLanHubs, isPrivateLanAddress, privateHubAddress, startLanDiscov
 import { LAN_BOOTSTRAP_VERSION, LanReplayGuard, lanRelayId, lanRequestContext, normalizeConnectCode, openLanEnvelope, sealLanEnvelope, secureNonce, SECURE_MAX_WIRE_BYTES, type SecureEnvelope } from './secureTransport'
 import { decodeTransport, encodeTransport } from './transportCodec'
 import { describeNoRoute, InternetRelay, RelayError, type InternetRelayDeps, type RelayHubAnswer, type RelayHubTime } from './internetRelay'
+import { canPairOtherPc, createPairKeys, OWNER_PAIR_PATH, OwnerPairLimiter, ownerPairRequest, pairSessionCode } from './ownerPairing'
+import { allowedUserIds, isAllowedUser, normalizeAllowedUserIds } from './allowedUsers'
 
 export type LanMode = 'standalone' | 'hub' | 'client'
 
@@ -21,6 +23,8 @@ export interface LanConfig {
   hubAddress: string
   accessKey: string
   allowedUserId: string
+  /** 07.12.2026: кілька працівників, яким можна працювати з інших ПК (allowedUsers.ts). allowedUserId — перший із них. */
+  allowedUserIds?: string[]
   secureTransport?: 1
 }
 
@@ -100,12 +104,14 @@ function loadConfig(dataRoot: string): LanConfig {
   try {
     const parsed = JSON.parse(readFileSync(path.join(dataRoot, CONFIG_FILE), 'utf8')) as Partial<LanConfig>
     const port = safePort(parsed.port)
+    const allowed = allowedUserIds({ allowedUserId: String(parsed.allowedUserId ?? ''), allowedUserIds: parsed.allowedUserIds })
     return {
       mode: parsed.mode === 'hub' || parsed.mode === 'client' ? parsed.mode : 'standalone',
       port,
       hubAddress: parsed.hubAddress ? normalizeHubAddress(parsed.hubAddress, port) : '',
       accessKey: String(parsed.accessKey ?? '').trim(),
-      allowedUserId: String(parsed.allowedUserId ?? '').trim(),
+      allowedUserId: allowed[0] ?? '',
+      ...(allowed.length ? { allowedUserIds: allowed } : {}),
       ...(parsed.secureTransport === 1 ? { secureTransport: 1 as const } : {}),
     }
   } catch {
@@ -172,6 +178,9 @@ export class LocalNetworkCoordinator {
   private readonly relay: InternetRelay | null
   private lanProbeAt = 0
   private lanProbing = false
+  /** 07.12.2026: підключення нового ПК логіном власника в локальній мережі (ownerPairing.ts). */
+  private pairKeys = createPairKeys()
+  private readonly pairLimiter = new OwnerPairLimiter()
 
   constructor(
     private readonly dataRoot: string,
@@ -215,12 +224,14 @@ export class LocalNetworkCoordinator {
       ? normalizeHubAddress(input.hubAddress ?? this.config.hubAddress, port)
       : ''
     if (mode === 'client' && !hubAddress) throw new Error('Вкажіть IP-адресу головного компʼютера')
-    const allowedUserId = mode === 'hub'
-      ? String(input.allowedUserId ?? this.config.allowedUserId).trim()
-      : ''
-    if (mode === 'hub' && !allowedUserId) throw new Error('Оберіть менеджера, якому дозволено це підключення')
+    // 07.12.2026: список дозволених працівників; старий екран надсилає одного allowedUserId — це список з одного.
+    const allowed = mode === 'hub'
+      ? (input.allowedUserIds !== undefined ? normalizeAllowedUserIds(input.allowedUserIds)
+        : input.allowedUserId !== undefined ? normalizeAllowedUserIds([input.allowedUserId]) : allowedUserIds(this.config))
+      : []
+    if (mode === 'hub' && !allowed.length) throw new Error('Оберіть працівників, яким дозволено працювати з інших ПК')
 
-    this.config = { mode, port, hubAddress, accessKey, allowedUserId }
+    this.config = { mode, port, hubAddress, accessKey, allowedUserId: allowed[0] ?? '', ...(allowed.length ? { allowedUserIds: allowed } : {}) }
     writeFileSync(path.join(this.dataRoot, CONFIG_FILE), JSON.stringify(this.config, null, 2), 'utf8')
     await this.restart()
     if (mode === 'client') await this.testConnection()
@@ -439,6 +450,71 @@ export class LocalNetworkCoordinator {
     } finally { if (claimed) this.secureFlights-- }
   }
 
+  /**
+   * 07.12.2026 (ownerPairing.ts): головний ПК перевіряє телефон і пароль власника чи адміністратора з нового ПК
+   * і віддає йому код підключення. null — конверт не розпечатано (не відповідаємо подробицями).
+   */
+  private async answerOwnerPair(readBody: () => Promise<unknown>): Promise<SecureEnvelope | null> {
+    if (this.config.mode !== 'hub') return null
+    let claimed = false
+    try {
+      if (this.secureFlights >= 8) return null
+      this.secureFlights++; claimed = true
+      let code: string, envelope: SecureEnvelope, value: unknown
+      try {
+        const body = await readBody() as { clientKey?: unknown; wire?: unknown } | null
+        code = pairSessionCode(this.pairKeys.privateKey, body?.clientKey, this.hubNonce)
+        const opened = openLanEnvelope(body?.wire, code, 'request', { hubNonce: this.hubNonce })
+        this.replayGuard.claim(opened.envelope.requestId, opened.envelope.deadline)
+        envelope = opened.envelope; value = opened.value
+      } catch { return null }
+      try {
+        this.pairLimiter.assertAllowed()
+        const { phone, password } = ownerPairRequest(value)
+        if (!this.services.authenticate) throw new Error('Головний ПК не підтримує підключення без інтернету')
+        let profile: Partial<LanPublicProfile> | null
+        try { profile = await this.services.authenticate(phone, password) as Partial<LanPublicProfile> | null }
+        catch { this.pairLimiter.fail(); throw new Error('Невірний номер телефону або пароль') }
+        if (!profile || profile.is_active !== true || !canPairOtherPc(profile.role)) {
+          this.pairLimiter.fail()
+          throw new Error('Підключити новий ПК може лише власник або адміністратор')
+        }
+        this.pairLimiter.succeed()
+        return sealLanEnvelope({ ok: true, result: { accessKey: this.config.accessKey } }, code, 'response', envelope)
+      } catch (error) {
+        return sealLanEnvelope({ ok: false, error: error instanceof Error ? error.message.slice(0, 300) : 'Підключення відхилено' }, code, 'response', envelope)
+      }
+    } finally { if (claimed) this.secureFlights-- }
+  }
+
+  /**
+   * 07.12.2026: новий ПК підключається до знайденого (чи введеного) головного ПК логіном власника — без коду й інтернету.
+   * Код, отриманий від головного ПК, проходить ту саму перевірку, що й введений вручну (pairRemote).
+   */
+  async pairWithOwner(input: { hubAddress: string; port?: number; phone: string; password: string }): Promise<LanStatus> {
+    const hubAddress = privateHubAddress(input.hubAddress, input.port ?? DEFAULT_PORT)
+    const challenge = await this.fetchSecureJson(`${hubAddress}/forsage-lan/bootstrap`, { method: 'GET' }, 3000, 4096)
+    const payload = challenge.payload as { service?: unknown; version?: unknown; bootstrap?: unknown; nonce?: unknown; serverTime?: unknown; pairKey?: unknown } | null
+    if (challenge.response.status !== 200 || payload?.service !== 'forsage-lan' || payload.version !== LAN_PROTOCOL_VERSION || payload.bootstrap !== LAN_BOOTSTRAP_VERSION || typeof payload.nonce !== 'string') {
+      throw new Error('Головний ПК не підтримує захищене підключення. Оновіть обидва ПК.')
+    }
+    if (typeof payload.pairKey !== 'string') throw new Error('Програма на головному ПК старіша й не вміє підключати новий ПК логіном власника. Оновіть головний ПК або введіть код підключення.')
+    const receivedAt = performance.now()
+    const keys = createPairKeys()
+    const code = pairSessionCode(keys.privateKey, payload.pairKey, payload.nonce)
+    const context = lanRequestContext(payload.nonce, payload.serverTime)
+    const wire = sealLanEnvelope({ action: 'owner-pair', phone: input.phone, password: input.password }, code, 'request', context)
+    const reply = await this.fetchSecureJson(`${hubAddress}${OWNER_PAIR_PATH}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientKey: keys.publicKey, wire }) }, 30_000, 64 * 1024)
+    if (reply.response.status === 401) throw new Error('Головний ПК не прийняв запит підключення. Спробуйте ще раз.')
+    if (reply.response.status !== 200) throw new Error(`Головний ПК відхилив підключення (${reply.response.status})`)
+    let decoded: { ok?: boolean; result?: { accessKey?: unknown }; error?: unknown }
+    try { decoded = openLanEnvelope(reply.payload, code, 'response', context, Number(payload.serverTime) + Math.ceil(performance.now() - receivedAt)).value as typeof decoded }
+    catch { throw new Error('Не вдалося перевірити відповідь головного ПК. Підключення не збережено.') }
+    if (decoded?.ok !== true) throw new Error(typeof decoded?.error === 'string' ? decoded.error : 'Головний ПК відхилив підключення')
+    if (typeof decoded.result?.accessKey !== 'string') throw new Error('Головний ПК не віддав код підключення')
+    return this.pairRemote({ hubAddress, accessKey: decoded.result.accessKey, port: Number(new URL(hubAddress).port) })
+  }
+
   private async performSecureRequest(candidate: LanPairCandidate, payload: unknown, signal?: AbortSignal): Promise<unknown> {
     const challenge = await this.fetchSecureJson(`${candidate.hubAddress}/forsage-lan/bootstrap`, { method: 'GET' }, 3000, 4096, signal)
       .catch(error => { if (error instanceof LanUnavailableError) (error as LanUnavailableError & { beforeSend?: boolean }).beforeSend = true; throw error })
@@ -459,14 +535,15 @@ export class LocalNetworkCoordinator {
   }
 
   private currentHubSession(userId?: unknown, tenantId?: unknown): LanSession {
-    const allowed = this.config.allowedUserId
-    if (!allowed) throw new Error('Цей код підключення видано іншому працівнику')
+    const allowed = allowedUserIds(this.config)
+    if (!allowed.length) throw new Error('Цей код підключення видано іншому працівнику')
     // 21.11.2026 (прохання власника): з ПК менеджера, крім працівника, якому видано код,
     // може входити й активний власник (його пароль так само перевіряє головний ПК).
-    const target = userId === undefined ? allowed : userId
+    // 07.12.2026: дозволених працівників може бути кілька (allowedUsers.ts).
+    const target = userId === undefined ? allowed[0] : userId
     if (typeof target !== 'string' || !target) throw new Error('Цей код підключення видано іншому працівнику')
     const session = this.resolveSession(target)
-    if (target !== allowed && session?.role !== 'owner') throw new Error('Цей код підключення видано іншому працівнику')
+    if (!isAllowedUser(this.config, target) && session?.role !== 'owner') throw new Error('Власник не дозволив цьому працівнику працювати з інших ПК. Головний ПК → «Налаштування» → мережа.')
     if (!session || session.id !== target || !session.tenant_id || !session.role || session.role === 'tire_worker') throw new Error('Працівник не знайдений або заблокований на головному ПК')
     if (tenantId !== undefined && tenantId !== session.tenant_id) throw new Error('Невірний магазин підключення')
     return session
@@ -491,7 +568,7 @@ export class LocalNetworkCoordinator {
     if (input.action === 'login') {
       if (!this.services.authenticate) throw new Error('Головний ПК не підтримує перший вхід без інтернету')
       if (typeof input.phone !== 'string' || input.phone.length > 64 || typeof input.password !== 'string' || !input.password || input.password.length > 1024) throw new Error('Введіть пароль')
-      if (!this.config.allowedUserId) throw new Error('Цей код підключення видано іншому працівнику')
+      if (!allowedUserIds(this.config).length) throw new Error('Цей код підключення видано іншому працівнику')
       const profile = await this.services.authenticate(input.phone, input.password) as Partial<LanPublicProfile> | null
       const session = this.currentHubSession(profile?.id, profile?.tenant_id)
       if (!profile || profile.id !== session.id || profile.tenant_id !== session.tenant_id || profile.role !== session.role || profile.is_active !== true) throw new Error('Працівник не знайдений або заблокований на головному ПК')
@@ -649,6 +726,7 @@ export class LocalNetworkCoordinator {
     }
     this.hubNonce = secureNonce()
     this.replayGuard = new LanReplayGuard()
+    this.pairKeys = createPairKeys()
     const server = createServer(async (request, response) => {
       response.setHeader('Content-Type', 'application/json; charset=utf-8')
       response.setHeader('Cache-Control', 'no-store')
@@ -657,7 +735,13 @@ export class LocalNetworkCoordinator {
         return
       }
       if (request.method === 'GET' && request.url === '/forsage-lan/bootstrap') {
-        response.writeHead(200).end(JSON.stringify({ service: 'forsage-lan', version: LAN_PROTOCOL_VERSION, bootstrap: LAN_BOOTSTRAP_VERSION, nonce: this.hubNonce, serverTime: Date.now() }))
+        response.writeHead(200).end(JSON.stringify({ service: 'forsage-lan', version: LAN_PROTOCOL_VERSION, bootstrap: LAN_BOOTSTRAP_VERSION, nonce: this.hubNonce, serverTime: Date.now(), pairKey: this.pairKeys.publicKey }))
+        return
+      }
+      if (request.method === 'POST' && request.url === OWNER_PAIR_PATH) {
+        const sealed = await this.answerOwnerPair(async () => JSON.parse(await this.readBody(request, 64 * 1024)) as unknown)
+        if (!sealed) response.writeHead(401).end(JSON.stringify({ ok: false, error: 'LAN_SECURE_REJECTED' }))
+        else response.writeHead(200).end(JSON.stringify(sealed))
         return
       }
       if (request.method === 'POST' && request.url === '/forsage-lan/secure') {

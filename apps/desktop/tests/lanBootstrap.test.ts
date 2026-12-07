@@ -84,8 +84,8 @@ it('lets the active owner, besides the coded employee, log in and work from the 
   expect(await client.invoke('desktop:orders:list', [], owner)).toBe('ok')
   expect(sessions).toEqual([owner])
   profile = { ...staff.cashier, is_active: true }
-  await expect(client.loginRemote('phone', 'password')).rejects.toThrow('іншому працівнику')
-  await expect(client.invoke('desktop:orders:list', [], staff.cashier)).rejects.toThrow('іншому працівнику')
+  await expect(client.loginRemote('phone', 'password')).rejects.toThrow('Власник не дозволив цьому працівнику')
+  await expect(client.invoke('desktop:orders:list', [], staff.cashier)).rejects.toThrow('Власник не дозволив цьому працівнику')
   profile = { ...actor, is_active: true }
   expect(await client.loginRemote('phone', 'password')).toMatchObject({ id: actor.id, role: 'manager' })
 })

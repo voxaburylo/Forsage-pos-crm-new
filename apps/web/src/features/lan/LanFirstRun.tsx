@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { InternetPairForm } from './InternetPairForm'
 import { desktopBridge, isDesktopRuntime, type DesktopLanDiscoveredHub } from '@/lib/desktopBridge'
-import { lanNeedsSetup, lanPairInput, normalizeDiscoveredHubs, readLanFirstRunStatus } from '@/lib/lanFirstRun'
+import { lanNeedsSetup, lanOwnerPairInput, lanPairInput, normalizeDiscoveredHubs, readLanFirstRunStatus } from '@/lib/lanFirstRun'
 
 function FirstRunFrame({ children }: { children: ReactNode }) {
   return <div className="min-h-screen bg-gray-100 flex items-center justify-center p-4">
@@ -59,6 +59,10 @@ function PairForm({ onPaired }: { onPaired: () => void }) {
   const [address, setAddress] = useState('')
   const [port, setPort] = useState('')
   const [code, setCode] = useState('')
+  // 07.12.2026 (рішення власника): типово — логін власника чи адміністратора, код — запасний спосіб.
+  const [useCode, setUseCode] = useState(false)
+  const [ownerPhone, setOwnerPhone] = useState('')
+  const [ownerPassword, setOwnerPassword] = useState('')
   const [searching, setSearching] = useState(true)
   const [discoveryError, setDiscoveryError] = useState('')
   const [error, setError] = useState('')
@@ -103,22 +107,23 @@ function PairForm({ onPaired }: { onPaired: () => void }) {
     setError('')
     pairingRef.current = true; setPairing(true)
     try {
-      const input = lanPairInput(manual ? address : selected, code, manual ? port : '')
+      const target = manual ? address : selected, targetPort = manual ? port : ''
+      const input = useCode ? lanPairInput(target, code, targetPort) : lanOwnerPairInput(target, ownerPhone, ownerPassword, targetPort)
       const save = desktopBridge()?.lan?.pair
       if (!save) throw new Error('Ця версія програми не підтримує підключення. Потрібне оновлення.')
       const result = await save(input)
       if (result?.mode !== 'client' || result.configured !== true) throw new Error('Підключення не підтверджене. Повторіть перевірку.')
-      if (mounted.current) { setCode(''); onPaired() }
+      if (mounted.current) { setCode(''); setOwnerPassword(''); onPaired() }
     } catch (reason) {
       if (!mounted.current) return
       // A lost IPC reply is not proof that persistence failed. Confirm the
       // safe status before offering another pairing attempt.
       try {
         const status = await readLanFirstRunStatus()
-        if (mounted.current && status?.mode === 'client' && status.configured) { setCode(''); onPaired(); return }
+        if (mounted.current && status?.mode === 'client' && status.configured) { setCode(''); setOwnerPassword(''); onPaired(); return }
       } catch { /* retain the pairing error, never fall through to login */ }
       if (mounted.current) {
-        setCode('')
+        setCode(''); setOwnerPassword('')
         setError(reason instanceof Error ? reason.message : 'Не вдалося підключити цей ПК')
       }
     } finally {
@@ -162,12 +167,22 @@ function PairForm({ onPaired }: { onPaired: () => void }) {
           <input value={port} onChange={event => setPort(event.target.value)} placeholder="3210" inputMode="numeric" autoComplete="off" className="mt-1 block w-full rounded-lg border p-3" />
         </label>
       </div>}
-      <label className="block text-sm text-gray-700">Код підключення
-        <input type="password" value={code} onChange={event => setCode(event.target.value)} maxLength={256} autoComplete="off" spellCheck={false} className="mt-1 block w-full rounded-lg border p-3" />
-      </label>
-      <p className="text-xs text-gray-500">Код надає власник із налаштувань локальної мережі головного ПК. Це не пароль працівника; код потрібний лише для підключення цього комп’ютера.</p>
+      {useCode ? <>
+        <label className="block text-sm text-gray-700">Код підключення
+          <input type="password" value={code} onChange={event => setCode(event.target.value)} maxLength={256} autoComplete="off" spellCheck={false} className="mt-1 block w-full rounded-lg border p-3" />
+        </label>
+        <p className="text-xs text-gray-500">Код надає власник із налаштувань локальної мережі головного ПК. Це не пароль працівника; код потрібний лише для підключення цього комп’ютера.</p>
+      </> : <div className="space-y-3" data-lan-owner-pair>
+        <p className="text-xs text-gray-600">Власник або адміністратор вводить свій телефон і пароль — головний ПК сам їх перевірить і підключить цей компʼютер. Код переписувати не треба, інтернет не потрібен.</p>
+        <input value={ownerPhone} onChange={event => setOwnerPhone(event.target.value)} placeholder="Номер телефону власника" inputMode="tel" autoComplete="off" maxLength={64}
+          aria-label="Номер телефону власника" className="block w-full rounded-lg border p-3" />
+        <input type="password" value={ownerPassword} onChange={event => setOwnerPassword(event.target.value)} placeholder="Пароль" autoComplete="off" maxLength={1024}
+          aria-label="Пароль власника" className="block w-full rounded-lg border p-3" />
+      </div>}
+      <button type="button" onClick={() => { setUseCode(value => !value); setError('') }} className="text-xs text-gray-600 underline">
+        {useCode ? 'Підключити логіном власника' : 'Ввести код підключення замість логіну'}</button>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      <button type="submit" disabled={searching || pairing || !(manual ? address.trim() : selected) || !code.trim()} className="w-full rounded-lg bg-accent py-3 font-semibold disabled:opacity-50">{pairing ? 'Підключаємо…' : 'Підключити цей ПК'}</button>
+      <button type="submit" disabled={searching || pairing || !(manual ? address.trim() : selected) || (useCode ? !code.trim() : !ownerPhone.trim() || !ownerPassword)} className="w-full rounded-lg bg-accent py-3 font-semibold disabled:opacity-50">{pairing ? 'Підключаємо…' : 'Підключити цей ПК'}</button>
     </fieldset>
   </form>
 }

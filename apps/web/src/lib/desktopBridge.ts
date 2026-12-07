@@ -44,6 +44,8 @@ export interface DesktopLanStatus {
   hubAddress: string
   accessKey: string
   allowedUserId: string
+  /** 07.12.2026: кілька працівників, яким можна працювати з інших ПК (allowedUserId — перший із них). */
+  allowedUserIds?: string[]
   addresses: string[]
   running: boolean
   discovery?: boolean
@@ -588,9 +590,10 @@ export interface ForsageDesktopBridge {
   lan?: {
     firstRunStatus?: () => Promise<DesktopLanFirstRunStatus>
     discover?: () => Promise<DesktopLanDiscoveredHub[]>
-    pair?: (input: { hubAddress: string; accessKey: string; port?: number }) => Promise<{ mode: 'client'; configured: true }>
+    // 07.12.2026: або код підключення, або телефон і пароль власника чи адміністратора (головний ПК сам віддає код).
+    pair?: (input: { hubAddress: string; accessKey: string; port?: number } | { hubAddress: string; ownerPhone: string; ownerPassword: string; port?: number }) => Promise<{ mode: 'client'; configured: true }>
     getStatus: () => Promise<DesktopLanStatus>
-    update: (input: Partial<Pick<DesktopLanStatus, 'mode' | 'port' | 'hubAddress' | 'accessKey' | 'allowedUserId'>>) => Promise<DesktopLanStatus>
+    update: (input: Partial<Pick<DesktopLanStatus, 'mode' | 'port' | 'hubAddress' | 'accessKey' | 'allowedUserId' | 'allowedUserIds'>>) => Promise<DesktopLanStatus>
     test: () => Promise<DesktopLanStatus>
     diagnose?: () => Promise<DesktopLanDiagnosis>
     allowFirewall?: () => Promise<DesktopLanDiagnosis>
