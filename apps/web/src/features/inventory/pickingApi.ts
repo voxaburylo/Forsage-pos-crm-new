@@ -11,12 +11,22 @@ export interface EnrichedOrderItem {
   product_id: string | null
   supplier_id: string | null
   source_type: 'warehouse' | 'supplier'
+  item_type?: 'product' | 'service'
   item_status: 'pending' | 'ordered' | 'arrived' | 'handed' | 'canceled'
   buy_price: number
   sell_price: number
   qty: number
   expected_date: string | null
   storage_bin: string | null
+}
+
+/**
+ * Що збирати з полиці (07.12.2026, перевірка власника «шукай ще проблеми»): товар зі складу, не робота і не скасований.
+ * Було: збірка рахувала й роботу («Заміна зчеплення» — «Зібрано 1 з 2», її не зібрати ніколи), і скасовану позицію
+ * складу — тоді «усе зібрано» не наставало і збірку не можна було завершити.
+ */
+export function isPickLine(item: { source_type?: string | null; item_status?: string | null; item_type?: string | null }): boolean {
+  return item.source_type === 'warehouse' && item.item_type !== 'service' && item.item_status !== 'canceled' && item.item_status !== 'returned'
 }
 
 export interface EnrichedCustomerOrder extends Omit<CustomerOrder, 'items'> {
@@ -36,14 +46,14 @@ function enrich(order: any): EnrichedCustomerOrder {
 export const PICKING_STATUSES = ['new', 'ordered', 'in_progress', 'arrived', 'called', 'no_answer', 'ready']
 
 /** «Нове» замовлення потрапляє в чергу, лише коли в ньому є що взяти зі складу (самі деталі під замовлення — нічого збирати). */
-export function inPickingQueue(order: { status: string; pickup_cell?: string | null; items?: Array<{ source_type?: string | null; item_status?: string | null }> }): boolean {
+export function inPickingQueue(order: { status: string; pickup_cell?: string | null; items?: Array<{ source_type?: string | null; item_status?: string | null; item_type?: string | null }> }): boolean {
   if (!PICKING_STATUSES.includes(order.status)) return false
   // 30.11.2026 (прохід на копії бази): зібране замовлення з коміркою видачі лишалось у черзі з кнопкою «Продовжити збірку» —
   // черга = лише те, де ще є що робити. Усе зібрано й комірку вказано — далі ним займається видача.
-  const live = (order.items ?? []).filter(item => item.item_status !== 'canceled')
+  const live = (order.items ?? []).filter(item => item.item_status !== 'canceled' && item.item_type !== 'service')
   if (String(order.pickup_cell ?? '').trim() && live.length > 0 && live.every(item => item.item_status === 'arrived' || item.item_status === 'handed')) return false
   if (order.status !== 'new') return true
-  return (order.items ?? []).some(item => item.source_type === 'warehouse' && item.item_status !== 'canceled')
+  return (order.items ?? []).some(isPickLine)
 }
 
 async function localOrders(): Promise<EnrichedCustomerOrder[]> {

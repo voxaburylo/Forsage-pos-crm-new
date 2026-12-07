@@ -1,4 +1,4 @@
-import type { EnrichedOrderItem } from './pickingApi'
+import { isPickLine, type EnrichedOrderItem } from './pickingApi'
 
 /**
  * Збірка одного замовлення сканером (30.11.2026, слово власника: «мені все подобається з цього списку»).
@@ -31,7 +31,7 @@ export function findPickLine(items: readonly EnrichedOrderItem[], scanned: strin
   if (wanted.length < 3) return { kind: 'unknown' }
   const ids = new Set(productIds)
   const articles = new Set(articleCodes.map(code).filter(Boolean))
-  const lines = items.filter(item => item.source_type === 'warehouse' && item.item_status !== 'canceled' && matches(item, wanted, ids, articles))
+  const lines = items.filter(item => isPickLine(item) && matches(item, wanted, ids, articles))
   const open = lines.find(item => !picked(item))
   if (open) return { kind: 'line', item: open }
   return lines.length ? { kind: 'already', item: lines[0] } : { kind: 'unknown' }

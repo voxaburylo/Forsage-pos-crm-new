@@ -10,7 +10,7 @@ import { isTerminalOrderStatus } from './orderStatus'
  * (orderStage.ts) — позиція чекає («pending») і не лежить на нашому складі. Чернетки й закриті замовлення не чіпаємо:
  * чернетка ще не оформлена, а в закритому замовляти вже нічого.
  */
-type BulkItem = { id: string; item_status?: string | null; source_type?: string | null; is_draft_note?: boolean }
+type BulkItem = { id: string; item_status?: string | null; source_type?: string | null; item_type?: string | null; is_draft_note?: boolean }
 type BulkOrder = { id: string; status: string; items?: BulkItem[] }
 export interface OrderedTarget { orderId: string; itemId: string }
 
@@ -19,7 +19,8 @@ export function itemsToMarkOrdered(orders: readonly BulkOrder[]): OrderedTarget[
   for (const order of orders) {
     if (isDraftOrder(order) || isTerminalOrderStatus(order.status)) continue
     for (const item of order.items ?? []) {
-      if (item.is_draft_note || item.item_status !== 'pending' || itemReadyToHandOver(item, order.status)) continue
+      // 07.12.2026: як і список «Замовити постачальникам» — лише товар під замовлення: не робота і не зі складу.
+      if (item.is_draft_note || item.item_type === 'service' || item.source_type === 'warehouse' || item.item_status !== 'pending' || itemReadyToHandOver(item, order.status)) continue
       targets.push({ orderId: order.id, itemId: item.id })
     }
   }
