@@ -233,12 +233,16 @@ export function commitReceiving(db: LocalDatabase, input: ReceivingCommitInput):
           const current = productFields(product)
           // 03.12.2026: привʼязаний рядок не перетворює чужу картку на інший товар (випадок «змазка → щітка K503»).
           if (linked && linkedRowRenamesCard(current, line)) lineFailure(i, linkedRowRenameMessage(current, line))
+          // 08.12.2026, слово власника «Так, заборонити»: накладна НЕ знижує ціну продажу наявної картки — ні ціною
+          // за сіткою після зміни закупки, ні вписаною вручну (з 01.11 так знизились 23 картки). Ціна лише росте;
+          // знизити — тільки в самій картці товару.
+          const retail = Math.max(Number(line.retail_price) || 0, Number(current.retail_price) || 0)
           const desired: ReceivingProductBase = linked ? {
             name: clean(line.product_name), sku: clean(line.sku) || current.sku,
             barcode: nullable(line.barcode) || current.barcode, category_id: nullable(line.category_id),
-            storage_bin: nullable(line.storage_bin), retail_price: line.retail_price > 0 ? line.retail_price : current.retail_price,
+            storage_bin: nullable(line.storage_bin), retail_price: retail,
             photo_url: nullable(line.photo_url) || current.photo_url,
-          } : { ...current, retail_price: line.retail_price > 0 ? line.retail_price : current.retail_price }
+          } : { ...current, retail_price: retail }
           const base = linked ? (line.product_base ?? current) : current
           if (linked && !line.product_base && fields.some(field => desired[field] !== current[field]))
             lineFailure(i, 'Стара чернетка не містить версії картки. Повторно виберіть товар, звірте ціну та внесіть правки.')

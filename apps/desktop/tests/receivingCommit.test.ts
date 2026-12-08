@@ -159,6 +159,19 @@ describe('atomic receiving on isolated SQLite', () => {
     commitReceiving(db, body([{ ...row, retail_price: 1500 }]))
     expect(catalog.findById(row.product_id!)?.retail_price).toBe(1800)
   })
+  // 08.12.2026, слово власника «Так, заборонити»: накладна не знижує ціну наявної картки (з 01.11 знизились 23 картки —
+  // зміна закупки в рядку сама ставила нижчу ціну за сіткою). Знизити — лише в картці.
+  it('a linked invoice line with a lower sale price does not lower the card price', () => {
+    const row = linked()
+    commitReceiving(db, body([{ ...row, purchase_price: 800, retail_price: 1200 }]))
+    expect(catalog.findById(row.product_id!)?.retail_price).toBe(1500)
+  })
+  it('a line matched by article with a lower sale price does not lower the card price either', () => {
+    const product = catalog.saveProduct({ id: randomUUID(), sku: 'SAME-ART', name: 'Товар за артикулом', purchase_price: 900, retail_price: 1500, qty_on_hand: 3 })
+    commitReceiving(db, body([line({ sku: 'SAME-ART', product_name: 'Товар за артикулом', qty: 2, purchase_price: 700, retail_price: 1100 })]))
+    const saved = catalog.findById(product.id)!
+    expect(saved.retail_price).toBe(1500); expect(saved.qty_on_hand).toBe(5)
+  })
   it('names the field and both values when two editors changed the same name', () => {
     const row = linked(); db.prepare('UPDATE products SET name = ? WHERE id = ?').run('Круг змінений', row.product_id!)
     const before = snapshot()
