@@ -101,7 +101,7 @@ describe('tidy steps on an isolated database', () => {
   })
 
   // 03.12.2026, власник: ціна й кількість — зі свіжішої картки (до цього — більша ціна й сума залишків).
-  it('merges same-name duplicates only, takes the price and stock of the fresher card', () => {
+  it('merges same-name duplicates only: the bigger price, the summed stock', () => {
     catalog.upsertProduct({ id: id(1), sku: 'KG0900132', name: 'Датчик давления масла Ланос KAP KG0900132', barcode: '2000000000101', qty_on_hand: 2, purchase_price: 10000, retail_price: 14000 })
     catalog.upsertProduct({ id: id(2), sku: 'AUTO-0002', name: 'Датчик давления масла Ланос KAP KG0900132', barcode: '2000000000102', qty_on_hand: 3, purchase_price: 12000, retail_price: 17030 })
     db.prepare("UPDATE inventory_movements SET created_at='2026-10-01T00:00:00Z' WHERE product_id=?").run(id(1))
@@ -115,9 +115,9 @@ describe('tidy steps on an isolated database', () => {
     const before = stock()
     expect(run('duplicates')).toMatchObject({ changed: 1, skipped: [] })
     const kept = [row(id(1)), row(id(2))].find(card => !card.deleted_at && card.is_active === 1)
-    // Свіжіша — id 2: її кількість 3 і ціна 170,30 (копійки округлює окремий крок «Ціни»). Залишок id 1 не додається.
-    expect(kept).toMatchObject({ qty_on_hand: 3, retail_price: 17030, purchase_price: 12000 })
-    expect(stock()).toBe(before - 2)
+    // 08.12.2026: кількість 2 + 3, більша ціна 170,30 (копійки округлює окремий крок «Ціни»), закупка свіжішої id 2. Товар не губиться.
+    expect(kept).toMatchObject({ qty_on_hand: 5, retail_price: 17030, purchase_price: 12000 })
+    expect(stock()).toBe(before)
     expect(row(id(3)).is_active).toBe(1)
     expect(row(id(4)).is_active).toBe(1)
     expect(outbox('product.catalog_cleanup')).toBe(1)

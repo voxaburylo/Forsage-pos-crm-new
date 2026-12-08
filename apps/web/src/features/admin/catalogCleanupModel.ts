@@ -25,8 +25,10 @@ export interface CleanupPreview {
   fingerprint: string; target_id: string; source_ids: string[]; products: CleanupProduct[]
   history_counts: Record<string, unknown>; blockers: string[]; warnings: string[]
   quantity_before: number[]; quantity_after: number; barcodes: string[]
-  /** 03.12.2026: ціна й кількість — зі свіжішої картки. Старі збірки каси цього поля не мають. */
-  fresh?: { product_id: string; name: string; label: string; retail_price: number; purchase_price: number; quantity: number; price_product_id?: string; price_name?: string }
+  /** 03.12.2026: ціна й кількість — зі свіжішої картки. Старі збірки каси цього поля не мають.
+   *  08.12.2026 (rule 'max_price_sum'): ціна продажу — більша з карток, кількість — сума, закупка — з картки з останнім рухом. */
+  fresh?: { product_id: string; name: string; label: string; retail_price: number; purchase_price: number; quantity: number; price_product_id?: string; price_name?: string
+    rule?: 'max_price_sum' }
   photos: Array<{ product_id: string; photo_url: string }>; can_apply: boolean; stock_review: 'pending' | 'checked'
 }
 
@@ -34,6 +36,11 @@ export interface CleanupPreview {
 export function cleanupOutcomeText(preview: Pick<CleanupPreview, 'fresh' | 'quantity_before' | 'quantity_after'>): { quantity: string; price: string | null } {
   if (!preview.fresh) return { quantity: 'Облікова кількість: ' + preview.quantity_before.join(' + ') + ' = ' + preview.quantity_after + '.', price: null }
   const fresh = preview.fresh
+  if (fresh.rule === 'max_price_sum') return {
+    quantity: 'Кількість у картках: ' + preview.quantity_before.join(' + ') + '. Залишиться ' + preview.quantity_after + ' — сума залишків.',
+    price: 'Ціна продажу після обʼєднання — більша з карток' + (fresh.price_name ? ' («' + fresh.price_name + '»)' : '') + ': ' + formatMoney(fresh.retail_price)
+      + '; закупка ' + formatMoney(fresh.purchase_price) + ' — з картки з останнім рухом («' + fresh.name + '», ' + fresh.label + ').',
+  }
   return {
     quantity: 'Кількість у картках: ' + preview.quantity_before.join(', ') + '. Залишиться ' + preview.quantity_after
       + ' — як у свіжішій картці «' + fresh.name + '» (' + fresh.label + '). Інші залишки не додаються; перевірте ревізією.',

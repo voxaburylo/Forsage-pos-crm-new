@@ -10,7 +10,7 @@ describe('catalog tidy panel model', () => {
     }
     expect(Object.keys(tidyStepText).sort()).toEqual([...steps].sort())
     // Власник має бачити правило ціни до підтвердження, а не після.
-    expect(tidyStepText.duplicates.what).toContain('зі свіжішої картки') // 03.12.2026, власник; до цього — «більша з карток»
+    expect(tidyStepText.duplicates.what).toContain('більша з карток') // 08.12.2026, власник «Більша ціна, сума» (03.12–08.12 — «зі свіжішої картки»)
     expect(tidyStepText.prices.what).toContain('вгору до 5 грн')
     expect(tidyStepText.prices.what).toContain('Закупівельні ціни не змінюються')
     expect(tidyStepText.garbage.what).toContain('немає залишку й жодного документа')

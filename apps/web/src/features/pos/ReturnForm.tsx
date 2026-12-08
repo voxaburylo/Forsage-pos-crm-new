@@ -909,7 +909,9 @@ export default function ReturnForm() {
 
             {hasSelection && (
               <div className="mt-3 flex items-center gap-3">
-                <Button size="sm" variant="ghost" disabled={invalidQuantity} onClick={() => setStep(3)}>
+                {/* 08.12.2026, скарга власника «повернення не виходить провести — немає кнопки»: кнопка «Далі» була без рамки й
+                    фону (ghost) і виглядала як підпис. Тепер це помітна основна кнопка. */}
+                <Button variant="primary" disabled={invalidQuantity} onClick={() => setStep(3)}>
                   {'Далі: Причина і оплата (' + activeItems.length + ' поз.)'}
                 </Button>
                 <span className="text-sm font-semibold text-gray-700">

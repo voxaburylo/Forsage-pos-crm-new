@@ -13,7 +13,7 @@ import {
  * Кожен крок спершу показує, що саме зміниться, і виконується лише якщо каталог з того
  * часу не змінився. Запис іде звичайним збереженням картки та наявним механізмом
  * об'єднання, тому зміни потрапляють на сервер, а не лише в локальну базу.
- * Залишки цей клас не редагує: при об'єднанні кількість і ціну бере зі свіжішої картки механізм об'єднання (03.12.2026).
+ * Залишки цей клас не редагує: при об'єднанні кількість (сума) і ціну (більша) ставить механізм об'єднання (08.12.2026).
  */
 export type TidyStep = 'duplicates' | 'sku' | 'prices' | 'names' | 'garbage' | 'categories'
 export const TIDY_STEPS: readonly TidyStep[] = ['duplicates', 'sku', 'prices', 'names', 'garbage', 'categories']
@@ -120,8 +120,8 @@ export class CatalogTidyRepository {
         const selection = { tenant_id: input.tenant_id, target_id: item.target_id, source_ids: item.source_ids, stock_review: 'pending' as const }
         const preview = this.cleanup.preview(selection)
         if (!preview.can_apply || preview.blockers.length) throw new Error(preview.blockers.join('; ') || 'Об’єднання недоступне')
-        // 03.12.2026, власник: ціна й кількість — зі свіжішої картки; їх ставить сам механізм обʼєднання.
-        // (До 03.12 тут ставилась більша ціна з карток.) Округлення ціни — окремий крок «Ціни».
+        // 08.12.2026, власник «Більша ціна, сума» (03.12–08.12 було «зі свіжішої картки»): їх ставить сам механізм
+        // обʼєднання (catalogMergeValues). Округлення ціни — окремий крок «Ціни».
         this.cleanup.apply({ ...selection, operation_id: randomUUID(), preview_fingerprint: preview.fingerprint, reason: 'Автоматичне об’єднання точних дублів: назви збігаються' }, userId)
       }
     }

@@ -34,11 +34,12 @@ describe('which duplicate card is the fresher one', () => {
     expect(freshnessLabel(card('a'))).toBe('руху на складі не було')
   })
 
-  it('every merge path uses the same rule: no summed stock and no "higher price" left in the merge code', () => {
+  // 08.12.2026 (власник «Більша ціна, сума»): правило злиття живе в одному місці — mergeValues; кожен шлях бере його.
+  it('every merge path uses the same rule from mergeValues, none counts price or stock on its own', () => {
     const read = (file: string) => readFileSync(path.join(__dirname, '../src/repositories', file), 'utf8')
-    expect(read('catalogCleanupRepository.ts')).toContain('freshestCard(dated)')
+    expect(read('catalogCleanupRepository.ts')).toContain('mergeValues(dated)')
     expect(read('catalogCleanupRepository.ts')).not.toContain('reduce(addStockQuantity')
-    expect(read('catalogAutoMerge.ts')).toContain('freshestCard(ordered)')
+    expect(read('catalogAutoMerge.ts')).toContain('mergeValues(ordered)')
     expect(read('catalogAutoMerge.ts')).not.toMatch(/Math\.max\(\.\.\.cards\.map\(card => Number\(card\.retail_price\)/)
     expect(read('catalogTidyRepository.ts')).not.toMatch(/Math\.max\(\.\.\.preview\.products/)
   })

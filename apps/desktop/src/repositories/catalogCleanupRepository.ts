@@ -8,7 +8,8 @@ import { idempotentMutation } from './idempotentMutation'
 import { stockQuantity, subtractStockQuantity } from './stockQuantity'
 import { checkedAiSupplyUnit } from './supplyValidation'
 import { LocalCatalogRepository, refreshProductSearchText } from './catalogRepository'
-import { freshestCard, freshestPricedCard, freshnessLabel, lastStockMoves } from './catalogMergeFreshness'
+import { freshnessLabel, lastStockMoves } from './catalogMergeFreshness'
+import { mergeValues } from './catalogMergeValues'
 import { assertCleanupActorId, catalogCleanupManifestBlockers } from './catalogCleanupManifest'
 
 type Row = Record<string, any>
@@ -26,10 +27,10 @@ export interface CleanupPreview {
   fingerprint: string; target_id: string; source_ids: string[]; products: Row[]
   history_counts: Record<string, number>; blockers: string[]; warnings: string[]
   quantity_before: number[]; quantity_after: number; barcodes: string[]
-  /** 03.12.2026: ціна й кількість після обʼєднання — зі свіжішої картки (catalogMergeFreshness). */
+  /** 08.12.2026: ціна продажу — більша з карток, закупка — з картки з останнім рухом, кількість — сума (catalogMergeValues).
+   *  product_id/name/label — картка, з якої закупка; price_product_id/price_name — картка з більшою ціною. */
   fresh: { product_id: string; name: string; label: string; retail_price: number; purchase_price: number; quantity: number
-    /** Ціна — зі свіжішої картки, де вона вказана (нульова ціна не перекриває справжню). */
-    price_product_id: string; price_name: string }
+    price_product_id: string; price_name: string; rule?: 'max_price_sum' }
   photos: { product_id: string; photo_url: string }[]; can_apply: boolean; stock_review: CleanupStockReview
 }
 export interface CleanupMirrorPayload {
@@ -120,19 +121,19 @@ export class CatalogCleanupRepository {
       if (row.requires_core_return !== target.requires_core_return || row.core_deposit_amount !== target.core_deposit_amount) blockers.push('Різні заставні умови: ' + row.name)
       if (stockQuantity(Number(row.qty_on_hand)) < 0) blockers.push('Від’ємний залишок потрібно звірити окремо: ' + row.name)
     }
-    // 03.12.2026, власник: ціна й кількість — зі свіжішої картки; решту перевірить ревізія.
+    // 08.12.2026, власник: ціна продажу — більша з карток, кількість — сума (catalogMergeValues; замінює правило 03.12).
     const moves = lastStockMoves(this.db, input.tenant_id, ids)
     const dated = selected.map(row => ({ ...row, last_moved_at: moves.get(row.id) ?? null }))
-    const fresh = freshestCard(dated), priced = freshestPricedCard(dated)
+    const merged = mergeValues(dated), priced = merged.price_card
     state.last_moves = Object.fromEntries(ids.map(id => [id, moves.get(id) ?? null]))
-    const freshRetail = Number(priced.retail_price) || 0, freshPurchase = Number(priced.purchase_price) || 0
-    if (freshRetail > 0 && freshPurchase > freshRetail) blockers.push('У свіжішої картки ціна продажу нижча за закупку — виправте ціну перед обʼєднанням: ' + priced.name)
-    if (selected.some(row => row.retail_price !== priced.retail_price || row.purchase_price !== priced.purchase_price))
+    const freshRetail = merged.retail_price, freshPurchase = merged.purchase_price
+    if (freshRetail > 0 && freshPurchase > freshRetail) blockers.push('Найбільша ціна продажу нижча за закупку — виправте ціну перед обʼєднанням: ' + priced.name)
+    if (selected.some(row => row.retail_price !== freshRetail || row.purchase_price !== freshPurchase))
       // Обидві ціни: буває, що продаж однаковий, а закупка різна, — тоді «ціна 270 грн» нічого не пояснює.
-      warnings.push('Ціни відрізняються; залишаться ціни свіжішої картки (' + freshnessLabel(priced) + '): продаж ' + (freshRetail / 100).toFixed(2)
-        + ' грн, закупка ' + (freshPurchase / 100).toFixed(2) + ' грн')
-    if (selected.some(row => stockQuantity(Number(row.qty_on_hand)) !== stockQuantity(Number(fresh.qty_on_hand))))
-      warnings.push('Кількість у картках різна; залишиться кількість свіжішої картки: ' + stockQuantity(Number(fresh.qty_on_hand)) + '. Перевірте ревізією.')
+      warnings.push('Ціни відрізняються; залишиться більша ціна продажу ' + (freshRetail / 100).toFixed(2) + ' грн («' + priced.name + '»), закупка '
+        + (freshPurchase / 100).toFixed(2) + ' грн (' + freshnessLabel(merged.cost_card) + ')')
+    if (new Set(selected.map(row => stockQuantity(Number(row.qty_on_hand)))).size > 1 || selected.some(row => stockQuantity(Number(row.qty_on_hand)) !== 0))
+      warnings.push('Кількість після обʼєднання — сума залишків: ' + merged.quantity + '.')
     if (new Set(selected.map(row => row.brand_id).filter(Boolean)).size > 1) blockers.push('У вибраній групі різні бренди')
     // Do not create hidden multi-hop identity chains for old scans/AI or return routing.
     const archived = this.db.prepare('SELECT id,name,specs_json FROM products WHERE tenant_id=? AND deleted_at IS NOT NULL').all(input.tenant_id) as Row[]
@@ -215,7 +216,7 @@ export class CatalogCleanupRepository {
     if (!this.options.externalBlockers) blockers.push('Відкриті чеки всіх працівників ще не перевірено')
     else blockers.push(...this.options.externalBlockers(ids))
     const quantities = selected.map(row => stockQuantity(Number(row.qty_on_hand)))
-    const total = stockQuantity(Number(fresh.qty_on_hand))
+    const total = merged.quantity
     blockers.push(...catalogCleanupManifestBlockers(input, selected, {
       product_barcodes: state.product_barcodes as Row[], product_aliases: state.product_aliases as Row[], product_cross_numbers: state.product_cross_numbers as Row[],
     }, codes, total))
@@ -223,8 +224,8 @@ export class CatalogCleanupRepository {
     const preview: CleanupPreview = { fingerprint: hash(state), target_id: input.target_id, source_ids: input.source_ids,
       products: summaries, history_counts: historyCounts,
       blockers: [...new Set(blockers)], warnings: [...new Set(warnings)], quantity_before: quantities, quantity_after: total,
-      fresh: { product_id: fresh.id, name: fresh.name, label: freshnessLabel(fresh), retail_price: freshRetail, purchase_price: freshPurchase, quantity: total,
-        price_product_id: priced.id, price_name: priced.name },
+      fresh: { product_id: merged.cost_card.id, name: merged.cost_card.name, label: freshnessLabel(merged.cost_card), retail_price: freshRetail, purchase_price: freshPurchase, quantity: total,
+        price_product_id: priced.id, price_name: priced.name, rule: 'max_price_sum' },
       barcodes: codes.sort(), photos: selected.filter(row => row.photo_url).map(row => ({ product_id: row.id, photo_url: row.photo_url })),
       stock_review: input.stock_review, can_apply: blockers.length === 0 }
     return { preview, state, selected }
@@ -241,7 +242,7 @@ export class CatalogCleanupRepository {
     assertCleanupActorId(userId)
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(input.operation_id) || typeof input.reason !== 'string' || !input.reason.trim() || input.reason.length > 2000
       || !/^[a-f0-9]{64}$/.test(input.preview_fingerprint)) throw new Error('Потрібні попередня перевірка, номер операції та причина злиття')
-    // 03.12.2026: ціну свіжішої картки ставимо ПІСЛЯ обʼєднання звичайним збереженням картки (воно ж передає ціну на сервер),
+    // 03.12.2026 (правило ціни з 08.12 — catalogMergeValues): ціну після обʼєднання ставимо ПІСЛЯ обʼєднання звичайним збереженням картки (воно ж передає ціну на сервер),
     // у тій самій транзакції. До обʼєднання не можна: у дублів буває однаковий штрихкод, і збереження картки відмовило б.
     // Лише коли обʼєднання виконалось саме зараз: повтор того самого запиту не перезаписує ціну, змінену пізніше.
     const price: { value: MergePrice | null } = { value: null }
@@ -313,9 +314,9 @@ export class CatalogCleanupRepository {
         if (hash(after) !== hash(oldRows)) throw new Error('Історія документів змінилася. Злиття скасовано.')
       }
       // Historical movement rows remain untouched; only balanced new transfer rows are appended.
-      // 03.12.2026: кількість — свіжішої картки (preview.quantity_after), залишки дублів не додаються.
+      // 08.12.2026: кількість — сума залишків карток (preview.quantity_after), ціна продажу — більша.
       const newMovements: { id: string; product_id: string; qty_delta: number; qty_after: number }[] = []
-      const note = 'Злиття номенклатури: кількість і ціна — зі свіжішої картки «' + preview.fresh.name + '» (' + preview.fresh.label + '); фізичний залишок перевірити ревізією. ' + input.reason
+      const note = 'Злиття номенклатури: кількість — сума залишків, ціна продажу — більша з карток («' + preview.fresh.price_name + '»). ' + input.reason
       const move = (id: string, sourceId: string, delta: number, after: number, cost: number) => {
         const movementId = randomUUID()
         this.db.prepare(`INSERT INTO inventory_movements(id,tenant_id,product_id,source_type,source_id,qty_delta,qty_after,unit_cost,notes,dirty_at,created_at,updated_at)
