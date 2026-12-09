@@ -206,7 +206,7 @@ try {
       await page.getByRole('textbox', { name: 'Пошук' }).fill('W79COPY')
       const note = page.locator('[data-order-search-table] [data-search-copy]')
       await note.waitFor({ timeout: 10000 })
-      assert.equal((await note.innerText()).trim(), 'Немає звʼязку з сервером — це копія прайсів від 04.12 10:05: ціни й залишки на той час, аналоги за кросами недоступні.')
+      assert.equal((await note.innerText()).trim(), 'Локальні прайси · копія прайсів від 04.12 10:05. Звірте ціни й залишки перед замовленням.')
       await chip('315,00').click()
       assert.deepEqual((await page.evaluate(() => window.picks)).at(-1), { kind: 'offer', supplier: 'Автотехнікс', warehouse: 'Київ' })
       if (shots) await page.screenshot({ path: path.join(shots, 'order-search-table-price-copy.png'), fullPage: true })
