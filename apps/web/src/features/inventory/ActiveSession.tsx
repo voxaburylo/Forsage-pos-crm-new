@@ -18,6 +18,8 @@ import { ClearFieldButton } from '@/components/ClearFieldButton'
 import { usePOSBarcodeScanner } from '@/features/pos/usePOSBarcodeScanner'
 import { useAuthStore } from '@/stores/authStore'
 import { formatMoney } from '@/lib/utils'
+import './inventory.css'
+import { InventoryReview } from './InventoryReview'
 import { InventorySelectedHead } from './InventorySelectedHead'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { hasSuspiciousInventorySku, inventoryQuickCreateSeed } from './inventoryQuickCreate'
@@ -198,7 +200,15 @@ export default function ActiveSession() {
   const [query, setQuery] = useState('')
   const [searchResults, setSearchResults] = useState<ProductInfo[]>([])
   const searchCommitRef = useRef(false)
+  const addingRef = useRef(false)
   const searchResultsRef = useRef<HTMLDivElement>(null)
+  const searchVersion = useRef(0)
+  const searchPanelRef = useRef<HTMLFormElement>(null)
+  const [searchError, setSearchError] = useState('')
+  const [emptyQuery, setEmptyQuery] = useState('')
+  const [refreshError, setRefreshError] = useState(false)
+  const [reviewing, setReviewing] = useState(false)
+  const reviewLock = useRef(false)
   const [searching, setSearching] = useState(false)
   const [selected, setSelected] = useState<ProductInfo | null>(null)
   const [qty, setQty] = useState('1')
@@ -495,6 +505,7 @@ export default function ActiveSession() {
   }
 
   function openQuickCreate(seed = query) {
+    if (inventoryDraftSnapshotRef.current.quickCreateOpen) return
     const code = seed.trim()
     const initial = inventoryQuickCreateSeed(code)
     setSelected(null)
@@ -629,7 +640,8 @@ export default function ActiveSession() {
 
   // Скан/вибір товару → одразу додаємо рядок (+1), без картки й підтверджень.
   async function addProduct(product: ProductInfo) {
-    if (!id) return
+    if (!id || reviewLock.current || addingRef.current || completeOpen) return
+    addingRef.current = true
     initAudio()
     try {
       await trackRowWrite(async () => {
@@ -647,12 +659,12 @@ export default function ActiveSession() {
         playSuccessBeep()
         setQuickCreateOpen(false)
         setQuery(''); setSearchResults([])
-        window.setTimeout(() => inputRef.current?.focus(), 0)
+        inputRef.current?.focus({ preventScroll: true })
       })
     } catch (error) {
       playErrorTone()
       toast.error(error instanceof Error ? error.message : 'Не вдалося додати товар')
-    }
+    } finally { addingRef.current = false }
   }
 
   // Встановити абсолютну кількість рядка (редагування прямо в рядку).
@@ -685,7 +697,7 @@ export default function ActiveSession() {
   }
 
   async function removeItem(item: InventoryItem) {
-    if (!id) return
+    if (!id || !window.confirm(`Прибрати «${item.product?.name ?? 'Товар'}» із ревізії? Підрахунок (${item.counted_stock}) і правки цього рядка буде вилучено. Залишок на складі не зміниться.`)) return
     try {
       await trackRowWrite(async () => {
         if (desktopBridge() && !item.edit_revision) throw new Error('Оновіть ревізію перед видаленням рядка.')
@@ -764,10 +776,13 @@ export default function ActiveSession() {
 
   async function applyMassPrice(action: { type: 'percent' | 'amount' | 'markup' | 'markup_table'; value: number }) {
     if (!id) return
-    const ids = Array.from(selectedIds)
-    if (ids.length === 0) { toast.error('Виберіть товари'); return }
-    const rows = countedRows.filter((row) => row.product && ids.includes(row.product.id))
-    if (rows.length === 0) { toast.error('Вибрані товари не знайдено в ревізії'); return }
+    if (selectedIds.size === 0) { toast.error('Виберіть товари'); return }
+    const rows = countedRows.filter((row) => row.product && selectedIds.has(row.product.id))
+    if (rows.length !== selectedIds.size) { toast.error('Склад ревізії змінився. Виберіть товари знову.'); return }
+    if (rows.some(row => productDraftsRef.current[row.id])) {
+      toast.warning('Збережіть правки вибраних товарів перед зміною цін.')
+      return
+    }
     setMassBusy(true)
     try {
       await trackRowWrite(async () => {
@@ -807,8 +822,12 @@ export default function ActiveSession() {
     if (!silent) setLoading(true)
     try {
       const { data } = await inventoryApi.getSession(id, { silent: true, timeoutMs: INVENTORY_READ_TIMEOUT_MS }) as { data: SessionData }
-      if (sessionReadGuard.current.isCurrent(readToken) && pendingRowWritesRef.current === 0) setSession(data)
+      if (sessionReadGuard.current.isCurrent(readToken) && pendingRowWritesRef.current === 0) {
+        setSession(data)
+        setRefreshError(false)
+      }
     } catch (error) {
+      if (silent && sessionReadGuard.current.isCurrent(readToken)) setRefreshError(true)
       if (!silent && sessionReadGuard.current.isCurrent(readToken)) {
         toast.error(error instanceof Error ? error.message : 'Не вдалося завантажити ревізію')
         navigate('/inventory')
@@ -826,8 +845,7 @@ export default function ActiveSession() {
     const targetPage = index < 0 ? countedPage : Math.floor(index / INVENTORY_PAGE_SIZE)
     if (targetPage !== countedPage) { setCountedPage(targetPage); return }
     const timer = window.setTimeout(() => {
-      document.getElementById(`inventory-row-${highlightedItemId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      window.setTimeout(() => inputRef.current?.focus(), 250)
+      document.getElementById(`inventory-row-${highlightedItemId}`)?.scrollIntoView({ block: 'nearest' })
     }, 80)
     const clearTimer = window.setTimeout(() => setHighlightedItemId(null), 2200)
     return () => {
@@ -836,52 +854,60 @@ export default function ActiveSession() {
     }
   }, [highlightedItemId, showRecent, countedPage, countedRows])
   useEffect(() => {
-    if (!session || session.status !== 'in_progress' || desktopRuntime) return
+    if (!session || session.status !== 'in_progress' || desktopRuntime || completeOpen || reviewing) return
     const timer = window.setInterval(() => load(true), 8_000)
     return () => window.clearInterval(timer)
-  }, [id, session?.status, desktopRuntime])
+  }, [id, session?.status, desktopRuntime, completeOpen, reviewing])
 
   useEffect(() => {
     const value = query.trim()
-    if (selected || value.length < 2 || /^\d{6,}$/.test(value)) {
-      setSearchResults([])
+    const version = ++searchVersion.current
+    setSearchResults([])
+    setSearchError('')
+    setEmptyQuery('')
+    if (selected || quickCreateOpen || value.length < 2) {
       setSearching(false)
       return
     }
-
-    let cancelled = false
     setSearching(true)
     const timer = window.setTimeout(async () => {
       try {
-        const { data } = await productApi.search(value, 12, {
-          silent: true,
-          timeoutMs: INVENTORY_READ_TIMEOUT_MS,
-        })
-        if (!cancelled) setSearchResults(data as ProductInfo[])
+        const { data } = await productApi.search(value, 12, { silent: true, timeoutMs: INVENTORY_READ_TIMEOUT_MS })
+        if (version !== searchVersion.current) return
+        setSearchResults(data as ProductInfo[])
+        if (!data.length) setEmptyQuery(value)
       } catch {
-        if (!cancelled) setSearchResults([])
+        if (version === searchVersion.current) setSearchError('Пошук недоступний. Перевірте зв’язок і повторіть пошук.')
       } finally {
-        if (!cancelled) setSearching(false)
+        if (version === searchVersion.current) setSearching(false)
       }
     }, 250)
     return () => {
-      cancelled = true
+      searchVersion.current++
       window.clearTimeout(timer)
     }
-  }, [query, selected])
+  }, [query, selected, quickCreateOpen])
 
-  const progress = useMemo(() => {
-    const summary = session?.summary
-    if (!summary?.total_products) return 0
-    return Math.round(summary.counted_products / summary.total_products * 100)
-  }, [session?.summary])
+  useEffect(() => {
+    if (!query) return
+    function closeSuggestions(event: PointerEvent) {
+      if (event.target instanceof Node && !searchPanelRef.current?.parentElement?.contains(event.target)) {
+        searchVersion.current++
+        setSearchResults([])
+        setEmptyQuery('')
+        setSearching(false)
+      }
+    }
+    document.addEventListener('pointerdown', closeSuggestions)
+    return () => document.removeEventListener('pointerdown', closeSuggestions)
+  }, [query])
 
   // Рядки списку — товари, які вже додали (пораховані), найновіші зверху.
   const totalLabelCopies = useMemo(() => {
-    const loadedCopies = countedRows.filter((item) => item.counted_stock > 0).reduce((sum, item) => sum + labelCopiesForItem(item), 0)
+    const loadedCopies = countedRows.filter((item) => item.product && item.counted_stock > 0).reduce((sum, item) => sum + labelCopiesForItem(item), 0)
     const summaryCopies = Math.ceil(Number(session?.summary?.total_counted_units) || 0)
-    return Math.max(loadedCopies, summaryCopies)
-  }, [countedRows, session?.summary?.total_counted_units])
+    return countedRows.length === session?.summary?.counted_products ? loadedCopies : Math.max(loadedCopies, summaryCopies)
+  }, [countedRows, session?.summary?.total_counted_units, session?.summary?.counted_products])
 
   function mergeFastScannedItem(item: InventoryItem) {
     sessionReadGuard.current.invalidate()
@@ -944,11 +970,10 @@ export default function ActiveSession() {
       setHighlightedItemId(item.id)
       toast.success((item.product?.name ?? 'Товар') + ' × ' + (Number(item.counted_stock) || 1))
       playSuccessBeep()
-      setQuickCreateOpen(false)
-      setSelected(null)
-      setSearchResults([])
-      setQuery('')
-      window.setTimeout(() => inputRef.current?.focus(), 0)
+      if (!inventoryDraftSnapshotRef.current.quickCreateOpen && !inputRef.current?.value) {
+        setSearchResults([])
+        if (document.activeElement === document.body) inputRef.current?.focus({ preventScroll: true })
+      }
     } catch (error) {
       playErrorTone()
       scanFailuresRef.current += 1
@@ -969,10 +994,11 @@ export default function ActiveSession() {
     initAudio()
     try {
       const { data } = await inventoryApi.findProduct(id, { code: code.trim() }, { silent: true, timeoutMs: INVENTORY_READ_TIMEOUT_MS }) as { data: ProductInfo }
-      if (inputRef.current?.value.trim() !== code.trim()) return
+      if (inputRef.current?.value.trim() !== code.trim() || reviewLock.current) return
       if (!findExactProductForQuery(code, [data])) throw new Error('Немає точного збігу. Виберіть товар зі списку.')
       await addProduct(data)
     } catch (error) {
+      if (inputRef.current?.value.trim() !== code.trim() || reviewLock.current) return
       playErrorTone()
       if (isNotFoundError(error) && canEditPrice) {
         toast.error('Товар не знайдено — можна створити його тут')
@@ -989,7 +1015,14 @@ export default function ActiveSession() {
   usePOSBarcodeScanner({
     onScan: (code) => {
       if (session?.status !== 'in_progress') return
-      setQuery(normalizeScanCode(code))
+      if (reviewLock.current || completeOpen || pctOpen || labelRows || quickCreateOpen || selected) {
+        playErrorTone()
+        toast.warning('Скан не додано. Спершу закрийте відкрите вікно або форму.')
+        return
+      }
+      setQuery('')
+      setSearchResults([])
+      searchVersion.current++
       queueInventoryScan(code)
     },
   })
@@ -997,21 +1030,28 @@ export default function ActiveSession() {
   async function submitSearch(event: React.FormEvent) {
     event.preventDefault()
     const value = query.trim()
-    if (!value || searchCommitRef.current) return
+    if (!value || searchCommitRef.current || reviewLock.current || quickCreateOpen || selected) return
     searchCommitRef.current = true
+    const version = ++searchVersion.current
+    setSearching(true)
+    setSearchError('')
+    setEmptyQuery('')
     try {
-      const exact = findExactProductForQuery(value, searchResults)
-      if (exact) { await addProduct(exact); return }
+      // The 12 hints may not include a duplicate SKU. Confirm against the full search before adding.
       const { data } = await productApi.search(value, 200, { silent: true, timeoutMs: INVENTORY_READ_TIMEOUT_MS })
-      if (inputRef.current?.value.trim() !== value) return
+      if (version !== searchVersion.current || inputRef.current?.value.trim() !== value || reviewLock.current) return
       const confirmed = findExactProductForQuery(value, data)
-      if (confirmed) { await addProduct(confirmed as ProductInfo); return }
+      if (confirmed && data.length < 200) { await addProduct(confirmed as ProductInfo); return }
       setSearchResults(data as ProductInfo[])
       if (!data.length && /^\d{6,}$/.test(value)) { await resolveCode(value); return }
-      toast.warning('Виберіть потрібний товар зі списку. Enter додає лише однозначний точний збіг.')
+      if (!data.length) setEmptyQuery(value)
+      else toast.warning('Виберіть потрібний товар зі списку. Enter додає лише однозначний точний збіг.')
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Не вдалося перевірити товар')
-    } finally { searchCommitRef.current = false }
+      if (version === searchVersion.current) setSearchError(error instanceof Error ? error.message : 'Не вдалося перевірити товар')
+    } finally {
+      searchCommitRef.current = false
+      if (version === searchVersion.current) setSearching(false)
+    }
   }
 
   async function saveCount() {
@@ -1133,8 +1173,10 @@ export default function ActiveSession() {
         setQuery('')
         toast.success(`Створено і додано: ${name} × ${countedQty}`)
         playSuccessBeep()
-        if (id) clearInventoryLocalDraft(id)
-        inputRef.current?.focus()
+        persistInventoryLocalDraft(id, { ...inventoryDraftSnapshotRef.current, query: '', quickCreateOpen: false, quickProduct: emptyQuickProduct })
+        const created = response.session.items.find((row: InventoryItem) => row.product_id === response.data?.id)
+        if (created) { setHighlightedItemId(created.id); setShowRecent(true) }
+        window.requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }))
       })
     } catch (error) {
       playErrorTone()
@@ -1165,20 +1207,54 @@ export default function ActiveSession() {
 
   function applyPctFromModal() {
     const n = Number(String(pctValue).replace(',', '.'))
-    if (!Number.isFinite(n)) {
-      toast.error('Вкажіть відсоток числом')
+    if (!Number.isFinite(n) || n <= 0) {
+      toast.error('Вкажіть додатний відсоток')
       return
     }
     setPctOpen(false)
     applyMassPrice({ type: 'percent', value: n })
   }
 
-  // Нативні prompt()/confirm() тут використовувати НЕ можна: Electron
-  // (десктоп-каса) prompt() не реалізує — кнопка «Завершити» просто мовчала.
-  function openCompleteConfirm() {
-    if (!session || !canComplete) return
-    setCompleteReview(session)
-    setCompleteOpen(true)
+  async function openCompleteConfirm() {
+    if (!id || !session || !canComplete || reviewLock.current || completingRef.current) return
+    if (selected || quickCreateOpen) {
+      toast.warning('Спочатку збережіть або скасуйте відкриту форму товару.')
+      return
+    }
+    if (searchCommitRef.current) { toast.warning('Дочекайтеся завершення пошуку.'); return }
+    reviewLock.current = true
+    setReviewing(true)
+    const failures = writeFailuresRef.current
+    const scanFailures = scanFailuresRef.current
+    try {
+      await waitForPendingRowWrites()
+      if (failures !== writeFailuresRef.current || scanFailures !== scanFailuresRef.current || inventoryApi.pendingScans(id).length) {
+        throw new Error('Перевірте незбережені зміни та чергу сканувань перед завершенням.')
+      }
+      // A scan returns a single item. Only getSession returns the revision of the entire document.
+      const token = sessionReadGuard.current.begin()
+      const { data } = await inventoryApi.getSession(id, { silent: true, timeoutMs: INVENTORY_READ_TIMEOUT_MS }) as { data: SessionData }
+      if (!sessionReadGuard.current.isCurrent(token) || data.id !== id || pendingRowWritesRef.current) {
+        throw new Error('Підрахунок змінився. Перевірте позиції ще раз.')
+      }
+      setSession(data)
+      setRefreshError(false)
+      if (inputGuardRef.current.hasErrors(id)) {
+        const problem = data.items.find(item => quantityDraftsRef.current[item.id] || productDraftsRef.current[item.id])
+        setShowRecent(true)
+        if (problem) setHighlightedItemId(problem.id)
+        throw new Error('Є некоректна або незбережена кількість, ціна чи дані товару. Перевірте правки перед завершенням.')
+      }
+      if (data.status !== 'in_progress') throw new Error('Ревізія вже не активна.')
+      if ((desktopBridge() && !data.edit_revision) || data.items.length !== data.summary.counted_products) {
+        throw new Error('Не завантажено всі пораховані позиції. Повторіть перевірку перед завершенням.')
+      }
+      if (!data.items.length) throw new Error('Неможливо завершити порожню ревізію. Додайте товар для підрахунку.')
+      setCompleteReview(data)
+      setCompleteOpen(true)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не вдалося перевірити ревізію')
+    } finally { setReviewing(false); reviewLock.current = false }
   }
 
   async function completeSession() {
@@ -1187,7 +1263,6 @@ export default function ActiveSession() {
     const scanFailuresBefore = scanFailuresRef.current
     const writeFailuresBefore = writeFailuresRef.current
     setCompleting(true)
-    toast.success('Застосовую залишки ревізії...')
     try {
       const activeElement = document.activeElement
       flushingInputRef.current = true
@@ -1218,49 +1293,37 @@ export default function ActiveSession() {
   }
 
   async function copyLink() {
-    await navigator.clipboard.writeText(window.location.href)
-    toast.success('Посилання для працівників скопійовано')
+    try {
+      await navigator.clipboard.writeText(window.location.href)
+      toast.success('Посилання для працівників скопійовано')
+    } catch { toast.error('Не вдалося скопіювати посилання') }
   }
 
   if (loading) {
     return <Layout title="Ревізія"><div className="py-12 text-center text-sm text-gray-400">Завантаження...</div></Layout>
   }
-  if (!session) return null
+  if (!session || session.id !== id) return null
   const isActive = session.status === 'in_progress'
 
   return (
     <Layout title={`Ревізія: ${session.name}`} onBack={() => navigate('/inventory')}>
-      <div className="mx-auto max-w-5xl space-y-4 pb-24">
-        <Card>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <Badge color={session.status === 'completed' ? 'green' : session.status === 'draft' ? 'yellow' : 'blue'}>
-                  {session.status === 'completed' ? 'Завершена' : session.status === 'draft' ? 'Чернетка' : 'Спільний підрахунок'}
-                </Badge>
-                {isActive && !desktopRuntime && <span className="text-xs text-gray-500">Оновлення кожні 8 секунд</span>}
-              </div>
-              <p className="mt-2 text-sm text-gray-600">
-                Пораховано товарів: <strong>{session.summary.counted_products}</strong> із {session.summary.total_products}
-              </p>
-              <p className="mt-0.5 text-xs text-gray-500">Учасників: {session.summary.participants ?? 0}</p>
-            </div>
-            <Button size="sm" variant="outline" icon={<Copy size={14} />} onClick={copyLink}>
-              Посилання працівникам
-            </Button>
+      <div className="inv-session mx-auto max-w-6xl space-y-3">
+        <Card padding="none" className="inv-overview">
+          <div className="inv-state">
+            <Badge color={session.status === 'completed' ? 'green' : isActive ? 'blue' : 'yellow'}>
+              {session.status === 'completed' ? 'Завершена' : isActive ? 'Активна' : 'Чернетка'}
+            </Badge>
+            <span>Учасників · {session.summary.participants ?? 0}</span>
+            {isActive && !desktopRuntime && <span>Оновлення кожні 8 с</span>}
+            {isActive && window.location.protocol.startsWith('http') &&
+              <Button size="sm" variant="ghost" icon={<Copy size={14} />} onClick={copyLink}>Скопіювати посилання</Button>}
           </div>
-          <div className="mt-3 h-3 overflow-hidden rounded-full bg-gray-100">
-            <div className="h-full rounded-full bg-yellow-400 transition-all" style={{ width: `${progress}%` }} />
+          <div className="inv-stats">
+            <div>Пораховано<strong>{session.summary.counted_products} <small>з {session.summary.total_products}</small></strong></div>
+            <div>Розбіжності<strong className={session.summary.discrepancy_products ? 'text-amber-700' : ''}>{session.summary.discrepancy_products ?? 0}</strong></div>
+            <div>Звірено цін<strong>{session.summary.price_checked_products ?? 0}</strong></div>
           </div>
-          <div className="mt-1 flex justify-between text-xs text-gray-500">
-            <span>{progress}% каталогу</span>
-            <span>Ціну перевірено: {session.summary.price_checked_products}</span>
-          </div>
-          {(session.summary.price_mismatch_products ?? 0) > 0 && (
-            <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-red-600">
-              <AlertTriangle size={13} /> Не збігається цін: {session.summary.price_mismatch_products}
-            </p>
-          )}
+          {refreshError && <p role="alert" className="text-sm text-red-700">Не вдалося оновити дані. Перед завершенням програма перевірить їх ще раз.</p>}
         </Card>
 
         {(recoverableScans > 0 || scanJournalError) && pendingRowWrites === 0 && (
@@ -1273,30 +1336,41 @@ export default function ActiveSession() {
           </Card>
         )}
         {isActive && (
-          <Card>
-            <p className="mb-2 text-sm font-semibold text-gray-900">Знайти товар</p>
-            <form onSubmit={submitSearch} className="flex gap-2">
+          <Card padding="none" className={quickCreateOpen ? 'hidden' : 'inv-search'}>
+            <form ref={searchPanelRef} onSubmit={submitSearch} className="flex gap-2">
               <div className="relative min-w-0 flex-1">
                 <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
                 <input
                   ref={inputRef}
+                  aria-label="Знайти товар"
+                  autoComplete="off" enterKeyHint="search" disabled={quickCreateOpen || reviewing}
+
                   value={query}
                   data-scan-field
-                  onChange={(event) => { setQuery(event.target.value); setSelected(null); setQuickCreateOpen(false) }}
+                  onChange={(event) => { setSearchResults([]); setQuery(event.target.value); setSelected(null); setQuickCreateOpen(false) }}
                   onKeyDown={event => {
                     if (event.nativeEvent.isComposing) return
+                    if (event.key === 'Escape') { setSearchResults([]); setEmptyQuery(''); searchVersion.current++; setSearching(false) }
                     if (event.key === 'ArrowDown' && searchResults.length) {
                       event.preventDefault(); searchResultsRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
                     }
                   }}
-                  placeholder="Назва, VIN/артикул або штрихкод"
+                  placeholder="Код, назва" title="Артикул, штрихкод або назва"
                   autoFocus
                   className="w-full rounded-xl border-2 border-yellow-400 bg-white py-3.5 pl-10 pr-12 text-base outline-none focus:border-yellow-500"
                 />
                 <ClearFieldButton visible={query !== ''} onClear={() => { setQuery(''); setSelected(null); setQuickCreateOpen(false); inputRef.current?.focus() }}
                   className="absolute right-1.5 top-1/2 h-10 w-10 -translate-y-1/2 text-gray-500 hover:bg-gray-100 hover:text-gray-800" />
                 {searchResults.length > 0 && (
-                  <div ref={searchResultsRef} className="absolute z-50 mt-1 max-h-72 w-full overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl">
+                  <div data-inventory-results onKeyDown={event => {
+                    const row = (event.target as HTMLElement).closest('button')
+                    if (event.key === 'Escape') { event.preventDefault(); setSearchResults([]); inputRef.current?.focus() }
+                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                      event.preventDefault()
+                      const next = event.key === 'ArrowDown' ? row?.nextElementSibling : row?.previousElementSibling ?? inputRef.current
+                      if (next instanceof HTMLElement) next.focus()
+                    }
+                  }} ref={searchResultsRef} className="absolute z-50 mt-1 max-h-72 w-full overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl">
                     {searchResults.map((product) => (
                       <button
                         key={product.id}
@@ -1305,7 +1379,7 @@ export default function ActiveSession() {
                         className="flex w-full items-center justify-between gap-3 border-b border-gray-100 px-3 py-3 text-left last:border-0 hover:bg-yellow-50"
                       >
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-gray-900">{product.name}</p>
+                          <p className="line-clamp-2 break-words text-sm font-semibold text-gray-900">{product.name}</p>
                           <p className="font-mono text-xs text-gray-500">{product.sku} {product.barcode ? `· ${product.barcode}` : ''}</p>
                         </div>
                         <div className="shrink-0 text-right">
@@ -1319,9 +1393,14 @@ export default function ActiveSession() {
               </div>
               <LiveCameraButton size={23}
                 className="flex w-13 shrink-0 items-center justify-center rounded-xl border border-gray-300 bg-gray-100 text-gray-700 hover:bg-gray-200" />
-              <Button type="submit" loading={searching} className="hidden sm:flex">Знайти</Button>
+              <Button type="submit" disabled={quickCreateOpen || reviewing} className="inv-find" aria-label="Знайти">
+                <Search size={18} /><span>Знайти</span>
+              </Button>
             </form>
-            {canEditPrice && query.trim().length >= 2 && searchResults.length === 0 && !searching && (
+            <div className="inv-hint" role="status">
+              {failedInputWrites > 0 && !pendingRowWrites ? <span className="text-red-700">Незбережених полів · {failedInputWrites}. Звірте й збережіть правки перед завершенням.</span> : searchError ? <span className="text-red-700">{searchError}</span> : searching ? 'Пошук…' : 'Скан або вибір товару додає 1. У полі «Факт» введіть загальну кількість.'}
+            </div>
+            {canEditPrice && !quickCreateOpen && emptyQuery === query.trim() && query.trim().length >= 2 && searchResults.length === 0 && !searching && !searchError && (
               <button
                 type="button"
                 onClick={() => openQuickCreate(query)}
@@ -1334,12 +1413,12 @@ export default function ActiveSession() {
         )}
 
         {canEditPrice && quickCreateOpen && isActive && (
-          <Card>
+          <Card className="inv-quick">
             <div className="mb-3">
               <p className="text-base font-bold text-gray-900">Новий товар у ревізії</p>
               <p className="text-xs text-gray-500">Заповніть мінімум — товар одразу створиться і додасться в цей підрахунок.</p>
             </div>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <fieldset disabled={creatingProduct} className="grid min-w-0 gap-2 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-gray-500">Код / VIN / артикул</label>
                 <input value={quickProduct.sku} onChange={(event) => updateQuickProduct({ sku: event.target.value })}
@@ -1363,7 +1442,7 @@ export default function ActiveSession() {
               <div>
                 <label className="mb-1 block text-xs font-semibold text-gray-500">Факт / од. виміру</label>
                 <div className="flex gap-2">
-                  <input type="number" min="1" step="1" inputMode="numeric" value={quickProduct.qty}
+                  <input type="number" min="0" step="any" inputMode="decimal" value={quickProduct.qty}
                     onChange={(event) => updateQuickProduct({ qty: event.target.value })}
                     className="min-w-0 flex-1 rounded-xl border border-gray-300 px-3 py-3 text-center text-xl font-bold outline-none focus:border-yellow-500" />
                   <select value={quickProduct.unit} onChange={(event) => updateQuickProduct({ unit: event.target.value })}
@@ -1388,22 +1467,22 @@ export default function ActiveSession() {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-gray-500">Закупка, ₴</label>
-                <input type="number" min="0" step="1" inputMode="decimal" value={quickProduct.purchase_price}
+                <input type="number" min="0" step="0.01" inputMode="decimal" value={quickProduct.purchase_price}
                   onChange={(event) => updateQuickProduct({ purchase_price: event.target.value })}
                   className="w-full rounded-xl border border-gray-300 px-3 py-3 text-base font-semibold outline-none focus:border-yellow-500" />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-gray-500">Продаж, ₴</label>
-                <input type="number" min="0" step="1" inputMode="decimal" value={quickProduct.retail_price}
+                <input type="number" min="0" step="0.01" inputMode="decimal" value={quickProduct.retail_price}
                   onChange={(event) => updateQuickProduct({ retail_price: event.target.value })}
                   className="w-full rounded-xl border border-gray-300 px-3 py-3 text-base font-bold outline-none focus:border-yellow-500" />
               </div>
-            </div>
+            </fieldset>
             <div className="mt-3 flex gap-2">
               <Button onClick={createProductFromInventory} loading={creatingProduct} className="flex-1" icon={<PackageCheck size={17} />}>
                 Створити і додати
               </Button>
-              <Button variant="outline" onClick={() => setQuickCreateOpen(false)}>
+              <Button variant="outline" disabled={creatingProduct} onClick={() => { setQuickCreateOpen(false); setQuickProduct(emptyQuickProduct); setQuery('') }}>
                 Скасувати
               </Button>
             </div>
@@ -1580,11 +1659,8 @@ export default function ActiveSession() {
             </div>
           </Modal>
         )}
-<Card padding="none">
-          {failedInputWrites > 0 && <p role="alert" className="border-b border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-            Не збережено полів: {failedInputWrites}. Повторно введіть потрібну кількість або ціну в підсвіченому рядку. Ревізію не буде завершено, доки ці правки не збережуться.
-          </p>}
-          <div className="flex items-center gap-2 px-4 py-3">
+        <Card padding="none" className="inv-counted">
+          <div className="inv-count-head flex items-center gap-2 px-4 py-3">
             {canEditPrice && isActive && countedRows.length > 0 && (
               <input
                 type="checkbox"
@@ -1595,7 +1671,7 @@ export default function ActiveSession() {
                 className="h-4 w-4 shrink-0 rounded border-gray-300"
               />
             )}
-            <button onClick={() => setShowRecent(!showRecent)}
+            <button aria-expanded={showRecent} onClick={() => setShowRecent(!showRecent)}
               className="flex min-w-0 flex-1 items-center justify-between text-left">
               <span className="truncate font-semibold text-gray-900">Додані товари ({countedRows.length})</span>
               <ChevronDown size={17} className={showRecent ? 'rotate-180 shrink-0' : 'shrink-0'} />
@@ -1603,11 +1679,11 @@ export default function ActiveSession() {
             {countedRows.length > 0 && (
               <button
                 type="button"
-                disabled={printingLabels === 'all'}
+                disabled={Boolean(printingLabels) || totalLabelCopies === 0}
                 onClick={() => printInventoryLabels()}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-yellow-300 bg-yellow-50 px-2.5 py-1.5 text-xs font-semibold text-yellow-900 hover:bg-yellow-100 disabled:opacity-50"
               >
-                <Printer size={14} /> {printingLabels === 'all' ? 'Друк...' : `Етикетки всі (${totalLabelCopies})`}
+                <Printer size={14} /> {printingLabels === 'all' ? 'Друк...' : `Етикетки (${totalLabelCopies})`}
               </button>
             )}
           </div>
@@ -1663,7 +1739,7 @@ export default function ActiveSession() {
                   onMarkup={(kind, pct) => applyRowMarkup(item, kind, pct)}
                   quickPercents={quickPercents}
                   onPrintLabel={() => printInventoryLabels(item)}
-                  labelPrinting={printingLabels === item.id}
+                  labelPrinting={Boolean(printingLabels) || item.counted_stock <= 0}
                   highlighted={highlightedItemId === item.id}
                   onRemove={() => removeItem(item)}
                   onCardSaved={() => void load(true)}
@@ -1692,7 +1768,7 @@ export default function ActiveSession() {
                     <p className="text-xs text-gray-500">У програмі: {formatMoney(issue.product?.retail_price ?? 0)}</p>
                     <p className="font-bold text-red-600">На ціннику: {formatMoney(issue.observed_retail_price)}</p>
                     <div className="mt-1.5 flex items-center justify-end gap-2">
-                      {canEditPrice && issue.product?.id && (
+                      {isActive && canEditPrice && issue.product?.id && (
                         <button
                           type="button"
                           disabled={applyingPriceId === issue.product.id}
@@ -1722,10 +1798,11 @@ export default function ActiveSession() {
         {session.price_issues.length > INVENTORY_PAGE_SIZE && <InventoryPager total={session.price_issues.length} page={pricePage} onChange={setPricePage} />}
 
         {isActive && canComplete && (
-          <div className="sticky bottom-0 z-10 space-y-2 rounded-xl border-t border-gray-200 bg-white p-3 shadow-lg">
-            <div className="flex justify-end">
-              <Button onClick={openCompleteConfirm} loading={completing} icon={<CheckCircle size={16} />}>
-                {completing ? 'Застосовую залишки...' : pendingRowWrites ? 'Зберігаю правки рядків...' : 'Завершити та застосувати залишки'}
+          <div className="inv-footer sticky bottom-0 z-10 rounded-xl border border-gray-200 bg-white shadow-lg">
+            <div className="inv-finish">
+              <span role="status">{pendingRowWrites ? 'Зберігаю…' : failedInputWrites ? `Не збережено полів · ${failedInputWrites}` : `Пораховано · ${session.summary.counted_products}`}</span>
+              <Button onClick={openCompleteConfirm} loading={completing || reviewing} icon={<CheckCircle size={16} />}>
+                {completing ? 'Застосовую залишки...' : reviewing ? 'Перевіряю залишки…' : 'Завершити та застосувати залишки'}
               </Button>
             </div>
             {completing && (
@@ -1740,74 +1817,9 @@ export default function ActiveSession() {
         )}
       </div>
 
-      <Modal open={completeOpen} onClose={() => setCompleteOpen(false)} title="Завершити ревізію" size="md">
-        {(() => {
-          const reviewed = completeReview ?? session
-          const counted = reviewed.summary.counted_products ?? 0
-          const missing = Math.max(0, (reviewed.summary.total_products ?? 0) - counted)
-          const priceIssues = reviewed.summary.price_mismatch_products ?? 0
-          // Список змін залишків: було (облік) → стане (факт). Зменшення — зверху й червоним,
-          // щоб одразу побачити помилки (напр. «було 24 → стане 1») ДО застосування.
-          const changes = reviewed.items
-            .map((it) => ({ name: it.product?.name ?? it.product?.sku ?? '—', was: it.expected_stock, now: it.counted_stock }))
-            .sort((a, b) => (a.now - a.was) - (b.now - b.was))
-          const decreases = changes.filter((c) => c.now < c.was).length
-          return (
-            <div className="space-y-4">
-              {/* Завершення застосовує залишки ЛИШЕ для порахованих товарів.
-                  Непораховані НЕ обнуляються (перевірено на всіх шляхах завершення). */}
-              <div className="rounded-xl bg-blue-50 border border-blue-200 p-3 text-sm text-blue-900 space-y-1">
-                <p>Буде застосовано фактичні залишки для <strong>{counted}</strong> порахованих товарів.</p>
-                {missing > 0 && (
-                  <p>Решта <strong>{missing}</strong> товарів <strong>не зміняться</strong> — залишки без змін.</p>
-                )}
-                {priceIssues > 0 && (
-                  <p className="flex items-center gap-1.5 pt-1 font-semibold text-red-700">
-                    <AlertTriangle size={14} /> Розбіжностей цін: {priceIssues}.
-                  </p>
-                )}
-              </div>
-
-              {changes.length > 0 && (
-                <div>
-                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
-                    Зміни залишків: {changes.length}{decreases > 0 ? ` · зменшень: ${decreases}` : ''}
-                  </p>
-                  <div className="max-h-64 divide-y divide-gray-50 overflow-y-auto rounded-lg border border-gray-100">
-                    {changes.map((c, i) => {
-                      const down = c.now < c.was
-                      const up = c.now > c.was
-                      return (
-                        <div key={i} className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-sm">
-                          <span className="min-w-0 flex-1 truncate text-gray-800">{c.name}</span>
-                          <span className={`shrink-0 font-mono font-semibold ${down ? 'text-red-600' : up ? 'text-green-600' : 'text-gray-400'}`}>
-                            {c.was} → {c.now}
-                          </span>
-                        </div>
-                      )
-                    })}
-                  </div>
-                  {decreases > 0 && (
-                    <p className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-red-600">
-                      <AlertTriangle size={13} /> Червоним — залишок зменшиться. Перевірте, чи це правильно.
-                    </p>
-                  )}
-                </div>
-              )}
-
-              <div className="sticky bottom-0 z-10 space-y-3 border-t border-gray-100 bg-white py-3">
-                <p className="text-sm text-gray-600">Застосувати ці зміни й завершити ревізію?</p>
-                <div className="flex gap-2 justify-end">
-                  <Button variant="secondary" onClick={() => setCompleteOpen(false)}>Ні</Button>
-                  <Button onClick={completeSession} loading={completing} icon={<CheckCircle size={16} />}>
-                    Так, завершити
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )
-        })()}
-      </Modal>
+      {completeOpen && completeReview && <InventoryReview items={completeReview.items}
+        total={completeReview.summary.total_products} issues={completeReview.summary.price_mismatch_products}
+        onClose={() => setCompleteOpen(false)} onApply={completeSession} completing={completing} />}
 
       <Modal open={pctOpen} onClose={() => setPctOpen(false)} title="Підняти ціну продажу" size="sm">
         <div className="space-y-4">
@@ -1826,4 +1838,3 @@ export default function ActiveSession() {
     </Layout>
   )
 }
-
