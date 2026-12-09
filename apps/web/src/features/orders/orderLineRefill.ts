@@ -53,7 +53,7 @@ export function refillQuery(row: RefillRow, field: RefillField, changed: boolean
 export function clearedLinePatch() {
   return {
     name: '', sku: '', product_id: null, stock: undefined, supplier_id: '', expected_date: '', buy_price: '0', sell_price: '0',
-    sell_auto: false, source_type: 'supplier' as const, item_type: 'product' as const, photo_data_url: '', name_manual: true,
+    sell_manual: false, sell_auto: false, source_type: 'supplier' as const, item_type: 'product' as const, photo_data_url: '', name_manual: true,
   }
 }
 

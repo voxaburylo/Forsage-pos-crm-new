@@ -1,19 +1,6 @@
 import { orderNumber } from './orderUx'
 
-/**
- * Ціна продажу за сіткою націнок у рядку замовлення (05.12.2026, пакет 167; власник: «і ціна автоматом по сітці не
- * рахує»; правило 30.11.2026 винесено з OrderLineRow.tsx).
- *
- * Було: сітка діяла лише в ручному рядку з порожньою ціною. Ціну, підставлену від постачальника чи за артикулом,
- * програма вважала «поставленою людиною»: змінили закупку — продаж лишався від попереднього товару, навіть нижчим за
- * закупку. Рядок із нашою карткою сітку не застосовував ніколи.
- *
- * Тепер:
- *  - ціну, яку поставила програма (за сіткою, від постачальника, за артикулом), зміна закупки перераховує — 'set';
- *  - ціну, яку ввела людина, і ціну нашої картки не знижуємо, але піднімаємо, коли за сіткою від нової закупки виходить
- *    більше або коли продаж став нижчим за закупку (правило власника: нижче закупки не продаємо) — 'raise';
- *  - послугу й рядок, по якому вже щось зроблено (замовлено, прибуло, видано), не чіпаємо.
- */
+/** Сітка може підняти автоматичну ціну. Ручну або погоджену ціну менеджер змінює сам. */
 export type AutoPriceMode = 'set' | 'raise'
 
 export interface AutoPriceRow {
@@ -23,11 +10,12 @@ export interface AutoPriceRow {
   buy_price?: string
   sell_price: string
   sell_auto?: boolean
+  sell_manual?: boolean
 }
 
 /** `changed` — людина змінила закупку (а не просто пройшла через поле курсором). */
 export function autoPriceMode(row: AutoPriceRow | undefined, changed: boolean): AutoPriceMode | null {
-  if (!row || row.item_type === 'service') return null
+  if (!row || row.sell_manual || row.item_type === 'service') return null
   if (row.item_status && row.item_status !== 'pending') return null
   const buy = orderNumber(row.buy_price ?? '0'), sell = orderNumber(row.sell_price)
   if (!(buy > 0)) return null
@@ -35,7 +23,7 @@ export function autoPriceMode(row: AutoPriceRow | undefined, changed: boolean): 
   if (row.product_id) return changed || below ? 'raise' : null
   if (!(sell > 0)) return 'set'
   if (row.sell_auto === true) return changed ? 'set' : below ? 'raise' : null
-  // Ціну ввела людина: лишаємо, доки вона не нижча за закупку.
+  // Старі чернетки без позначки ручної ціни.
   return below ? 'raise' : null
 }
 

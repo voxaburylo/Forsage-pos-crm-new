@@ -103,7 +103,7 @@ export function analogPick(analog: LineAnalog): LineAnalogPick {
 }
 
 /** Поля рядка, спільні для будь-якого вибору: назву більше не вважаємо введеною вручну, стару мініатюру прибираємо. */
-const fresh = { item_type: 'product' as const, item_status: 'pending' as const, sell_auto: false, name_manual: false, photo_data_url: '' }
+const fresh = { sell_manual: false, item_type: 'product' as const, item_status: 'pending' as const, sell_auto: false, name_manual: false, photo_data_url: '' }
 
 /**
  * Рядок став нашою карткою-аналогом. Артикул рядка — номер виробника аналога: у картці часто внутрішній код, а за

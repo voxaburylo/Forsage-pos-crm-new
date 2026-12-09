@@ -119,7 +119,7 @@ describe('order line: the name takes the whole width, the price follows the mark
     // Enter у полі закупки теж рахує ціну (раніше — лише вихід курсора з поля).
     expect(read('./OrderLineRow.tsx')).toContain("if (event.key === 'Enter') { event.preventDefault(); onBuyCommitted(committed('buy', row.buy_price ?? '0')) }")
     // Ручний вибір націнки — це вже рішення людини.
-    expect(form).toContain("return { ...row, sell_price: String(kop / 100), sell_auto: false }")
+    expect(form).toContain('...markedUpPrice(buy, pct, priceRounding)')
   })
 })
 

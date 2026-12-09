@@ -21,6 +21,7 @@ export interface ReceivingLine {
   qty: number; purchase_price: number; retail_price: number; total?: number
   category_id?: string | null; storage_bin?: string | null; photo_url?: string | null
   product_base?: ReceivingProductBase
+  manual_retail?: { product_id: string | null; price: number }
   ai_review?: { source: Record<string, unknown>; choice?: string }
   ai_category_name?: string
 }
@@ -158,6 +159,12 @@ export function commitReceiving(db: LocalDatabase, input: ReceivingCommitInput):
     }
     const keys = new Set<string>()
     input.items.forEach((line, i) => {
+      if (line.manual_retail != null) {
+        if (line.manual_retail.price !== line.retail_price || line.manual_retail.product_id !== (line.product_id ?? null))
+          lineFailure(i, 'Товар або ціна змінилися. Перевірте рядок і введіть ціну ще раз.')
+        if (!(line.retail_price > 0) || line.retail_price < line.purchase_price)
+          lineFailure(i, 'Вкажіть додатну ціну продажу не нижчу за закупку.')
+      }
       if (!clean(line.client_key) || keys.has(line.client_key)) lineFailure(i, 'Некоректний ідентифікатор рядка')
       keys.add(line.client_key)
       try { normalizeSupplyItem({ id: line.client_key, product_id: line.product_id || 'new', qty: line.qty, purchase_price: line.purchase_price, total: line.total }); checkedSupplyMoney(line.retail_price, 'Ціна продажу') }
@@ -233,12 +240,19 @@ export function commitReceiving(db: LocalDatabase, input: ReceivingCommitInput):
           const current = productFields(product)
           // 03.12.2026: привʼязаний рядок не перетворює чужу картку на інший товар (випадок «змазка → щітка K503»).
           if (linked && linkedRowRenamesCard(current, line)) lineFailure(i, linkedRowRenameMessage(current, line))
+          // Лише явна правка саме цієї картки може знизити її ціну. Імпорт і сітка — ні.
+          const manual = line.manual_retail != null
+          if (manual && !linked && line.retail_price < current.retail_price)
+            lineFailure(i, 'Щоб знизити ціну, спочатку виберіть наявну картку товару й перевірте ціну.')
+          if (manual && linked && current.retail_price !== line.retail_price && current.retail_price !== line.product_base?.retail_price)
+            lineFailure(i, 'Ціну картки вже змінили. Повторно виберіть товар і звірте ціну продажу.')
+          const retail = manual ? line.retail_price : Math.max(Number(line.retail_price) || 0, Number(current.retail_price) || 0)
           const desired: ReceivingProductBase = linked ? {
             name: clean(line.product_name), sku: clean(line.sku) || current.sku,
             barcode: nullable(line.barcode) || current.barcode, category_id: nullable(line.category_id),
-            storage_bin: nullable(line.storage_bin), retail_price: line.retail_price > 0 ? line.retail_price : current.retail_price,
+            storage_bin: nullable(line.storage_bin), retail_price: retail,
             photo_url: nullable(line.photo_url) || current.photo_url,
-          } : { ...current, retail_price: line.retail_price > 0 ? line.retail_price : current.retail_price }
+          } : { ...current, retail_price: retail }
           const base = linked ? (line.product_base ?? current) : current
           if (linked && !line.product_base && fields.some(field => desired[field] !== current[field]))
             lineFailure(i, 'Стара чернетка не містить версії картки. Повторно виберіть товар, звірте ціну та внесіть правки.')

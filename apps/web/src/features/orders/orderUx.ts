@@ -39,13 +39,17 @@ export function orderNumber(value: string): number {
   return Number(value.trim().replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'))
 }
 
-export function validateOrderRows(rows: Array<{ name: string; qty: string; sell_price: string; buy_price?: string; stock?: number; source_type?: string; item_type?: string }>): string | null {
+export function validateOrderRows(rows: Array<{ name: string; qty: string; sell_price: string; buy_price?: string; stock?: number; source_type?: string; item_type?: string; item_status?: string }>): string | null {
   for (const [index, row] of rows.entries()) {
     const prefix = `Рядок ${index + 1} «${row.name.trim()}»:`
     const qty = orderNumber(row.qty)
     if (!row.qty.trim() || !Number.isFinite(qty) || qty <= 0) return `${prefix} вкажіть кількість більше нуля`
     for (const [label, value] of [['продажу', row.sell_price], ['закупки', row.buy_price ?? '0']]) {
       if (!value.trim() || !Number.isFinite(orderNumber(value)) || orderNumber(value) < 0) return `${prefix} перевірте ціну ${label}`
+    }
+    if (row.item_type !== 'service' && !['canceled', 'returned', 'handed'].includes(row.item_status ?? '')
+      && Math.round(orderNumber(row.sell_price) * 100) < Math.round(orderNumber(row.buy_price ?? '0') * 100)) {
+      return `${prefix} ціна продажу зі знижкою нижча за закупку. Змініть ціну або знижку.`
     }
     if (row.source_type === 'warehouse' && row.item_type !== 'service' && row.stock !== undefined && qty > row.stock) {
       return `${prefix} доступно ${row.stock}, потрібно ${qty}. Зменшіть кількість або виберіть «Під замовлення».`

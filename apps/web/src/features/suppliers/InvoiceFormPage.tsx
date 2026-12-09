@@ -1,3 +1,4 @@
+import { automaticInvoicePrice, hasManualPrice, manualInvoicePrice, manualPriceProblem } from './invoiceManualPrice'
 import { announceInvoiceArrival } from '@/features/orders/OrderArrivalModal'
 import { RowPhotoCell } from './RowPhotoCell'
 import { InvoiceRowCard } from './InvoiceRowCard'
@@ -180,7 +181,7 @@ export default function InvoiceFormPage() {
     setItems(current => current.map(item => {
       if (item.client_key !== rowKey || !item.ai_review) return item
       return product ? bindInvoiceCandidate(item, product)
-        : { ...item, product_id: undefined, product_base: undefined, is_new: true, ai_review: { ...item.ai_review, choice: 'new' } }
+        : { ...item, product_id: undefined, product_base: undefined, manual_retail: undefined, is_new: true, ai_review: { ...item.ai_review, choice: 'new' } }
     }))
   }
   function applySupplyInvoiceDraft(draft: SupplyInvoiceLocalDraft, fallbackSupplier = preSelectedSupplier) {
@@ -767,7 +768,7 @@ export default function InvoiceFormPage() {
         item.purchase_price = Number(value) || 0
         item.total = Math.round(item.qty * item.purchase_price)
       } else if (field === 'retail_price') {
-        item.retail_price = Number(value) || 0
+        Object.assign(item, manualInvoicePrice(item, Number(value) || 0))
       } else {
         (item as any)[field] = value
       }
@@ -789,12 +790,15 @@ export default function InvoiceFormPage() {
     priceGuardRef.current.prune(itemsRef.current.map(item => item.client_key))
     const requests = targets.flatMap(idx => {
       const item = itemsRef.current[idx]
-      if (!item) return []
+      if (!item || (hasManualPrice(item) && !(isSingle && forceUseGrid))) return []
       const purchase = purchaseOverride !== undefined && isSingle ? purchaseOverride : item.purchase_price
       if (!Number.isSafeInteger(purchase) || purchase <= 0) return []
       return [priceGuardRef.current.begin({ ...item, purchase_price: purchase })]
     })
-    if (!requests.length) return
+    if (!requests.length) {
+      if (!isSingle && targets.length) toast.warning('Ручні ціни залишено без змін. Перевірте закупку інших рядків.')
+      return
+    }
     pendingPriceRef.current += 1
     setRecalculatingPrices(true)
     try {
@@ -809,7 +813,12 @@ export default function InvoiceFormPage() {
       }))
       const valid = results.filter((result): result is NonNullable<typeof result> => result !== null && Number.isSafeInteger(result.retail) && result.retail >= 0)
       const before = itemsRef.current
-      const next = priceGuardRef.current.apply(before, valid)
+      const next = priceGuardRef.current.apply(before, valid).map((line, index) => {
+        if (line === before[index]) return line
+        if (isSingle && forceUseGrid) return { ...line, retail_price: Math.max(line.product_base?.retail_price ?? 0, line.retail_price), manual_retail: undefined }
+        const price = automaticInvoicePrice(before[index], line.retail_price)
+        return price === before[index].retail_price ? before[index] : { ...line, retail_price: price }
+      })
       const applied = next.filter((item, index) => item !== before[index]).length
       setItems(next)
       if (isSingle && valid.length === 0) toast.warning('Не вдалося розрахувати націнку. Перевірте роздрібну ціну вручну перед проведенням.')
@@ -840,20 +849,22 @@ export default function InvoiceFormPage() {
       prev.map((it) => {
         if (scope && !scope.has(it.client_key)) return it
         if (it.purchase_price <= 0) return it
-        return { ...it, retail_price: Math.round(it.purchase_price * (1 + pct / 100)) }
+        return { ...it, retail_price: automaticInvoicePrice(it, Math.round(it.purchase_price * (1 + pct / 100))) }
       })
     )
     setSelectedLineKeys([])
-    toast.success(`Націнку ${pct}% застосовано ${scope ? 'до вибраних' : 'до всіх товарів'}`)
+    toast.success(`Націнка ${pct}% · ручні ціни збережено, решту цін не знижено`)
   }
 
   function applySingleQuickPercent(index: number, pct: number) {
     if (pct <= 0) return
+    const row = itemsRef.current[index]
+    if (row) priceGuardRef.current.invalidate(row.client_key)
     setItems((prev) => {
       const next = [...prev]
       const it = { ...next[index] }
       if (it.purchase_price > 0) {
-        it.retail_price = Math.round(it.purchase_price * (1 + pct / 100))
+        Object.assign(it, manualInvoicePrice(it, Math.round(it.purchase_price * (1 + pct / 100))))
       }
       next[index] = it
       return next
@@ -1059,7 +1070,9 @@ export default function InvoiceFormPage() {
             client_key: current.client_key,
             qty,
             purchase_price: purchase,
-            retail_price: incoming.retail_price > 0 ? incoming.retail_price : current.retail_price,
+            retail_price: automaticInvoicePrice(current, incoming.retail_price || 0),
+            manual_retail: current.manual_retail,
+            product_base: hasManualPrice(current) ? current.product_base : incoming.product_base ?? current.product_base,
             total: Math.round(qty * purchase),
           }
         } else {
@@ -1271,6 +1284,10 @@ export default function InvoiceFormPage() {
       const lines = jumps.slice(0, 6).map(({ item, jump }) => `• ${item.product_name || item.sku}: закупка ${(jump!.before / 100).toFixed(2)} → ${(jump!.after / 100).toFixed(2)} грн`).join('\n')
       const more = jumps.length > 6 ? `\n… і ще ${jumps.length - 6}` : ''
       if (!confirm(`Увага: у ${jumps.length} поз. закупка різко змінюється порівняно з карткою — можливо, товар зіставлено не з тією карткою.\n\n${lines}${more}\n\nПровести накладну?`)) return
+    }
+    for (const item of submittedItems) {
+      const problem = manualPriceProblem(item)
+      if (problem) { raiseInvoiceLineProblem(item.client_key, problem, item, 'retail'); return }
     }
     const withoutMarkup = submittedItems.filter(item => invoiceLineRetailProblem(item) !== null)
     if (withoutMarkup.length > 0) {
