@@ -19,7 +19,7 @@ import { toast } from '@/components/ui/Toast'
 import { useAuthStore } from '@/stores/authStore'
 import { createdProductReference, productEditorPayload, productHasNegativeMargin, productMoneyInput, findSameNameCard, sameNameQuestion, suggestedRetailText } from './productFormModel'
 import { ProductReferenceField } from './ProductReferenceField'
-import { PhotoAiCardButton } from '@/features/photoAi/PhotoAiCardButton'
+import { ProductMarkupButtons } from './ProductMarkupButtons'
 
 const EMPTY: ProductFormData = {
   sku: '', name: '', barcode: '', brand_id: '', category_id: '',
@@ -35,7 +35,7 @@ export default function ProductFormPage() {
   return <ProductEditor key={JSON.stringify([id, searchParams.get('clone')])} />
 }
 
-export function ProductEditor({ embedded = false, disabled = false, onSaved, onBusyChange, onCancel, productId, wide = !embedded, initial }: {
+export function ProductEditor({ embedded = false, disabled = false, onSaved, onBusyChange, onCancel, productId, wide = !embedded, initial, crossesInCard = false }: {
   embedded?: boolean; disabled?: boolean; onSaved?: (product: Product) => void; onBusyChange?: (busy: boolean) => void
   /** 03.12.2026: картка у вікні (рядок накладної) — «Скасувати» після відкату правок закриває вікно. */
   onCancel?: () => void
@@ -45,6 +45,11 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
   wide?: boolean
   /** 03.12.2026: нова картка з рядка накладної — назва, артикул, штрихкод, ціни вже вписані. Лише для нової картки. */
   initial?: Partial<ProductFormData>
+  /**
+   * 09.12.2026 (власник: крос-номери в одному місці): у картці товару номери ведуться окремим блоком унизу сторінки,
+   * тож у згорнутому «Опис і характеристики» поля номерів немає. У ревізії й накладній — як було.
+   */
+  crossesInCard?: boolean
 }) {
   const navigate = useNavigate()
   const { back } = useViewNavigation('/products')
@@ -343,10 +348,11 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
           <fieldset disabled={disabled || saving || !referencesReady} className="min-w-0" aria-busy={saving}>
           <Card className={!wide ? 'space-y-5' : 'space-y-5 lg:grid lg:grid-cols-[17rem_minmax(0,1fr)] lg:items-start lg:gap-6 lg:space-y-0'} data-product-form-wide={wide ? '' : undefined}>
 
-            {/* Фото товару */}
-            <div className={wide ? 'lg:sticky lg:top-4' : ''}>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Фото товару</label>
+            {/* Фото товару. 09.12.2026 (власник): спершу саме фото, під ним маленькі «Файл», «Камера», «Вставити».
+                Пошук фото з ШІ в картці не потрібен (слово власника) — він лишився в «Сайт → Товари → Фото». */}
+            <div className={wide ? 'lg:sticky lg:top-4' : ''} role="group" aria-label="Фото товару">
               <ProductPhotoUpload
+                compact
                 key={id ?? cloneId ?? 'new'}
                 productId={isEdit ? id : undefined}
                 currentPhotoUrl={form.photo_url ?? null}
@@ -355,14 +361,6 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
                 onBusyChange={(pending) => { photoPendingRef.current = pending; setPhotoPending(pending) }}
                 successMessage="Фото додано. Натисніть «Зберегти зміни» або «Створити товар»."
               />
-              {/* 27.11.2026: пошук фото в інтернеті з перевіркою ШІ — для вже збереженої картки, власнику й адміністратору. */}
-              {isEdit && id && ['owner', 'admin'].includes(role) && (
-                <PhotoAiCardButton
-                  product={{ id, name: form.name, sku: form.sku || null, brand: brands.find(brand => brand.id === form.brand_id)?.name ?? null }}
-                  hasPhoto={Boolean(form.photo_url)} disabled={saving || !form.name.trim()}
-                  onSaved={(url) => setForm((f) => ({ ...f, photo_url: url }))}
-                />
-              )}
             </div>
 
             <div className="min-w-0 space-y-5">
@@ -423,37 +421,14 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
                   placeholder="250.00"
                 />
               )}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Роздрібна ціна (₴) *</label>
-                <div className="flex items-stretch gap-1">
-                  <input
-                    type="text" inputMode="decimal"
-                    value={form.retail_price}
-                    onChange={(e) => set('retail_price', e.target.value)}
-                    placeholder="450.00"
-                    required
-                    className="min-w-0 flex-1 border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent"
-                  />
-                  <select
-                    disabled={!canSeeMargin || markupAction.busy}
-                    value=""
-                    title="Розрахувати ціну: за таблицею націнки або швидкий відсоток від закупки"
-                    onChange={(e) => { const v = e.target.value; if (v) applyRetailMarkup(v); e.target.value = '' }}
-                    className="shrink-0 border border-gray-200 rounded-lg px-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-accent"
-                  >
-                    <option value="">▾</option>
-                    <option value="table">За таблицею</option>
-                    {quickPercents.map((p) => <option key={p} value={`pct:${p}`}>{p}%</option>)}
-                  </select>
-                </div>
-                {canSeeMargin && productHasNegativeMargin(form.purchase_price, form.retail_price)
-                  && (
-                    <div className="mt-1 flex items-center gap-1 text-xs text-yellow-700 bg-yellow-50 border border-yellow-200 rounded-md px-2 py-1">
-                      <span>⚠</span>
-                      <span>Увага: ціна закупівлі вища за роздрібну — каса заблокує продаж за цією ціною.</span>
-                    </div>
-                  )}
-              </div>
+              <Input
+                label="Роздрібна ціна (₴) *"
+                type="text" inputMode="decimal"
+                value={form.retail_price}
+                onChange={(e) => set('retail_price', e.target.value)}
+                placeholder="450.00"
+                required
+              />
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Одиниця</label>
                 <select
@@ -468,20 +443,32 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
               </div>
             </div>
 
+            {/* 09.12.2026: розрахунок ціни — кнопками під рядком цін (раніше малий список «▾» біля ціни), поля в рядку рівні. */}
+            {canSeeMargin && (
+              <ProductMarkupButtons percents={quickPercents} disabled={markupAction.busy} onPick={(value) => void applyRetailMarkup(value)} />
+            )}
+            {canSeeMargin && productHasNegativeMargin(form.purchase_price, form.retail_price) && (
+              <div className="flex items-center gap-1 text-xs text-yellow-700 bg-yellow-50 border border-yellow-200 rounded-md px-2 py-1">
+                <span>⚠</span>
+                <span>Увага: ціна закупівлі вища за роздрібну — каса заблокує продаж за цією ціною.</span>
+              </div>
+            )}
+
+            {/* 09.12.2026 (власник: «поля рівні, без зайвого тексту»): пояснення — у підказці при наведенні, а не рядком під полем. */}
             <div className="grid grid-cols-2 gap-4">
               <Input
                 label="Мінімальний залишок"
                 type="number" min="0" step="0.001"
                 value={form.reorder_point}
                 onChange={(e) => set('reorder_point', e.target.value)}
-                hint="При залишку ≤ цього значення — попередження"
+                title="При залишку ≤ цього значення — попередження"
               />
               <Input
                 label="Місце зберігання"
                 value={form.storage_bin}
                 onChange={(e) => set('storage_bin', e.target.value)}
                 placeholder="Стелаж A1 / Полиця 3"
-                hint="Адреса на складі для пошуку"
+                title="Адреса на складі для пошуку"
               />
             </div>
 
@@ -496,6 +483,7 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
               crossNumbers={form.cross_numbers ?? ''}
               onCrossNumbers={(value) => set('cross_numbers', value)}
               crossesUnavailable={crossesFailed}
+              hideCrossNumbers={crossesInCard}
             />
 
             <div className="flex items-center gap-3">
@@ -526,7 +514,10 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
               </label>
             </div>
 
-            <div className="sticky bottom-0 z-10 flex flex-wrap gap-3 border-t border-gray-100 bg-white py-3">
+            {/* 09.12.2026 (власник): «Зберегти / Скасувати» висить унизу екрана лише тоді, коли є що зберегти
+                (щось змінено або це нова картка); без змін — звичайний рядок у кінці картки, нічого не закриває. */}
+            <div data-product-save-bar={dirty || !isEdit ? 'sticky' : 'static'}
+              className={`${dirty || !isEdit ? 'sticky bottom-0 z-10 ' : ''}flex flex-wrap gap-3 border-t border-gray-100 bg-white py-3`}>
               <Button type="submit" loading={saving} disabled={photoPending || barcodeAction.busy || markupAction.busy} icon={<Save size={16} />}>
                 {isEdit ? 'Зберегти зміни' : 'Створити товар'}
               </Button>

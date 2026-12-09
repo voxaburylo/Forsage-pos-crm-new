@@ -18,6 +18,8 @@ export interface ProductDetailsFoldProps {
   onCrossNumbers: (value: string) => void
   /** Крос-номери не прочитались: поле не показуємо, щоб не записати порожнє поверх справжніх. */
   crossesUnavailable?: boolean
+  /** 09.12.2026: у картці товару номери ведуться окремим блоком унизу сторінки — тут їх не показуємо (одне місце). */
+  hideCrossNumbers?: boolean
 }
 
 const input = 'w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white'
@@ -33,7 +35,7 @@ export function detailsSummary(notes: string, specs: Record<string, string>, cro
   return parts.length ? parts.join(' · ') : 'не заповнено'
 }
 
-export function ProductDetailsFold({ notes, onNotes, specs, onSpecs, specTemplate, crossNumbers, onCrossNumbers, crossesUnavailable = false }: ProductDetailsFoldProps) {
+export function ProductDetailsFold({ notes, onNotes, specs, onSpecs, specTemplate, crossNumbers, onCrossNumbers, crossesUnavailable = false, hideCrossNumbers = false }: ProductDetailsFoldProps) {
   const [open, setOpen] = useState(false)
   const [newKey, setNewKey] = useState('')
   const [newValue, setNewValue] = useState('')
@@ -52,8 +54,8 @@ export function ProductDetailsFold({ notes, onNotes, specs, onSpecs, specTemplat
     <div className="rounded-xl border border-gray-200" data-product-details>
       <button type="button" onClick={() => setOpen(value => !value)} aria-expanded={open}
         className="flex min-h-11 w-full items-center justify-between gap-2 px-3 text-left text-sm font-semibold text-gray-800 hover:bg-gray-50">
-        <span>{open ? '▾' : '▸'} Опис, характеристики, крос-номери</span>
-        <span className="text-xs font-normal text-gray-500">{detailsSummary(notes, specs, crossNumbers)}</span>
+        <span>{open ? '▾' : '▸'} {hideCrossNumbers ? 'Опис і характеристики' : 'Опис, характеристики, крос-номери'}</span>
+        <span className="text-xs font-normal text-gray-500">{detailsSummary(notes, specs, hideCrossNumbers ? '' : crossNumbers)}</span>
       </button>
       {open && (
         <div className="space-y-4 border-t border-gray-100 p-3">
@@ -104,7 +106,7 @@ export function ProductDetailsFold({ notes, onNotes, specs, onSpecs, specTemplat
             </div>
           </div>
 
-          {crossesUnavailable ? (
+          {hideCrossNumbers ? null : crossesUnavailable ? (
             <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800" data-crosses-unavailable>
               Крос-номери не завантажились — тут їх зараз не змінити. Інше в картці можна зберегти.
             </p>

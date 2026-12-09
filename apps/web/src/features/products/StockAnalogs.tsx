@@ -12,7 +12,7 @@ import { analogActions, analogOrderPath, analogReceiptPath, analogRows, analogSt
 
 type State = { rows: Product[] | null; error: boolean }
 
-function useAnalogs(productId: string, enabled: boolean): State & { reload: () => void } {
+function useAnalogs(productId: string, enabled: boolean, reloadKey: string | number = 0): State & { reload: () => void } {
   const [state, setState] = useState<State>({ rows: null, error: false })
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
@@ -24,7 +24,7 @@ function useAnalogs(productId: string, enabled: boolean): State & { reload: () =
       () => { if (active) setState({ rows: null, error: true }) },
     )
     return () => { active = false }
-  }, [productId, enabled, attempt])
+  }, [productId, enabled, attempt, reloadKey])
   const reload = useCallback(() => setAttempt(value => value + 1), [])
   return { ...state, reload }
 }
@@ -73,9 +73,13 @@ function AnalogRows({ rows, error, reload, onLeave }: State & { reload: () => vo
   )
 }
 
-/** Картка товару: аналоги зі складу — вище списку номерів, щоб не гортати. */
-export function StockAnalogsCard({ productId, sku }: { productId: string; sku?: string | null }) {
-  const analogs = useAnalogs(productId, true)
+/**
+ * Картка товару: аналоги зі складу — вище списку номерів, щоб не гортати.
+ * 09.12.2026: `reloadKey` змінюється після додавання чи видалення крос-номера — список перечитується
+ * (раніше це робив окремий список «Пов’язані товари зі складу» в блоці номерів, тепер прибраний як дубль).
+ */
+export function StockAnalogsCard({ productId, sku, reloadKey }: { productId: string; sku?: string | null; reloadKey?: string | number }) {
+  const analogs = useAnalogs(productId, true, reloadKey)
   const inStock = analogs.rows ? analogsInStock(analogs.rows) : null
   return (
     <Card>

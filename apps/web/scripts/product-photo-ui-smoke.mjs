@@ -47,7 +47,7 @@ fixture.products=Object.fromEntries(['a','b'].map(id=>[id,{id,name:'Product '+id
 fixture.api={
  get:async id=>{await fixture.wait('get-'+id);return {data:structuredClone(fixture.products[id])}},
  getHistory:async id=>{await fixture.wait('history-'+id);return {data:[]}},
- getAnalogs:async id=>{if(fixture.failLinks)throw Error('links failed');await fixture.wait('analogs-'+id);return {grouped:fixture.crosses[id].length?{standard:[fixture.products[id==='a'?'b':'a']]}:{}}},
+ getAnalogs:async id=>{if(fixture.failLinks)throw Error('links failed');await fixture.wait('analogs-'+id);const list=fixture.crosses[id].length?[structuredClone(fixture.products[id==='a'?'b':'a'])]:[];return {analogs:list,grouped:list.length?{standard:list}:{}}},
  getFitment:async()=>null,getCobuy:async()=>[],
  getCrossNumbers:async id=>{if(fixture.failLinks)throw Error('links failed');await fixture.wait('crosses-'+id);return {data:structuredClone(fixture.crosses[id])}},
  addCrossNumbers:async(id,numbers,source)=>{fixture.detailWrites.push({kind:'cross-add',id,numbers,source});await fixture.wait('cross-add');fixture.crosses[id]=numbers.map((number,i)=>({id:'cross-'+i,number,source,number_type:'cross'}));return {data:structuredClone(fixture.crosses[id])}},
@@ -258,7 +258,8 @@ try{
   const editor=()=>page.getByRole('button',{name:'Зберегти зміни',exact:true})
   const code=()=>page.getByPlaceholder('4006633364515 або відскануйте...')
   const retail=()=>page.getByPlaceholder('450.00')
-  const markup=()=>page.getByTitle('Розрахувати ціну: за таблицею націнки або швидкий відсоток від закупки')
+  // 09.12.2026: ціна від закупки — кнопками «За сіткою», «+25%» (раніше — список «▾» біля ціни).
+  const markup=(name='За сіткою')=>page.getByRole('button',{name,exact:true})
   for(const fail of [false,true]){
     await reset('form');await page.evaluate(()=>fixture.hold['commit-a']=true)
     await submit();await pending('commit-a')
@@ -310,15 +311,15 @@ try{
   await page.getByLabel('Закупівельна ціна (₴)').fill('1 000,50')
   await retail().fill('999,99')
   assert.equal(await page.getByText(/Увага: ціна закупівлі вища за роздрібну/).count(),1)
-  await markup().selectOption('table');await pending('price')
+  await markup().click();await pending('price')
   assert.equal(await page.evaluate(()=>fixture.priceCalls[0][0]),100050)
   await submit();assert.equal(await page.evaluate(()=>fixture.writes.length),0)
   await retail().fill('1499,99');await settle('price');await page.waitForTimeout(40)
   assert.equal(await retail().inputValue(),'1499,99')
   assert.equal(await page.evaluate(()=>fixture.success.length),0)
-  await markup().selectOption('pct:25')
+  await markup('+25%').click()
   assert.equal(await retail().inputValue(),'1250.63')
-  await page.evaluate(()=>fixture.suggestedPrice=NaN);await markup().selectOption('table')
+  await page.evaluate(()=>fixture.suggestedPrice=NaN);await markup().click()
   await page.waitForFunction(()=>fixture.errors.some(m=>m.includes('Розрахована ціна некоректна')))
   assert.equal(await retail().inputValue(),'1250.63')
   console.log('PASS: markup uses exact full price, respects later manual edits, rejects malformed results')
@@ -367,7 +368,7 @@ try{
   assert.equal(await page.getByLabel('Закупівельна ціна (₴)').count(),1)
   await reset('form','&role=cashier&noPurchase=1')
   assert.equal(await page.getByLabel('Закупівельна ціна (₴)').count(),0)
-  assert.equal(await markup().isDisabled(),true)
+  assert.equal(await markup().count(),0,'Без права бачити закупку кнопок ціни від закупки немає')
   await submit();await page.getByText('List',{exact:true}).waitFor()
   assert.equal(await page.evaluate(()=>Object.hasOwn(fixture.writes[0].patch,'purchase_price')),false)
   assert.equal(await page.evaluate(()=>Object.hasOwn(fixture.writes[0].patch,'qty_on_hand')),false)
@@ -386,7 +387,7 @@ try{
   await page.keyboard.press('Escape');assert.equal(await page.getByRole('dialog').count(),1)
   assert.equal(await page.getByLabel('Кількість резерву').isDisabled(),true)
   await settle('reserve')
-  await page.getByText('Зарезервовано: 1.125 шт',{exact:true}).waitFor()
+  await page.getByText('у резерві 1.125 шт',{exact:true}).waitFor()
   assert.equal(await page.getByRole('dialog').count(),0)
   console.log('PASS: exact reserve quantity, one synchronous write, no mid-save close, refreshed stock')
 
@@ -404,6 +405,9 @@ try{
   await reset('detail')
   // 23.11.2026: підказка-приклад тепер у формі «Hyundai: …» — шукаємо поле за назвою, а не за прикладом.
   const crossInput=()=>page.getByLabel('Крос-номери для додавання',{exact:true})
+  // 09.12.2026: поле нових номерів сховане під кнопкою «+ Додати номери» (власник: крос-номери в одному місці).
+  const openCrosses=async()=>{assert.equal(await crossInput().count(),0);await page.getByRole('button',{name:'+ Додати номери',exact:true}).click()}
+  await openCrosses()
   await crossInput().fill('OC195, PH6607')
   await page.evaluate(()=>fixture.hold['cross-add']=true)
   await page.getByRole('button',{name:'Додати номери'}).evaluate(b=>{b.click();b.click()})
@@ -421,19 +425,22 @@ try{
 
   await reset('detail')
   await page.evaluate(()=>fixture.failLinks=true)
+  await openCrosses()
   await crossInput().fill('OC195')
   await page.getByRole('button',{name:'Додати номери'}).click()
   await page.getByRole('alert').waitFor()
   assert.deepEqual(await page.evaluate(()=>fixture.success),['Крос-номери збережено'])
-  assert.equal(await page.getByText('За внесеними крос-номерами пов’язаних товарів не знайдено.',{exact:true}).count(),0)
+  // 09.12.2026: невдале перечитування номерів не чіпає «Аналоги на складі» — одне повідомлення, а не два.
+  assert.equal(await page.getByRole('alert').count(),1)
   assert.equal(await crossInput().isDisabled(),true)
   await page.evaluate(()=>fixture.failLinks=false)
-  await page.getByRole('button',{name:'Оновити аналоги'}).click()
+  await page.getByRole('button',{name:'Оновити номери'}).click()
   await page.getByRole('button',{name:'Product b',exact:true}).waitFor()
   assert.equal(await page.evaluate(()=>fixture.detailWrites.length),1)
   console.log('PASS: successful cross save plus failed reload shows a read-only retry, not another save')
 
   await reset('detail')
+  await openCrosses()
   await crossInput().fill('OC195')
   await page.evaluate(()=>fixture.hold['cross-add']=true)
   await page.getByRole('button',{name:'Додати номери'}).click();await pending('cross-add')
@@ -444,7 +451,8 @@ try{
   console.log('PASS: failed cross save retains typed numbers and does not claim success')
 
   await reset('detail')
-  await page.getByRole('button',{name:'Видалити',exact:true}).click()
+  // 09.12.2026: «Видалити товар» — унизу картки (раніше «Видалити» в шапці); підтвердження те саме.
+  await page.getByRole('button',{name:'Видалити товар',exact:true}).click()
   await page.evaluate(()=>fixture.hold.delete=true)
   await page.getByRole('dialog').getByRole('button',{name:'Видалити',exact:true}).evaluate(b=>{b.click();b.click()})
   await pending('delete')
@@ -471,7 +479,7 @@ try{
   console.log('PASS: barcode is staged, duplicate generation ignored, late result cannot change another card')
 
   await reset('detail','&web=1')
-  for(const name of ['📌 Резерв','Редагувати','Видалити','Згенерувати штрихкод','Змінити фото','Додати номери']){
+  for(const name of ['📌 Резерв','Редагувати','Видалити','Видалити товар','Згенерувати штрихкод','Змінити фото','Додати номери','+ Додати номери']){
     assert.equal(await page.getByRole('button',{name,exact:true}).count(),0)
   }
   assert.equal(await page.evaluate(()=>fixture.detailWrites.length),0)
@@ -480,8 +488,9 @@ try{
   await page.getByRole('button',{name:'Зберегти зміни',exact:true}).waitFor()
   assert.equal(await page.getByRole('button',{name:'Редагувати',exact:true}).count(),0)
   assert.equal(await page.getByLabel('Закупівельна ціна (₴)').count(),0)
-  assert.equal(await page.getByRole('button',{name:'Видалити',exact:true}).count(),0)
+  assert.equal(await page.getByRole('button',{name:'Видалити товар',exact:true}).count(),0)
   await reset('detail','&offline=1')
+  await openCrosses()
   await crossInput().fill('OC195')
   await page.getByRole('button',{name:'Додати номери'}).click()
   await page.getByRole('button',{name:'Product b',exact:true}).waitFor()

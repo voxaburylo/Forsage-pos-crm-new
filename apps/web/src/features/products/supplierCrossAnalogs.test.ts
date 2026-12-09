@@ -14,6 +14,6 @@ describe('supplier cross analogs on screen', () => {
     const stock = readFileSync(new URL('./StockAnalogs.tsx', import.meta.url), 'utf8')
     expect(stock).toContain('<SupplierCrossAnalogs sku={sku} />')
     expect(stock).toContain('<SupplierCrossAnalogs sku={sku} onLeave={() => setOpen(false)} />')
-    expect(readFileSync(new URL('./ProductDetailPage.tsx', import.meta.url), 'utf8')).toContain('<StockAnalogsCard productId={product.id} sku={product.sku} />')
+    expect(readFileSync(new URL('./ProductDetailPage.tsx', import.meta.url), 'utf8')).toContain('<StockAnalogsCard productId={product.id} sku={product.sku} reloadKey=')
   })
 })
