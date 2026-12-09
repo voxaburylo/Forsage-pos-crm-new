@@ -141,7 +141,10 @@ export class DirectCatalog {
       if (!this.current(key, feed)) return
       feed.job = null
       store.setMeta('direct-job', 'null')
-      const baseline = store.fullAt() ? store.count() : this.options.copy()?.connections().find(c => c.provider === key)?.total ?? 0
+      // Compare with this account's previous full list only. The shared price copy counts rows differently
+      // (09.12: 149 617 there against 110 307 real Autotechnics offers), so it rejected every complete first pass.
+      // A broken first download is still caught by the stream and page checks above.
+      const baseline = store.fullAt() ? store.count() : 0
       const unique = store.countSince(job.pass)
       if (!job.written || unique < Math.max(baseline, job.written) * 0.8) throw new Error('Неповний прайс')
       store.finishFull(key, job.pass, new Date().toISOString())

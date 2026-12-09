@@ -42,8 +42,8 @@ function setup() {
     if (url.includes('gpl.ua/') || url.endsWith('/auth/login')) return Response.json({ data: { token: 'fixture' } })
     throw new Error('Unexpected route')
   }
-  const open = () => {
-    const catalog = new DirectCatalog({ root: () => root, access: () => access, copy: () => null, retail: () => null, canRun: () => true, fetchImpl })
+  const open = (copy: ConstructorParameters<typeof DirectCatalog>[0]['copy'] = () => null) => {
+    const catalog = new DirectCatalog({ root: () => root, access: () => access, copy, retail: () => null, canRun: () => true, fetchImpl })
     catalog.refresh()
     cleanups.push(() => catalog.close())
     return catalog
@@ -87,6 +87,15 @@ it('does not replace a good list with a truncated stream or foreign ELIT prices'
   await catalog.step('autotechnics')
   expect(catalog.status().autotechnics.error).toBe(true)
   expect(await catalog.elit('W79', 'owner', 3000)).toEqual([])
+  expect(catalog.local('W79', 'owner', [])).toHaveLength(1)
+})
+it('finishes a complete first price list even when the shared copy counted more rows', async () => {
+  const { open } = setup()
+  const copy = { connections: () => [{ id: 'cloud', provider: 'autotechnics', name: 'Автотехнікс', supplier_id: null, total: 149617 }], warehouses: () => [] }
+  const catalog = open(() => copy as never)
+  await catalog.step('autotechnics')
+  expect(catalog.status().autotechnics.error).toBeFalsy()
+  expect(catalog.status().autotechnics.message).toContain('Прайс оновлено')
   expect(catalog.local('W79', 'owner', [])).toHaveLength(1)
 })
 it('persists a proposed filter analogue without mixing pads, keeps the original barcode, isolates removed accounts', async () => {
