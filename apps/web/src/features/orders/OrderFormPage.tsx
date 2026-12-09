@@ -1,3 +1,4 @@
+import { markedUpPrice } from './orderManualPrice'
 import { useEffect, useLayoutEffect, useState, useMemo, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams, useParams } from 'react-router-dom'
 import { customerPhoneFromSearch } from '@/features/customers/customerCreateModel'
@@ -449,6 +450,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             sku: item.sku ?? '',
             qty: item.qty.toString(),
             sell_price: (item.sell_price / 100).toString(),
+            sell_manual: item.sell_price > 0,
             supplier_id: item.supplier_id ?? '',
             expected_date: item.expected_date ? item.expected_date.split('T')[0] : '',
             product_id: item.product_id ?? null,
@@ -1120,16 +1122,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         toast.error('Спершу вкажіть ціну закупки')
         return row
       }
-      let kop = Math.round(buy * 100 * (1 + pct / 100))
-      if (priceRounding.enabled) {
-        const step = Math.max(1, priceRounding.step)
-        const scaled = kop / step
-        const r = priceRounding.dir === 'up' ? Math.ceil(scaled)
-          : priceRounding.dir === 'down' ? Math.floor(scaled)
-          : Math.round(scaled)
-        kop = r * step
-      }
-      return { ...row, sell_price: String(kop / 100), sell_auto: false }
+      return { ...row, ...markedUpPrice(buy, pct, priceRounding) }
     }))
   }
 

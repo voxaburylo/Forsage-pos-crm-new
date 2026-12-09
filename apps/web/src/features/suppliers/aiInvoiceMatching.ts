@@ -1,3 +1,4 @@
+import { hasManualPrice } from './invoiceManualPrice'
 import type { desktopBridge } from '@/lib/desktopBridge'
 import { invoiceProductBase, roundRetailBySettings, type LineItem } from './invoiceFormModel'
 
@@ -25,14 +26,16 @@ export function invoiceMatchProblems(item: LineItem): string[] {
 }
 export function bindInvoiceCandidate(item: LineItem, product: InvoiceCandidate): LineItem {
   const base = invoiceProductBase({ ...product, retail_price: product.retail_price ?? 0, purchase_price: (product as { purchase_price?: number }).purchase_price })
-  return { ...item, product_id: product.id, product_base: base, is_new: false,
+  const keep = item.product_id === product.id && hasManualPrice(item)
+  return { ...item, product_id: product.id, product_base: keep ? item.product_base ?? base : base, is_new: false,
+    manual_retail: keep ? item.manual_retail : undefined,
     product_name: product.name, sku: product.sku, barcode: product.barcode || '',
     category_id: product.category_id ?? null, storage_bin: product.storage_bin ?? null,
     photo_url: product.photo_url ?? null, ai_category_name: undefined,
     // Quantity, unit and invoice purchase price must never be taken from stock/card.
     // 25.11.2026 (правило власника «ціни автоматично не знижувати»; накладна 11870 знизила 1430→1185 тощо):
     // ціна за сіткою може лише підняти ціну наявної картки; знизити — тільки людина вручну в бланку.
-    retail_price: Math.max(item.retail_price > 0 ? item.retail_price : 0, product.retail_price ?? 0),
+    retail_price: keep ? item.retail_price : Math.max(item.retail_price > 0 ? item.retail_price : 0, product.retail_price ?? 0),
     ai_review: item.ai_review ? { ...item.ai_review, choice: product.id } : undefined }
 }
 export function applyInvoiceMatch(item: LineItem, review: InvoiceMatch): LineItem {

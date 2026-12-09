@@ -64,9 +64,9 @@ describe('«Де взяти» in an order line', () => {
   })
 
   it('choosing a supplier sets it, the date, the purchase and the selling price, and renames the supplier note', () => {
-    // Ціна від постачальника — ціна за сіткою: зміна закупки її перерахує (sell_auto).
+    // Дешевша пропозиція оновлює закупку, ціну продажу не знижує.
     expect(sourcePatch(row, options[0], options, now)).toEqual({
-      source_type: 'supplier', supplier_id: 'sup-GPL', supplier_hint: '', expected_date: '2026-12-09', buy_price: '287.00', sell_price: '410.00', sell_auto: true,
+      source_type: 'supplier', supplier_id: 'sup-GPL', supplier_hint: '', expected_date: '2026-12-09', buy_price: '287.00',
       // Стара примітка «(Омега, Київ 1)» замінюється короткою — лише постачальник.
       name: 'Фільтр масляний s MANN-FILTER W 712/75 (GPL)',
     })
@@ -77,7 +77,8 @@ describe('«Де взяти» in an order line', () => {
     const manual = sourcePatch({ ...row, name: 'Мій фільтр s', name_manual: true }, hidden, options, now)
     expect(manual).not.toHaveProperty('name')
     expect(manual).not.toHaveProperty('buy_price')
-    expect(manual.sell_price).toBe('410.00')
+    expect(manual).not.toHaveProperty('sell_price')
+    expect(sourcePatch({ ...row, sell_price: '0' }, options[0], options, now)).toMatchObject({ sell_price: '410.00', sell_auto: true })
   })
 
   it('a line of our card keeps the card price unless the grid price of the new purchase is higher', () => {

@@ -20,6 +20,7 @@ export interface LineItem {
   qty: number
   purchase_price: number
   retail_price: number
+  manual_retail?: { product_id: string | null; price: number }
   category_id: string | null
   total: number
   storage_bin?: string | null

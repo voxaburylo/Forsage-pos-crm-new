@@ -38,6 +38,7 @@ export interface LineSourceRow {
   product_id?: string | null
   source_type?: 'warehouse' | 'supplier'
   name_manual?: boolean
+  sell_manual?: boolean
 }
 
 /** Скільки пунктів постачальників показуємо одразу; решта — під «показати ще». */
@@ -157,10 +158,9 @@ export function sourcePatch(row: LineSourceRow, option: LineSourceOption, option
   const suppliers = [...new Set(options.map(item => item.supplier))]
   const buyKop = option.buy ?? Math.round((orderNumber(row.buy_price ?? '0') || 0) * 100)
   const currentSell = Math.round((orderNumber(row.sell_price) || 0) * 100)
-  // 05.12.2026 (пакет 167): ціну нашої картки не знижуємо, але піднімаємо, якщо за сіткою від закупки цього складу
-  // виходить більше (раніше лишалась стара ціна картки, аби не нижче закупки).
-  const sell = row.product_id ? Math.max(currentSell, option.sell, buyKop) : Math.max(option.sell, buyKop)
-  const keepCardPrice = !!row.product_id && sell === currentSell
+  // Зміна джерела сама не здешевлює рядок і не переписує погоджену ціну.
+  const sell = Math.max(currentSell, option.sell, buyKop)
+  const keepPrice = row.sell_manual || sell === currentSell
   return {
     source_type: 'supplier' as const,
     supplier_id: option.supplier_id ?? '',
@@ -169,7 +169,7 @@ export function sourcePatch(row: LineSourceRow, option: LineSourceOption, option
     expected_date: expectedDate(option.days, now),
     ...(option.buy ? { buy_price: kopecksToHryvnia(option.buy) } : {}),
     // Ціна від постачальника — це ціна за сіткою: зміна закупки її перерахує (orderLineAutoPrice.ts).
-    ...(keepCardPrice || !(sell > 0) ? {} : { sell_price: kopecksToHryvnia(sell), sell_auto: !row.product_id }),
+    ...(keepPrice || !(sell > 0) ? {} : { sell_price: kopecksToHryvnia(sell), sell_auto: !row.product_id }),
     ...(row.name_manual || row.product_id || !row.name.trim() ? {} : { name: withSupplierNote(row.name, option, suppliers) }),
   }
 }
@@ -211,11 +211,11 @@ export function shownSources(options: readonly LineSourceOption[], currentKey: s
 }
 
 /** Рядок із нашої картки, вибраної в списку «Де взяти»: зі складу, ціни картки; кількість лишається. */
-export function warehouseCardPatch(row: Pick<LineSourceRow, 'name' | 'name_manual'>, product: Product) {
+export function warehouseCardPatch(row: Pick<LineSourceRow, 'name' | 'name_manual' | 'sell_manual'>, product: Product) {
   return {
     product_id: product.id, stock: availableStock(product), source_type: 'warehouse' as const, supplier_id: '', expected_date: '',
     item_type: 'product' as const, item_status: 'pending' as const,
-    sell_price: kopecksToHryvnia(product.retail_price), sell_auto: false,
+    ...(row.sell_manual ? {} : { sell_price: kopecksToHryvnia(product.retail_price), sell_auto: false }),
     buy_price: product.purchase_price ? kopecksToHryvnia(product.purchase_price) : '0',
     ...(row.name_manual && row.name.trim() ? {} : { name: product.name }),
   }
