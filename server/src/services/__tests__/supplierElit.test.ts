@@ -107,7 +107,7 @@ describe('Elit: live search from the order form', () => {
       return { rows: [] }
     })
     const numbers = ['W79', 'W 79', ...Array.from({ length: 51 }, (_, i) => 'AB' + (100 + i))]
-    const server = elitServer(body => ({ text: listAnswer(body.includes('<itemNo>W79</itemNo>') ? item('E1', 'MANN W 79', 'MANN', 'Фільтр') + info('E1') : '') }))
+    const server = elitServer(body => ({ text: listAnswer(body.includes('<itemNo>W79</itemNo>') ? item('E1', 'MANN W 79', 'MANN', 'Фільтр') + info('E1') + item('EXTRA', 'MANN OTHER', 'MANN', 'Інша деталь') + info('EXTRA') : '') }))
     const write = vi.fn(async () => undefined)
     await liveElitCrosses('t1', numbers, write, { fetchImpl: server.fetchImpl })
     expect(server.bodies.map(body => body.split('<itemNo>').length - 1)).toEqual([50, 2])

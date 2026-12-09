@@ -280,6 +280,7 @@ async function requestElit(tenantId: string, raw: string, asked: string[], write
       const item = await elitItem(credentials, raw, deps, left())
       if (item && deadline - Date.now() > 1_500 && await takeCall(connection.id)) parsed = elitOffers(await elitList(credentials, [xmlValue(item, 'internalNo')], deps, left()))
     }
+    if (!raw) parsed.offers = parsed.offers.filter(row => asked.includes(row.number_code))
     await save(connection, parsed, write)
     return { connectionId: connection.id, externalIds: parsed.offers.map(offer => offer.external_id) }
   } catch (error) {
