@@ -402,7 +402,7 @@ export function ReceiptPanel({ onPay, onSelectCustomer, onEditCustomer, customer
               )}
               <span className="text-yellow-600 text-[10px]">
                 {store.customer.loyaltyMode === 'cashback'
-                  ? 'Накопичення на рахунок · без знижки в чеку'
+                  ? 'Накопичення бонусів · без знижки в чеку'
                   : store.customer.tierDiscountPct >= 100 && store.customer.tierName ? `${store.customer.tierName} (без націнки)`
                     : `${store.customer.tierName ?? 'Персональна знижка'}: ${store.customer.tierDiscountPct}%`}
               </span>

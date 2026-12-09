@@ -2,20 +2,20 @@ import type { Customer } from '@/types/customer'
 import { formatMoney } from '@/lib/utils'
 
 export function CustomerBalances({ customer, deposit }: { customer: Customer; deposit?: number | null }) {
-  const account = deposit ?? customer.deposit_balance
   const values = [
     { label: 'Клієнт винен магазину', value: customer.debt_balance, color: 'text-red-700', hint: 'Борг за неоплачені покупки.' },
-    { label: 'Кошти клієнта', value: account, color: 'text-emerald-700', hint: 'Кошти на рахунку, окремо від бонусів. Звичайний чек у касі поки не оплачується з цього рахунку.' },
-    { label: 'Бонуси', value: customer.bonus_balance, color: 'text-amber-700', hint: 'Окремий бонусний баланс, не готівка.' },
+    { label: 'Кошти клієнта', value: deposit ?? customer.deposit_balance, color: 'text-emerald-700', hint: 'Кошти на рахунку клієнта без бонусів і передоплат за замовлення.' },
+    { label: 'Бонуси', value: customer.bonus_balance, color: 'text-amber-700', hint: 'Окремий бонусний баланс.' },
   ]
-  return <div>
-    <div className="grid gap-3 sm:grid-cols-3">
-      {values.map((item) => <div key={item.label} className="rounded-xl border border-gray-200 bg-white p-3">
-        <p className="text-xs font-medium text-gray-600">{item.label}</p>
-        <p className={`mt-1 text-xl font-bold ${item.color}`}>{item.value == null ? 'Не завантажено' : formatMoney(item.value)}</p>
-        <p className="mt-1 text-xs text-gray-500">{item.hint}</p>
+  return <div className="min-w-0 flex-1" data-customer-balances>
+    <dl className="grid grid-cols-3 items-end divide-x divide-gray-200">
+      {values.map(item => <div key={item.label} title={item.hint} className="min-w-0 px-2 first:pl-0 last:pr-0 sm:px-4">
+        <dt className="text-xs font-medium leading-tight text-slate-600">{item.label}</dt>
+        <dd className={'mt-1 text-sm font-bold tabular-nums [overflow-wrap:anywhere] sm:text-lg ' + (item.value ? item.color : 'text-slate-600')}>
+          {item.value == null ? 'Не завантажено' : formatMoney(item.value)}
+        </dd>
       </div>)}
-    </div>
-    <p className="mt-2 text-xs text-gray-500">Передоплати за чинними замовленнями показані в самих замовленнях. Вони не додаються вдруге до коштів клієнта. Борг, кошти та бонуси не взаємозаліковуються автоматично.</p>
+    </dl>
+    <p className="sr-only">Передоплати показані в замовленнях. Борг, кошти та бонуси не взаємозаліковуються автоматично.</p>
   </div>
 }

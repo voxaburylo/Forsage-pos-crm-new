@@ -19,14 +19,14 @@ export function customerMoneyLabel(method?: string | null): string {
 
 /**
  * Знижка клієнта одним підписом для списку (06.12.2026, власник: «виведи знижку»): рівень цін має перевагу над
- * персональним відсотком (як у касі); у режимі накопичення це не знижка, а відсоток на рахунок. Нуль — нічого.
+ * персональним відсотком (як у касі); для бонусів каса застосовує особистий відсоток. Нуль — нічого.
  */
 export function customerDiscountText(customer: { discount_pct?: number; loyalty_mode?: 'discount' | 'cashback'; price_tier?: { name: string; discount_pct: number } | null }): string {
-  const pct = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(1).replace('.', ',')) + '%'
+  const pct = (value: number) => String(value).replace('.', ',') + '%'
   const cashback = customer.loyalty_mode === 'cashback'
   const tier = customer.price_tier
-  if (tier && Number(tier.discount_pct) > 0) return `${tier.name}: ${cashback ? 'накопичення' : 'знижка'} ${pct(Number(tier.discount_pct))}`
+  if (!cashback && tier) return Number(tier.discount_pct) > 0 ? `${tier.name} · знижка ${pct(Number(tier.discount_pct))}` : ''
   const own = Number(customer.discount_pct ?? 0)
-  if (own > 0) return `${cashback ? 'Накопичення' : 'Знижка'} ${pct(own)}`
+  if (own > 0) return `${cashback ? 'Бонуси' : 'Знижка'} ${pct(own)}`
   return ''
 }

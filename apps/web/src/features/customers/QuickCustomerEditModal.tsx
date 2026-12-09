@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useState } from 'react'
-import { Car, Copy, Plus, Save, Trash2 } from 'lucide-react'
+import { Plus, Save, Trash2 } from 'lucide-react'
 import { Button, Input, Modal } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
-import { TAGS, type Customer, type CustomerVehicle } from '@/types/customer'
+import { type Customer, type CustomerVehicle } from '@/types/customer'
 import { posCustomerMoneyApi } from '@/features/pos/posCustomerMoneyApi'
 import { CustomerBalances } from './CustomerBalances'
 import { pricingApi, type PriceTier } from '@/features/admin/pricingApi'
@@ -15,11 +15,15 @@ import { canEditCustomerCard, canManageCustomerDiscount, canManageCustomerFinanc
 import { customerEditorUpdate, customerEditorValues } from './customerEditorModel'
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges'
 
+import { CustomerContacts, CustomerColumns, CustomerCarInputs, CustomerExtras } from './CustomerFields'
+import { customerVehicleProblem } from './customerEntry'
+
 interface Props {
   customer: Customer | null
   open: boolean
   onClose: () => void
   onSaved: (customer: Customer) => void
+  onRefresh?: () => void
   onVehiclesChanged?: (vehicles: CustomerVehicle[]) => void
   onDraftStateChange?: (state: { dirty: boolean; busy: boolean }) => void
 }
@@ -33,9 +37,11 @@ export function QuickCustomerEditModal(props: Props) {
   return <CustomerEditor {...props} onDraftStateChange={onDraftStateChange} />
 }
 
-export function CustomerEditor({ customer, open, onClose, onSaved, onVehiclesChanged, onDraftStateChange, inline = false }: Props & { inline?: boolean }) {
+export function CustomerEditor({ customer, open, onClose, onSaved, onRefresh, onVehiclesChanged, onDraftStateChange, inline = false }: Props & { inline?: boolean }) {
   const role = useAuthStore((state) => state.session?.user?.app_metadata?.role as string | undefined)
   const userId = useAuthStore((state) => state.session?.user?.id ?? '')
+  // Повна сторінка завантажує свіжу картку і керує повторним читанням. В інших місцях вхідні дані можуть бути зі списку.
+  const pageOwnsLoad = inline && Boolean(onRefresh)
   const canEdit = canEditCustomerCard(role)
   const canManageFinancials = canManageCustomerFinancials(role)
   const canManageStatus = canManageCustomerStatus(role)
@@ -83,15 +89,18 @@ export function CustomerEditor({ customer, open, onClose, onSaved, onVehiclesCha
     setCar(EMPTY_CAR)
     setCarBaseline(JSON.stringify(EMPTY_CAR))
     setLoading(true)
-    customerApi.get(customer.id).then(({ data }) => { if (!cancelled) fill(data) })
+    if (pageOwnsLoad) {
+      fill(customer)
+      setLoading(false)
+    } else customerApi.get(customer.id).then(({ data }) => { if (!cancelled) fill(data) })
       .catch((error) => { if (!cancelled) setLoadError(error instanceof Error ? error.message : 'Не вдалося завантажити картку') })
       .finally(() => { if (!cancelled) setLoading(false) })
     customerVehiclesApi.list(customer.id).then(({ data }) => { if (!cancelled) { setCars(data); setCarsState('ready') } })
       .catch(() => { if (!cancelled) { setCarsState('error'); toast.error('Не вдалося завантажити автомобілі') } })
     if (canManageFinancials) pricingApi.listTiers().then(({ data }) => { if (!cancelled) setTiers(data) }).catch(() => {})
-    posCustomerMoneyApi.getDeposit(customer.id).then(({ data }) => { if (!cancelled) setDeposit(data.balance) }).catch(() => {})
+    if (!inline) posCustomerMoneyApi.getDeposit(customer.id).then(({ data }) => { if (!cancelled) setDeposit(data.balance) }).catch(() => {})
     return () => { cancelled = true }
-  }, [canManageFinancials, customer?.id, userId, role, open, revision])
+  }, [canManageFinancials, customer?.id, userId, role, open, revision, inline, pageOwnsLoad])
 
   function requestClose() {
     if (action.isBusy()) return
@@ -133,6 +142,11 @@ export function CustomerEditor({ customer, open, onClose, onSaved, onVehiclesCha
       document.getElementById(carSaveId)?.focus()
       return
     }
+    if (!dirty) {
+      if (inline) toast.success('Усі зміни вже збережено')
+      else onClose()
+      return
+    }
     if (!current || !form.phone.trim()) { toast.error("Телефон обов'язковий"); return }
     const attempt = action.begin()
     if (!attempt) return
@@ -152,7 +166,8 @@ export function CustomerEditor({ customer, open, onClose, onSaved, onVehiclesCha
     if (!current || !canEdit || !carDirty) return
     if (action.isBusy() || loading || carsState !== 'ready') return
     if (!car.brand.trim() || !car.model.trim()) { toast.error('Вкажіть марку та модель'); return }
-    if (car.year && (!Number.isInteger(Number(car.year)) || Number(car.year) < 1900 || Number(car.year) > new Date().getFullYear() + 1)) { toast.error('Вкажіть коректний рік автомобіля'); return }
+    const problem = customerVehicleProblem(car)
+    if (problem) { toast.error(problem); return }
     const attempt = action.begin()
     if (!attempt) return
     setActionKind('car')
@@ -188,83 +203,91 @@ export function CustomerEditor({ customer, open, onClose, onSaved, onVehiclesCha
   }
 
   const content = !current ? <div className="py-12 text-center text-sm text-gray-500"><p>{loadError || 'Завантаження...'}</p>{loadError && <Button variant="secondary" onClick={() => setRevision((n) => n + 1)}>Повторити</Button>}</div> :
-    <form onSubmit={submit} className="space-y-5">
-      {!inline && <CustomerBalances customer={current} deposit={deposit} />}
-      <fieldset disabled={!canEdit || saving || savingCar || loading} className="space-y-5">
-      {loading && <p className="text-xs text-gray-400">Оновлюємо дані з локальної бази...</p>}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,0.85fr)]">
-        <section className="space-y-3 rounded-xl border border-gray-100 bg-gray-50/60 p-4">
-          <h3 className="font-semibold text-gray-900">Контакти та картка</h3>
-          <div className="rounded-xl border border-blue-100 bg-white p-3 shadow-sm">
-            <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-gray-400">Телефон *</label>
-            <div className="flex gap-2">
-              <input value={form.phone} onChange={(e)=>set('phone',e.target.value)} required className="min-w-0 flex-1 rounded-lg border border-gray-200 px-3 py-2.5 font-mono text-xl font-extrabold text-gray-900 outline-none focus:ring-2 focus:ring-yellow-300" />
-              <button type="button" onClick={() => copyText(form.phone, 'Телефон')} className="rounded-lg border border-gray-200 px-3 text-gray-500 hover:bg-yellow-50 hover:text-yellow-700" title="Копіювати телефон"><Copy size={18}/></button>
+    <form onSubmit={submit} className="customer-sheet">
+      {!inline && <div className="mb-3"><CustomerBalances customer={current} deposit={deposit}/></div>}
+      <fieldset disabled={!canEdit || action.busy || loading} className="space-y-3">
+        <CustomerContacts phone={form.phone} name={form.full_name} status={form.client_status} call={inline}
+          copy={() => copyText(form.phone, 'Телефон')} onPhone={v => set('phone', v)} onName={v => set('full_name', v)}
+          onStatus={canManageStatus ? v => set('client_status', v as 'client' | 'sto') : undefined}/>
+        <CustomerColumns count={carsState === 'ready' ? cars.length : undefined} garage={<>
+          {current.primary_vin && !cars.some(item => item.vin === current.primary_vin) &&
+            <p className="mb-3 break-all rounded-lg bg-slate-50 px-3 py-2 font-mono text-sm">VIN · {current.primary_vin}</p>}
+          {carsState !== 'ready' && <p role="status" className="mb-3 text-sm text-gray-500">{carsState === 'loading' ? 'Завантажуємо автомобілі…' : 'Не вдалося завантажити автомобілі. Натисніть «Оновити дані» нижче.'}</p>}
+          <fieldset disabled={carsState !== 'ready'}>
+            {cars.length > 0 && <div className="mb-3 space-y-2">
+              {cars.map((item, index) => <div key={item.id} className={'flex items-center gap-2 rounded-lg border px-3 py-2 ' +
+                (car.id === item.id ? 'border-yellow-400 bg-yellow-50' : 'border-slate-200 bg-slate-50')}>
+                <button type="button" aria-pressed={car.id === item.id} onClick={() => selectCar(item)} className="min-w-0 flex-1 text-left">
+                  <span className="block break-words text-sm font-semibold">{item.brand} {item.model}{item.year ? ' · ' + item.year : ''}</span>
+                  <span className="block break-all font-mono text-sm text-slate-600">{item.vin || 'VIN не вказано'}</span>
+                  {item.notes && <span className="block break-words text-xs text-slate-500">{item.notes}</span>}
+                </button>
+                <button type="button" aria-label={'Видалити автомобіль №' + (index + 1)} title={'Видалити ' + item.brand + ' ' + item.model} onClick={() => deleteCar(item)}
+                  className="shrink-0 rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-600"><Trash2 size={16}/></button>
+              </div>)}
+            </div>}
+            {cars.length > 0 && <p className="mb-2 text-xs font-medium text-slate-600">{car.id ? 'Редагування автомобіля' : 'Ще один автомобіль'}</p>}
+            <CustomerCarInputs editing {...car} onBrand={v => setCar(c => ({ ...c, brand: v }))} onModel={v => setCar(c => ({ ...c, model: v }))}
+              onYear={v => setCar(c => ({ ...c, year: v }))} onVin={v => setCar(c => ({ ...c, vin: v }))} onNotes={v => setCar(c => ({ ...c, notes: v }))}/>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button id={carSaveId} type="button" disabled={!carDirty} variant={carDirty ? 'primary' : 'secondary'} size="sm" loading={savingCar}
+                icon={car.id ? <Save size={14}/> : <Plus size={14}/>} onClick={saveCar}>{car.id ? 'Зберегти автомобіль' : 'Додати автомобіль'}</Button>
+              {(carDirty || car.id) && <Button type="button" variant="secondary" size="sm" onClick={clearCar}>Скасувати</Button>}
             </div>
-            {inline && <a href={`tel:${form.phone}`} className="mt-2 inline-block text-sm text-blue-600 hover:underline">Зателефонувати</a>}
-          </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Input label="Ім'я" value={form.full_name} onChange={(e)=>set('full_name',e.target.value)} />
-            <Input label="Email" type="email" value={form.email} onChange={(e)=>set('email',e.target.value)} />
-            <Input label="Дата народження" type="date" value={form.birth_date} onChange={(e)=>set('birth_date',e.target.value)} />
-          </div>
-          <CustomerCardBarcodeField value={form.card_barcode} onChange={(value) => set('card_barcode', value)} disabled={saving} />
-          <div><p className="mb-2 text-sm font-medium text-gray-700">Теги</p><div className="flex flex-wrap gap-2">{Array.from(new Set([...TAGS, ...form.tags])).map((tag) => <button key={tag} type="button" aria-pressed={form.tags.includes(tag)} onClick={() => set('tags', form.tags.includes(tag) ? form.tags.filter((value) => value !== tag) : [...form.tags, tag])} className={`rounded-lg border px-3 py-1.5 text-sm ${form.tags.includes(tag) ? 'border-yellow-400 bg-yellow-100 text-yellow-800' : 'border-gray-200 bg-white text-gray-600'}`}>{tag}</button>)}</div></div>
-          <div><label className="mb-1 block text-sm font-medium text-gray-700">Примітки</label><textarea value={form.notes} onChange={(e)=>set('notes',e.target.value)} rows={3} className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-yellow-300" /></div>
-        </section>
-        <section className="space-y-3 rounded-xl border border-yellow-100 bg-yellow-50/50 p-4">
-          <h3 className="font-semibold text-gray-900">Бонуси, знижки та ціни</h3>
-          {canManageStatus && (
-            <label className="text-sm font-medium text-gray-700">Статус<select value={form.client_status} onChange={(e)=>set('client_status',e.target.value as 'client' | 'sto')} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 font-normal"><option value="client">Звичайний клієнт</option><option value="sto">СТО</option></select></label>
-          )}
+          </fieldset>
+        </>} pricing={<>
+          <CustomerCardBarcodeField value={form.card_barcode} onChange={v => set('card_barcode', v)} disabled={saving}/>
           {canManageFinancials ? <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Input label="Бонусів на рахунку, грн" type="number" min="0" step="0.01" value={form.bonus_balance} onChange={(e)=>set('bonus_balance',e.target.value)} />
-            <Input label={form.loyalty_mode === 'cashback' ? 'Накопичення, %' : 'Персональна знижка, %'} type="number" min="0" max="100" step="any" value={form.discount_pct} onChange={(e)=>set('discount_pct',e.target.value)} />
-            <label className="text-sm font-medium text-gray-700">Процент працює як<select value={form.loyalty_mode} onChange={(e)=>set('loyalty_mode',e.target.value as 'discount'|'cashback')} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 font-normal"><option value="discount">Знижка в касі</option><option value="cashback">Накопичення на рахунок</option></select></label>
-          </div>
-          {tiers.length > 0 && <label className="block text-sm font-medium text-gray-700">Ціновий рівень<select value={form.price_tier_id} onChange={(e)=>set('price_tier_id',e.target.value)} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 font-normal"><option value="">Персональна знижка з картки</option>{tiers.map((tier)=><option key={tier.id} value={tier.id}>{tier.name} (-{tier.discount_pct}%)</option>)}</select></label>}
-          <p className="text-sm text-gray-600">{form.loyalty_mode === 'cashback'
-            ? 'Ціна в чеку не зменшується: процент нараховується на рахунок.'
-            : form.price_tier_id && tiers.some(tier => tier.id === form.price_tier_id)
-              ? 'У касі діє знижка цінової групи. Щоб застосувати персональну — виберіть її у списку вище.'
-              : 'У касі діє персональна знижка з цієї картки.'}</p>
-          <details className="text-sm"><summary className="cursor-pointer text-gray-600">Додаткові позначки клієнта</summary>
-            <div className="mt-2 grid grid-cols-2 gap-3">
-              <label>VIP рівень<select value={form.vip_level} onChange={(e) => set('vip_level', e.target.value as typeof form.vip_level)} className="mt-1 w-full rounded-lg border p-2"><option value="standard">Стандартний</option><option value="bronze">Бронзовий</option><option value="silver">Срібний</option><option value="gold">Золотий</option></select></label>
-              <label>Ризик-профіль<select value={form.risk_profile} onChange={(e) => set('risk_profile', e.target.value as typeof form.risk_profile)} className="mt-1 w-full rounded-lg border p-2"><option value="low">Низький</option><option value="medium">Середній</option><option value="high">Високий</option></select></label>
+            <div className="cc-pair">
+              <label className="block text-sm font-medium text-gray-700">Процент працює як
+                <select value={form.loyalty_mode} onChange={e => set('loyalty_mode', e.target.value as 'discount' | 'cashback')} className="mt-1 block w-full rounded-lg border border-gray-200 px-2 font-normal">
+                  <option value="discount">Знижка в касі</option><option value="cashback">Накопичення бонусів</option>
+                </select>
+              </label>
+              <Input label={form.loyalty_mode === 'cashback' ? 'Накопичення, %' : 'Персональна знижка, %'} inputMode="decimal" value={form.discount_pct} onChange={e => set('discount_pct', e.target.value)}/>
             </div>
-          </details>
+            {form.loyalty_mode !== 'cashback' && (tiers.length > 0 || form.price_tier_id) && <label className="block text-sm font-medium text-gray-700">Ціновий рівень
+              <select value={form.price_tier_id} onChange={e => set('price_tier_id', e.target.value)} className="mt-1 block w-full rounded-lg border border-gray-200 px-2 font-normal">
+                <option value="">Персональна знижка з картки</option>
+                {form.price_tier_id && !tiers.some(t => t.id === form.price_tier_id) && <option value={form.price_tier_id}>{current.price_tier?.name || 'Збережений рівень'}</option>}
+                {tiers.map(tier => <option key={tier.id} value={tier.id}>{tier.name} ({tier.discount_pct}%)</option>)}
+              </select>
+            </label>}
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">{form.loyalty_mode === 'cashback'
+              ? 'Бонуси нараховуються за особистим відсотком клієнта. Ціна в чеку не змінюється.'
+              : form.price_tier_id ? 'У касі діє знижка цінової групи. Вона має пріоритет над персональною.'
+              : 'У касі діє персональна знижка з цієї картки.'}</p>
+            <Input label="Бонусів на рахунку, грн" inputMode="decimal" value={form.bonus_balance} onChange={e => set('bonus_balance', e.target.value)}/>
           </> : (
-            <div className="rounded-lg border border-yellow-200 bg-white px-3 py-2.5 text-sm text-gray-600">
-              {canManageDiscount ? <Input label="Персональна знижка, %" type="number" min="0" max="100" step="any" value={form.discount_pct} onChange={(e) => set('discount_pct', e.target.value)} /> : <p>Цей клієнт накопичує кошти на рахунку. Процент накопичень змінює менеджер або адміністратор.</p>}
-              {form.price_tier_id && <p className="mt-2">Знижка цінової групи має пріоритет над персональною. Цінову групу змінює менеджер.</p>}
+            <div className="space-y-2 text-xs text-gray-600">
+              {canManageDiscount ? <Input label="Персональна знижка, %" inputMode="decimal" value={form.discount_pct} onChange={(e) => set('discount_pct', e.target.value)} /> : <p>Цей клієнт накопичує бонуси. Процент накопичень змінює менеджер або адміністратор.</p>}
+              {form.loyalty_mode !== 'cashback' && form.price_tier_id && <p className="mt-2">Знижка цінової групи має пріоритет над персональною. Цінову групу змінює менеджер.</p>}
               <p className="mt-2">Бонусний баланс і ціновий рівень змінює менеджер або адміністратор.</p>
             </div>
           )}
-        </section>
-      </div>
-      <section className="rounded-xl border border-blue-100 bg-blue-50/40 p-4">
-        <h3 className="mb-3 flex items-center gap-2 font-semibold text-gray-900"><Car size={17}/> Автомобілі ({cars.length})</h3>
-        <p className="mb-3 text-sm text-gray-600">Автомобіль зберігається окремо від контактів і знижок клієнта. Після цього збережіть зміни картки.</p>
-        {carsState !== 'ready' && <p role="status" className="mb-3 text-sm text-gray-500">{carsState === 'loading' ? 'Завантажуємо автомобілі…' : 'Не вдалося завантажити автомобілі. Натисніть «Оновити дані» нижче.'}</p>}
-        <fieldset disabled={carsState !== 'ready'} className="min-w-0">
-        {cars.length > 0 && <div className="mb-4 grid gap-2 md:grid-cols-2">{cars.map((item)=><div key={item.id} className="flex items-center gap-2 rounded-lg border border-blue-100 bg-white p-3"><button type="button" onClick={()=>selectCar(item)} className="min-w-0 flex-1 text-left"><p className="truncate text-sm font-semibold">{item.brand} {item.model} {item.year ? '· ' + item.year : ''}</p><p className="truncate font-mono text-xs text-gray-500">{item.vin||'VIN не вказано'}</p></button><button type="button" onClick={()=>deleteCar(item)} className="p-2 text-gray-300 hover:text-red-500"><Trash2 size={15}/></button></div>)}</div>}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <Input label="Марка *" value={car.brand} onChange={(e)=>setCar({...car,brand:e.target.value})}/>
-          <Input label="Модель *" value={car.model} onChange={(e)=>setCar({...car,model:e.target.value})}/>
-          <Input label="Рік" type="number" value={car.year} onChange={(e)=>setCar({...car,year:e.target.value})}/>
-          <Input label="VIN" value={car.vin} maxLength={17} onChange={(e)=>setCar({...car,vin:e.target.value.toUpperCase()})}/>
-          <Input label="Примітка" value={car.notes} onChange={(e)=>setCar({...car,notes:e.target.value})}/>
-        </div>
-        <div className="mt-3 flex gap-2"><Button id={carSaveId} type="button" disabled={!carDirty} variant="secondary" size="sm" loading={savingCar} icon={car.id?<Save size={14}/>:<Plus size={14}/>} onClick={saveCar}>{car.id?'Зберегти автомобіль':'Додати автомобіль'}</Button>{(carDirty||car.id)&&<Button type="button" variant="secondary" size="sm" onClick={clearCar}>Скасувати</Button>}</div>
-        </fieldset>
-      </section>
-      <div className="sticky bottom-0 z-10 border-t border-gray-100 bg-white py-3">
-        {carDirty && <p id={carSequenceId} role="status" className="mb-3 text-sm text-amber-800">Спочатку збережіть автомобіль або скасуйте його зміни. Потім збережіть картку клієнта.</p>}
-        <div className="flex flex-wrap gap-3"><Button type="submit" disabled={carDirty} aria-describedby={carDirty ? carSequenceId : undefined} loading={saving} icon={<Save size={16}/>} className="flex-1">Зберегти картку</Button><Button type="button" variant="secondary" onClick={() => { if (!action.isBusy() && (!dirty || confirm('Завантажити свіжі дані? Незбережені зміни цієї картки буде втрачено.'))) setRevision((n) => n + 1) }}>Оновити дані</Button>{!inline && <Button type="button" variant="secondary" onClick={requestClose}>Закрити</Button>}</div>
-      </div>
+        </>}/>
+        <CustomerExtras tags={form.tags} onTags={v => set('tags', v)} notes={form.notes} onNotes={v => set('notes', v)}
+          email={form.email} onEmail={v => set('email', v)} birthday={form.birth_date} onBirthday={v => set('birth_date', v)}>
+          {canManageFinancials && <details className="mt-3 text-sm"><summary className="cursor-pointer text-gray-600">Додаткові позначки клієнта</summary>
+            <div className="cc-pair mt-2">
+              <label>VIP рівень<select value={form.vip_level} onChange={(e) => set('vip_level', e.target.value as typeof form.vip_level)} className="mt-1 w-full rounded-lg border p-2"><option value="standard">Стандартний</option><option value="bronze">Бронзовий</option><option value="silver">Срібний</option><option value="gold">Золотий</option></select></label>
+              <label>Ризик-профіль<select value={form.risk_profile} onChange={(e) => set('risk_profile', e.target.value as typeof form.risk_profile)} className="mt-1 w-full rounded-lg border p-2"><option value="low">Низький</option><option value="medium">Середній</option><option value="high">Високий</option></select></label>
+            </div>
+          </details>}
+        </CustomerExtras>
       </fieldset>
+      <div className="cc-footer mt-3 rounded-xl px-3">
+        {carDirty && <p id={carSequenceId} role="status" className="mb-2 text-xs text-amber-800">Спочатку збережіть автомобіль або скасуйте його зміни. Потім збережіть картку клієнта.</p>}
+        <div className="cc-actions">
+          <Button type="submit" disabled={carDirty || !canEdit || loading || savingCar} aria-describedby={carDirty ? carSequenceId : undefined} loading={saving} icon={<Save size={16}/>}>Зберегти картку</Button>
+          <Button type="button" variant="secondary" disabled={action.busy || loading} onClick={() => {
+            if (action.isBusy() || (dirty && !confirm('Завантажити свіжі дані? Незбережені зміни цієї картки буде втрачено.'))) return
+            if (inline && onRefresh) onRefresh()
+            else setRevision(n => n + 1)
+          }}>Оновити дані</Button>
+          {!inline && <Button type="button" variant="secondary" disabled={action.busy} onClick={requestClose}>Закрити</Button>}
+        </div>
+      </div>
     </form>
   return inline ? content : <Modal open={open} onClose={requestClose} title="Картка клієнта" size="xl">{content}</Modal>
 }

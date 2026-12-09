@@ -13,6 +13,7 @@ import { startRepeatOrder, formatOrderNo } from '@/features/orders/orderActions'
 import { canUseOrderCash } from '@/features/orders/orderUx'
 import { posCustomerMoneyApi } from '@/features/pos/posCustomerMoneyApi'
 import { CustomerBalances } from './CustomerBalances'
+import { customerDiscountPct } from './customerDiscount'
 import { customerCashPath } from './customerUi'
 import { CustomerHistory } from './CustomerHistory'
 import type { Customer, CustomerVehicle } from '@/types/customer'
@@ -64,7 +65,7 @@ export default function CustomerDetailPage() {
     setDeposit(null); setDepositError(''); setHasMore(false); orderOffset.current = 0
     customerApi.get(id).then(({ data }) => { if (active()) setCustomer(data) }).catch(failed('Картка'))
       .finally(() => { if (active()) setLoading(false) })
-    customerVehiclesApi.list(id).then(({ data }) => { if (active()) setCars(data) }).catch(failed('Автомобілі'))
+    if (!canEdit) customerVehiclesApi.list(id).then(({ data }) => { if (active()) setCars(data) }).catch(failed('Автомобілі'))
     posCustomerMoneyApi.getDeposit(id).then(({ data }) => { if (active()) setDeposit(data as typeof deposit) })
       .catch((e) => { if (active()) setDepositError(e instanceof Error ? e.message : 'Не вдалося завантажити кошти клієнта') })
     orderBusy.current = true; setOrdersLoading(true)
@@ -75,7 +76,7 @@ export default function CustomerDetailPage() {
       }
     }).catch(failed('Замовлення')).finally(() => { if (active()) { orderBusy.current = false; setOrdersLoading(false) } })
     return () => { request.current++ }
-  }, [id, revision])
+  }, [id, revision, canEdit])
 
   async function moreOrders() {
     if (!id || orderBusy.current || !hasMore) return
@@ -107,32 +108,34 @@ export default function CustomerDetailPage() {
   return (
     <Layout
       onBack={navigation.back}
-      title={`${customer.full_name ?? customer.phone}${customer.primary_vin ? `  ${customer.primary_vin}` : ''}`}
-      actions={
-        <div className="flex gap-2">
-          {local && ['owner', 'admin'].includes(role ?? '') && <Button variant="danger-outline" size="sm" disabled={draftState.busy} icon={<Trash2 size={14} />} onClick={() => setDeleteModal(true)}>
-            Видалити
-          </Button>}
-        </div>
-      }
+      title={customer.full_name?.trim() || customer.phone}
+      actions={local ? <Button size="sm" disabled={draftState.busy || deleting} icon={<Plus size={15}/>}
+        onClick={() => navigation.open(`/orders/new?customer_id=${customer.id}`)}>Замовлення</Button> : undefined}
     >
-      <div className="w-full max-w-6xl space-y-4">
+      <div className="mx-auto w-full min-w-0 max-w-6xl space-y-3">
         {Object.keys(errors).length > 0 && <div role="alert" className="rounded-lg border border-red-200 p-3 text-sm text-red-700">
           {Object.entries(errors).map(([key, message]) => <p key={key}>{key}: {message}</p>)}
           <Button size="sm" variant="secondary" disabled={draftState.busy} onClick={() => { if (!draftState.dirty || confirm('Завантажити свіжі дані? Незбережені зміни цієї картки буде втрачено.')) setRevision((n) => n + 1) }}>Повторити завантаження</Button>
         </div>}
 
-        {/* Основна інфо */}
-        {canEdit ? <Card><CustomerEditor
-          key={customer.id}
+        <Card padding="none" className="px-3 py-3 sm:px-4">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center">
+            <CustomerBalances customer={customer} deposit={deposit?.balance}/>
+            {isDesktopRuntime() && canUseOrderCash(role) && <Button size="sm" variant="secondary" disabled={draftState.busy || deleting} onClick={() => navigation.open(customerCashPath(customer.id))}>Розрахунки в касі</Button>}
+          </div>
+          {depositError && <p role="alert" className="mt-2 text-sm text-red-700">{depositError}</p>}
+        </Card>
+
+        {canEdit ? <CustomerEditor
+          key={customer.id + ':' + revision}
           customer={customer}
           open
           inline
           onClose={navigation.back}
           onDraftStateChange={setDraftState}
-          onVehiclesChanged={setCars}
+          onRefresh={() => setRevision(n => n + 1)}
           onSaved={(updated) => { setCustomer(updated); setHistoryRevision((value) => value + 1) }}
-        /></Card> : <Card>
+        /> : <Card padding="sm">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div className="sm:col-span-2 lg:col-span-1">
               <p className="text-xs text-gray-400 mb-0.5">Телефон</p>
@@ -163,7 +166,7 @@ export default function CustomerDetailPage() {
             </div>
             <div>
               <p className="text-xs text-gray-400 mb-0.5">Email</p>
-              <p className="text-sm text-gray-800">{customer.email ?? '—'}</p>
+              <p className="break-all text-sm text-gray-800">{customer.email ?? '—'}</p>
             </div>
             <div>
               <p className="text-xs text-gray-400 mb-0.5">Дата народження</p>
@@ -177,33 +180,29 @@ export default function CustomerDetailPage() {
             <div>
               <p className="text-xs text-gray-400 mb-0.5">Статус клієнта</p>
               <p className="text-sm font-semibold text-gray-900">
-                {(customer as any).client_status === 'sto' ? '🔧 СТО' : '👤 Звичайний клієнт'}
+                {customer.client_status === 'sto' ? 'СТО' : 'Звичайний клієнт'}
               </p>
             </div>
             <div>
-              <p className="text-xs text-gray-400 mb-0.5">Процент клієнта</p>
-              <p className="text-sm font-semibold text-gray-900">{customer.discount_pct ?? 0}%</p>
+              <p className="text-xs text-gray-400 mb-0.5">{customer.loyalty_mode === 'cashback' ? 'Накопичення бонусів' : 'Знижка в касі'}</p>
+              <p className="text-sm font-semibold text-gray-900">{customer.loyalty_mode === 'cashback' ? (customer.discount_pct ?? 0) : customerDiscountPct(customer)}%</p>
             </div>
           </div>
-          <p className="mt-3 text-sm text-gray-600">{customer.loyalty_mode === 'cashback' ? 'Накопичення на рахунок' : 'Знижка в касі'}{customer.price_tier ? ' · ' + customer.price_tier.name : ''}</p>
+          {customer.loyalty_mode !== 'cashback' && customer.price_tier && <p className="mt-2 text-sm text-gray-600">Ціновий рівень · {customer.price_tier.name}</p>}
+          {customer.primary_vin && <p className="mt-2 break-all font-mono text-sm">VIN · {customer.primary_vin}</p>}
 
           {customer.tags.length > 0 && (
-            <div className="flex gap-2 mt-3">
+            <div className="mt-3 flex flex-wrap gap-2">
               {customer.tags.map((t) => <Badge key={t} color="blue">{t}</Badge>)}
             </div>
           )}
           {customer.notes && (
             <div className="mt-3 pt-3 border-t border-gray-100">
               <p className="text-xs text-gray-400 mb-0.5">Примітки</p>
-              <p className="text-sm text-gray-700">{customer.notes}</p>
+              <p className="break-words whitespace-pre-line text-sm text-gray-700">{customer.notes}</p>
             </div>
           )}
         </Card>}
-
-        <CustomerBalances customer={customer} deposit={deposit?.balance}/>
-        {/* Гроші в касі — лише на самій касі; у вебі через головний ПК кнопки немає (23.11.2026). */}
-        {isDesktopRuntime() && canUseOrderCash(role) && <Button onClick={() => navigation.open(customerCashPath(customer.id))}>Розрахунки в касі</Button>}
-        {depositError && <p role="alert" className="text-sm text-red-700">{depositError}</p>}
 
         {!canEdit && <Card>
           <div className="mb-3 flex items-center justify-between"><h3 className="font-semibold">Автомобілі ({cars.length})</h3></div>
@@ -214,27 +213,13 @@ export default function CustomerDetailPage() {
           </div>)}</div>}
         </Card>}
 
-        {/* Нотатки й уподобання живуть лише на сервері — у вебі вони є й тоді, коли веб працює через головний ПК. */}
-        {!isDesktopRuntime() && !offlineMode && (
-          <>
-            <Card><CustomerNotes customerId={customer.id} /></Card>
-            <Card><CustomerPreferences customerId={customer.id} /></Card>
-          </>
-        )}
-
         {/* Замовлення клієнта */}
         <Card padding="none">
-          <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+          <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <ClipboardList size={16} className="text-gray-400" />
               <h3 className="font-semibold text-gray-800 text-sm">{hasMore || errors.Замовлення ? 'Завантажено замовлень' : 'Замовлення'} ({customerOrders.length})</h3>
             </div>
-            {local && <button
-              onClick={() => navigation.open(`/orders/new?customer_id=${customer.id}`)}
-              className="text-xs text-yellow-600 hover:text-yellow-700 font-medium flex items-center gap-1"
-            >
-              <Plus size={12} /> Нове
-            </button>}
           </div>
           {ordersLoading && customerOrders.length === 0 ? (
             <p className="px-6 py-6 text-center text-gray-400 text-sm">Завантаження замовлень…</p>
@@ -243,7 +228,7 @@ export default function CustomerDetailPage() {
           ) : (
             <div className="divide-y divide-gray-50">
               {customerOrders.map((o: any) => {
-                const isDraft = o.items.some((item: { is_draft_note?: boolean }) => item.is_draft_note)
+                const isDraft = o.items?.some((item: { is_draft_note?: boolean }) => item.is_draft_note)
                 const statusLabel: Record<string, string> = {
                   lead: 'Чернетка', quoted: 'Пропозиція', new: 'Нове', in_progress: 'У роботі', ordered: 'Замовлено', arrived: 'Надійшло', called: 'Повідомлено', no_answer: 'Не відповідає', archived: 'Архів',
                   ready: 'До видачі', completed: 'Видано', canceled: 'Скасовано',
@@ -256,30 +241,30 @@ export default function CustomerDetailPage() {
                 return (
                   <div
                     key={o.id}
-                    className="w-full px-6 py-3 flex items-center justify-between text-sm hover:bg-gray-50 transition-colors gap-2"
+                    className="flex w-full flex-col gap-2 px-4 py-3 text-sm transition-colors hover:bg-gray-50 md:flex-row md:items-center md:justify-between"
                   >
                     <button
                       onClick={() => navigation.open(`/orders/${o.id}`)}
-                      className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                      className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left"
                     >
                       <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0 ${statusColor[o.status] ?? 'bg-gray-100 text-gray-500'}`}>
                         {isDraft ? 'Чернетка' : (statusLabel[o.status] ?? o.status)}
                       </span>
-                      <span className="text-gray-500 font-mono text-xs shrink-0">
+                      <span className="break-all font-mono text-xs text-gray-500">
                         {formatOrderNo(o)}
                       </span>
                       {o.vehicle_info?.make && (
-                        <span className="text-gray-400 text-xs truncate">
-                          🚗 {o.vehicle_info.make} {o.vehicle_info.model}
+                        <span className="min-w-0 break-words text-xs text-gray-500">
+                          {o.vehicle_info.make} {o.vehicle_info.model}
                         </span>
                       )}
                     </button>
-                    <div className="flex items-center gap-3 shrink-0 ml-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                       {o.total_amount > 0 && (
                         <span className="font-semibold text-gray-900">{formatMoney(o.total_amount)}</span>
                       )}
                       <span className="text-xs text-emerald-700">Сплачено: {formatMoney(o.total_paid ?? o.prepayment ?? 0)}</span>
-                      <span className="text-gray-400 text-xs hidden sm:inline">{new Date(o.created_at).toLocaleDateString('uk-UA')}</span>
+                      <span className="text-gray-500 text-xs">{new Date(o.created_at).toLocaleDateString('uk-UA')}</span>
                       {local && !isDraft && o.items?.length > 0 && (
                         <button
                           onClick={() => startRepeatOrder(o, navigate)}
@@ -300,6 +285,17 @@ export default function CustomerDetailPage() {
         {/* Історія покупок */}
         {hasMore && <Button variant="secondary" size="sm" onClick={moreOrders} loading={ordersLoading}>Ще замовлення</Button>}
         <CustomerHistory customerId={customer.id} revision={revision + historyRevision} />
+
+        {/* Нотатки й уподобання живуть лише на сервері — у вебі вони є й тоді, коли веб працює через головний ПК. */}
+        {!isDesktopRuntime() && !offlineMode && (
+          <>
+            <Card><CustomerNotes customerId={customer.id} /></Card>
+            <Card><CustomerPreferences customerId={customer.id} /></Card>
+          </>
+        )}
+        {local && ['owner', 'admin'].includes(role ?? '') && <div className="flex justify-end pt-3">
+          <Button variant="danger-outline" size="sm" disabled={draftState.busy || deleting} icon={<Trash2 size={14}/>} onClick={() => setDeleteModal(true)}>Видалити клієнта</Button>
+        </div>}
       </div>
 
       <Modal open={deleteModal} onClose={() => setDeleteModal(false)} title="Видалити клієнта?" size="sm">
@@ -317,4 +313,3 @@ export default function CustomerDetailPage() {
     </Layout>
   )
 }
-

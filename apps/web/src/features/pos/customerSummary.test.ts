@@ -14,7 +14,7 @@ describe('selected customer context', () => {
     const panel = readFileSync(new URL('./ReceiptPanel.tsx', import.meta.url), 'utf8')
     const search = readFileSync(new URL('./SearchPanel.tsx', import.meta.url), 'utf8')
     expect(panel).toContain("store.customer.loyaltyMode === 'cashback'")
-    expect(panel).toContain('Накопичення на рахунок')
+    expect(panel).toContain('Накопичення бонусів')
     expect(panel).toContain('Персональна знижка')
     expect(search.match(/loyaltyMode:/g)).toHaveLength(3)
   })

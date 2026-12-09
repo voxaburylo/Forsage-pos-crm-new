@@ -1,0 +1,54 @@
+.customer-sheet { container: customer / inline-size; min-width: 0; color: #172235; }
+.customer-sheet fieldset, .customer-sheet :is(input, select, textarea) { min-width: 0; }
+.customer-sheet :is(input, select, textarea) { background-color: white; scroll-margin-block: 6rem 8rem; }
+.customer-sheet :is(input, select) { min-height: 40px; padding-block: 8px; }
+.customer-sheet :is(input, select, textarea):focus { outline: 2px solid #f2c637; outline-offset: 1px; }
+.customer-sheet .cc-panel { min-width: 0; background: #fff; border: 1px solid #e1e5eb; border-radius: 14px; padding: 14px 16px; }
+.customer-sheet .cc-section { display: flex; align-items: center; gap: 8px; font-size: 15px; line-height: 22px; font-weight: 700; margin-bottom: 12px; }
+.customer-sheet .cc-section svg { color: #69778c; flex-shrink: 0; }
+.customer-sheet :is(.cc-contacts, .cc-columns, .cc-car, .cc-details, .cc-pair) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.customer-sheet :is(.cc-contacts, .cc-columns, .cc-car, .cc-details, .cc-pair) > * { min-width: 0; }
+.customer-sheet .cc-car { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.customer-sheet .cc-car > :nth-child(n+3) { grid-column: 1 / -1; }
+.customer-sheet .cc-footer { position: sticky; bottom: 0; z-index: 5; padding-block: 10px max(10px,env(safe-area-inset-bottom)); background: white; border-top: 1px solid #e1e5eb; box-shadow: 0 -4px 10px rgb(27 39 58 / 4%); }
+.customer-sheet .cc-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.customer-sheet .cc-actions button { min-height: 40px; }
+.customer-sheet .cc-actions button[type=submit] { flex: 1 1 auto; }
+.customer-sheet .cc-actions button { white-space: normal; line-height: 1.25; }
+@container customer (min-width: 335px) {
+  .customer-sheet .cc-car { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 80px; }
+  .customer-sheet .cc-car > :nth-child(3) { grid-column: auto; }
+}
+@container customer (min-width: 426px) {
+  .customer-sheet .cc-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .customer-sheet .cc-details { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+}
+@container customer (min-width: 586px) {
+  .customer-sheet .cc-contacts { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .customer-sheet .cc-contacts > :nth-child(3) { grid-column: 1/-1; }
+}
+@container customer (min-width: 764px) {
+  .customer-sheet .cc-contacts { grid-template-columns: minmax(0,1.1fr) minmax(0,1.2fr) minmax(180px,.76fr); }
+  .customer-sheet .cc-contacts > :nth-child(3) { grid-column: auto; }
+  .customer-sheet .cc-columns { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .customer-sheet .cc-columns > .cc-panel { container: customer / inline-size; }
+  .customer-sheet .cc-details { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .customer-sheet .cc-actions button[type=submit] { flex: 0 1 auto; min-width: 210px; }
+}
+@container customer (max-width: 425px) {
+  .customer-sheet .cc-panel { padding: 12px; }
+  .customer-sheet :is(input, select, textarea) { font-size: 16px; }
+  .customer-sheet .cc-actions { gap: 6px; }
+  .customer-sheet .cc-actions button { font-size: 13px; padding-inline: 10px; }
+}
+.customer-sheet .cc-actions button { overflow-wrap: anywhere; }
+@container customer (max-width: 350px) {
+  .customer-sheet .cc-actions button { padding-inline: 8px; font-size: 12px; }
+  .customer-sheet .cc-actions button[type=submit] svg { display: none; }
+  .customer-sheet input[type=tel] { font-size: 16px; padding-inline: 6px; }
+  .customer-sheet .cc-contacts :is(a, button) { width: 36px; }
+}
+
+/* The scroll area has its own bottom padding. Keep the active row from showing under the save bar. */
+.app-main .customer-sheet .cc-footer { bottom: calc(-1rem - env(safe-area-inset-bottom, 0px)); }
+[role="dialog"] .customer-sheet .cc-footer { bottom: -1rem; }

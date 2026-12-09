@@ -7,7 +7,9 @@ import { searchCustomersOffline } from '@/lib/offlineDB'
 import { useAuthStore } from '@/stores/authStore'
 import { pricingApi } from '@/features/admin/pricingApi'
 import type { PriceTier } from '@/features/admin/pricingApi'
-import { TAGS } from '@/types/customer'
+import { CustomerContacts, CustomerColumns, CustomerCarInputs, CustomerExtras } from './CustomerFields'
+import { customerDiscountText } from './customerUi'
+import { customerVehicleProblem } from './customerEntry'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { canEditCustomerCard, canManageCustomerStatus } from './customerEditPermissions'
 import { CustomerCardBarcodeField } from './CustomerCardBarcodeField'
@@ -172,6 +174,8 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
       return
     }
     if (!phone.trim()) { toast.error("Телефон обов'язковий"); return }
+    const problem = customerVehicleProblem({ brand: carBrand, model: carModel, year: carYear, vin: carVin, notes: carNotes })
+    if (problem) { toast.error(problem); return }
     const attempt = action.begin()
     if (!attempt) return
     try {
@@ -214,7 +218,7 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
   }
 
   return (
-    <Modal open={open} onClose={requestClose} title="Клієнт у чеку" size={mode === 'create' ? 'lg' : 'sm'}>
+    <Modal open={open} onClose={requestClose} title="Клієнт у чеку" size={mode === 'create' ? 'xl' : 'sm'}>
       {/* Tabs */}
       <div className="flex gap-1 mb-4 border-b border-gray-200 -mt-1">
         {((offline || !canEdit ? ['search'] : ['search', 'create']) as Mode[]).map((m) => (
@@ -296,10 +300,10 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
                         </p>
                         <p className="font-mono text-xs text-gray-500">{c.phone}</p>
                       </div>
-                      <div className="shrink-0 text-right">
-                        {c.price_tier && (
+                      <div className="max-w-[48%] shrink-0 break-words text-right">
+                        {customerDiscountText(c) && (
                           <span className="text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded-full font-medium">
-                            {c.price_tier.name} -{c.price_tier.discount_pct}%
+                            {customerDiscountText(c)}
                           </span>
                         )}
                         {c.debt_balance > 0 && (
@@ -356,20 +360,11 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
           )}
         </div>
       ) : (
-        <form onSubmit={handleCreate} className="space-y-5">
-          <fieldset disabled={saving} className="space-y-5 min-w-0">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-            <Input
-              label="Телефон *"
-              type="tel"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="+380671234567"
-              autoFocus
-              required
-            />
-            {recentPhones.length > 0 && (
+        <form onSubmit={handleCreate} className="customer-sheet">
+          <fieldset disabled={saving} className="space-y-3">
+            <CustomerContacts autoFocus phone={phone} name={name} status={clientStatus}
+              onPhone={setPhone} onName={setName} onStatus={canManageStatus ? setClientStatus : undefined}
+              recent={recentPhones.length > 0 && (
               <div className="flex flex-wrap gap-1.5 mt-1.5 items-center">
                 <span className="text-[10px] text-gray-400 font-semibold uppercase tracking-wider">Нещодавні:</span>
                 {recentPhones.map((p) => (
@@ -383,68 +378,22 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
                   </button>
                 ))}
               </div>
-            )}
-            </div>
-            <Input label="Ім'я" value={name} onChange={(e) => setName(e.target.value)} placeholder="Іван Іваненко" />
-            <CustomerCardBarcodeField value={cardBarcode} onChange={setCardBarcode} disabled={saving} />
-            <Input label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="client@example.com" />
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Статус клієнта</label>
-              <select disabled={!canManageStatus} value={clientStatus} onChange={(e) => setClientStatus(e.target.value)}
-                className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-yellow-400">
-                <option value="client">Звичайний клієнт</option>
-                <option value="sto">СТО</option>
-              </select>
-            </div>
-          </div>
-
-          <CustomerCreationLoyaltyFields role={role} mode={loyaltyMode} discount={discountPct} tierId={priceTierId} tiers={tiers}
-            onModeChange={setLoyaltyMode} onDiscountChange={setDiscountPct} onTierChange={setPriceTierId} />
-
-          <div>
-            <p className="mb-2 text-sm font-medium text-gray-700">Теги</p>
-            <div className="flex flex-wrap gap-2">
-              {TAGS.map((tag) => (
-                <button key={tag} type="button" onClick={() => setTags((current) => current.includes(tag) ? current.filter((value) => value !== tag) : [...current, tag])}
-                  className={`rounded-lg border px-3 py-1.5 text-sm font-medium ${tags.includes(tag) ? 'border-yellow-400 bg-yellow-100 text-yellow-800' : 'border-gray-200 text-gray-600 hover:border-gray-300'}`}>
-                  {tag}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-4">
-            <div className="mb-3">
-              <p className="text-sm font-semibold text-gray-900">Автомобіль клієнта</p>
-              <p className="text-xs text-gray-500">Якщо телефон уже є в базі, автомобіль додасться до існуючої картки.</p>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Input label="Марка" value={carBrand} onChange={(e) => setCarBrand(e.target.value)} placeholder="Chevrolet" />
-              <Input label="Модель" value={carModel} onChange={(e) => setCarModel(e.target.value)} placeholder="Lanos" />
-              <Input label="Рік" type="number" min="1900" max="2100" value={carYear} onChange={(e) => setCarYear(e.target.value)} placeholder="2008" />
-              <Input label="VIN" value={carVin} onChange={(e) => setCarVin(e.target.value.toUpperCase().replace(/\s/g, ''))} maxLength={17} placeholder="17 символів" />
-              <div className="sm:col-span-2">
-                <label className="mb-1 block text-sm font-medium text-gray-700">Примітка до автомобіля</label>
-                <input value={carNotes} onChange={(e) => setCarNotes(e.target.value)} placeholder="Комплектація, особливості..."
-                  className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-yellow-400" />
-              </div>
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">Примітки про клієнта</label>
-            <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="Домовленості, побажання, важлива інформація..."
-              className="w-full resize-none rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-yellow-400" />
-          </div>
-          <div className="flex gap-3">
-            <Button type="submit" loading={saving} className="flex-1">
-              Створити й додати до чека
-            </Button>
-            <Button type="button" variant="secondary" onClick={() => { if (!action.isBusy()) setMode('search') }}>
-              Назад
-            </Button>
-          </div>
+            )}/>
+            <CustomerColumns garage={<>
+              <CustomerCarInputs brand={carBrand} model={carModel} year={carYear} vin={carVin} notes={carNotes}
+                onBrand={setCarBrand} onModel={setCarModel} onYear={setCarYear} onVin={setCarVin} onNotes={setCarNotes}/>
+              <p className="mt-3 text-xs text-gray-500">Якщо телефон уже є в базі, нове авто додасться до наявної картки.</p>
+            </>} pricing={<>
+              <CustomerCardBarcodeField value={cardBarcode} onChange={setCardBarcode} disabled={saving} />
+              <CustomerCreationLoyaltyFields role={role} mode={loyaltyMode} discount={discountPct} tierId={priceTierId} tiers={tiers}
+                onModeChange={setLoyaltyMode} onDiscountChange={setDiscountPct} onTierChange={setPriceTierId} />
+            </>}/>
+            <CustomerExtras tags={tags} onTags={setTags} notes={notes} onNotes={setNotes} email={email} onEmail={setEmail}/>
           </fieldset>
+          <div className="cc-footer cc-actions mt-3">
+            <Button type="submit" loading={saving}>Створити й додати до чека</Button>
+            <Button type="button" variant="secondary" disabled={saving} onClick={() => { if (!action.isBusy()) setMode('search') }}>Назад</Button>
+          </div>
         </form>
       )}
     </Modal>

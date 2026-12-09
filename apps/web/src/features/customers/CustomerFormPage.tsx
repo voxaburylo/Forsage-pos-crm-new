@@ -1,13 +1,14 @@
 import { useState, useEffect } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { cardCodeFromParam } from './cardBatchModel'
-import { Car, Save } from 'lucide-react'
+import { Save } from 'lucide-react'
 import { customerApi } from './customerApi'
 import { pricingApi } from '@/features/admin/pricingApi'
 import type { PriceTier } from '@/features/admin/pricingApi'
-import { TAGS } from '@/types/customer'
+import { CustomerContacts, CustomerColumns, CustomerCarInputs, CustomerExtras } from './CustomerFields'
+import { customerVehicleProblem } from './customerEntry'
 import { Layout } from '@/components/Layout'
-import { Button, Input, Card } from '@/components/ui'
+import { Button } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { useAuthStore } from '@/stores/authStore'
 import { canEditCustomerCard, canManageCustomerStatus } from './customerEditPermissions'
@@ -63,7 +64,7 @@ function CustomerForm() {
   const userId = useAuthStore((s) => s.session?.user.id ?? '')
   const action = useScopedAction(`new:${userId}:${role ?? ''}`)
   const saving = action.busy
-  const leave = useUnsavedChanges(JSON.stringify(form) !== JSON.stringify(EMPTY), saving)
+  const leave = useUnsavedChanges(JSON.stringify(form) !== JSON.stringify({ ...EMPTY, card_barcode: cardFromLink ?? '' }), saving)
 
   useEffect(() => {
     pricingApi.listTiers().then((res) => setTiers(res.data)).catch(() => {})
@@ -73,23 +74,18 @@ function CustomerForm() {
     setForm((f) => ({ ...f, [field]: value }))
   }
 
-  function toggleTag(tag: string) {
-    setForm((f) => ({
-      ...f,
-      tags: f.tags.includes(tag) ? f.tags.filter((t) => t !== tag) : [...f.tags, tag],
-    }))
-  }
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (action.isBusy() || !canEdit) return
     if (!form.phone.trim()) { toast.error("Телефон обов'язковий"); return }
 
+    const problem = customerVehicleProblem({ brand: form.car_brand, model: form.car_model, year: form.car_year, vin: form.car_vin })
+    if (problem) { toast.error(problem); return }
     const attempt = action.begin()
     if (!attempt) return
     try {
       const body = {
-        phone:         form.phone || undefined,
+        phone:         form.phone.trim(),
         full_name:     form.full_name.trim(),
         email:         form.email.trim(),
         notes:         form.notes.trim(),
@@ -128,101 +124,27 @@ function CustomerForm() {
 
   return (
     <Layout title="Новий клієнт" onBack={navigation.back}>
-      <div className="max-w-lg">
-        <form onSubmit={handleSubmit}>
-          <fieldset disabled={saving || !canEdit}>
-          <Card className="space-y-5">
-
-            <Input label="Телефон *" type="tel"
-              value={form.phone} onChange={(e) => set('phone', e.target.value)}
-              placeholder="+380671234567" required autoFocus />
-
-            <Input label="Ім'я"
-              value={form.full_name} onChange={(e) => set('full_name', e.target.value)}
-              placeholder="Іваненко Іван Іванович" />
-
-            <CustomerCardBarcodeField value={form.card_barcode} onChange={(value) => set('card_barcode', value)} disabled={saving} />
-
-            <Input label="Email" type="email"
-              value={form.email} onChange={(e) => set('email', e.target.value)}
-              placeholder="ivan@example.com" />
-
-            {
-              <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-4 space-y-3">
-                <div className="flex items-start gap-2">
-                  <Car size={18} className="text-blue-600 mt-0.5 shrink-0" />
-                  <div>
-                    <p className="text-sm font-semibold text-gray-900">Автомобіль клієнта</p>
-                    <p className="text-xs text-gray-500">
-                      Якщо цей телефон уже є в базі, новий VIN додасться до існуючої картки клієнта.
-                    </p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Input label="Марка"
-                    value={form.car_brand} onChange={(e) => set('car_brand', e.target.value)}
-                    placeholder="Chevrolet" />
-                  <Input label="Модель"
-                    value={form.car_model} onChange={(e) => set('car_model', e.target.value)}
-                    placeholder="Lanos" />
-                  <Input label="Рік" type="number"
-                    value={form.car_year} onChange={(e) => set('car_year', e.target.value)}
-                    placeholder="2008" min="1900" max="2100" />
-                  <Input label="VIN"
-                    value={form.car_vin} onChange={(e) => set('car_vin', e.target.value.toUpperCase())}
-                    placeholder="17 символів" maxLength={17} />
-                </div>
-              </div>
-            }
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Статус клієнта</label>
-              <select disabled={!canManageStatus} value={form.client_status} onChange={(e) => set('client_status', e.target.value)}
-                className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent">
-                <option value="client">Звичайний клієнт</option>
-                <option value="sto">СТО</option>
-              </select>
-            </div>
-
+      <form className="customer-sheet mx-auto max-w-6xl" onSubmit={handleSubmit}>
+        <fieldset disabled={saving || !canEdit} className="space-y-3">
+          <CustomerContacts autoFocus phone={form.phone} name={form.full_name} status={form.client_status}
+            onPhone={v => set('phone', v)} onName={v => set('full_name', v)} onStatus={canManageStatus ? v => set('client_status', v) : undefined}/>
+          <CustomerColumns garage={<>
+            <CustomerCarInputs brand={form.car_brand} model={form.car_model} year={form.car_year} vin={form.car_vin}
+              onBrand={v => set('car_brand', v)} onModel={v => set('car_model', v)} onYear={v => set('car_year', v)} onVin={v => set('car_vin', v)}/>
+            <p className="mt-3 text-xs text-gray-500">Якщо телефон уже є в базі, нове авто додасться до наявної картки.</p>
+          </>} pricing={<>
+            <CustomerCardBarcodeField value={form.card_barcode} onChange={v => set('card_barcode', v)} disabled={saving} />
             <CustomerCreationLoyaltyFields role={role} mode={form.loyalty_mode} discount={form.discount_pct} tierId={form.price_tier_id} tiers={tiers}
-              onModeChange={(value) => set('loyalty_mode', value)} onDiscountChange={(value) => set('discount_pct', value)} onTierChange={(value) => set('price_tier_id', value)} />
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Теги</label>
-              <div className="flex gap-2 flex-wrap">
-                {TAGS.map((tag) => (
-                  <button key={tag} type="button" onClick={() => toggleTag(tag)}
-                    className={
-                      'px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ' +
-                      (form.tags.includes(tag)
-                        ? 'bg-yellow-100 border-yellow-400 text-yellow-800'
-                        : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300')
-                    }>
-                    {tag}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Примітки</label>
-              <textarea value={form.notes} onChange={(e) => set('notes', e.target.value)} rows={3}
-                placeholder="Нотатки про клієнта..."
-                className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent resize-none" />
-            </div>
-
-            <div className="flex gap-3 pt-2">
-              <Button type="submit" loading={saving} icon={<Save size={16} />}>
-                Створити клієнта
-              </Button>
-              <Button type="button" variant="secondary" onClick={() => { if (!action.isBusy()) navigation.back() }}>
-                Скасувати
-              </Button>
-            </div>
-          </Card>
-          </fieldset>
-        </form>
-      </div>
+              onModeChange={v => set('loyalty_mode', v)} onDiscountChange={v => set('discount_pct', v)} onTierChange={v => set('price_tier_id', v)} />
+          </>}/>
+          <CustomerExtras tags={form.tags} onTags={tags => setForm(f => ({ ...f, tags }))} email={form.email}
+            onEmail={v => set('email', v)} notes={form.notes} onNotes={v => set('notes', v)}/>
+        </fieldset>
+        <div className="cc-footer cc-actions mt-3 rounded-xl px-3">
+          <Button type="submit" loading={saving} disabled={!canEdit} icon={<Save size={16}/>}>Створити клієнта</Button>
+          <Button type="button" disabled={saving} variant="secondary" onClick={() => { if (!action.isBusy()) navigation.back() }}>Скасувати</Button>
+        </div>
+      </form>
     </Layout>
   )
 }

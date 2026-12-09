@@ -221,6 +221,7 @@ try{
   await edit.evaluate(()=>fixture.switchCustomer('b'));await wait(edit,'garage',2)
   await edit.evaluate(()=>{fixture.pending.filter(p=>p.kind==='garage')[1].resolve({data:[]});fixture.pending.find(p=>p.kind==='car-create').resolve({data:{id:'old-car',brand:'WRONG CUSTOMER',model:'Late'}})})
   await edit.waitForTimeout(100);assert.equal(await edit.getByText('WRONG CUSTOMER Late').count(),0)
+  await edit.getByLabel("Ім'я",{exact:true}).fill('Edited before switching')
   await edit.locator('form').evaluate(form=>{form.requestSubmit();form.requestSubmit()});await wait(edit,'customer-update')
   await edit.evaluate(()=>fixture.switchCustomer('a'));await wait(edit,'garage',3)
   await edit.evaluate(()=>fixture.pending.find(p=>p.kind==='customer-update').resolve({data:fixture.customer('b')}));await edit.waitForTimeout(100)
