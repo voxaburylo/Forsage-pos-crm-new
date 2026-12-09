@@ -14,6 +14,7 @@ import { ProductPhotoSearchModal } from '@/features/ai/ProductPhotoSearchModal'
 import { MergeModal } from './MergeModal'
 import { CrossNumberBadge } from './CrossNumberBadge'
 import { AnalogsButton } from './StockAnalogs'
+import { ProductFiltersToggle, activeProductFilterCount } from './ProductFiltersToggle'
 import { CatalogChunk, catalogChunks, useDesktopCatalogLayout } from './CatalogChunk'
 import { CategorySidebar, UNCATEGORIZED_CATEGORY_ID } from './CategorySidebar'
 import { ImportModal } from './ImportModal'
@@ -705,6 +706,8 @@ export default function ProductsPage() {
                 onClose={() => setPhotoSearchOpen(false)}
                 onSaved={() => { setPhotoSearchOpen(false); load() }} />
             )}
+            {/* 09.12.2026 («Так, спрощуй»): на телефоні бренд і чотири відбори — під однією кнопкою «Відбори». */}
+            <ProductFiltersToggle active={activeProductFilterCount({ brandFilter, lowStock, stockFilter })}>
             <select
               value={brandFilter}
               onChange={(e) => { setBrandFilter(e.target.value); setPage(1) }}
@@ -746,6 +749,7 @@ export default function ProductsPage() {
               }`}>
               ₴0 Без ціни
             </button>
+            </ProductFiltersToggle>
           </div>
 
           {/* Bulk toolbar */}
@@ -844,7 +848,8 @@ export default function ProductsPage() {
                         </button>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           <span className="font-mono text-[11px] text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded">{p.sku}</span>
-                          <CrossNumberBadge count={p.cross_numbers_count} onEdit={() => open(`/products/${p.id}`)} />
+                          {/* 09.12.2026 («Так, спрощуй»): на телефоні число кросів — лише коли вони є (червоне «0» на кожній картці заважало). */}
+                          {(p.cross_numbers_count ?? 0) > 0 && <CrossNumberBadge count={p.cross_numbers_count} onEdit={() => open(`/products/${p.id}`)} />}
                           <AnalogsButton productId={p.id} name={p.name} sku={p.sku} />
                           {p.category && <span className="text-[11px] text-gray-400">{p.category.name}</span>}
                           {p.brand?.name && <span className="text-[11px] text-gray-400">{p.brand.name}</span>}
@@ -877,18 +882,11 @@ export default function ProductsPage() {
                         </button>
                       )) : <span className="text-xs text-gray-300">Штрихкоду немає</span>}
                       {p.storage_bin && <span className="text-[11px] text-gray-500 bg-gray-50 border border-gray-100 rounded-md px-2 py-1">{p.storage_bin}</span>}
-                      <Badge color={STATUS_COLOR[stock]}>{STATUS_LABEL[stock]}</Badge>
+                      {/* 09.12.2026 («Так, спрощуй»): «Є» повторював залишок — лишились тільки «Мало» й «Нема». */}
+                      {stock !== 'ok' && <Badge color={STATUS_COLOR[stock]}>{STATUS_LABEL[stock]}</Badge>}
                     </div>
-
-                    <div className="mt-3 flex gap-2">
-                      <Button size="sm" className="flex-1" onClick={() => open(`/products/${p.id}`)}>Картка товару</Button>
-
-                      {isAdmin && (
-                        <Button size="sm" variant="danger-outline" onClick={() => askDelete(p)} aria-label={`Видалити ${p.name}`}>
-                          <Trash2 size={13} />
-                        </Button>
-                      )}
-                    </div>
+                    {/* 09.12.2026 («Так, спрощуй»): без жовтої «Картка товару» й кошика — картку відкриває натиск на назву,
+                        видалення є в самій картці (ProductDetailPage). */}
                   </div>
                 )
               })}</CatalogChunk>)}
