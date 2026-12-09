@@ -129,7 +129,7 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
   if (!list.length) {
     if (!status.article || replacing) return null
     if (status.loading) return <p className="mt-2 text-xs text-gray-400" data-search-status>Шукаю в постачальників і аналоги…</p>
-    if (typeof status.copyAt === 'string') return <p className="mt-2 text-xs text-amber-700" data-search-status data-search-copy>Немає звʼязку з сервером. У копії прайсів{copyTime(status.copyAt) ? ` від ${copyTime(status.copyAt)}` : ''} такого номера немає.</p>
+    if (typeof status.copyAt === 'string') return <p className="mt-2 text-xs text-amber-700" data-search-status data-search-copy>У локальній копії прайсів{copyTime(status.copyAt) ? ` від ${copyTime(status.copyAt)}` : ''} такого номера немає.</p>
     if (status.offline) return <p className="mt-2 text-xs text-gray-400" data-search-status>Постачальників зараз не видно (немає інтернету чи звʼязку з сервером).</p>
     return status.pending ? <p className="mt-2 text-xs text-gray-400" data-search-status>Кроси для цього артикула ще завантажуються з Омеги — спробуйте за хвилину.</p> : null
   }

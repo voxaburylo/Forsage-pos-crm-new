@@ -27,15 +27,24 @@ describe('supplier goods from the price copy of the main PC', () => {
     for (const broken of [null, undefined, 'text s', {}, { data: 'x' }, { data: null, copy: null }]) expect(readSupplierSearch(broken)).toEqual({ offers: [], copyAt: null })
   })
 
+  // 07.12.2026 (пакет 181): головний ПК сам спитав Автотехнікс — такий товар свіжий, позначки копії на ньому немає.
+  it('a good the main PC just asked the supplier for carries no copy mark', () => {
+    const mixed = readSupplierSearch({ data: [offer({ external_id: 'o1', supplier: 'Омега' }), offer({ live: true })], copy: { at } })
+    expect(mixed.offers.map(item => item.copy_at)).toEqual([at, undefined])
+    expect(copySuffix(mixed.offers[1])).toBe('')
+    const other = new Date(Date.parse(at) - 86400_000).toISOString()
+    expect(readSupplierSearch({ data: [offer({ updated_at: other })], copy: { at } }).offers[0].copy_at).toBe(other)
+  })
+
   it('says plainly that it is a copy and of what time', () => {
     expect(copyTime(at)).toBe('04.12 10:05')
     expect(copyTime('')).toBe('')
     expect(copyTime('not a time s')).toBe('')
     expect(copyLabel(at)).toBe('копія прайсів від 04.12 10:05')
     expect(copyLabel('')).toBe('копія прайсів')
-    expect(copyNote(at)).toBe('Немає звʼязку з сервером — це копія прайсів від 04.12 10:05: ціни й залишки на той час, аналоги за кросами недоступні.')
+    expect(copyNote(at)).toBe('Локальні прайси · копія прайсів від 04.12 10:05. Звірте ціни й залишки перед замовленням.')
     expect(copySuffix(offer())).toBe('')
-    expect(copySuffix(offer({ copy_at: at }))).toBe(' (немає звʼязку з сервером — копія прайсів від 04.12 10:05)')
+    expect(copySuffix(offer({ copy_at: at }))).toBe(' (копія прайсів від 04.12 10:05)')
   })
 
   it('the search table gets the mark together with the rest of the state', () => {

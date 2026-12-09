@@ -36,7 +36,9 @@ describe('saving and registering an order', () => {
     await saveOrderForm(writer, { items: [] }, { activate: false, onPersisted: persisted })
     expect(writer.create).toHaveBeenLastCalledWith({ items: [] })
     await saveOrderForm(writer, { items: [] }, { id: 'order-1', version: 'v1', activate: true, onPersisted: persisted })
-    expect(writer.update).toHaveBeenLastCalledWith('order-1', { items: [], expected_updated_at: 'v1' })
+    expect(writer.update).toHaveBeenLastCalledWith('order-1', { items: [], expected_updated_at: 'v1' }, { registerOnDelivery: true })
+    await saveOrderForm(writer, { items: [] }, { id: 'order-1', version: 'v2', activate: false, onPersisted: persisted })
+    expect(writer.update).toHaveBeenLastCalledWith('order-1', { items: [], expected_updated_at: 'v2' })
   })
   // 29.11.2026: веб оновлюється раніше за касу — стара каса не знає стану 'new'; тоді оформлюємо по-старому, двома кроками.
   it('an older till that refuses the new initial status still gets the order: created as before, then registered', async () => {
@@ -75,7 +77,7 @@ describe('saving and registering an order', () => {
   it('passes the original version on edit and does not downgrade a ready order', async () => {
     const { writer, persisted } = setup('ready')
     await saveOrderForm(writer, { items: [] }, { id: 'order-1', version: 'original', activate: true, onPersisted: persisted })
-    expect(writer.update).toHaveBeenCalledWith('order-1', { items: [], expected_updated_at: 'original' })
+    expect(writer.update).toHaveBeenCalledWith('order-1', { items: [], expected_updated_at: 'original' }, { registerOnDelivery: true })
     expect(writer.create).not.toHaveBeenCalled()
     expect(writer.updateStatus).not.toHaveBeenCalled()
   })

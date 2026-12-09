@@ -9,23 +9,33 @@ import { playSuccessBeep, initAudio } from '@/lib/audioService'
 import { toast } from '@/components/ui/Toast'
 import { formatMoney } from '@/lib/utils'
 import { posSaleBlockReason } from './posMoney'
-import { DEFAULT_QUICK_ITEMS, filterQuickGallery, matchCategoryIds, mergeQuickGallery, quickGallerySources } from './quickGalleryModel'
+import { DEFAULT_QUICK_ITEMS, filterQuickGallery, galleryCategoryIds, mergeQuickGallery, quickGallerySources } from './quickGalleryModel'
 
 export { DEFAULT_QUICK_ITEMS }
 
 /** Тривалість виїзду. Коротко, щоб касир не чекав, але плавно. */
 const SHEET_MS = 220
 
-async function loadQuickGallery(): Promise<Product[]> {
+async function allPages(filters: { favorites?: 'true'; category_id?: string }): Promise<Product[]> {
+  const products: Product[] = []
+  for (let page = 1; ; page++) {
+    const { data, pagination } = await productApi.list({ ...filters, page, per_page: 500 })
+    products.push(...data)
+    if (!data.length || page >= (pagination?.total_pages ?? 1)) return products
+  }
+}
+
+export async function loadQuickGallery(draft?: typeof DEFAULT_QUICK_ITEMS): Promise<Product[]> {
   const [settings, categories] = await Promise.all([
-    adminApi.getSettings().then(r => r.data.pos_quick_items).catch(() => undefined),
+    draft ?? adminApi.getSettings().then(r => r.data.pos_quick_items).catch(() => undefined),
     adminApi.listCategories().then(r => r.data).catch(() => [] as Array<{ id: string; name: string }>),
   ])
-  const sources = quickGallerySources(settings && settings.length > 0 ? settings : DEFAULT_QUICK_ITEMS)
-  const categoryIds = matchCategoryIds(categories, sources.categoryNames)
+  const config = settings ?? DEFAULT_QUICK_ITEMS
+  const sources = quickGallerySources(config)
+  const categoryIds = galleryCategoryIds(categories, config)
   const lists = await Promise.all([
-    productApi.list({ favorites: 'true', per_page: 500 }).then(r => r.data),
-    ...categoryIds.map(id => productApi.list({ category_id: id, per_page: 500 }).then(r => r.data)),
+    allPages({ favorites: 'true' }),
+    ...categoryIds.map(id => allPages({ category_id: id })),
     ...sources.skus.map(sku => productApi.search(sku, 10)
       .then(r => (r.data ?? []).filter(p => p.sku.toLowerCase() === sku.toLowerCase()) as Product[])
       .catch(() => [] as Product[])),

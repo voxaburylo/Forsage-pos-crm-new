@@ -190,7 +190,7 @@ describe('atomic receiving on isolated SQLite', () => {
     }
   })
   // 08.12.2026, слово власника «Так, заборонити»: накладна не знижує ціну наявної картки (з 01.11 знизились 23 картки —
-  // зміна закупки в рядку сама ставила нижчу ціну за сіткою). Знизити — лише в картці.
+  // зміна закупки в рядку сама ставила нижчу ціну за сіткою). Знизити — у картці або явною правкою ціни рядка (PR №175).
   it('a linked invoice line with a lower sale price does not lower the card price', () => {
     const row = linked()
     commitReceiving(db, body([{ ...row, purchase_price: 800, retail_price: 1200 }]))

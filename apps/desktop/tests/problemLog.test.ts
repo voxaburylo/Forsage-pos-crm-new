@@ -191,6 +191,18 @@ describe('синхронізація пише свої відмови в жур�
     expect(problems.list()[0].detail).toContain('[sync-invoice-products-missing]')
   })
 
+  it.each([
+    ['duplicate key value violates unique constraint "products_tenant_id_sku_key"', 'sync-product-sku-conflict'],
+    ['Спочатку потрібно передати копію касової зміни', 'sync-shift-missing'],
+    ['Спочатку потрібна копія первісної касової зміни', 'sync-shift-missing'],
+  ])('explains a known sync rejection without copying private details: %s', (error, code) => {
+    const operationId = insertOperation(8, 0)
+    sync.applyPushResults([{ sequence: 8, operation_id: operationId, status: 'failed', error: error + ' PRIVATE-ARTICLE' }])
+    const detail = problems.list()[0].detail
+    expect(detail).toContain('[' + code + ']')
+    expect(detail).not.toContain('PRIVATE-ARTICLE')
+  })
+
   it('відхилена операція лишає попередження, а вичерпані спроби — помилку', () => {
     const operationId = insertOperation(1, 0)
     sync.applyPushResults([{

@@ -55,6 +55,35 @@ describe('LocalSyncRepository.listPending', () => {
     return operationId
   }
 
+  it('wakes a delayed invoice only after its last queued card is confirmed, preserving its identity and attempts', () => {
+    const invoice = insertOperation({ aggregateType: 'supply_invoice', aggregateId: 'inv', operationType: 'supplier_invoice.created',
+      payload: { items: [{ product_id: 'p1' }, { product_id: 'p2' }] } })
+    const cards = ['p1', 'p2'].map(id => insertOperation({ aggregateType: 'product', aggregateId: id, operationType: 'product.upsert', payload: { id } }))
+    const get = (id: string) => db.prepare('SELECT * FROM sync_outbox WHERE operation_id=?').get(id) as any
+    db.prepare('UPDATE sync_outbox SET attempts=30 WHERE operation_id=?').run(invoice)
+    const original = get(invoice)
+    repository.applyPushResults([{ operation_id: invoice, sequence: original.sequence, status: 'failed', error: 'Спочатку передайте картки всіх товарів приходу.' }])
+    expect(Date.parse(get(invoice).next_attempt_at) - Date.now()).toBeGreaterThan(5 * 3600000)
+    const accept = (id: string) => repository.applyPushResults([{ operation_id: id, sequence: get(id).sequence, status: 'synced' }])
+    accept(cards[0])
+    expect(get(invoice).next_attempt_at).not.toBeNull()
+    accept(cards[1])
+    expect(get(invoice)).toMatchObject({ status: 'failed', attempts: 31, next_attempt_at: null, payload_json: original.payload_json })
+    expect(repository.listPending(10).map(row => row.operation_id)).toEqual([invoice])
+  })
+
+  it('only wakes the matching shift copies and never treats a discard as confirmation', () => {
+    const sale = (id: string, shift: string) => insertOperation({ aggregateType: 'sale', aggregateId: id, operationType: 'sale.completed', payload: { shift_id: shift } })
+    const first = sale('sale1', 'a'), other = sale('sale2', 'b'), unrelated = sale('sale3', 'a')
+    const shift = (id: string) => insertOperation({ aggregateType: 'shift', aggregateId: id, operationType: 'shift.opened', payload: { id } })
+    const a = shift('a'), b = shift('b')
+    const seq = (id: string) => Number(db.prepare('SELECT sequence FROM sync_outbox WHERE operation_id=?').get(id)?.sequence)
+    repository.applyPushResults([{ operation_id: a, sequence: seq(a), status: 'synced' }, { operation_id: b, sequence: seq(b), status: 'discarded' },
+      ...[first, other, unrelated].map(id => ({ operation_id: id, sequence: seq(id), status: 'failed' as const,
+        error: id === unrelated ? 'HTTP 503' : 'Спочатку потрібно передати копію касової зміни' }))])
+    expect(repository.listPending(10).map(row => row.operation_id)).toEqual([first])
+  })
+
   it('does not let a delayed product retry freeze an independent new sale', () => {
     const future = new Date(Date.now() + 60_000).toISOString()
     insertOperation({

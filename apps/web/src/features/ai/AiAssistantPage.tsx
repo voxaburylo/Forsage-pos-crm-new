@@ -856,7 +856,7 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
         requestDesktopSync()
         setApplyErrors((prev) => ({ ...prev, [action.id]: result.skipped }))
         const msg = `Об’єднано пар: ${result.merged}` + (result.skipped.length ? `, пропущено ${result.skipped.length}` : '')
-          + '. Ціна й кількість — зі свіжішої картки; фактичний залишок перевірте ревізією.'
+          + '. Ціна продажу — більша з карток, кількість — сума залишків.'
         if (markSaved(msg, result.skipped.length || !result.merged ? 'warn' : 'ok')) {
           if (result.merged) toast.success(msg); else toast.warning(msg)
         }

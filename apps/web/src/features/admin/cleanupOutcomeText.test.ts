@@ -23,11 +23,20 @@ describe('merge confirmation says what will remain', () => {
     expect(cleanupOutcomeText({ quantity_before: [2, 3], quantity_after: 5 })).toEqual({ quantity: 'Облікова кількість: 2 + 3 = 5.', price: null })
   })
 
-  it('the screens no longer promise summed stock or the higher price', () => {
-    expect(tidyStepText.duplicates.what).toContain('зі свіжішої картки')
-    expect(tidyStepText.duplicates.what).not.toMatch(/складаються|більша з карток/)
+  // 08.12.2026, власник: «Більша ціна, сума» — замінює правило 03.12 (стара дешева картка давала стару ціну).
+  it('new rule (till 08.12+): the bigger sale price and the summed stock', () => {
+    const text = cleanupOutcomeText({ quantity_before: [2, 3], quantity_after: 5,
+      fresh: { product_id: 'a', name: 'Фільтр', label: 'останній рух 07.12.2026', retail_price: 31500, purchase_price: 15000, quantity: 5, price_product_id: 'b', price_name: 'Фільтр Mobis', rule: 'max_price_sum' } })
+    expect(text.quantity).toBe('Кількість у картках: 2 + 3. Залишиться 5 — сума залишків.')
+    expect(text.price).toMatch(/^Ціна продажу після обʼєднання — більша з карток \(«Фільтр Mobis»\): 315,00.*закупка 150,00/)
+  })
+
+  it('the screens describe the 08.12 rule: the bigger price and summed stock, no more «from the fresher card»', () => {
+    expect(tidyStepText.duplicates.what).toContain('більша з карток')
+    expect(tidyStepText.duplicates.what).toContain('сума залишків')
+    expect(tidyStepText.duplicates.what).not.toContain('зі свіжішої картки')
     const page = readFileSync(path.join(__dirname, 'CatalogCleanupPage.tsx'), 'utf8')
-    expect(page).not.toContain('облікові залишки складаються')
-    expect(readFileSync(path.join(__dirname, '../ai/AiAssistantPage.tsx'), 'utf8')).not.toContain('Облікова кількість — сума карток')
+    expect(page).toContain('ціна продажу — більша з карток, кількість — сума залишків')
+    expect(readFileSync(path.join(__dirname, '../ai/AiAssistantPage.tsx'), 'utf8')).not.toContain('Ціна й кількість — зі свіжішої картки')
   })
 })

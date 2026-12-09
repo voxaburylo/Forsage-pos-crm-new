@@ -22,7 +22,7 @@ import { Button, Input, Card } from '@/components/ui'
 import { AddLineButton } from '@/components/ui/AddLineButton'
 import { OrderItemsHeader } from './OrderItemsHeader'
 import { formOrderViberText } from './orderViberText'
-import { printInvoice, printDeliveryNote, loadSellerRequisites, hasSellerRequisites, loadOrderThumbnails, printOrderForm } from './orderDocuments'
+import { printOrderFormDocument } from './orderFormPrint'
 import { toast } from '@/components/ui/Toast'
 import { OrderPartSuggestions, type OrderPartSuggestion } from './OrderPartSuggestions'
 import { looksLikeArticle, type SupplierOfferPick } from './SupplierOfferSuggestions'
@@ -34,7 +34,7 @@ import { searchTableStatus } from './useSupplierAnswers'
 import { supplierOfferFields, type AvailabilityOurs } from './orderAvailabilityModel'
 import { useStaffRights } from '@/lib/staffRights'
 import { readOrderItemPhotos } from './orderItemPhotos'
-import { availableStock, orderNumber, validateOrderRows, replaceOrderProduct } from './orderUx'
+import { availableStock, combinedOrderQty, orderNumber, validateOrderRows, replaceOrderProduct } from './orderUx'
 import { useOrderProductSearch } from './useOrderProductSearch'
 import { OrderProductSearch } from './OrderProductSearch'
 import { useCustomerCardScan } from './useCustomerCardScan'
@@ -46,7 +46,7 @@ import { useAbandonedFormDraft, useOpenCleanForm } from './useAbandonedFormDraft
 import { OrderNoVehicleRow } from './OrderNoVehicleRow'
 import { missingPurchaseError } from './orderPriceView'
 import { beginOrderSaveAttempt, checkOrderSaveAttempt, clearOrderSaveAttempt, readOrderSaveAttempt } from './orderSaveAttempt'
-import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
+import { isDesktopRuntime } from '@/lib/desktopBridge'
 import { saveOrderForm } from './orderFormSave'
 import { normalizeSupplierName, type Supplier } from './SupplierQuickPicker'
 import { OrderFormActions } from './OrderFormActions'
@@ -57,6 +57,8 @@ import { CustomerOpenOrders } from './CustomerOpenOrders'
 import type { OrderLine } from './OrderLineRow'
 import { useLineAutoPrice } from './useLineAutoPrice'
 import { useLineSupplierHints } from './useLineSupplierHints'
+import { customerDiscountPct } from '../customers/customerDiscount'
+import { discountableLine, orderLinePrice, validDiscount } from './orderLineDiscount'
 import { OrderLines } from './OrderLines'
 import { focusLastLineName, looksLikeProductBarcode, pickSearchFallback } from './orderFormKeys'
 import { articleLines, isArticleQuery } from './orderArticleLookup'
@@ -89,7 +91,7 @@ function getRecentItems(key: string): string[] {
 
 import { formatMoney } from '@/lib/utils'
 import type { Customer, CustomerVehicle } from '@/types/customer'
-import { orderDiscount, orderPaidAmount } from './orderMoney'
+import { orderDiscount, orderPaidAmount, orderLineAmounts } from './orderMoney'
 
 // ─── Helpers ───
 const VIN_WMI: Record<string, string> = {
@@ -233,12 +235,16 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   const customerVehicleRequest = useRef(0)
   const vehicleReadRevision = useRef(0)
   const [items, setItems] = useState<ItemRow[]>([])
-  const totalKop = useMemo(() => items.reduce((sum, row) => {
+  const cardPct = totalPaid || orderDiscountKop ? undefined : customerDiscountPct(selectedCustomer ?? {})
+  const pricedItems = useMemo(() => items.map(row => orderLinePrice(row, cardPct)), [items, cardPct])
+  const totalKop = useMemo(() => pricedItems.reduce((sum, row) => {
     if (!row.name.trim() || row.item_status === 'canceled' || row.item_status === 'returned') return sum
     const price = orderNumber(row.sell_price) || 0
     const qty = orderNumber(row.qty) || 0
-    return sum + Math.round(Math.round(price * 100) * qty)
-  }, 0), [items])
+    return sum + orderLineAmounts(Math.round(price * 100), qty, row.core_deposit_amount).total
+  }, 0), [pricedItems])
+  const activeLines = items.filter(row => row.name.trim() && row.item_status !== 'canceled' && row.item_status !== 'returned')
+  const orderQuantity = activeLines.reduce((sum, row) => sum + (orderNumber(row.qty) || 0), 0)
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [suppliersReady, setSuppliersReady] = useState(false)
   const [comment, setComment] = useState('')
@@ -371,17 +377,21 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         setTotalPaid(orderPaidAmount(o))
         setOrderDiscountKop(orderDiscount(o))
         setLoadedStatus(o.status)
-        setCustomerId(o.customer_id ?? '')
+        const linkedId = o.customer_id === undefined ? o.customer?.id : o.customer_id
+        setCustomerId(linkedId ?? '')
+        setSelectedCustomer(null)
+        setSelectedVehicle(null)
+        setVehicles([])
         // Keep the order's own vehicle data even if the customer/garage request is offline.
         if (o.vehicle_info) setLoadedVehicleInfo(o.vehicle_info)
         
         // Load customer
-        if (o.customer) {
-          setCustomerId(o.customer.id)
+        if (linkedId) {
+          const linked = o.customer?.id === linkedId ? o.customer : null
           const fallbackCust: Customer = {
-            id: o.customer.id,
-            phone: o.customer.phone,
-            full_name: o.customer.full_name,
+            id: linkedId,
+            phone: linked?.phone ?? '',
+            full_name: linked?.full_name ?? null,
             email: '',
             debt_balance: 0,
             notes: null,
@@ -398,10 +408,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             deleted_at: null,
           }
           setSelectedCustomer(fallbackCust)
-          customerApi.get(o.customer.id)
+          customerApi.get(linkedId)
             .then((res) => {
               if (request !== customerVehicleRequest.current || savingRef.current || cancelled) return
-              if (res.data) setSelectedCustomer(res.data)
+              if (res.data?.id === linkedId) setSelectedCustomer(res.data)
               else setSelectedCustomer(fallbackCust)
             })
             .catch(() => {
@@ -410,7 +420,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             })
           
           // Load vehicles
-          customerVehiclesApi.list(o.customer.id)
+          customerVehiclesApi.list(linkedId)
             .then((res) => {
               if (request !== customerVehicleRequest.current || savingRef.current || cancelled) return
               const list = res.data || []
@@ -450,6 +460,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             sku: item.sku ?? '',
             qty: item.qty.toString(),
             sell_price: (item.sell_price / 100).toString(),
+            core_deposit_amount: item.core_deposit_amount,
             sell_manual: item.sell_price > 0,
             supplier_id: item.supplier_id ?? '',
             expected_date: item.expected_date ? item.expected_date.split('T')[0] : '',
@@ -851,7 +862,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       const existingIndex = base.findIndex((row) => row.product_id === p.id)
       if (existingIndex >= 0) {
         return base.map((row, index) => index === existingIndex
-          ? { ...row, qty: String((orderNumber(row.qty) || 0) + 1) }
+          ? { ...row, qty: combinedOrderQty(row.qty, '1') }
           : row)
       }
       return [...base, {
@@ -864,6 +875,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         sell_price: kopecksToHryvnia(p.retail_price),
         buy_price: p.purchase_price ? kopecksToHryvnia(p.purchase_price) : '0',
         product_id: p.id,
+        core_deposit_amount: p.requires_core_return ? p.core_deposit_amount : undefined,
         stock,
         source_type: stock > 0 || p.is_service ? 'warehouse' : 'supplier',
         item_type: p.is_service ? 'service' : 'product',
@@ -898,13 +910,13 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
   // Копіювання списку для месенджера (підтвердження клієнту)
   // 05.12.2026 (пакет 170): текст для Вайбера — orderViberText.ts (без артикулів і хвоста постачальника).
-  const formViberText = () => formOrderViberText({ items, selectedVehicle, loadedVehicleInfo, fullyPaid: totalPaid >= totalKop && totalKop > 0,
+  const formViberText = () => formOrderViberText({ items: pricedItems, selectedVehicle, loadedVehicleInfo, fullyPaid: totalPaid >= totalKop - discountKop && totalKop > 0, discountKop,
     suppliers: suppliers.map(supplier => supplier.name) })
 
   // Складаємо CustomerOrder-подібний об'єкт із поточного стану форми для документів,
   // щоб можна було сформувати рахунок/накладну прямо з рядків, ще до збереження.
   function buildOrderForDocs(): CustomerOrder {
-    const validItems = items.filter((r) => r.name.trim())
+    const validItems = pricedItems.filter((r) => r.name.trim())
     const veh = selectedVehicle
       ? { make: selectedVehicle.brand, model: selectedVehicle.model, year: selectedVehicle.year ?? undefined, vin: selectedVehicle.vin ?? undefined }
       : loadedVehicleInfo ?? null
@@ -915,6 +927,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       vehicle_info: veh,
       created_at: new Date().toISOString(),
       total_amount: totalKop,
+      discount_amount: discountKop,
       total_paid: totalPaid,
       prepayment: totalPaid,
       comment: comment.trim() || null,
@@ -924,6 +937,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         sku: r.sku.trim() || null,
         qty: orderNumber(r.qty) || 0,
         sell_price: Math.round(orderNumber(r.sell_price) * 100),
+        core_deposit_amount: r.core_deposit_amount,
         buy_price: 0,
         product_id: r.product_id ?? null,
         supplier_id: r.supplier_id || null,
@@ -935,29 +949,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     } as unknown as CustomerOrder
   }
 
-  function printDoc(kind: 'invoice' | 'delivery' | 'form') {
-    const validItems = items.filter((r) => r.name.trim())
-    if (!validItems.length) { toast.error('Немає позицій для документа'); return }
-    const seller = loadSellerRequisites()
-    if (kind !== 'form' && !hasSellerRequisites(seller)) toast.warning('Реквізити продавця не заповнені (Налаштування → Реквізити продавця)')
-    const order = buildOrderForDocs()
-    if (kind === 'form') {
-      // Бланк замовлення з мініатюрами (23.11.2026, план 4.3); реквізити продавця тут не обов'язкові.
-      // 24.11.2026 (план C2): мініатюри позицій зі скриншота кошика чи довідника — теж на бланку.
-      const drafts = Object.fromEntries(items.filter((r) => r.name.trim()).flatMap((row, index) => row.photo_data_url ? [['item:' + (row.id ?? String(index)), row.photo_data_url]] : []))
-      void loadOrderThumbnails(order, desktopBridge()?.catalog?.photoThumbnails).then(thumbnails => {
-        try { printOrderForm(order, seller, { ...drafts, ...thumbnails }) }
-        catch { toast.error('Не вдалося сформувати бланк. Перевірте, чи не заблоковані спливаючі вікна.') }
-      })
-      return
-    }
-    try {
-      if (kind === 'invoice') printInvoice(order, seller)
-      else printDeliveryNote(order, seller)
-    } catch {
-      toast.error('Не вдалося сформувати документ. Перевірте, чи не заблоковані спливаючі вікна.')
-    }
-  }
+  // Рахунок-фактура, видаткова накладна, бланк — orderFormPrint.ts.
+  function printDoc(kind: 'invoice' | 'delivery' | 'form') { printOrderFormDocument(kind, items, buildOrderForDocs) }
 
   // Items manipulation
   function removeItem(i: number) { setItems((p) => p.filter((_, idx) => idx !== i)); setReplaceIndex(null) }
@@ -1156,7 +1149,12 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   // Save a draft without advancing supply status. Only explicit registration activates it.
   async function handleSave(action: 'save' | 'order' = 'save') {
     if (savingRef.current || pendingSave || initialBackup.error) return
-    const validItems = items.filter((row) => row.name.trim())
+    if (items.some(row => row.name.trim() && discountableLine(row, cardPct) && !validDiscount(row.discount_input))) {
+      toast.error('Знижка має бути від 0 до 100% і не більше двох знаків після коми')
+      setStep(3)
+      return
+    }
+    const validItems = pricedItems.filter((row) => row.name.trim())
     if (!validItems.length) { toast.error('Додайте хоча б одну позицію з назвою'); setStep(3); return }
     const error = validateOrderRows(validItems) ?? (action === 'order' ? missingPurchaseError(validItems, canSeeSupplierPurchase) : null)
     if (error) { toast.error(error); setStep(3); return }
@@ -1255,6 +1253,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       sku: item.sku ?? '',
       qty: String(item.qty || 1),
       sell_price: item.sell_price ? kopecksToHryvnia(item.sell_price) : '0',
+      core_deposit_amount: item.core_deposit_amount,
       buy_price: item.buy_price ? kopecksToHryvnia(item.buy_price) : '0',
       product_id: item.product_id ?? null,
       supplier_id: item.supplier_id ?? '',
@@ -1740,14 +1739,14 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
             {/* ─── Додані позиції замовлення ─── */}
             <Card padding="none">
-              <OrderItemsHeader count={items.filter((r) => r.name.trim()).length} cartBusy={cartBusy}
+              <OrderItemsHeader count={activeLines.length} quantity={orderQuantity} cartBusy={cartBusy}
                 onCartFiles={files => { void addCartScreenshot(files) }} onPaste={() => { void pasteFromClipboard() }} />
               {items.length === 0 ? (
                 <p className="px-4 py-8 text-center text-sm text-gray-400">
                   Почніть із пошуку товару вгорі або додайте замовлену запчастину вручну кнопкою внизу.
                 </p>
               ) : (
-                <OrderLines items={items} setItems={setItems} suppliers={suppliers} markupOptions={markupOptions} showPurchase={canSeeSupplierPurchase}
+                <OrderLines items={items} setItems={setItems} cardPct={cardPct} suppliers={suppliers} markupOptions={markupOptions} showPurchase={canSeeSupplierPurchase}
                   onRemove={removeItem} onReplace={startReplacement} onMarkup={applyMarkup} onMarkupTable={index => { void autoPrice.priceByTable(index) }}
                   onBuyCommitted={autoPrice.buyCommitted}
                   onNameCommitted={(row, changed) => { void articleNames.refill(row, 'name', changed) }} onSkuCommitted={(row, changed) => { void articleNames.refill(row, 'sku', changed) }}
@@ -1900,7 +1899,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         {/* Документи й збереження — OrderFormActions.tsx. 30.11.2026 (пакет А): панель — останній елемент УСІЄЇ форми,
             а не розділу «Завершення оформлення»: так вона закріплена внизу від початку бланка, а не лише в його кінці. */}
         {(isDesktop || step === 4) && (
-          <OrderFormActions hasValidItems={hasValidItems} saving={saving} isDesktop={isDesktop} totalKop={totalKop} lineCount={items.filter(item => item.name.trim()).length}
+          <OrderFormActions hasValidItems={hasValidItems} saving={saving} isDesktop={isDesktop} totalKop={totalKop} toPayKop={toPayKop} lineCount={activeLines.length}
             editing={Boolean(id)} draft={!id || ['lead', 'quoted'].includes(loadedStatus)}
             onPrint={printDoc} viberText={formViberText} onSave={action => { void handleSave(action) }} />
         )}

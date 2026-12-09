@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Package, Tag, Plus, Trash2, Pencil, Check, X, Search, Globe } from 'lucide-react'
 import { adminApi } from './adminApi'
 import { Layout } from '@/components/Layout'
 import { Button, Card, Modal, Input, Table, ConfirmDialog } from '@/components/ui'
+import { categoryMatches } from '../products/categorySearch'
 import { toast } from '@/components/ui/Toast'
 
 type Tab = 'categories' | 'brands'
@@ -12,6 +13,7 @@ type Tab = 'categories' | 'brands'
 // ---- Simple CRUD Tab (categories/brands) ----
 function SimpleListTab({ type }: { type: 'categories' | 'brands' }) {
   type Item = { id: string; name: string; country?: string | null; sort_order?: number; product_count?: number }
+  const busy = useRef(false)
   const [items, setItems]         = useState<Item[]>([])
   const [loading, setLoading]     = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
@@ -33,7 +35,8 @@ function SimpleListTab({ type }: { type: 'categories' | 'brands' }) {
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault()
-    if (!name.trim()) return
+    if (!name.trim() || busy.current) return
+    busy.current = true
     setSaving(true)
     try {
       if (type === 'categories') await adminApi.createCategory(name)
@@ -42,7 +45,7 @@ function SimpleListTab({ type }: { type: 'categories' | 'brands' }) {
       setModalOpen(false); setName(''); setExtra('')
       load()
     } catch (err) { toast.error(err instanceof Error ? err.message : 'Помилка') }
-    finally { setSaving(false) }
+    finally { busy.current = false; setSaving(false) }
   }
 
   const [confirmDelId, setConfirmDelId] = useState<string | null>(null)
@@ -54,13 +57,15 @@ function SimpleListTab({ type }: { type: 'categories' | 'brands' }) {
   }
 
   async function doDelete() {
-    if (!confirmDelId) return
+    if (!confirmDelId || busy.current) return
+    busy.current = true
     try {
       if (type === 'categories') await adminApi.deleteCategory(confirmDelId)
       else await adminApi.deleteBrand(confirmDelId)
       toast.success('Видалено')
       load()
     } catch (err) { toast.error(err instanceof Error ? err.message : 'Помилка') }
+    finally { busy.current = false }
   }
 
   // Inline editing
@@ -81,8 +86,10 @@ function SimpleListTab({ type }: { type: 'categories' | 'brands' }) {
   }
 
   async function saveEdit(id: string) {
+    if (busy.current) return
     const trimmed = editName.trim()
     if (!trimmed) { toast.error('Назва не може бути порожньою'); return }
+    busy.current = true
     try {
       if (type === 'categories') {
         await adminApi.updateCategory(id, trimmed)
@@ -94,14 +101,14 @@ function SimpleListTab({ type }: { type: 'categories' | 'brands' }) {
       load()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Помилка')
-    }
+    } finally { busy.current = false }
   }
 
   // Filtered items by search
   const filtered = search.trim()
     ? items.filter((i) => {
         const q = search.toLowerCase()
-        return i.name.toLowerCase().includes(q) || (i.country && i.country.toLowerCase().includes(q))
+        return (type === 'categories' ? categoryMatches(i.name, q) : i.name.toLowerCase().includes(q)) || (i.country && i.country.toLowerCase().includes(q))
       })
     : items
 
@@ -210,7 +217,8 @@ function SimpleListTab({ type }: { type: 'categories' | 'brands' }) {
           setConfirmDelId(null)
         }}
         title={type === 'categories' ? 'Видалити категорію' : 'Видалити бренд'}
-        message={<>Видалити {type === 'categories' ? 'категорію' : 'бренд'} <strong>{confirmDelName}</strong>?</>}
+        message={<>Видалити {type === 'categories' ? 'категорію' : 'бренд'} <strong>{confirmDelName}</strong>?
+          {type === 'categories' && <> Кількість товарів у категорії — {items.find(row => row.id === confirmDelId)?.product_count ?? 'невідомо'}. Товари залишаться без категорії. Для перенесення скасуйте дію та виберіть товари в каталозі.</>}</>}
         confirmLabel="Видалити"
         danger
       />

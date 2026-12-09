@@ -20,7 +20,7 @@ export interface SupplierCrossAnswer { query: string; crosses: SupplierCross[]; 
 export function crossSummary(answer: SupplierCrossAnswer): string {
   const ours = answer.crosses.filter(cross => cross.ours.some(p => p.qty_on_hand > 0)).length
   const supplier = answer.crosses.filter(cross => cross.supplier.length > 0).length
-  return `кросів ${answer.crosses.length}` + (ours ? ` · у нас є ${ours}` : '') + (supplier ? ` · в Омеги є ${supplier}` : '')
+  return `кросів ${answer.crosses.length}` + (ours ? ` · у нас є ${ours}` : '') + (supplier ? ` · у постачальників є ${supplier}` : '')
 }
 
 export function SupplierCrossAnalogs({ sku, onLeave }: { sku: string | null | undefined; onLeave?: () => void }) {
@@ -41,15 +41,15 @@ export function SupplierCrossAnalogs({ sku, onLeave }: { sku: string | null | un
   return (
     <div className="mt-3 border-t border-gray-100 pt-3" data-supplier-crosses>
       <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
-        <h4 className="text-sm font-semibold text-gray-800">Аналоги за кросами Омеги</h4>
+        <h4 className="text-sm font-semibold text-gray-800">Аналоги постачальників</h4>
         {answer && answer.crosses.length > 0 && <span className="text-xs text-gray-500">{crossSummary(answer)}</span>}
       </div>
-      {error && <p role="status" className="text-sm text-amber-700">Не вдалося отримати кроси Омеги. <button type="button" className="font-semibold underline" onClick={() => setAttempt(value => value + 1)}>Повторити</button></p>}
-      {!error && !answer && <p role="status" className="text-sm text-gray-500">Питаємо кроси в Омеги…</p>}
+      {error && <p role="status" className="text-sm text-amber-700">Не вдалося отримати кроси постачальників. <button type="button" className="font-semibold underline" onClick={() => setAttempt(value => value + 1)}>Повторити</button></p>}
+      {!error && !answer && <p role="status" className="text-sm text-gray-500">Шукаємо аналоги…</p>}
       {answer && answer.crosses.length === 0 && (
         <p className="text-sm text-gray-500">{answer.pending
-          ? 'Кроси Омеги ще не завантажено (ліміт запитів на цю годину). Відкрийте пізніше.'
-          : 'Омега не знає аналогів для цього артикула (або цього артикула немає в її прайсі).'}</p>
+          ? 'Кроси ще не завантажено. Перевірте підключення або відкрийте пізніше.'
+          : 'Для цього артикула немає збережених аналогів.'}</p>
       )}
       {answer && answer.crosses.length > 0 && (
         <ul className="max-h-80 divide-y divide-gray-100 overflow-y-auto">
@@ -69,8 +69,8 @@ export function SupplierCrossAnalogs({ sku, onLeave }: { sku: string | null | un
                 </button>
               ))}
               {cross.supplier.map(offer => (
-                <p key={offer.external_id} className="mt-1 flex flex-wrap items-center gap-2 rounded-lg bg-emerald-50/60 px-2 py-1 text-xs">
-                  <span className="font-semibold text-emerald-800">Омега: {offer.total_qty} шт</span>
+                <p key={(offer.supplier ?? '') + '|' + offer.external_id} className="mt-1 flex flex-wrap items-center gap-2 rounded-lg bg-emerald-50/60 px-2 py-1 text-xs">
+                  <span className="font-semibold text-emerald-800">{offer.supplier || 'Постачальник'} · {offer.total_qty} шт</span>
                   <span className="min-w-0 flex-1 truncate text-gray-800">{offer.name}{offer.brand ? ' · ' + offer.brand : ''}</span>
                   <span className="font-semibold tabular-nums">{formatMoney(offer.retail_price)}</span>
                   {offer.purchase_price != null && <span className="text-gray-500">закупка {formatMoney(offer.purchase_price)}</span>}

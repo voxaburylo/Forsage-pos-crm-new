@@ -1,4 +1,5 @@
 import React from 'react'
+import { cloudQueueMessage } from './cloudQueueMessage'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { readFileSync, existsSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -30,6 +31,15 @@ beforeEach(() => {
   useAuthStore.setState({ session: { user: { app_metadata: { role: 'owner' } } } as any })
 })
 describe('server copy diagnostics remain available without interrupting work', () => {
+  it('never promises a background retry or a successful transfer before cloud setup', () => {
+    expect(cloudQueueMessage(status({ cloud_mode: 'local', pending: 2 }))).toContain('після підключення')
+    expect(cloudQueueMessage(status({ cloud_mode: 'local' }))).toContain('вимкнено')
+    expect(cloudQueueMessage(status({ cloud_mode: 'client' }))).toContain('головному ПК')
+    expect(cloudQueueMessage(status({ cloud_mode: 'supabase', retrying: 1 }))).toContain('повторює')
+    expect(cloudQueueMessage(status({ cloud_mode: 'supabase', stuck: 1 }))).toContain('непідтверджені')
+    expect(cloudQueueMessage(status({ cloud_mode: 'supabase' }))).toContain('ще немає')
+    expect(cloudQueueMessage(status({ cloud_mode: 'supabase', push_last_success_at: '2026-12-09T11:00:00Z' }))).toContain('підтверджено')
+  })
   it('retains accurate status for explicit diagnostics', () => {
     expect(syncSeverity(null)).toBe('clean')
     expect(syncSeverity(status())).toBe('clean')

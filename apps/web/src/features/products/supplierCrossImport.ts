@@ -8,10 +8,11 @@ import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
  * повтори пропускаються. Позначка «з якого часу» посувається лише до останньої картки без збою.
  */
 export const SUPPLIER_CROSS_SINCE_KEY = 'forsage:supplier-crosses:since'
-export const SUPPLIER_CROSS_SOURCE = 'Омега (кроси постачальника)'
+export const SUPPLIER_CROSS_SOURCE = 'Кроси постачальників'
+const providerNames = new Map([['omega', 'Омега'], ['autotechnics', 'Автотехнікс'], ['gpl', 'GPL'], ['elit', 'Еліт']])
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
-export interface CardCrosses { program_product_id: string; numbers: Array<{ number: string; brand: string | null }>; found_at: string }
+export interface CardCrosses { provider?: string; program_product_id: string; numbers: Array<{ number: string; brand: string | null }>; found_at: string }
 export interface CrossImportResult { received: number; cards: number; skippedNoCard: number; failed: number; since: string | null }
 
 /** Лише записи правильної форми: код картки, номери до 120 знаків (бренд до 100), дата. */
@@ -28,7 +29,7 @@ export function cleanCardCrosses(raw: unknown): CardCrosses[] {
       const brand = typeof entry?.brand === 'string' && entry.brand.trim() ? entry.brand.trim().slice(0, 100) : null
       return [{ number, brand }]
     }).slice(0, 150)
-    out.push({ program_product_id: row.program_product_id, numbers, found_at: row.found_at })
+    out.push({ ...(row.provider && providerNames.has(row.provider) ? { provider: row.provider } : {}), program_product_id: row.program_product_id, numbers, found_at: row.found_at })
   }
   return out.sort((a, b) => Date.parse(a.found_at) - Date.parse(b.found_at))
 }
@@ -36,7 +37,7 @@ export function cleanCardCrosses(raw: unknown): CardCrosses[] {
 export interface CrossImportDeps {
   list: (since: string | null) => Promise<unknown>
   hasCard: (id: string) => Promise<boolean>
-  addCrosses: (id: string, numbers: Array<{ number: string; brand: string | null }>) => Promise<unknown>
+  addCrosses: (id: string, numbers: Array<{ number: string; brand: string | null }>, provider?: string) => Promise<unknown>
   readSince: () => string | null
   writeSince: (value: string) => void
 }
@@ -49,7 +50,7 @@ export async function importSupplierCrosses(deps: CrossImportDeps): Promise<Cros
   for (const card of cards) {
     try {
       if (!await deps.hasCard(card.program_product_id)) result.skippedNoCard += 1
-      else if (card.numbers.length) { await deps.addCrosses(card.program_product_id, card.numbers); result.cards += 1 }
+      else if (card.numbers.length) { await deps.addCrosses(card.program_product_id, card.numbers, ...(card.provider ? [card.provider] : [])); result.cards += 1 }
       if (!broken) safeSince = card.found_at
     } catch { result.failed += 1; broken = true }
   }
@@ -80,7 +81,8 @@ export async function runSupplierCrossImport(maxPages = 5): Promise<CrossImportR
         return parsed.data
       },
       hasCard: async id => Boolean(await catalog.findById!(id)),
-      addCrosses: (id, numbers) => productApi.addCrossNumbers(id, numbers, SUPPLIER_CROSS_SOURCE),
+      addCrosses: (id, numbers, provider) => productApi.addCrossNumbers(id, numbers,
+        provider && providerNames.has(provider) ? providerNames.get(provider) + ' (кроси постачальника)' : SUPPLIER_CROSS_SOURCE),
       readSince: () => { try { return localStorage.getItem(SUPPLIER_CROSS_SINCE_KEY) } catch { return null } },
       writeSince: value => { try { localStorage.setItem(SUPPLIER_CROSS_SINCE_KEY, value) } catch { /* наступний прохід повторить; повтори пропускаються */ } },
     })

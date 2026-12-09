@@ -87,14 +87,14 @@ export function skuKey(value: string | null | undefined): string {
   return String(value ?? '').normalize('NFKC').toUpperCase().replace(/[\s\-./_]/g, '')
 }
 
-export type CatalogProduct = { id: string; name: string; sku?: string | null; retail_price: number; purchase_price?: number | null; qty_on_hand?: number | null; qty_available?: number | null; is_service?: boolean | null }
+export type CatalogProduct = { id: string; name: string; sku?: string | null; retail_price: number; purchase_price?: number | null; qty_on_hand?: number | null; qty_available?: number | null; is_service?: boolean | null; requires_core_return?: boolean; core_deposit_amount?: number }
 
 /**
  * Позиція знайдена в базі за точним артикулом: прив'язуємо до картки (назва з програми, ціна продажу з картки).
  * Є на складі стільки, скільки треба, — «склад»; немає або не вистачає — «постачальник» (закупка з кошика лишається).
  */
 export function placeRecognizedRow<T extends CartScreenshotRow & { source_type?: 'warehouse' | 'supplier' }>(row: T, products: readonly CatalogProduct[]): T & {
-  product_id?: string; sell_price?: string; stock?: number; source_type: 'warehouse' | 'supplier'
+  product_id?: string; core_deposit_amount?: number; sell_price?: string; stock?: number; source_type: 'warehouse' | 'supplier'
 } {
   const key = skuKey(row.sku)
   const product = key.length >= 3 ? products.find(candidate => skuKey(candidate.sku) === key) : undefined
@@ -108,6 +108,7 @@ export function placeRecognizedRow<T extends CartScreenshotRow & { source_type?:
     name: product.name || row.name,
     sku: product.sku || row.sku,
     product_id: product.id,
+    core_deposit_amount: product.requires_core_return ? product.core_deposit_amount : undefined,
     stock,
     sell_price: Number(product.retail_price) > 0 ? hryvnia(Number(product.retail_price)) : '0',
     buy_price: fromStock && Number(product.purchase_price) > 0 ? hryvnia(Number(product.purchase_price)) : row.buy_price,

@@ -80,6 +80,7 @@ export const quickItemSchema = z.object({
   color: z.string().optional().default('#2C2C2C'),
   children: z.array(quickChildSchema).optional().default([]),
   type: z.enum(['static', 'food_popup']).optional().default('static'),
+  category_ids: z.array(z.string().max(200)).optional(),
   category_filter: z.array(z.string().max(200)).optional().default([]),
 })
 

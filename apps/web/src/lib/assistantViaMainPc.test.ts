@@ -81,12 +81,12 @@ describe('assistant through the main PC key', () => {
     state.assistant = null
     expect(await assistantThroughMainPc('/api/v1/supplier-offers/search?q=W79s', 'GET', undefined)).toBeNull()
     expect(order).toEqual(['relay:search'])
-    // Кроси, подробиці й штрихкод — як раніше: спершу ключем ПК, команда — запасний шлях.
+    // Кроси і штрихкод тепер також є на головному ПК.
     order.length = 0
     state.relay = async input => { order.push('relay:' + input.kind); return copy }
     state.assistant = async input => { order.push('key:' + input.path); return null }
     await assistantThroughMainPc('/api/v1/supplier-offers/crosses?q=W79s', 'GET', undefined)
-    expect(order).toEqual(['key:/supplier-offers/crosses?q=W79s', 'relay:crosses'])
+    expect(order).toEqual(['relay:crosses'])
   })
 
   it('prefers the main PC only for that search, only in the program on a PC', () => {

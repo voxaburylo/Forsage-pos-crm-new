@@ -120,7 +120,10 @@ export class OutboxPusher {
 
   private async execute(): Promise<OutboxPushResult | null> {
     const store = this.deps.available() ? this.deps.store() : null
-    if (!store) return null
+    if (!store) {
+      if (!this.stopped) this.schedule(OUTBOX_IDLE_MS)
+      return null
+    }
     try {
       const result = await pushOutboxOnce(store, this.deps.send)
       this.attempt = result.failed > 0 ? this.attempt + 1 : 0

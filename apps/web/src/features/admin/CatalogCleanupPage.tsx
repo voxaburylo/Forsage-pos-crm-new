@@ -180,7 +180,7 @@ function CleanupContent({ scope }: { scope: string }) {
   return <Layout title="Очищення номенклатури">
     <Card className="mb-4">
       <h2 className="font-semibold">Дублі карток товарів</h2>
-      <p className="mt-2 text-sm text-gray-600">Програма шукає картки одного товару. Нічого не об’єднується само: ви обираєте, яку картку залишити, і підтверджуєте. Історія продажів і всі штрихкоди зберігаються; ціна й кількість — зі свіжішої картки (з останнім рухом на складі).</p>
+      <p className="mt-2 text-sm text-gray-600">Програма шукає картки одного товару. Нічого не об’єднується само: ви обираєте, яку картку залишити, і підтверджуєте. Історія продажів і всі штрихкоди зберігаються; ціна продажу — більша з карток, кількість — сума залишків.</p>
       <Button className="mt-3" onClick={load} disabled={disabled} loading={busy && !confirmOpen && !skuSelected}>{scan ? 'Перевірити знову' : 'Перевірити номенклатуру'}</Button>
       {runtimeGuard === 'client' && <p role="alert" className="mt-2 text-sm text-amber-900">Очищення номенклатури виконується лише на головному ПК магазину. На ПК менеджера каталог не об’єднується.</p>}
       {runtimeGuard === 'unknown' && <p role="alert" className="mt-2 text-sm text-amber-900">Не вдалося підтвердити режим головного ПК. Перевірку й запис заблоковано; перевірте налаштування підключення та відкрийте цей розділ знову.</p>}
@@ -240,7 +240,7 @@ function CleanupContent({ scope }: { scope: string }) {
         {preview.warnings.map((item, index) => <p key={index} className="mt-2 text-sm text-amber-800">{item}</p>)}
         {preview.blockers.map((item, index) => <p role="alert" key={index} className="mt-2 text-sm text-red-700">{item}</p>)}
         <label className="mt-3 block text-sm">Причина об’єднання<textarea aria-label="Причина об’єднання" className="mt-1 block w-full rounded border p-2" rows={2} maxLength={1000} value={reason} disabled={busy} onChange={e => setReason(e.target.value)} /></label>
-        <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" aria-label="Підтверджую однаковий товар" checked={confirmed} disabled={busy || !preview.can_apply || !!preview.blockers.length} onChange={e => setConfirmed(e.target.checked)} />Я порівняв назви, бренди, артикули та розміри: це один товар. {preview.fresh ? 'Розумію, що кількість і ціна будуть як у свіжішій картці.' : 'Розумію, що облікова кількість сумується.'}</label>
+        <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" aria-label="Підтверджую однаковий товар" checked={confirmed} disabled={busy || !preview.can_apply || !!preview.blockers.length} onChange={e => setConfirmed(e.target.checked)} />Я порівняв назви, бренди, артикули та розміри: це один товар. {preview.fresh ? (preview.fresh.rule === 'max_price_sum' ? 'Розумію, що ціна продажу буде більша з карток, а кількість — сума.' : 'Розумію, що кількість і ціна будуть як у свіжішій картці.') : 'Розумію, що облікова кількість сумується.'}</label>
         {confirmError && <p role="alert" className="mt-3 text-sm text-red-700">{confirmError} Повторне натискання повторить той самий запит без повторного об’єднання.</p>}
         <div className="mt-4 flex gap-3"><Button variant="danger" onClick={applyMerge} disabled={busy || !confirmed || !reason.trim() || !preview.can_apply || !!preview.blockers.length || !canWrite} loading={busy}>Підтвердити об’єднання</Button><Button variant="secondary" disabled={busy} onClick={closeConfirm}>Скасувати</Button></div>
       </>}

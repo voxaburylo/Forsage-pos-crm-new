@@ -164,10 +164,11 @@ describe('wiring', () => {
 
   it('the main process starts the uploader, kicks it after every web action and stops it on exit', () => {
     expect(main).toContain('getTillDeviceLink().start()\n  getOutboxPusher().start()')
-    expect(main).toContain('available: () => Boolean(localSync) && getTillDeviceLink().available(),')
+    expect(main).toContain('useDirectSync() ? Boolean(cloudDevice()) : getTillDeviceLink().available()')
+    expect(main).toContain('directCloud!.push(key, requireLocalDatabase().deviceId, body)')
     expect(main).toContain('try { return await executeLanCommand(channel, list, session) } finally { getOutboxPusher().soon() }')
     expect(main).toContain('tillDeviceLink?.stop(); outboxPusher?.stop()')
-    expect(main).toContain("handleDesktopIpc('desktop:link:push-outbox', () => getOutboxPusher().pushNow())")
+    expect(main).toMatch(/handleDesktopIpc\('desktop:link:push-outbox',[^}]*getOutboxPusher\(\).pushNow\(\)/)
   })
 
   it('anyone at the till may ask for an upload; it never leaves this computer', () => {

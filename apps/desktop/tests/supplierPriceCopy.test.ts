@@ -292,6 +292,19 @@ describe('the order form gets supplier goods from the copy when the server canno
     expect(refused.search).not.toHaveBeenCalled()
   })
 
+  // 07.12.2026: Vercel призупинив сервер (тариф) — на кожен запит 402 DEPLOYMENT_DISABLED. Бланк показував
+  // «постачальників не видно», хоча копія прайсів на головному ПК була.
+  it('a paused server (402) is «no server», not a refusal: the copy answers and the server is not waited for a minute', async () => {
+    const paused = setup()
+    paused.assistant.mockResolvedValue({ status: 402, content_type: 'text/plain', text: 'The deployment is disabled s' })
+    expect(await paused.run(null, { kind: 'search', q: 'W79' })).toEqual(copied('W79'))
+    expect(await paused.run(null, { kind: 'search', q: 'OC90s' })).toEqual(copied('OC90s'))
+    expect(paused.assistant).toHaveBeenCalledTimes(1)
+    const noCopy = setup({ copyReady: false })
+    noCopy.assistant.mockResolvedValue({ status: 402, content_type: 'text/plain', text: 'The deployment is disabled s' })
+    expect(await noCopy.run(null, { kind: 'search', q: 'W79' })).toMatchObject({ status: 402 })
+  })
+
   it('no copy yet: the error is the same as before; crosses, details and barcodes never come from the copy', async () => {
     const empty = setup({ copyReady: false })
     empty.assistant.mockRejectedValue(new Error('offline'))

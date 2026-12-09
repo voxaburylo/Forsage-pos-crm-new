@@ -19,6 +19,7 @@ export interface CopyRow {
 export interface CopyConnection { id: string; name: string; supplier_id: string | null; provider: string; total: number }
 export interface CopyWarehouse { c: string; w: string; n?: string | null; city: string | null; d: number | null; a: boolean }
 export interface StoredOffer {
+  recorded_at?: string
   connection_id: string; supplier: string; supplier_id: string | null; external_id: string; number: string; brand: string | null; name: string
   image_url: string | null; purchase_price: number; retail_price: number; stock: Array<{ w: string; q: number }>; total_qty: number; product_id: string | null
 }
@@ -31,6 +32,7 @@ const SCHEMA = `
     barcode TEXT, image_url TEXT, purchase_price INTEGER NOT NULL, retail_price INTEGER NOT NULL, stock TEXT NOT NULL, total_qty INTEGER NOT NULL,
     product_id TEXT, pass INTEGER NOT NULL, PRIMARY KEY (connection_id, external_id)) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS offers_code ON offers (number_code);
+  CREATE INDEX IF NOT EXISTS offers_barcode ON offers (barcode) WHERE barcode IS NOT NULL;
   CREATE TABLE IF NOT EXISTS connections (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, supplier_id TEXT, provider TEXT NOT NULL, total INTEGER NOT NULL, full_at TEXT, skipped INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS warehouses (
@@ -63,7 +65,9 @@ export class PriceCopyStore {
     const filePath = root === ':memory:' ? root : path.join(root, PRICE_COPY_FILE)
     if (filePath !== ':memory:') mkdirSync(path.dirname(filePath), { recursive: true })
     try { return new PriceCopyStore(filePath) } catch (error) {
-      if (filePath === ':memory:') throw error
+      // A busy disk, interrupted index creation or a full drive must never erase the offline copy.
+      const code = (error as { errcode?: number }).errcode
+      if (filePath === ':memory:' || (code !== 11 && code !== 26)) throw error
       for (const suffix of ['', '-wal', '-shm']) rmSync(filePath + suffix, { force: true })
       return new PriceCopyStore(filePath)
     }
@@ -122,13 +126,14 @@ export class PriceCopyStore {
    * Записати порцію. pass — мітка запису (час у мс): повний прохід у кінці прибирає рядки постачальника зі старішою міткою.
    * Рядки невідомих чи пропущених постачальників і приховані товари в копію не йдуть (приховані — прибираються).
    */
-  applyRows(rows: readonly CopyRow[], pass: number): { written: number; removed: number } {
+  applyRows(rows: readonly CopyRow[], pass: number, preserveMissing = false): { written: number; removed: number } {
     return this.transaction(() => {
       const wanted = new Set((this.database.prepare('SELECT id FROM connections WHERE skipped = 0').all() as Array<{ id: string }>).map(row => row.id))
       const upsert = this.database.prepare(`INSERT INTO offers (connection_id, external_id, number, number_code, brand, name, barcode, image_url, purchase_price, retail_price, stock, total_qty, product_id, pass)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (connection_id, external_id) DO UPDATE SET number = excluded.number, number_code = excluded.number_code, brand = excluded.brand, name = excluded.name,
-          barcode = excluded.barcode, image_url = excluded.image_url, purchase_price = excluded.purchase_price, retail_price = excluded.retail_price, stock = excluded.stock,
+          barcode = ${preserveMissing ? 'COALESCE(excluded.barcode, offers.barcode)' : 'excluded.barcode'},
+          image_url = ${preserveMissing ? 'COALESCE(excluded.image_url, offers.image_url)' : 'excluded.image_url'}, purchase_price = excluded.purchase_price, retail_price = excluded.retail_price, stock = excluded.stock,
           total_qty = excluded.total_qty, product_id = excluded.product_id, pass = excluded.pass`)
       const remove = this.database.prepare('DELETE FROM offers WHERE connection_id = ? AND external_id = ?')
       let written = 0, removed = 0
@@ -155,8 +160,7 @@ export class PriceCopyStore {
 
   /** Товари за ключем номера: точний збіг, далі (для ключа від 5 знаків) — ті, що з нього починаються. Як на сервері. */
   byNumber(needle: string, limit: number): StoredOffer[] {
-    const columns = `o.connection_id, c.name AS supplier, c.supplier_id, o.external_id, o.number, o.brand, o.name, o.image_url, o.purchase_price, o.retail_price, o.stock, o.total_qty, o.product_id`
-    const from = 'FROM offers o JOIN connections c ON c.id = o.connection_id AND c.skipped = 0'
+    const { columns, from } = this.offerQuery()
     const exact = this.database.prepare(`SELECT ${columns} ${from} WHERE o.number_code = ? ORDER BY (o.total_qty > 0) DESC, o.retail_price LIMIT ?`).all(needle, limit) as Array<Record<string, unknown>>
     let rows = exact
     if (needle.length >= 5 && exact.length < limit) {
@@ -165,11 +169,30 @@ export class PriceCopyStore {
         .all(needle, needle + String.fromCharCode(0xffff), limit) as Array<Record<string, unknown>>
       rows = [...exact, ...starts].slice(0, limit)
     }
+    return this.mapOffers(rows)
+  }
+
+  private offerQuery() {
+    const columns = `o.connection_id, c.name AS supplier, c.supplier_id, o.external_id, o.number, o.brand, o.name, o.image_url, o.purchase_price, o.retail_price, o.stock, o.total_qty, o.product_id, o.pass`
+    const from = 'FROM offers o JOIN connections c ON c.id = o.connection_id AND c.skipped = 0'
+    return { columns, from }
+  }
+
+  byExternalId(connection: string, externalId: string): StoredOffer | undefined {
+    const { columns, from } = this.offerQuery()
+    const row = this.database.prepare(`SELECT ${columns} ${from} WHERE o.connection_id = ? AND o.external_id = ?`)
+      .get(connection, externalId)
+    return row ? this.mapOffers([row])[0] : undefined
+  }
+
+  private mapOffers(rows: Array<Record<string, unknown>>): StoredOffer[] {
     return rows.map(row => {
       let stock: Array<{ w: string; q: number }> = []
       try { const parsed = JSON.parse(String(row.stock ?? '[]')); if (Array.isArray(parsed)) stock = parsed } catch { /* зіпсований рядок — без складів */ }
       return { connection_id: String(row.connection_id), supplier: String(row.supplier), supplier_id: (row.supplier_id as string | null) ?? null, external_id: String(row.external_id),
         number: String(row.number), brand: (row.brand as string | null) ?? null, name: String(row.name), image_url: (row.image_url as string | null) ?? null,
+        ...(['omega', 'autotechnics', 'gpl', 'elit'].includes(String(row.connection_id)) && Number(row.pass) >= 1e12 && Number(row.pass) <= 8.64e15
+          ? { recorded_at: new Date(Number(row.pass)).toISOString() } : {}),
         purchase_price: Number(row.purchase_price), retail_price: Number(row.retail_price), stock, total_qty: Number(row.total_qty), product_id: (row.product_id as string | null) ?? null }
     })
   }
@@ -178,6 +201,20 @@ export class PriceCopyStore {
     return (this.database.prepare('SELECT connection_id, code, name, city, days_to_ship, is_active FROM warehouses').all() as Array<Record<string, unknown>>)
       .map(row => ({ connection_id: String(row.connection_id), code: String(row.code), name: (row.name as string | null) ?? null, city: (row.city as string | null) ?? null,
         days_to_ship: row.days_to_ship == null ? null : Number(row.days_to_ship), is_active: Number(row.is_active) === 1 }))
+  }
+
+  countSince(pass: number): number {
+    return Number((this.database.prepare('SELECT COUNT(*) AS n FROM offers WHERE pass >= ?').get(pass) as { n: number }).n)
+  }
+
+  hasOffer(connection: string, externalId: string): boolean {
+    return !!this.database.prepare('SELECT 1 FROM offers WHERE connection_id = ? AND external_id = ?').get(connection, externalId)
+  }
+
+  barcodeMatches(barcode: string) {
+    return this.database.prepare(`SELECT o.connection_id,o.external_id,o.number,o.number_code,o.brand,o.name,o.product_id,c.name AS supplier
+      FROM offers o JOIN connections c ON c.id=o.connection_id WHERE o.barcode=? AND c.skipped=0 LIMIT 40`)
+      .all(barcode) as { connection_id: string; external_id: string; number: string; number_code: string; name: string; brand: string | null; supplier: string; product_id: string | null }[]
   }
 
   /** Коли востаннє закінчився повний прохід хоч одного постачальника; null — користуватись копією ще не можна. */

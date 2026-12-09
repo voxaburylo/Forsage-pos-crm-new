@@ -20,9 +20,12 @@ async function fixture(includeWorkers = true, includeSyncWorker = true) {
   const project = path.join(root, 'project'), dist = path.join(project, 'dist')
   mkdirSync(path.join(dist, 'renderer'), { recursive: true })
   mkdirSync(path.join(dist, 'repositories'))
+  mkdirSync(path.join(dist, 'link'))
+  mkdirSync(path.join(dist, 'lan'))
   writeFileSync(path.join(project, 'package.json'), JSON.stringify({ name: 'desktop', version: '0.1.0', main: 'dist/main.js' }))
   for (const file of ['main.js', 'preload.js', 'renderer/index.html', ...(includeWorkers
     ? ['repositories/supplyInvoiceWorker.js', 'repositories/catalogAgentWorker.js',
+      'lan/copyStore.js', 'link/localSyncWorker.cjs', 'link/supabase-prod-ca.crt',
       ...(includeSyncWorker ? ['repositories/syncPullWorkerEntry.js'] : [])] : [])]) {
     writeFileSync(path.join(dist, file), 'fixture ' + file)
   }

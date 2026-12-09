@@ -1,4 +1,5 @@
 import { normalizeCatalogSearchQuery, articleSearchTerms } from '../lib/catalogSearchQuery'
+import { normalizeSearchText, productSearchNeedles, productSearchShortWords, productSearchTokens } from './catalogSearchWords'
 import { dropOtherKinds } from './partKind'
 import { randomUUID } from 'node:crypto'
 import { catalogLanguageTokenGroups } from '../lib/catalogLanguageSearch'
@@ -48,17 +49,7 @@ function validMoney(value: number | undefined, field: string): number {
   return Math.round(normalized)
 }
 
-export function normalizeSearchText(value: string | null | undefined): string {
-  return (value ?? '')
-    .toLocaleLowerCase('uk-UA')
-    .replace(/ё/g, 'е')
-    .replace(/ґ/g, 'г')
-    .replace(/ї/g, 'и')
-    .replace(/і/g, 'и')
-    .replace(/є/g, 'е')
-    .replace(/[^a-zа-я0-9]+/gi, ' ')
-    .trim()
-}
+export { normalizeSearchText }
 
 export type LocalProductSortField = 'sku' | 'name' | 'retail_price' | 'qty_on_hand' | 'brand'
 export type LocalProductSortDir = 'asc' | 'desc'
@@ -91,6 +82,7 @@ export interface LocalCatalogCategory {
   id: string
   name: string
   sort_order: number
+  product_count?: number
 }
 
 export interface LocalCatalogBrand {
@@ -141,46 +133,6 @@ export function catalogCodesFromName(value: string | null | undefined): string[]
     }
   }
   return [...codes]
-}
-
-function productSearchNeedles(raw: string): string[] {
-  const articleTerms = articleSearchTerms(raw)
-  if (articleTerms.length) return [...new Set(articleTerms.map(normalizeSearchText))]
-  const values = new Set<string>()
-  const normalized = normalizeSearchText(raw)
-  if (normalized) values.add(normalized)
-
-  const latinToCyrillic: Array<[RegExp, string]> = [
-    [/\bbooster\b/gi, 'бустер'],
-    [/\bboost\b/gi, 'бустер'],
-    [/\bwires?\b/gi, 'провода'],
-  ]
-  const cyrillicToLatin: Array<[RegExp, string]> = [
-    [/бустер/gi, 'booster'],
-    [/провод/gi, 'wire'],
-  ]
-  for (const [pattern, replacement] of [...latinToCyrillic, ...cyrillicToLatin]) {
-    const variant = normalizeSearchText(raw.replace(pattern, replacement))
-    if (variant) values.add(variant)
-  }
-
-  return [...values]
-}
-
-function productSearchTokens(raw: string): string[] {
-  const tokens = new Set<string>()
-  for (const needle of productSearchNeedles(raw)) {
-    for (const token of needle.split(/\s+/)) {
-      if (token.length >= 2) tokens.add(token)
-    }
-  }
-  return [...tokens]
-}
-
-/** Однолітерні слова запиту («ж», «б» із «ж/б»). Для артикулів не застосовується. */
-function productSearchShortWords(raw: string): string[] {
-  if (articleSearchTerms(raw).length) return []
-  return [...new Set(normalizeSearchText(raw).split(' ').filter(word => word.length === 1))]
 }
 
 function compactLookupCode(raw: string): string {
@@ -306,6 +258,10 @@ export class LocalCatalogRepository {
   private saveProductInTransaction(input: LocalProductUpsert, options: LocalProductSaveOptions): LocalProduct {
     const tenantId = input.tenant_id ?? DEFAULT_TENANT_ID
     const storedById = this.findStoredProductById(input.id, tenantId)
+    // An explicit destination must still exist when the write lock has been acquired.
+    if (storedById && input.category_id?.trim() && !this.referenceExists('categories', input.category_id.trim(), tenantId)) {
+      throw new Error('Категорію вже видалено. Оновіть список і виберіть іншу. Товар не змінено.')
+    }
     if (input.expected_updated_at && (!storedById || storedById.updated_at !== input.expected_updated_at))
       throw new Error('LOCAL_PRODUCT_STALE|Товар уже змінено іншою операцією. Ваші правки не записано. Повторіть збереження з актуальної картки.')
     input = { ...input }
@@ -776,6 +732,27 @@ export class LocalCatalogRepository {
     return row ? (this.attachAvailability([row], tenantId)[0] ?? null) : null
   }
 
+  private supplierSkuIndex?: { expires: number; tenantId: string; ids: Map<string, string | null> }
+
+  /** Reuse the SKU index across all analogues. Reject ambiguous and changed cards. */
+  supplierCard(code: string, tenantId = DEFAULT_TENANT_ID) {
+    if (!this.supplierSkuIndex || this.supplierSkuIndex.tenantId !== tenantId || this.supplierSkuIndex.expires < Date.now()) {
+      const ids = new Map<string, string | null>()
+      const rows = this.db.prepare('SELECT sku,id FROM products WHERE tenant_id=? AND is_active=1 AND deleted_at IS NULL AND sku IS NOT NULL')
+        .all(tenantId) as Array<{ id: string; sku: string }>
+      for (const row of rows) {
+        const key = normalizeCatalogCode(row.sku)
+        ids.set(key, ids.has(key) ? null : row.id)
+      }
+      this.supplierSkuIndex = { ids, expires: Date.now() + 10_000, tenantId }
+    }
+    const id = this.supplierSkuIndex.ids.get(code)
+    const p = id && this.findById(id, tenantId)
+    if (!p || !p.is_active || normalizeCatalogCode(p.sku) !== code) return null
+    return { name: p.name, numbers: this.listCrossNumbers(p.id, tenantId).filter(row => row.source !== 'Старий артикул програми'),
+      item: { id: p.id, sku: p.sku ?? '', name: p.name, qty_on_hand: Number(p.qty_on_hand), retail_price: Number(p.retail_price) } }
+  }
+
   findBySku(sku: string, tenantId = DEFAULT_TENANT_ID): LocalProduct | null {
     const active = this.findStoredProductBySku(sku, tenantId, false)
     if (active) return this.attachAvailability([active as LocalProduct], tenantId)[0] ?? null
@@ -1186,10 +1163,13 @@ export class LocalCatalogRepository {
 
   listCategories(tenantId = DEFAULT_TENANT_ID): LocalCatalogCategory[] {
     return this.db.prepare(`
-      SELECT id, name, sort_order
-      FROM categories
-      WHERE tenant_id = ? AND deleted_at IS NULL
-        AND id NOT IN (
+      SELECT c.id, c.name, c.sort_order, coalesce(t.n, 0) AS product_count
+      FROM categories c LEFT JOIN (
+        SELECT tenant_id, category_id, count(*) n FROM products
+        WHERE deleted_at IS NULL AND category_id IS NOT NULL GROUP BY tenant_id, category_id
+      ) t ON t.tenant_id=c.tenant_id AND t.category_id=c.id
+      WHERE c.tenant_id = ? AND c.deleted_at IS NULL
+        AND c.id NOT IN (
           SELECT o.aggregate_id FROM sync_outbox o
           WHERE o.tenant_id = ?
             AND o.aggregate_type = 'category'
@@ -1246,11 +1226,15 @@ export class LocalCatalogRepository {
   }
 
   private updateCategoryInTransaction(id: string, name: string, tenantId: string): LocalCatalogCategory {
-    const cleanName = name.trim()
+    const cleanName = name.trim().replace(/\s+/g, ' ')
     if (!cleanName) throw new Error('Вкажіть назву папки')
+    if (cleanName.length > 120) throw new Error('Назва папки має містити не більше 120 символів')
     const key = cleanName.normalize('NFKC').replace(/\s+/g, ' ').toLocaleLowerCase('uk-UA')
-    const duplicates = this.db.prepare('SELECT name FROM categories WHERE tenant_id = ? AND id <> ? AND deleted_at IS NULL').all(tenantId, id) as Array<{name:string}>
-    if(duplicates.some(row=>row.name.trim().normalize('NFKC').replace(/\s+/g, ' ').toLocaleLowerCase('uk-UA')===key))throw new Error('Така папка вже існує')
+    const duplicates = this.db.prepare('SELECT name FROM categories WHERE tenant_id = ? AND id <> ? AND deleted_at IS NULL')
+      .all(tenantId, id) as Array<{ name: string }>
+    if (duplicates.some(row => row.name.trim().normalize('NFKC').replace(/\s+/g, ' ').toLocaleLowerCase('uk-UA') === key)) {
+      throw new Error('Така папка вже існує')
+    }
     const timestamp = nowIso()
     const result = this.db.prepare(`
       UPDATE categories SET name = ?, dirty_at = ?, updated_at = ?
@@ -1266,6 +1250,7 @@ export class LocalCatalogRepository {
   deleteCategory(id: string, tenantId = DEFAULT_TENANT_ID): { ok: true } {
     const timestamp = nowIso()
     this.db.transaction(() => {
+      if (!this.referenceExists('categories', id, tenantId)) return
       this.db.prepare(`
         UPDATE products SET category_id = NULL, dirty_at = ?, updated_at = ?
         WHERE tenant_id = ? AND category_id = ? AND deleted_at IS NULL
@@ -1414,7 +1399,27 @@ export class LocalCatalogRepository {
     }
   }
 
-  updateSettings(input: any, tenantId = DEFAULT_TENANT_ID): any {
+  updateSettings(input: any, tenantId = DEFAULT_TENANT_ID, expected?: Record<string, unknown>): any {
+    return this.db.transaction(() => this.saveSettingsInTransaction(input, tenantId, expected))
+  }
+
+  private saveSettingsInTransaction(input: any, tenantId: string, expected?: Record<string, unknown>): any {
+    const current = this.getSettings()
+    for (const key of Object.keys(expected ?? {})) {
+      if (Object.hasOwn(input, key) && JSON.stringify(current[key] ?? null) !== JSON.stringify(expected![key] ?? null)
+        && JSON.stringify(current[key]) !== JSON.stringify(input[key])) {
+        throw new Error('Налаштування вже змінили на іншому ПК. Оновіть дані та перевірте зміни перед збереженням.')
+      }
+    }
+    if (Array.isArray(input?.markup_rules)) {
+      const rules = [...input.markup_rules].sort((a, b) => a.minPrice - b.minPrice)
+      for (const [i, rule] of rules.entries()) {
+        if (![rule.minPrice, rule.maxPrice, rule.markupPct].every(Number.isSafeInteger)
+          || rule.minPrice < 0 || rule.maxPrice <= rule.minPrice || rule.markupPct < 0)
+          throw new Error('Перевірте межі цін і цілий відсоток націнки.')
+        if (i && rule.minPrice < rules[i - 1].maxPrice) throw new Error('Діапазони націнок перетинаються.')
+      }
+    }
     const timestamp = nowIso()
     const transientKeys = new Set([
       'price_tier_upserts',
@@ -1425,7 +1430,7 @@ export class LocalCatalogRepository {
     const persistentInput = Object.fromEntries(
       Object.entries(input ?? {}).filter(([key]) => !transientKeys.has(key)),
     )
-    const settings = { ...this.getSettings(), ...persistentInput, id: 'local-shop' }
+    const settings = { ...current, ...persistentInput, id: 'local-shop' }
     this.db.prepare(`
       INSERT INTO app_meta(key, value_json, updated_at)
       VALUES ('shop_settings', ?, ?)

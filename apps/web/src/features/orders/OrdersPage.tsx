@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/authStore'
-import { READY_ORDER_STATUSES, WORK_ORDER_STATUSES, isReadyOrderStatus, isWorkOrderStatus, canUseOrderCash, orderEditPath } from './orderUx'
+import { orderNumber, validateOrderRows, READY_ORDER_STATUSES, WORK_ORDER_STATUSES, isReadyOrderStatus, isWorkOrderStatus, canUseOrderCash, orderEditPath } from './orderUx'
 import { SubNavTabs, ORDERS_TABS } from '@/components/SubNavTabs'
 import { orderApi } from './orderApi'
 import { OrderLanBadge, OrderLanNotice } from './OrderLanNotice'
@@ -680,7 +680,7 @@ function CustomerPanel({ chat, messages, onCustomerLinked }: {
           vehicles={vehicles}
           chatId={chat.id}
           onClose={() => setShowOrderModal(false)}
-          onCreated={() => { setShowOrderModal(false); toast.success('Замовлення створено'); loadData() }}
+          onCreated={() => { setShowOrderModal(false); loadData() }}
         />
       )}
     </aside>
@@ -702,15 +702,29 @@ function QuickOrderModal({ customer, vehicles, chatId, onClose, onCreated }: {
   const [sendPrices, setSendPrices] = useState(true)
   const [saving, setSaving] = useState(false)
   const vehicle = vehicles.find((v) => v.id === vehicleId)
-  const total = items.reduce((s, r) => s + Math.round(parseFloat(r.sell_price || '0') * 100) * (parseFloat(r.qty || '1') || 1), 0)
+  const submitting = useRef(false)
+  const validItems = items.filter(r => r.name.trim())
+  const error = validateOrderRows(validItems)
+  const lines = validItems.map(row => ({
+    name: row.name.trim(), qty: orderNumber(row.qty),
+    sell_price: Math.round(orderNumber(row.sell_price) * 100),
+    buy_price: 0, source_type: 'supplier' as const,
+  }))
+  const total = error ? 0 : lines.reduce((sum, row) => sum + Math.round(row.sell_price * row.qty), 0)
 
   function updateItem(i: number, key: keyof QuickOrderItem, val: string) {
     setItems((prev) => prev.map((row, idx) => idx === i ? { ...row, [key]: val } : row))
   }
 
   async function handleCreate() {
-    const validItems = items.filter((r) => r.name.trim())
+    if (submitting.current) return
     if (validItems.length === 0) { toast.error('Додайте хоча б одну позицію'); return }
+    if (items.some(row => !row.name.trim() && (row.sell_price !== '0' || row.qty !== '1'))) {
+      toast.error('Заповніть назву деталі або видаліть незавершений рядок')
+      return
+    }
+    if (error) { toast.error(error); return }
+    submitting.current = true
     setSaving(true)
     try {
       const result = await orderApi.create({
@@ -722,30 +736,31 @@ function QuickOrderModal({ customer, vehicles, chatId, onClose, onCreated }: {
         prepayment: 0,
         prepayment_method: null,
         prepayment_is_fiscal: false,
-        items: validItems.map((r) => ({
-          name: r.name.trim(), qty: parseFloat(r.qty) || 1,
-          sell_price: Math.round(parseFloat(r.sell_price || '0') * 100),
-          buy_price: 0, source_type: 'supplier' as const,
-        })),
+        items: lines,
       }, { silent: true })
       if (!result?.data?.id) throw new Error('Сервер не повернув ID')
 
-      if (sendPrices && chatId) {
-        const lines = validItems.map((r, i) => {
-          const price = (Math.round(parseFloat(r.sell_price || '0') * 100) / 100).toFixed(2)
-          return `${i + 1}. ${r.name.trim()} — ${price} грн × ${parseFloat(r.qty) || 1}`
-        }).join('\n')
-        const msg = `🔧 *Нове замовлення #${result.data.id.slice(0, 8)}*\n\n${lines}\n\n💰 *Сума:* ${formatMoney(total)}\n\nМенеджер зв'яжеться з вами! 🚀`
-        api.post(`/api/v1/chats/${chatId}/send`, { text: msg }, undefined, { silent: true, timeoutMs: ORDERS_WRITE_TIMEOUT_MS }).catch(() => {})
+      const pending = result.data.lan_sync && result.data.lan_sync.state !== 'cached'
+      if (pending) {
+        toast.warning(result.data.lan_sync!.message + (sendPrices ? ' Ціни клієнту не надіслано.' : ''))
+      } else {
+        toast.success('Замовлення створено')
+        if (sendPrices && chatId) {
+          const details = lines.map((r, i) => `${i + 1}. ${r.name} — ${(r.sell_price / 100).toFixed(2)} грн × ${r.qty}`).join('\n')
+          const msg = `🔧 *Нове замовлення #${result.data.order_number ?? result.data.id.slice(0, 8)}*\n\n${details}\n\n💰 *Сума:* ${formatMoney(result.data.total_amount ?? total)}\n\nМенеджер зв'яжеться з вами! 🚀`
+          try {
+            await api.post(`/api/v1/chats/${chatId}/send`, { text: msg }, undefined, { silent: true, timeoutMs: ORDERS_WRITE_TIMEOUT_MS })
+          } catch { toast.warning('Замовлення створено. Надсилання цін не підтверджено. Перевірте чат перед повтором.') }
+        }
       }
       onCreated()
     } catch (e) { toast.error(getErrorMessage(e, 'Помилка створення замовлення')) }
-    finally { setSaving(false) }
+    finally { submitting.current = false; setSaving(false) }
   }
 
   return (
-    <Modal open onClose={onClose} title="Нове замовлення з чату" size="lg">
-      <div className="space-y-4">
+    <Modal open onClose={() => { if (!submitting.current) onClose() }} title="Нове замовлення з чату" size="lg">
+      <fieldset disabled={saving} className="min-w-0 space-y-4">
         <div className="bg-gray-50 rounded-xl p-3 text-sm">
           {customer ? (
             <p className="font-semibold text-gray-900">{customer.full_name ?? customer.phone}
@@ -775,18 +790,19 @@ function QuickOrderModal({ customer, vehicles, chatId, onClose, onCreated }: {
           </div>
           <div className="space-y-2">
             {items.map((row, i) => (
-              <div key={i} className="grid grid-cols-[1fr_70px_80px_28px] gap-2 items-center">
-                <input placeholder="Назва деталі *" value={row.name} onChange={(e) => updateItem(i, 'name', e.target.value)}
-                  className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300" />
-                <input type="number" min="1" value={row.qty} onChange={(e) => updateItem(i, 'qty', e.target.value)}
-                  className="border border-gray-200 rounded-lg px-2 py-2 text-sm text-center focus:outline-none focus:ring-2 focus:ring-yellow-300" />
-                <input type="number" min="0" step="0.01" value={row.sell_price} onChange={(e) => updateItem(i, 'sell_price', e.target.value)}
-                  className="border border-gray-200 rounded-lg px-2 py-2 text-sm text-right focus:outline-none focus:ring-2 focus:ring-yellow-300" />
-                <button onClick={() => setItems((p) => p.filter((_, idx) => idx !== i))} disabled={items.length === 1}
+              <div key={i} className="grid grid-cols-[1fr_1fr_32px] sm:grid-cols-[minmax(0,1fr)_80px_100px_32px] gap-2 items-center">
+                <input aria-label={`Назва деталі ${i + 1}`} placeholder="Назва деталі *" value={row.name} onChange={(e) => updateItem(i, 'name', e.target.value)}
+                  className="col-span-full min-w-0 sm:col-span-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300" />
+                <input type="text" inputMode="decimal" aria-label={`Кількість ${i + 1}`} placeholder="К-сть" value={row.qty} onChange={(e) => updateItem(i, 'qty', e.target.value)}
+                  className="min-w-0 border border-gray-200 rounded-lg px-2 py-2 text-sm text-right focus:outline-none focus:ring-2 focus:ring-yellow-300" />
+                <input type="text" inputMode="decimal" aria-label={`Ціна продажу ${i + 1}`} placeholder="Ціна, грн" value={row.sell_price} onChange={(e) => updateItem(i, 'sell_price', e.target.value)}
+                  className="min-w-0 border border-gray-200 rounded-lg px-2 py-2 text-sm text-right focus:outline-none focus:ring-2 focus:ring-yellow-300" />
+                <button aria-label={`Видалити рядок ${i + 1}`} onClick={() => setItems((p) => p.filter((_, idx) => idx !== i))} disabled={items.length === 1}
                   className="text-gray-300 hover:text-red-400 disabled:opacity-30"><X size={16} /></button>
               </div>
             ))}
           </div>
+          {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
           {total > 0 && (
             <p className="text-right mt-2 text-sm text-gray-600">
               Сума: <span className="font-bold text-gray-900">{formatMoney(total)}</span>
@@ -816,7 +832,7 @@ function QuickOrderModal({ customer, vehicles, chatId, onClose, onCreated }: {
           <Button onClick={handleCreate} loading={saving} className="flex-1">✅ Створити замовлення</Button>
           <Button variant="secondary" onClick={onClose}>Скасувати</Button>
         </div>
-      </div>
+      </fieldset>
     </Modal>
   )
 }

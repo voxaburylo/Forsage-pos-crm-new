@@ -386,6 +386,9 @@ export interface DesktopSyncPullResult {
 }
 
 export interface DesktopSyncStatus {
+  cloud_mode?: 'client' | 'local' | 'supabase' | 'server'
+  can_configure_cloud?: boolean
+  push_last_success_at?: string | null
   /** Щойно створені, ще не відправлені. */
   pending: number
   /** Впали, але ще будуть повторені автоматично. */
@@ -549,7 +552,23 @@ export interface TillLinkStatus {
   main_till: boolean
 }
 
+/** 07.12.2026 (пакет 181): доступи постачальників, якими головний ПК ходить до них сам (без сервера). */
+export type SupplierAccessProvider = 'autotechnics' | 'omega' | 'gpl' | 'elit'
+export interface SupplierAccessAnswer {
+  main_till: boolean
+  protected_storage: boolean
+  feeds?: Record<string, { message: string; error?: boolean }>
+  providers: Array<{ provider: SupplierAccessProvider; saved: boolean; hint: string | null; saved_at: string | null }>
+  live: { last_ok_at: string | null; last_error: string | null; last_error_at: string | null }
+}
+
 export interface ForsageDesktopBridge {
+  /** 07.12.2026: лише на головному ПК і лише власнику; старі збірки цього не мають. */
+  supplierAccess?: {
+    status: () => Promise<SupplierAccessAnswer>
+    save: (input: { provider: SupplierAccessProvider; key?: string; login?: string; password?: string }) => Promise<SupplierAccessAnswer>
+    remove: (input: { provider: SupplierAccessProvider }) => Promise<SupplierAccessAnswer>
+  }
   /** 30.11.2026: товари постачальників (лише читання) — і з ПК менеджера, через головний ПК. null — цим шляхом не можна. */
   supplierOffers?: {
     get: (input: { kind: 'search' | 'crosses' | 'details' | 'by-barcode'; q: string }) => Promise<{ status: number; content_type: string; text: string } | null>
@@ -562,6 +581,7 @@ export interface ForsageDesktopBridge {
     register: (token: string) => Promise<TillLinkStatus>
     commandsTaken: () => Promise<void>
     /** 23.11.2026: передати зміни каси на сервер ключем ПК. null — ключа ще немає (тоді вікно надсилає своєю сесією). */
+    configureCloud?: () => Promise<boolean>
     pushOutbox?: () => Promise<{ pushed: number; failed: number; pending: number; resetRequired: boolean } | null>
     /** 24.11.2026: запит помічника ключем головного ПК (без пароля працівника). null — ключа немає або це не головний ПК. */
     assistant?: (input: { method: string; path: string; body?: string }) => Promise<{ status: number; content_type: string; text: string } | null>
@@ -664,7 +684,7 @@ export interface ForsageDesktopBridge {
     generateBarcode?: () => Promise<string>
     listStaff?: () => Promise<any[]>
     getSettings?: () => Promise<any>
-    updateSettings?: (input: any) => Promise<any>
+    updateSettings?: (input: any, expected?: Record<string, unknown>) => Promise<any>
     searchProducts: (query: string, limit?: number) => Promise<DesktopProduct[]>
     analytics?: (input: { kind: 'abc' | 'staff'; from: string; to: string; startDate: string; endDate: string }) => Promise<any[]>
     applyBatch?: (input: { operation_id: string; kind: 'import' | 'bulk'; payload: any }) => Promise<any>
@@ -813,8 +833,9 @@ export interface ForsageDesktopBridge {
   }
   orders?: {
     count?: (input: { statuses: string[]; picking?: boolean }) => Promise<number>
-    offlineStatus?: () => Promise<{ client: boolean; connected: boolean; pending: number; blocked: number; lastError: string | null }>
+    offlineStatus?: () => Promise<{ client: boolean; connected: boolean; pending: number; blocked: number; lastError: string | null; pending_customers?: number; customer_error?: string; customer_conflicts?: Array<{ id: string; name: string; phone: string; message: string; editable: boolean; orders: number }>; copy_at?: string | null; catalog_at?: string | null }>
     discardOffline?: (id: string) => Promise<{ success: true }>
+    resolveCustomer?: (input: { id: string; action: 'correct' | 'discard' | 'link' | 'retry'; phone?: string; targetId?: string }) => Promise<void>
     retryOffline?: (id: string) => Promise<void>
     listReady: (input?: { tenant_id?: string; search?: string; customer_id?: string; limit?: number }) => Promise<any[]>
     list?: (input?: any) => Promise<any[]>
@@ -897,6 +918,8 @@ export interface ForsageDesktopBridge {
     dashboardSummary?: (input: { tenant_id?: string; date_from: string; date_to: string }) => Promise<any>
     soldItemsReport?: (input: { tenant_id?: string; date_from: string; date_to: string }) => Promise<any[]>
     salesPeriodReport?: (input: { tenant_id?: string; date_from: string; date_to: string }) => Promise<unknown>
+    /** 09.12.2026: «Аналітика → Контроль» з бази головного ПК (features/analytics/controlReportLocal.ts). */
+    controlReport?: (input: unknown) => Promise<unknown>
     listReturns?: (input?: any) => Promise<any>
     getReturn?: (id: string, tenantId?: string) => Promise<any>
     getReturnByOperation?: (id: string) => Promise<any | null>

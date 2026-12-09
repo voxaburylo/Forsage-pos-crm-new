@@ -81,13 +81,13 @@ async function main() {
     const selection = { tenant_id: tenant, target_id: target, source_ids: [source], stock_review: 'pending' }
     const preview = cleanup.preview(selection)
     assert.equal(preview.can_apply, true, preview.blockers.join('\n'))
-    // 03.12.2026 (слово власника): кількість і ціни — зі СВІЖІШОЇ картки, не сума. Свіжіша тут — дубль (прихід накладної):
-    // 3 + 1 = 4 шт, закупка 110 грн, продаж 160 грн.
-    assert.equal(preview.quantity_after, 4)
+    // 08.12.2026 (слово власника «Більша ціна, сума», пакет 183 — замінює правило 03.12): кількість — сума карток
+    // 2 + (3 + 1 з накладної) = 6 шт; продаж — більший (160 грн); закупка — зі свіжішої картки з закупкою (дубль, 110 грн).
+    assert.equal(preview.quantity_after, 6)
     const input = { ...selection, operation_id: randomUUID(), preview_fingerprint: preview.fingerprint, reason: 'Synthetic reviewed duplicate; physical inventory remains pending' }
     const result = cleanup.apply(input, owner)
-    assert.equal(result.quantity_after, 4); assert.equal(result.stock_review, 'pending')
-    assert.equal(row(target).qty_on_hand, 4); assert.equal(row(source).qty_on_hand, 0)
+    assert.equal(result.quantity_after, 6); assert.equal(result.stock_review, 'pending')
+    assert.equal(row(target).qty_on_hand, 6); assert.equal(row(source).qty_on_hand, 0)
     assert.equal(row(source).is_active, 0); assert(row(source).deleted_at)
     assert.equal(row(target).purchase_price, 11000); assert.equal(row(target).retail_price, 16000)
     assert.equal(row(target).sku, targetSku); assert.equal(row(target).name, targetName)
@@ -101,8 +101,8 @@ async function main() {
       assert.deepEqual(current, oldRows, `Closed history changed: ${table}`)
     }
     const transfer = rows('inventory_movements').filter(item => item.source_type === 'product_merge')
-    // Головна 2 → 4 (+2), дубль 4 → 0 (−4): кожен рух лишає слід, сума −2 (кількість не додається).
-    assert.equal(transfer.length, 2); assert.equal(transfer.reduce((sum, item) => sum + item.qty_delta, 0), -2)
+    // Головна 2 → 6 (+4), дубль 4 → 0 (−4): кожен рух лишає слід, сума 0 (залишок переноситься, не губиться).
+    assert.equal(transfer.length, 2); assert.equal(transfer.reduce((sum, item) => sum + item.qty_delta, 0), 0)
     for (const code of [primaryCode, alternateCode]) {
       assert.equal(catalog.findByBarcode(code)?.id, target)
       for (const filter of [{ product_barcode: code }, { product_search: code }, { search: code }])
@@ -121,7 +121,7 @@ async function main() {
 
     console.log(JSON.stringify({ success: true, synthetic: true, catalog: analysis.stats.products,
       worker: true, scan_unchanged: true, balaton_ua_ru: group.level, elapsed_ms: elapsed,
-      heartbeat_max_ms: Math.round(maxDelay), ticks, merge: true, stock_from_fresher: 4,
+      heartbeat_max_ms: Math.round(maxDelay), ticks, merge: true, stock_summed: 6,
       immutable_history: true, historical_barcodes: true, names_skus_photos_preserved: true,
       idempotent: true, native_sqlite: process.versions.sqlite, electron: process.versions.electron ?? null }))
   } finally {

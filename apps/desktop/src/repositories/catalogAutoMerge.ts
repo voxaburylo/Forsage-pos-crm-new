@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { LocalDatabase } from '../db/localDatabase'
 import { cleanupCartBlockers } from '../security/catalogCleanupSafety'
 import { CatalogCleanupRepository } from './catalogCleanupRepository'
-import { freshestCard, freshestPricedCard, lastStockMoves } from './catalogMergeFreshness'
+import { lastStockMoves } from './catalogMergeFreshness'
+import { mergeValues } from './catalogMergeValues'
 
 /**
  * 26.11.2026, слово власника: «дублі зі стовідсотковою схожістю обʼєднувати автоматично… не треба блоку кнопок, це зайве;
@@ -21,8 +22,9 @@ import { freshestCard, freshestPricedCard, lastStockMoves } from './catalogMerge
  *  4) ціни карток відрізняються не більш ніж на 30% (більша різниця — ознака іншого фасування чи іншого товару);
  *  5) не більше 4 карток, без відʼємних залишків;
  *  6) після обʼєднання ціна продажу не нижча за закупку.
- * 03.12.2026, слово власника: ціна продажу, закупка й кількість — зі свіжішої картки (catalogMergeFreshness), а не більші
- * з карток і не сума; решту перевіряє ревізія. Ціну ставить сам механізм обʼєднання (CatalogCleanupRepository.apply).
+ * 08.12.2026, слово власника «Більша ціна, сума» (замінює правило 03.12 «усе зі свіжішої картки»): ціна продажу — більша
+ * з карток, кількість — сума, закупка — з картки з останнім рухом (catalogMergeValues). Ціну ставить сам механізм
+ * обʼєднання (CatalogCleanupRepository.apply).
  * Запис — той самий, що й ручне «Залишити цю картку» (CatalogCleanupRepository): воно ще раз перевіряє тотожність,
  * відкриті чеки, накладні, ревізії, замовлення, резерви — і відмовляє, якщо щось заважає. Перед записом — копія бази.
  */
@@ -82,12 +84,13 @@ export function autoMergeVerdict(cards: readonly AutoMergeCard[]): AutoMergeVerd
   const target = autoMergeTarget(cards)
   // Головна картка першою: за однакових дат свіжішою вважається вона (так само рахує механізм обʼєднання).
   const ordered = [target, ...cards.filter(card => card.id !== target.id)]
-  const fresh = freshestCard(ordered), priced = freshestPricedCard(ordered)
-  const retail = Number(priced.retail_price) || 0, purchase = Number(priced.purchase_price) || 0
+  // 08.12.2026: ціна продажу — більша, закупка — з картки з останнім рухом, кількість — сума (catalogMergeValues).
+  const merged = mergeValues(ordered)
+  const retail = merged.retail_price, purchase = merged.purchase_price
   if (retail > 0 && purchase > retail) return { ok: false, reason: 'Ціна продажу вийшла б нижчою за закупку' }
   return {
     ok: true, target_id: target.id, source_ids: cards.filter(card => card.id !== target.id).map(card => card.id).sort(), retail_price: retail, purchase_price: purchase,
-    quantity: Number(fresh.qty_on_hand) || 0, fresh_id: fresh.id,
+    quantity: merged.quantity, fresh_id: merged.cost_card.id,
   }
 }
 
@@ -177,7 +180,7 @@ export type AutoMergeOutcome =
   | { status: 'not-due' | 'busy' | 'no-window' | 'no-owner' | 'server-unproven' }
   | { status: 'ran'; merged: number; cards: number; refused: Record<string, number>; left: number; finished: boolean }
 
-const harmless = (warning: string) => ['Ціни відрізняються', 'Кількість у картках різна', 'Фактичну наявність не перевірено', 'Потрібне підтвердження тотожності'].some(start => warning.startsWith(start))
+const harmless = (warning: string) => ['Ціни відрізняються', 'Кількість у картках різна', 'Кількість після обʼєднання — сума','Фактичну наявність не перевірено', 'Потрібне підтвердження тотожності'].some(start => warning.startsWith(start))
 const short = (text: string) => text.replace(/:.*$/s, '').slice(0, 120)
 
 /**
@@ -228,7 +231,7 @@ export async function catalogAutoMergeTick(host: AutoMergeHost): Promise<AutoMer
     try {
       const repository = new CatalogCleanupRepository(db, { canMirrorMerge: () => true, externalBlockers: ids => cleanupCartBlockers(receipts, ids) })
       const ask = () => repository.preview({ tenant_id: tenantId, target_id: verdict.target_id, source_ids: verdict.source_ids, stock_review: 'pending' })
-      // Ціну й кількість свіжішої картки ставить сам механізм обʼєднання, у тій самій транзакції.
+      // Більшу ціну продажу й суму залишків ставить сам механізм обʼєднання, у тій самій транзакції (08.12.2026).
       const preview = ask()
       const doubts = () => [...preview.blockers, ...preview.warnings.filter(warning => !harmless(warning))]
       if (doubts().length || !preview.can_apply) { for (const text of doubts().length ? doubts() : ['Каса не дозволила обʼєднання']) refused[short(text)] = (refused[short(text)] ?? 0) + 1 }

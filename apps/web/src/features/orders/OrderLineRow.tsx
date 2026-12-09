@@ -2,12 +2,14 @@ import { manualOrderPrice } from './orderManualPrice'
 import { useRef, useState } from 'react'
 import { ChevronDown, Trash2, X } from 'lucide-react'
 import type { Product } from '@/types/product'
+import { orderLineAmounts } from './orderMoney'
 import { formatMoney } from '@/lib/utils'
 import { OrderLineAnalogPicker } from './OrderLineAnalogPicker'
 import { OrderLinePriceWarning } from './OrderLinePriceWarning'
 import { OrderLineSourcePicker } from './OrderLineSourcePicker'
 import { SupplierQuickPicker, type Supplier } from './SupplierQuickPicker'
 import { clearedLinePatch } from './orderLineRefill'
+import { discountableLine, orderLinePrice, validDiscount } from './orderLineDiscount'
 import { orderNumber } from './orderUx'
 import type { ItemStatus } from './orderApi'
 
@@ -22,11 +24,13 @@ import type { ItemStatus } from './orderApi'
  */
 export interface OrderLine {
   local_key?: string
+  core_deposit_amount?: number
   id?: string
   name: string
   sku: string
   qty: string
   sell_price: string
+  discount_input?: string
   supplier_id: string
   expected_date?: string
   product_id?: string | null
@@ -50,6 +54,7 @@ export interface OrderLine {
 }
 
 interface Props {
+  cardPct?: number
   row: OrderLine
   index: number
   suppliers: Supplier[]
@@ -82,7 +87,7 @@ export function phoneNameWraps(name: string): boolean {
   return name.trim().length > 20
 }
 
-export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, onRemove, onReplace, onMarkup, onMarkupTable, onBuyCommitted, onNameCommitted, onSkuCommitted, onCreateSupplier, showPurchase = false, onPickOurCard, onPickAnalogCard }: Props) {
+export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, onPatch, onRemove, onReplace, onMarkup, onMarkupTable, onBuyCommitted, onNameCommitted, onSkuCommitted, onCreateSupplier, showPurchase = false, onPickOurCard, onPickAnalogCard }: Props) {
   const nameInput = useRef<HTMLInputElement>(null)
   // 05.12.2026: що було в полі, коли в нього стали курсором, — щоб відрізнити «змінили» від «пройшли повз».
   const before = useRef<{ name?: string; sku?: string; buy?: string }>({})
@@ -97,7 +102,8 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
   const locked = !!row.item_status && row.item_status !== 'pending'
   const service = row.item_type === 'service'
   const shortage = !backorder && !service && row.stock !== undefined && orderNumber(row.qty) > row.stock
-  const sum = Math.round(orderNumber(row.sell_price) * 100) * (orderNumber(row.qty) || 0)
+  const priced = orderLinePrice(row, cardPct)
+  const { total: sum, deposit } = orderLineAmounts(Math.round(orderNumber(priced.sell_price) * 100), orderNumber(row.qty) || 0, row.core_deposit_amount)
   // 07.12.2026 (перевірка власника): скасована чи повернута позиція в «Разом» не входить, але виглядала як звичайна —
   // зі своєю сумою й «Під замовлення». Тепер вона сіра, з позначкою, а сума закреслена.
   const outOfTotal = row.item_status === 'canceled' || row.item_status === 'returned'
@@ -186,9 +192,21 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
           <input inputMode="decimal" value={row.sell_price} onChange={(event) => onPatch(manualOrderPrice(event.target.value))}
             onFocus={(event) => event.target.select()} className={field + ' font-semibold'} />
         </label>
+        {discountableLine(row, cardPct) && (
+          <label className={`${more ? 'block' : 'hidden'} col-span-2 order-last lg:block lg:order-4 lg:w-20`}>
+            <span className={caption}>Знижка, %</span>
+            <input inputMode="decimal" value={row.discount_input ?? ''} data-line-discount
+              placeholder={String(cardPct || 0)} aria-invalid={!validDiscount(row.discount_input)}
+              title="Порожнє поле — за карткою. 0 — без знижки. Введений відсоток замінює знижку картки."
+              onChange={event => onPatch({ discount_input: event.target.value })}
+              className={field + ' aria-invalid:border-red-500'} />
+          </label>
+        )}
         <p className="pb-1.5 text-right text-sm text-gray-700 lg:order-5 lg:w-24" data-order-line-sum>
           <span className={caption + ' text-right'}>Сума</span>
           <span className={outOfTotal ? 'font-semibold text-gray-400 line-through' : 'font-semibold'}>{formatMoney(sum)}</span>
+          {priced !== row && <small className="block text-green-700">{row.discount_input?.trim() ? 'Знижка' : 'Картка'} −{formatMoney(Math.round((orderNumber(row.sell_price) - orderNumber(priced.sell_price)) * 100 * orderNumber(row.qty || '0')))}</small>}
+          {deposit > 0 && !outOfTotal && <small className="block text-amber-700">у т. ч. застава {formatMoney(deposit)}</small>}
         </p>
         <button type="button" onClick={() => setMore(!more)} aria-expanded={more} className="mb-1 flex items-center gap-0.5 rounded px-1 py-1 text-xs font-medium text-blue-700 lg:hidden" data-order-line-more>
           {more ? 'менше' : 'ще'}<ChevronDown size={14} className={more ? 'rotate-180' : ''} />
@@ -207,7 +225,7 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
         {/* Телефон: джерело й заміна — теж під «ще». */}
         <div className={`col-span-4 flex flex-wrap items-center gap-2 lg:hidden ${more ? '' : 'hidden'}`}>{source}{stock}{replace}</div>
       </div>
-      <div className="lg:ml-7"><OrderLinePriceWarning name={row.name} itemType={row.item_type} buy={row.buy_price} sell={row.sell_price} /></div>
+      <div className="lg:ml-7"><OrderLinePriceWarning name={row.name} itemType={row.item_type} buy={row.buy_price} sell={priced.sell_price} /></div>
       {shortage && <p role="alert" className="mt-1 text-xs font-medium text-red-700 lg:ml-7">Доступно {row.stock}, потрібно {row.qty}. Зменшіть кількість або виберіть «Під замовлення».</p>}
     </div>
   )

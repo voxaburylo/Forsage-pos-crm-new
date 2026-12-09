@@ -36,6 +36,41 @@ describe('shift report: original sales, shift returns and drawer money are separ
       refund_method: method, stock_action: 'return_to_stock', items: [{ sale_item_id: line.id, product_id: product, quantity: qty }] }
   }
   function report(): any { return pos.getShiftReport('cashier') }
+  it('splits a mixed refund once, including after a restart, and rejects stale and contradictory requests', () => {
+    const id = pos.checkout({ client_operation_id: randomUUID(), cashier_id: 'cashier', customer_id: customer, shift_id: shift,
+      items: [{ product_id: product, qty: 1, unit_price: 13500 }],
+      payments: [{ method: 'cash', amount: 5000 }, { method: 'debt', amount: 8500 }] }).sale_id
+    const payload = { ...request(id, 1, 'debt_reduction'), cash_remainder: 5000 }
+    expect(pos.getSaleForReturn(id).sale.refund_debt.limit).toBe(8500)
+    expect(() => pos.createReturn(request(id))).toThrow(/борг/i)
+    expect(() => pos.createReturn({ ...payload, cash_remainder: 5001 })).toThrow()
+    expect(() => pos.createReturn({ ...payload, reason: 'defective' })).toThrow()
+    expect(report().refund_total).toBe(0)
+    const first = pos.createReturn(payload)
+    restart()
+    expect(pos.createReturn(payload).id).toEqual(first.id)
+    expect(pos.getCustomer(customer).debt_balance).toBe(0)
+    expect(pos.getExpectedCash('cashier')?.expected_amount).toBe(10000)
+    expect(report()).toMatchObject({ refund_total: 13500, refunds_by_method: { cash: 5000, debt: 8500 } })
+    expect(db.prepare('SELECT qty_on_hand FROM products WHERE id=?').get(product)).toEqual({ qty_on_hand: 30 })
+    expect(db.prepare("SELECT amount FROM cash_operations WHERE type='cash_out'").all()).toEqual([{ amount: 5000 }])
+  })
+  it('does not convert terminal prepayment into automatic cash when offsetting debt', () => {
+    const id = pos.checkout({ client_operation_id: randomUUID(), cashier_id: 'cashier', customer_id: customer, shift_id: shift,
+      items: [{ product_id: product, qty: 1, unit_price: 13500 }],
+      payments: [{ method: 'card', amount: 5000 }, { method: 'debt', amount: 8500 }] }).sale_id
+    expect(pos.getSaleForReturn(id).sale.refund_debt.noncash).toBe(true)
+    expect(() => pos.createReturn({ ...request(id, 1, 'debt_reduction'), cash_remainder: 5000 })).toThrow()
+    expect(pos.getCustomer(customer).debt_balance).toBe(8500)
+    expect(report().refund_total).toBe(0)
+  })
+  it('does not pay out cash for an unpaid item and offsets only the outstanding debt', () => {
+    const id = sale(1, 'debt')
+    expect(() => pos.createReturn(request(id))).toThrow(/борг/i)
+    pos.createReturn(request(id, 1, 'debt_reduction'))
+    expect(pos.getCustomer(customer).debt_balance).toBe(0)
+    expect(pos.getExpectedCash('cashier')?.expected_amount).toBe(10000)
+  })
   function nextDay() {
     pos.closeShift('cashier', pos.getExpectedCash('cashier')!.expected_amount, null, shift)
     vi.setSystemTime(new Date('2026-09-29T10:00:00Z')); restart()
@@ -78,6 +113,16 @@ describe('shift report: original sales, shift returns and drawer money are separ
     pos.createReturn(request(id, 1, 'terminal'))
     expect(report()).toMatchObject({ by_method: { cash: 700, transfer: 300, card: 0 }, refunds_by_method: { cash: 0, card: 1000 }, payment_net_total: 0 })
     expect(pos.getExpectedCash('cashier')?.expected_amount).toBe(10700)
+  })
+  it('shows the exact refunded quantity and amount on the original order after a partial return', () => {
+    const orders = new LocalOrderRepository(db)
+    const order = orders.saveOrder({ manager_id: 'cashier', customer_id: customer,
+      items: [{ product_id: product, name: 'Контрольний товар', qty: 2, buy_price: 600, sell_price: 13500, item_status: 'arrived' }] })
+    orders.addPayment(order.id, { payment_id: randomUUID(), user_id: 'cashier', shift_id: shift, amount: 27000, method: 'cash' })
+    const issued = orders.completeOrder(order.id, { user_id: 'cashier', shift_id: shift }).data
+    pos.createReturn(request(issued.sale_id))
+    expect(orders.getOrder(order.id).items[0]).toMatchObject({ qty: 2, returned_qty: 1, refunded_amount: 13500 })
+    expect(pos.getSaleForReturn(issued.sale_id).items[0].available_refund).toBe(13500)
   })
   it('does not count an archived completed order payment twice', () => {
     const orders = new LocalOrderRepository(db)

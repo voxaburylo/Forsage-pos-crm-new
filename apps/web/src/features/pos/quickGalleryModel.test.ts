@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_QUICK_ITEMS, filterQuickGallery, matchCategoryIds, mergeQuickGallery, quickGallerySources } from './quickGalleryModel'
+import { DEFAULT_QUICK_ITEMS, filterQuickGallery, galleryCategoryIds, matchCategoryIds, mergeQuickGallery, quickGallerySources } from './quickGalleryModel'
 
 describe('till quick goods gallery', () => {
   it('keeps everything the old tiles offered: food categories and tile articles', () => {
@@ -12,6 +12,12 @@ describe('till quick goods gallery', () => {
   it('matches categories regardless of case and spaces', () => {
     const categories = [{ id: 'a', name: 'кава  та напої' }, { id: 'b', name: 'Фільтри' }, { id: 'c', name: 'Снеки та хотдоги ' }]
     expect(matchCategoryIds(categories, ['Кава та напої', 'Снеки та хотдоги'])).toEqual(['a', 'c'])
+  })
+
+  it('retains renamed folders without following a reused name and respects an empty set', () => {
+    const folders = [{ id: 'a', name: 'Нова' }, { id: 'b', name: 'Кава' }, { id: 'c', name: 'Чай' }]
+    expect(galleryCategoryIds(folders, [{ ...DEFAULT_QUICK_ITEMS[0], category_filter: ['Кава', 'Чай'], category_ids: ['a', ''] }])).toEqual(['a', 'c'])
+    expect(galleryCategoryIds(folders, [])).toEqual([])
   })
 
   it('shows each product once, photos first, stable order', () => {

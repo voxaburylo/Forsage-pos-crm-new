@@ -1,12 +1,13 @@
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { PdfPageText } from './invoicePdfTable'
 
 const MAX_PDF_PAGES = 30
 
 /** Текст сторінок PDF (лише текстовий шар; фото чи скан тут не читаються). Бібліотеку вантажимо лише коли відкрили PDF. */
 export async function readPdfPages(buffer: ArrayBuffer): Promise<PdfPageText[]> {
-  const [pdfjs, worker] = await Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')])
+  const pdfjs = await import('pdfjs-dist')
   // Обробник PDF — окремий файл збірки (?url), щоб він знаходився і у вебі, і в програмі на касі.
-  if (!pdfjs.GlobalWorkerOptions.workerSrc) pdfjs.GlobalWorkerOptions.workerSrc = worker.default
+  if (!pdfjs.GlobalWorkerOptions.workerSrc) pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
   const task = pdfjs.getDocument({ data: new Uint8Array(buffer) })
   const doc = await task.promise
   try {

@@ -1,6 +1,6 @@
 import type { CustomerOrder } from './orderApi'
 import { skuKey } from './orderClipboard'
-import { orderDue } from './orderMoney'
+import { orderDiscount, orderDue, orderLineAmounts } from './orderMoney'
 
 /**
  * Текст замовлення для Вайбера — клієнту на узгодження цін (05.12.2026, пакет 170, слово власника):
@@ -19,8 +19,8 @@ import { orderDue } from './orderMoney'
 /** Постачальники, чию назву програма дописує в хвіст назви рядка (orderLineSources.ts → withSupplierNote). */
 export const NOTED_SUPPLIERS = ['Омега', 'GPL', 'Автотехнікс', 'Еліт', 'Vitol'] as const
 
-export interface ViberLine { name: string; sku?: string | null; qty: number; unitHrn: number; status?: string | null }
-export interface ViberInput { vin?: string | null; car?: string | null; lines: readonly ViberLine[]; fullyPaid?: boolean; suppliers?: readonly string[] }
+export interface ViberLine { name: string; sku?: string | null; qty: number; unitHrn: number; coreKop?: number; status?: string | null }
+export interface ViberInput { vin?: string | null; car?: string | null; lines: readonly ViberLine[]; discountKop?: number; fullyPaid?: boolean; suppliers?: readonly string[] }
 
 const ORPHAN = new Set(['арт', 'арт.', 'арт:', 'арт.:', 'art', 'art.', 'код', 'код:', 'артикул', 'артикул:'])
 
@@ -65,16 +65,20 @@ export function viberText(input: ViberInput): string {
   const out: string[] = []
   if (input.vin?.trim()) out.push('VIN: ' + input.vin.trim().toUpperCase())
   if (input.car?.trim()) out.push(input.car.trim())
-  let total = 0
+  let totalKop = 0
   for (const line of input.lines) {
     if (!line.name.trim() || line.status === 'canceled' || line.status === 'returned') continue
     const qty = Number(line.qty) > 0 ? Number(line.qty) : 1
-    const sum = Math.round(line.unitHrn * qty * 100) / 100
-    total += sum
+    const amounts = orderLineAmounts(Math.round(line.unitHrn * 100), qty, line.coreKop)
+    const sum = amounts.goods / 100
+    totalKop += amounts.total
     const name = nameForClient(line.name, line.sku, input.suppliers ?? NOTED_SUPPLIERS)
     out.push(qty === 1 ? `${name} — ${viberMoney(sum)}` : `${name} — ${qty} шт × ${viberMoney(line.unitHrn)} = ${viberMoney(sum)}`)
+    if (amounts.deposit) out.push('Застава — ' + viberMoney(amounts.deposit / 100))
   }
-  out.push('Сума: ' + viberMoney(total))
+  const discount = Math.min(input.discountKop ?? 0, totalKop)
+  if (discount > 0) out.push('Знижка — ' + viberMoney(discount / 100))
+  out.push('Сума: ' + viberMoney((totalKop - discount) / 100))
   if (input.fullyPaid) out.push('Оплачено')
   return out.join('\n')
 }
@@ -90,14 +94,15 @@ export function orderViberText(order: CustomerOrder): string {
     vin: order.vehicle_info?.vin ?? null,
     car: carText(order.vehicle_info),
     lines: order.items.filter(item => !item.is_draft_note)
-      .map(item => ({ name: item.name, sku: item.sku, qty: item.qty, unitHrn: item.sell_price / 100, status: item.item_status })),
-    fullyPaid: paid,
+      .map(item => ({ name: item.name, sku: item.sku, qty: item.qty, unitHrn: item.sell_price / 100, coreKop: item.core_deposit_amount, status: item.item_status })),
+    fullyPaid: paid, discountKop: orderDiscount(order),
   })
 }
 
 /** Текст із рядків бланка, ще до збереження (ціни в рядках — гривні рядком, «365» чи «365,50»). */
 export function formOrderViberText(form: {
-  items: ReadonlyArray<{ name: string; sku?: string; qty: string; sell_price: string; item_status?: string }>
+  items: ReadonlyArray<{ name: string; sku?: string; qty: string; sell_price: string; core_deposit_amount?: number; item_status?: string }>
+  discountKop?: number
   selectedVehicle: { vin?: string | null; brand?: string | null; model?: string | null; year?: number | null } | null
   loadedVehicleInfo: { vin?: string; make?: string; model?: string; year?: number } | null
   fullyPaid?: boolean
@@ -110,8 +115,8 @@ export function formOrderViberText(form: {
   return viberText({
     vin: vehicle?.vin ?? null,
     car: carText(vehicle),
-    lines: form.items.map(row => ({ name: row.name, sku: row.sku, qty: number(row.qty) || 1, unitHrn: number(row.sell_price), status: row.item_status })),
-    fullyPaid: form.fullyPaid,
+    lines: form.items.map(row => ({ name: row.name, sku: row.sku, qty: number(row.qty) || 1, unitHrn: number(row.sell_price), coreKop: row.core_deposit_amount, status: row.item_status })),
+    fullyPaid: form.fullyPaid, discountKop: form.discountKop,
     suppliers: [...NOTED_SUPPLIERS, ...(form.suppliers ?? [])],
   })
 }

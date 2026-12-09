@@ -1,4 +1,4 @@
-import { localAnalytics } from './repositories/localAnalytics'
+import { registerAnalyticsIpc } from './repositories/analyticsIpc'
 import path from 'node:path'
 import { pendingUnitSpellings, tidyUnitSpellings } from './repositories/catalogUnitTidy'
 import { pendingErasedBarcodes, restoreErasedBarcodes } from './repositories/restoreErasedBarcodes'
@@ -6,6 +6,7 @@ import { resolvePortableExecutable } from './updates/installedPortable'
 import { PinRoster } from './security/pinRoster'
 import { webRpcChannelAllowed } from './lan/webRpcChannels'
 import { TillDeviceLink } from './link/tillDeviceLink'
+import { DirectCloud } from './link/directCloud'
 import { createDeviceKeyStore } from './link/deviceKeyStore'
 import { SiteReserveFeed, readReserveTotals } from './link/siteReserveFeed'
 import { serverDataDue, storeServerData } from './backup/serverDataCopy'
@@ -102,9 +103,13 @@ import { applyStagedMainTillAtStartup, startupUpdateInput } from './updates/main
 import { markExitingForUpdate, markTillWindowOpened, quitWhenAllWindowsClosed, restartBackgroundOnQuit } from './updates/updateExitGuard'
 import { openUpdateSplash } from './updates/updateSplashWindow'
 import { wireSupplierOffers } from './supplierCopy/wiring'
+import { readRetailSettings } from './repositories/supply/retailAfterPurchaseRise'
 import { finishMainTillUpdate, mainTillFailure } from './updates/mainTillUpdate'
 import { portableNewerThanFolder } from './updates/managerAppFolder'
 import { LanOrderClient } from './lan/orderClient'
+import { ACCEPT_CUSTOMER, acceptCustomer } from './lan/offlineCustomers'
+import { COPY_EXPORT_CHANNEL } from './lan/copySync'
+import { exportCopyPage } from './lan/copyTables'
 import { isSpoolerGuardError, postflightPrinter, preflightPrinter } from './print/spoolerGuard'
 import { disposePrintWarmShell, prewarmPrintShell } from './print/printWarmShell'
 import { desktopTenantArgumentPositions, normalizeRemoteTenantArguments, isDesktopChannelAllowed, isManagerDepositChannel, isManagerSaleChannel, PUBLIC_DESKTOP_CHANNELS } from './security/desktopAuthorization'
@@ -881,12 +886,30 @@ async function executeWebRequest(userId: unknown, channel: unknown, args: unknow
  * 23.11.2026: зміни каси йдуть на сервер ключем самого головного ПК з головного процесу — і коли в програмі касир,
  * і коли вона працює у фоні. Права на кожну дію вже перевірила каса, коли її виконувала.
  */
+let directCloud: DirectCloud | null = null
+function cloudDevice() {
+  if (!localNetwork || !isMainTill() || databaseMaintenance) return null
+  try { return createDeviceKeyStore({ database: () => localDatabase, requireDatabase: requireLocalDatabase, safeStorage }).readKey() }
+  catch { return null }
+}
+function useDirectSync() { return Boolean(directCloud?.configured() && localNetwork && isMainTill()) }
+function serverUrl(): string | null {
+  try {
+    // Use the trusted build address again. A temporary provider outage is handled by the outbox retries.
+    return requireTrustedAuthConfig().apiUrl || null
+  } catch { return null }
+}
 let outboxPusher: OutboxPusher | null = null
 function getOutboxPusher(): OutboxPusher {
   outboxPusher ??= new OutboxPusher({
-    available: () => Boolean(localSync) && getTillDeviceLink().available(),
+    available: () => Boolean(localSync && localNetwork) && (useDirectSync() ? Boolean(cloudDevice()) : getTillDeviceLink().available()),
     store: () => localSync,
-    send: body => getTillDeviceLink().syncPush(body as unknown as Record<string, unknown>),
+    send: body => {
+      if (!useDirectSync()) return getTillDeviceLink().syncPush(body as unknown as Record<string, unknown>)
+      const key = cloudDevice()
+      if (!key) throw new Error('Перевірте ключ головного ПК')
+      return directCloud!.push(key, requireLocalDatabase().deviceId, body)
+    },
     onError: error => writeDesktopDiagnostic('outbox-push', { error: error instanceof Error ? error.message : String(error) }),
   })
   return outboxPusher
@@ -898,7 +921,7 @@ function getTillDeviceLink(): TillDeviceLink {
   tillDeviceLink ??= new TillDeviceLink({
     fetch: (url, init) => net.fetch(url, init as RequestInit),
     request: (url, init) => net.fetch(url, init as RequestInit),
-    apiUrl: () => { try { return requireTrustedAuthConfig().apiUrl ?? null } catch { return null } },
+    apiUrl: serverUrl,
     deviceId: () => localDatabase?.deviceId ?? null,
     // 04.12.2026: зберігання ключа винесено в link/deviceKeyStore.ts.
     ...createDeviceKeyStore({ database: () => localDatabase, requireDatabase: requireLocalDatabase, safeStorage }),
@@ -1390,6 +1413,7 @@ app.whenReady().then(async () => {
     ? path.join(process.env.LOCALAPPDATA, 'Forsage')
     : app.getPath('userData')
   desktopDataRoot = dataRoot
+  directCloud = new DirectCloud(dataRoot, safeStorage, () => requireTrustedAuthConfig().supabaseUrl)
   const printGuard = new PrintAttemptGuard(path.join(dataRoot, 'print-state', 'attempt'), async printer => {
     if (!mainWindow || mainWindow.isDestroyed()) return false
     const result = await dialog.showMessageBox(mainWindow, {
@@ -1588,16 +1612,28 @@ app.whenReady().then(async () => {
     authenticate: lanAuthenticate,
     clientBuild: desktopBuildInfo?.releaseId ?? null,
     // 04.12.2026: запасний шлях ПК менеджера через сервер, коли головного ПК немає в його мережі (lan/internetRelay.ts).
-    relay: { fetch: (url, init) => net.fetch(url, init as RequestInit), apiUrl: () => { try { return requireTrustedAuthConfig().apiUrl ?? null } catch { return null } } },
+    relay: { fetch: (url, init) => net.fetch(url, init as RequestInit), apiUrl: serverUrl },
     ...(releaseSource ? { updateMetadata: () => releaseSource.describe(), updateChunk: input => releaseSource.chunk(input) } : {}),
   })
   lanOrderQueue = new LanOrderQueue(localDatabase, (channel, args, session) => localNetwork!.invoke(channel, args, session))
-  lanOrderClient = new LanOrderClient(localNetwork, lanOrderQueue)
+  lanOrderClient = new LanOrderClient(localNetwork, lanOrderQueue, dataRoot)
+  desktopCommandHandlers.set(ACCEPT_CUSTOMER, (_event, row) =>
+    acceptCustomer(requireLocalDatabase(), requireLocalPos(), requireDesktopSession(), row))
+  desktopCommandHandlers.set(COPY_EXPORT_CHANNEL, (_event, input) => {
+    const actor = requireDesktopSession()
+    if (localNetwork?.getStatus().mode !== 'hub') throw new Error('Копію надає головний ПК')
+    return exportCopyPage(requireLocalDatabase(), actor.tenant_id, input, { withOrders: isDesktopChannelAllowed('desktop:orders:list', actor.role) })
+  })
   lanOrderTimer = setInterval(() => {
     if (databaseMaintenance || localNetwork?.getStatus().mode !== 'client') return
     let session: LanSession
     try { session = requireDesktopSession() } catch { return }
-    const work = lanOrderClient!.flush(session)
+    const work = lanOrderClient!.flush(session).then(async () => {
+      if (!databaseMaintenance && desktopAuthSession?.id === session.id) {
+        try { await lanOrderClient!.refresh(session) }
+        catch (error) { writeDesktopDiagnostic('lan-copy-failed', safeDiagnosticDetails(error)) }
+      }
+    })
     activeDesktopCommands.add(work)
     void work.catch(error => recordDesktopProblem({ source: 'app', code: 'lan.order_queue', title: 'Черга замовлень ПК менеджера', detail: error instanceof Error ? error.message : String(error) }))
       .finally(() => activeDesktopCommands.delete(work))
@@ -1875,14 +1911,15 @@ app.whenReady().then(async () => {
     // 29.11.2026: ключі ПРРО/VIN/банку й chat ID власника — лише власнику й адміністратору (як на сервері).
     visibleTillSettings(requireLocalCatalog().getSettings(), (() => { try { return requireDesktopSession().role } catch { return null } })()),
   )
-  handleDesktopIpc('desktop:catalog:update-settings', (_event, input) =>
-    requireLocalCatalog().updateSettings(input),
+  handleDesktopIpc('desktop:catalog:update-settings', (_event, input, expected) =>
+    requireLocalCatalog().updateSettings(input, undefined, expected),
   )
   handleDesktopIpc('desktop:catalog:search-products', (_event, query: string, limit?: number) =>
     requireLocalCatalog().searchProducts(query, undefined, limit),
   )
   handleDesktopIpc('desktop:catalog:upsert-product', () => assertLocalDataAuthority('desktop:catalog:upsert-product'))
-  handleDesktopIpc('desktop:catalog:analytics', (_event, input) => localAnalytics(requireLocalDatabase(), input))
+  // ABC, «Прибутковість» і «Контроль» з бази головного ПК: repositories/analyticsIpc.ts.
+  registerAnalyticsIpc({ handle: handleDesktopIpc, database: requireLocalDatabase, role: () => requireDesktopSession().role })
   handleDesktopIpc('desktop:catalog:agent-scan', (_event, input) => runCatalogAgent(requireLocalDatabase().dataRoot, 'scan', input ?? {}, requireDesktopSession().id))
   handleDesktopIpc('desktop:catalog:cleanup-scan', async () => {
     const session = cleanupSession()
@@ -2046,7 +2083,7 @@ app.whenReady().then(async () => {
   // 22.11.2026, «головний ПК — тимчасовий сервер магазину»: зв'язок із сервером власним ключем ПК (tillDeviceLink).
   // Стан і сигнал доступні й на екрані входу: вони нічого не змінюють і не відкривають даних.
   // main_till = це головний ПК і в збірці відома адреса сервера: лише тоді вікно програми просить для ПК ключ.
-  const linkPossible = () => { try { return isMainTill() && Boolean(requireTrustedAuthConfig().apiUrl) } catch { return false } }
+  const linkPossible = () => isMainTill() && Boolean(serverUrl())
   handleDesktopIpc('desktop:link:status', () => ({ ...getTillDeviceLink().status(), main_till: linkPossible() }))
   handleDesktopIpc('desktop:link:wake', async () => ({ ...(await getTillDeviceLink().wake()), main_till: linkPossible() }))
   handleDesktopIpc('desktop:link:commands-taken', () => { getTillDeviceLink().commandsTaken() })
@@ -2063,9 +2100,31 @@ app.whenReady().then(async () => {
   wireSupplierOffers({ handle: handleDesktopIpc, session: requireDesktopSession, isMainTill, link: getTillDeviceLink,
     dataRoot: () => desktopDataRoot, canSync: () => !databaseMaintenance, onEvent: (event, details) => blackBox?.record(event, details),
     // 04.12.2026: фото постачальників — на диск головного ПК, лише з нашого сховища (supplierCopy/photoMirror.ts).
-    photoHost: () => new URL(requireTrustedAuthConfig().supabaseUrl).hostname })
+    photoHost: () => new URL(requireTrustedAuthConfig().supabaseUrl).hostname,
+    // 07.12.2026 (пакет 181): доступи постачальників на головному ПК і ціна живих рядків за сіткою каси (supplierDirect/).
+    card: code => requireLocalCatalog().supplierCard(code),
+    safeStorage, retailSettings: () => readRetailSettings(requireLocalDatabase()) })
   // Вікно програми просить передати зміни зараз. null — ключа ПК ще немає: тоді вікно надсилає по-старому, своєю сесією.
-  handleDesktopIpc('desktop:link:push-outbox', () => getOutboxPusher().pushNow())
+  handleDesktopIpc('desktop:link:configure-cloud', async () => {
+    const actor = requireDesktopSession()
+    const key = cloudDevice()
+    if (actor.role !== 'owner' || !isMainTill() || !directCloud) throw new Error('Лише власник на головному ПК')
+    if (!key || key.tenant_id !== actor.tenant_id) throw new Error('Потрібна реєстрація ключа головного ПК')
+    const choice = await dialog.showOpenDialog({ title: 'Оберіть файл .env сервера Supabase для фонової передачі', properties: ['openFile', 'showHiddenFiles'] })
+    if (choice.canceled || !choice.filePaths[0]) return false
+    if (requireDesktopSession().id !== actor.id || !isMainTill()) throw new Error('Змінився користувач або режим ПК')
+    await directCloud.configure(choice.filePaths[0], key, requireLocalDatabase().deviceId)
+    // Retry documents left on the old 402 backoff, without changing their IDs, contents or attempts.
+    requireLocalDatabase().prepare(`UPDATE sync_outbox SET next_attempt_at = NULL
+      WHERE tenant_id = ? AND status = 'failed' AND last_error LIKE '%HTTP 402%'`).run(actor.tenant_id)
+    getOutboxPusher().soon()
+    return true
+  })
+  handleDesktopIpc('desktop:link:push-outbox', async () => {
+    const result = await getOutboxPusher().pushNow()
+    if (result || (!useDirectSync() && serverUrl())) return result
+    return { pushed: 0, failed: 0, pending: localSync?.getSyncStatus().total ?? 0, resetRequired: false }
+  })
   // Ключ видає сервер власнику чи адміністратору; сюди його приносить вікно програми одразу після видачі.
   handleDesktopIpc('desktop:link:register', (_event, token: string) => {
     const session = requireDesktopSession()
@@ -2358,6 +2417,10 @@ app.whenReady().then(async () => {
     requireLocalOrders().acceptOfflineOrder(input, requireDesktopSession()),
   )
   handleDesktopIpc('desktop:orders:offline-status', () => lanOrderClient?.status(requireDesktopSession()))
+  handleDesktopIpc('desktop:orders:resolve-customer', (_event, input) => {
+    if (localNetwork?.getStatus().mode !== 'client') throw new Error('Ця дія доступна тільки на ПК менеджера')
+    return lanOrderClient!.resolveCustomer(requireDesktopSession(), input)
+  })
   handleDesktopIpc('desktop:orders:retry-offline', (_event, id: string) => {
     if (localNetwork?.getStatus().mode !== 'client') throw new Error('Ця дія доступна тільки на ПК менеджера')
     return lanOrderClient!.retry(requireDesktopSession(), id)
@@ -2662,9 +2725,12 @@ app.whenReady().then(async () => {
   handleDesktopIpc('desktop:sync:get-pull-state', () =>
     requireLocalSync().getPullState(),
   )
-  handleDesktopIpc('desktop:sync:status', () =>
-    requireLocalSync().getSyncStatus(),
-  )
+  handleDesktopIpc('desktop:sync:status', () => ({
+    ...requireLocalSync().getSyncStatus(),
+    cloud_mode: !isMainTill() ? 'client' : useDirectSync() ? 'supabase' : serverUrl() ? 'server' : 'local',
+    can_configure_cloud: isMainTill() && requireDesktopSession().role === 'owner',
+    push_last_success_at: requireLocalSync().lastPushAt(),
+  }))
   handleDesktopIpc('desktop:sync:list-stuck', (_event, limit?: number) =>
     requireLocalSync().listStuck(limit),
   )
@@ -2823,6 +2889,7 @@ app.on('before-quit', (event) => {
       await Promise.allSettled([...activeDesktopCommands])
       await managerUpdates.settle(); await tillCloud.settle()
       await lanOrderQueue?.settle()
+      await lanOrderClient?.close()
       cashalot?.stopWorker()
       tillDeviceLink?.stop(); outboxPusher?.stop()
       // Продажі зупинено, база ще відкрита. Копія на флешку: є фоновий режим — її допише фон, вікно закривається

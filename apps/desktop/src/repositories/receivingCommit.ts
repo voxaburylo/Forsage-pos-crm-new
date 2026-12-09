@@ -240,7 +240,9 @@ export function commitReceiving(db: LocalDatabase, input: ReceivingCommitInput):
           const current = productFields(product)
           // 03.12.2026: привʼязаний рядок не перетворює чужу картку на інший товар (випадок «змазка → щітка K503»).
           if (linked && linkedRowRenamesCard(current, line)) lineFailure(i, linkedRowRenameMessage(current, line))
-          // Лише явна правка саме цієї картки може знизити її ціну. Імпорт і сітка — ні.
+          // 08.12.2026, слово власника «Так, заборонити»: накладна НЕ знижує ціну продажу наявної картки ціною за сіткою
+          // після зміни закупки чи з імпорту (з 01.11 так знизились 23 картки). 09.12.2026 (PR №175): лише явна правка
+          // ціни в рядку саме цієї картки може її знизити. Імпорт і сітка — ні.
           const manual = line.manual_retail != null
           if (manual && !linked && line.retail_price < current.retail_price)
             lineFailure(i, 'Щоб знизити ціну, спочатку виберіть наявну картку товару й перевірте ціну.')

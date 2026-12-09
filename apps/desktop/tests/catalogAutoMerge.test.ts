@@ -33,15 +33,15 @@ describe('the strict rule: what the till may merge by itself', () => {
   })
 
   // 03.12.2026, власник: «ціну беремо з більш свіжої, кількість також; усе інше перевіримо інвентаризацією».
-  it('same name, shop barcodes only: price and stock come from the fresher card, the better card stays', () => {
+  it('same name, shop barcodes only: the bigger price, the summed stock, the cost of the fresher card; the better card stays', () => {
     const name = 'Запобіжники (плоскі євро 10А) MTA GE-10'
     const a = card('81076', name, { barcode: '2000998787967', qty_on_hand: 5, retail_price: 350, purchase_price: 130, created_at: '2026-05-22T10:00:00Z' })
     const b = card('88903', name, { barcode: '2000998700002', qty_on_hand: 2, retail_price: 400, purchase_price: 150, created_at: '2026-09-01T10:00:00Z' })
-    // Руху ніде немає — свіжіша новіша картка (b), хоча головною лишається a.
-    expect(autoMergeVerdict([a, b])).toEqual({ ok: true, target_id: '81076', source_ids: ['88903'], retail_price: 400, purchase_price: 150, quantity: 2, fresh_id: '88903' })
-    // Продаж зі старої картки вчора — свіжіша вона: ціна й кількість не підвищуються з іншої картки.
+    // 08.12.2026 (власник «Більша ціна, сума»): ціна продажу — більша, кількість — сума; закупка — свіжішої картки (руху немає — новішої, b).
+    expect(autoMergeVerdict([a, b])).toEqual({ ok: true, target_id: '81076', source_ids: ['88903'], retail_price: 400, purchase_price: 150, quantity: 7, fresh_id: '88903' })
+    // Продаж зі старої картки вчора: закупка — її, але ціна продажу однаково більша, а кількість — сума (скарга 08.12 «дає стару ціну»).
     expect(autoMergeVerdict([{ ...a, last_moved_at: '2026-12-02T10:00:00Z' }, { ...b, last_moved_at: '2026-11-01T10:00:00Z' }]))
-      .toMatchObject({ ok: true, retail_price: 350, purchase_price: 130, quantity: 5, fresh_id: '81076' })
+      .toMatchObject({ ok: true, retail_price: 400, purchase_price: 130, quantity: 7, fresh_id: '81076' })
     // Головна картка: заводський штрихкод → справжній артикул → більший залишок → старша.
     expect(autoMergeTarget([card('shop', name, { barcode: '2000998830274', qty_on_hand: 9 }), card('factory', name, { barcode: '5906083972201' })]).id).toBe('factory')
     expect(autoMergeTarget([card('x', name, { sku: 'AUTO-7FA67C8B44544093BA1187D442F7105D', qty_on_hand: 9 }), card('y', name, { sku: 'bn-04412' })]).id).toBe('y')
@@ -98,7 +98,7 @@ describe('background merge on a real till database', () => {
   /** Дата останнього руху складу картки — за нею видно свіжішу (03.12.2026). */
   const moved = (id: string, at: string) => db.prepare('UPDATE inventory_movements SET created_at=? WHERE product_id=?').run(at, id)
 
-  it('merges an exact pair: price and stock of the fresher card, both barcodes and the old article still find the card, history untouched', async () => {
+  it('merges an exact pair: the bigger price and the summed stock, both barcodes and the old article still find the card, history untouched', async () => {
     const name = 'Запобіжники (плоскі євро 10А) MTA GE-10'
     const a = product('81076', name, { barcode: '2000998787967', qty_on_hand: 5, retail_price: 350, purchase_price: 130, notes: 'Полиця 3', specs: { amp: '10' } })
     const b = product('88903', name, { barcode: '5906083972201', qty_on_hand: 2, retail_price: 400, purchase_price: 150 })
@@ -111,8 +111,8 @@ describe('background merge on a real till database', () => {
     expect(backup).toHaveBeenCalledTimes(1)
     expect(lock.mock.calls.map(call => call[0])).toEqual([true, false])
     // Головна — із заводським штрихкодом (b); a — в архіві з посиланням на головну.
-    // Свіжіша — a (рух 20.11): кількість 5 і ціна 350/130 — її; залишок b не додається, ціна знизилась за словом власника.
-    expect(row(b.id)).toMatchObject({ qty_on_hand: 5, retail_price: 350, purchase_price: 130, deleted_at: null, is_active: 1 })
+    // 08.12.2026: кількість 5 + 2, ціна продажу більша (400), закупка — свіжішої a (рух 20.11).
+    expect(row(b.id)).toMatchObject({ qty_on_hand: 7, retail_price: 400, purchase_price: 130, deleted_at: null, is_active: 1 })
     expect(row(a.id).deleted_at).toBeTruthy()
     expect(JSON.parse(row(a.id).specs_json).merged_into_product_id).toBe(b.id)
     expect(catalog.findByBarcode('2000998787967', tenant)?.id).toBe(b.id)

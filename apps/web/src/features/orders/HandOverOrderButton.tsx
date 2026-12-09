@@ -159,7 +159,7 @@ export function HandOverOrderButton({ order, onDone, size, secondary }: { order:
                     <span className="block truncate font-medium text-gray-800">{item.name}</span>
                     <span className="text-xs text-gray-500">{item.sku ? item.sku + ' · ' : ''}{item.qty} шт · {formatMoney(lineTotal(item))}</span>
                   </span>
-                  <span className={`text-xs ${state.ready ? 'text-green-600' : 'text-orange-600'}`}>{state.label}</span>
+                  <span className={`text-xs ${state.ready ? 'text-green-600' : 'text-orange-600'}`}>{state.label}{state.ready && item.source_type === 'warehouse' && item.item_status !== 'arrived' ? ' · перевірте збірку' : ''}</span>
                 </label>
               )
             })}

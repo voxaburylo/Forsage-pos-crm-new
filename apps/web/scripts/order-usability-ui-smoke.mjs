@@ -168,6 +168,54 @@ try {
   assert.equal(await oldHistory.getByText('Other customer', { exact: true }).count(), 0)
   assert.equal(await oldHistory.evaluate(() => fixture.writes.length), 0)
   await oldHistory.close()
+  // Use a synthetic order writer and a fake chat transport. No real customer messages.
+  const quick = await setup('/chats?chat_id=chat-a', false, 1440, true)
+  await quick.getByRole('button', { name: 'Ще одне замовлення', exact: true }).click()
+  await quick.evaluate(() => {
+    fixture.orders.create = async body => {
+      fixture.writes.push(body)
+      await new Promise(resolve => setTimeout(resolve, 150))
+      return { data: { id: 'lan-local', lan_sync: { state: 'pending', message: 'Очікує передавання' } } }
+    }
+    fixture.messagesSent = []
+    fixture.api.post = async (url, data) => { fixture.messagesSent.push({url, data}); throw Error('Chat delivery unavailable') }
+  })
+  const submit = quick.getByRole('button', { name: /Створити замовлення/ }).last()
+  await quick.getByLabel('Назва деталі 1').fill('Комплект фільтрів')
+  await quick.getByLabel('Кількість 1').fill('0')
+  await quick.getByLabel('Ціна продажу 1').fill('1 200,50')
+  await submit.click()
+  assert.equal(await quick.evaluate(() => fixture.writes.length), 0)
+  const shots = process.argv[2]
+  if (shots) await quick.screenshot({ path: path.join(shots, 'chat-invalid.png') })
+  await quick.getByLabel('Кількість 1').fill('1,5')
+  await quick.getByLabel('Ціна продажу 1').fill('12,345')
+  await submit.click()
+  assert.equal(await quick.evaluate(() => fixture.writes.length), 0)
+  await quick.getByLabel('Ціна продажу 1').fill('1 200,50')
+  if (shots) await quick.screenshot({ path: path.join(shots, 'chat-order.png') })
+  await submit.evaluate(el => { el.click(); el.click() })
+  await quick.waitForFunction(() => fixture.warnings.some(m => m.includes('Ціни клієнту не надіслано')))
+  const firstWrite = await quick.evaluate(() => ({ rows: fixture.writes, sent: fixture.messagesSent }))
+  assert.equal(firstWrite.rows.length, 1)
+  assert.equal(firstWrite.rows[0].chat_id, 'chat-a')
+  assert.equal(firstWrite.rows[0].items[0].qty, 1.5)
+  assert.equal(firstWrite.rows[0].items[0].sell_price, 120050)
+  assert.equal(firstWrite.sent.length, 0)
+  await quick.getByRole('button', { name: 'Ще одне замовлення', exact: true }).click()
+  await quick.evaluate(() => {
+    fixture.orders.create = async body => {
+      fixture.writes.push(body)
+      return { data: { id: 'local-ready', order_number: 42, total_amount: 10000 } }
+    }
+  })
+  await quick.getByLabel('Назва деталі 1').fill('Фільтр')
+  await quick.getByLabel('Ціна продажу 1').fill('100')
+  await submit.click()
+  await quick.waitForFunction(() => fixture.warnings.some(m => m.includes('Надсилання цін не підтверджено')))
+  assert.deepEqual(await quick.evaluate(() => [fixture.writes.length, fixture.messagesSent.length]), [2, 1])
+  await quick.close()
+  console.log('PASS: zero quantity and invalid cents rejected, comma and grouped amount retained, double click creates one draft, no pending chat delivery, rejected delivery shown separately')
   assert.deepEqual(errors, [])
   assert.deepEqual(blocked, [])
   console.log('PASS: real order form failure/retry/current query; valid phone prefill/manual preservation/name exclusion; stale success and stale failure suppressed; create disabled during lookup; default-list failure; garage failure/retry; desktop/mobile long order preview and canceled/draft distinction; chat history failure/retry. Synthetic only, zero writes, no live services or DB.')

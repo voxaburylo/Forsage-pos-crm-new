@@ -150,6 +150,7 @@ export function request<T>(path: string, options?: RequestOptions): Promise<T> {
 }
 
 import { assistantThroughMainPc, prefersMainPc } from './assistantViaMainPc'
+import { pausedServerMessage } from './pausedServer'
 
 async function requestOnce<T>(path: string, options?: RequestOptions): Promise<T> {
   if (isWebReadOnlyRequest(path, options?.method)) {
@@ -245,6 +246,7 @@ async function requestOnce<T>(path: string, options?: RequestOptions): Promise<T
       errorMessage = errorMessage.replace(/^[A-Z][A-Z_]{2,}:\s*/, '')
       errorMessage = humanizeApiError(errorMessage, errorCode)
     } catch { /* response не JSON */ }
+    errorMessage = pausedServerMessage(res.status, errorCode) ?? errorMessage
 
     if (!silent && !isDesktopRuntime()) {
       import('@/components/ui/Toast').then(({ toast }) => toast.error(errorMessage))

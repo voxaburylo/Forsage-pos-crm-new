@@ -119,12 +119,12 @@ describe('LocalOrderRepository.completeOrder', () => {
     return { orderId: order.id as string, itemId }
   }
 
-  function duplicateOrder(stock: number) {
+  function duplicateOrder(stock: number, paid = 1000) {
     const productId = insertProduct({ qty: stock, price: 500 })
     const order = repository.saveOrder({ manager_id: cashierId, items: [1, 2].map(() => ({
       product_id: productId, name: 'Core part', qty: 1, sell_price: 500, item_status: 'arrived',
     })) })
-    repository.addPayment(order.id, { user_id: cashierId, shift_id: shiftId, amount: 1000, method: 'cash' })
+    repository.addPayment(order.id, { user_id: cashierId, shift_id: shiftId, amount: paid, method: 'cash' })
     return { order, productId }
   }
 
@@ -149,8 +149,16 @@ describe('LocalOrderRepository.completeOrder', () => {
     expect(() => repository.completeOrder(order.id, { user_id: cashierId, shift_id: shiftId })).toThrow(/змін/)
   })
 
+  it('does not drop a paid line or release its stock when the edit would create a surplus', () => {
+    const { order } = duplicateOrder(2)
+    const current = repository.getOrder(order.id)
+    expect(() => repository.saveOrder({ expected_updated_at: current.updated_at, items: [order.items[0]] }, order.id)).toThrow('внесену оплату')
+    expect(repository.getOrder(order.id)).toMatchObject({ total_amount: 1000, total_paid: 1000, updated_at: current.updated_at })
+    expect(db.prepare('SELECT SUM(qty) qty FROM stock_reserves WHERE order_id = ? AND released_at IS NULL').get(order.id)).toEqual({ qty: 2 })
+  })
+
   it('reserves stock, updates reservation on edit, and rejects a second order taking it', () => {
-    const { order, productId } = duplicateOrder(2)
+    const { order, productId } = duplicateOrder(2, 500)
     // 28.11.2026: чернетка не бронює — зберігається; оформити її, коли товар уже заброньовано іншим, не можна.
     const second = repository.saveOrder({ items: [{ product_id: productId, name: 'Part', qty: 1, sell_price: 500 }] })
     expect(() => repository.updateOrderStatus(second.id, 'new')).toThrow(/резерв|Недостатньо/)

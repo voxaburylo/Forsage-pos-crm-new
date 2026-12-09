@@ -10,6 +10,7 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       wake: () => ipcRenderer.invoke('desktop:link:wake'),
       register: (token: string) => ipcRenderer.invoke('desktop:link:register', token),
       commandsTaken: () => ipcRenderer.invoke('desktop:link:commands-taken'),
+      configureCloud: () => ipcRenderer.invoke('desktop:link:configure-cloud'),
       pushOutbox: () => ipcRenderer.invoke('desktop:link:push-outbox'),
       assistant: (input: { method: string; path: string; body?: string }) => ipcRenderer.invoke('desktop:link:assistant', input),
     },
@@ -18,6 +19,12 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       get: (input: { kind: 'search' | 'crosses' | 'details'; q: string }) => ipcRenderer.invoke('desktop:supplier-offers:get', input),
       // 04.12.2026: фото товару постачальника з диска головного ПК (працює без інтернету).
       photo: (input: { url: string }) => ipcRenderer.invoke('desktop:supplier-offers:photo', input),
+    },
+    // 07.12.2026 (пакет 181): доступи постачальників на головному ПК — без сервера на Vercel (лише власник, лише цей ПК).
+    supplierAccess: {
+      status: () => ipcRenderer.invoke('desktop:supplier-access:status'),
+      save: (input: { provider: 'autotechnics' | 'omega' | 'gpl' | 'elit'; key?: string; login?: string; password?: string }) => ipcRenderer.invoke('desktop:supplier-access:save', input),
+      remove: (input: { provider: 'autotechnics' | 'omega' | 'gpl' }) => ipcRenderer.invoke('desktop:supplier-access:remove', input),
     },
     auth: {
       login: (phone: string, password: string) => ipcRenderer.invoke('desktop:auth:login', phone, password),
@@ -123,8 +130,8 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
         ipcRenderer.invoke('desktop:catalog:list-staff'),
       getSettings: () =>
         ipcRenderer.invoke('desktop:catalog:get-settings'),
-      updateSettings: (input: unknown) =>
-        ipcRenderer.invoke('desktop:catalog:update-settings', input),
+      updateSettings: (input: unknown, expected?: Record<string, unknown>) =>
+        ipcRenderer.invoke('desktop:catalog:update-settings', input, expected),
       searchProducts: (query: string, limit?: number) =>
         ipcRenderer.invoke('desktop:catalog:search-products', query, limit),
       analytics: (input: unknown) => ipcRenderer.invoke('desktop:catalog:analytics', input),
@@ -249,6 +256,7 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
     orders: {
       offlineStatus: () => ipcRenderer.invoke('desktop:orders:offline-status'),
       discardOffline: (id: string) => ipcRenderer.invoke('desktop:orders:discard-offline', id),
+      resolveCustomer: (input: unknown) => ipcRenderer.invoke('desktop:orders:resolve-customer', input),
       retryOffline: (id: string) => ipcRenderer.invoke('desktop:orders:retry-offline', id),
       listReady: (input?: unknown) => ipcRenderer.invoke('desktop:orders:list-ready', input),
       list: (input?: unknown) => ipcRenderer.invoke('desktop:orders:list', input),
@@ -307,6 +315,7 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       dashboardSummary: (input: unknown) => ipcRenderer.invoke('desktop:pos:dashboard-summary', input),
       soldItemsReport: (input: unknown) => ipcRenderer.invoke('desktop:pos:sold-items-report', input),
       salesPeriodReport: (input: unknown) => ipcRenderer.invoke('desktop:pos:sales-period-report', input),
+      controlReport: (input: unknown) => ipcRenderer.invoke('desktop:pos:control-report', input),
       listReturns: (input?: unknown) => ipcRenderer.invoke('desktop:pos:list-returns', input),
       getReturn: (id: string, tenantId?: string) => ipcRenderer.invoke('desktop:pos:get-return', id, tenantId),
       getReturnByOperation: (id: string) => ipcRenderer.invoke('desktop:pos:get-return-by-operation', id),

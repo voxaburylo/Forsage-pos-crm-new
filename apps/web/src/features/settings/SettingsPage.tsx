@@ -6,6 +6,8 @@ import type { ShopSettings, QuickItemConfig, QuickChildItem } from '@/features/a
 import { aiApi, AI_MODEL_LABELS } from '@/features/ai/aiApi'
 import type { AiStatus, AiModel } from '@/features/ai/aiApi'
 import { AiRulesCard } from '@/features/ai/AiRulesCard'
+import { retailFromLocalGrid } from '@/features/suppliers/invoiceFormModel'
+import { QuickCategoryPicker } from './QuickCategoryPicker'
 import { DEFAULT_QUICK_ITEMS } from '@/features/pos/FavoritesPanel'
 import { Layout } from '@/components/Layout'
 import { Button, Card, Input, Modal } from '@/components/ui'
@@ -29,6 +31,7 @@ import { CatalogDictionaries } from '@/features/admin/AdminPage'
 import { SettingsFormOnly, SettingsRareToggle, SettingsSection, SettingsTabsProvider, visibleSettingsTabs } from './SettingsTabs'
 import { SettingsBody, SettingsNav } from './SettingsNav'
 import { SupplierApiCard } from './SupplierApiCard'
+import { MainPcSupplierAccess } from './MainPcSupplierAccess'
 import { PhotoAiSettingsCard } from '@/features/photoAi/PhotoAiSettingsCard'
 import { SiteSettingsTab } from '@/features/site/SiteSimpleTabs'
 import { SiteAccessTab } from '@/features/site/siteAccess'
@@ -39,9 +42,6 @@ import { LanUpdateStatus } from './LanUpdateStatus'
 import { loadReceiptPrinterSettings, saveReceiptPrinterSettings } from '@/features/pos/receiptPrinterSettings'
 import { loadSellerRequisites, type SellerRequisites } from '@/features/orders/orderDocuments'
 import { refreshSellerRequisites, saveSharedSellerRequisites } from '@/features/orders/sellerRequisitesShared'
-
-// ─── Emoji picker (compact) ─────────────────────────────────────
-const EMOJI_OPTIONS = ['📦','🛍','⚙️','🍕','☕','🔧','💡','🎁','🧴','🔑','🚗','🏷️','📱','💧','🧲','🪫']
 
 // ─── Color picker ────────────────────────────────────────────────
 const COLOR_OPTIONS = [
@@ -107,6 +107,9 @@ export default function SettingsPage() {
   const [newMax, setNewMax] = useState('')
   const [newPct, setNewPct] = useState('')
   const [isInfinity, setIsInfinity] = useState(false)
+  const [previewBuy, setPreviewBuy] = useState('')
+  const [settingsConflict, setSettingsConflict] = useState(false)
+  const previewPrice = retailFromLocalGrid(Math.round(Number(previewBuy.replace(',', '.')) * 100), form)
 
   // Quick item edit modal
   
@@ -163,22 +166,25 @@ export default function SettingsPage() {
   }
 
   const [editIdx, setEditIdx]             = useState<number | null>(null)
+  const [galleryPreview, setGalleryPreview] = useState<Array<{ name: string; sku: string; retail_price: number }> | null>(null)
+  const [previewLoading, setPreviewLoading] = useState(false)
+  const [galleryQuery, setGalleryQuery] = useState('')
   const [editItem, setEditItem]           = useState<QuickItemConfig | null>(null)
   const [addChildOpen, setAddChildOpen]   = useState(false)
   const [childLabel, setChildLabel]       = useState('')
   const [childSku, setChildSku]           = useState('')
-  const [childPrice, setChildPrice]       = useState('')
   useUnsavedChanges(Boolean((settingsSnapshot !== null && JSON.stringify(form) !== settingsSnapshot)
     || JSON.stringify(seller) !== sellerSnapshot || aiKey || aiModel !== (aiStatus?.model ?? 'claude-sonnet-5-5')
     || aiEnabled !== (aiStatus?.enabled ?? false) || newMin || newMax || newPct
-    || childLabel || childSku || childPrice
-    || (editItem && JSON.stringify(editItem) !== JSON.stringify((form.pos_quick_items?.length ? form.pos_quick_items : DEFAULT_QUICK_ITEMS)[editIdx ?? -1]))),
+    || childLabel || childSku
+    || (editItem && JSON.stringify(editItem) !== JSON.stringify((form.pos_quick_items ?? DEFAULT_QUICK_ITEMS)[editIdx ?? -1]))),
   saving || sellerSaving || aiSaving)
 
   useEffect(() => {
     let active = true
     setLoading(true)
     setSettingsError('')
+    setGalleryPreview(null)
     adminApi.getSettings()
       .then(({ data }) => {
         if (!active) return
@@ -200,7 +206,7 @@ export default function SettingsPage() {
     if (loading || saving || settingsError) return
     setSaving(true)
     try {
-      await adminApi.updateSettings({
+      const fields = {
         shop_name:          form.shop_name,
         shop_address:       form.shop_address,
         phone:              form.phone,
@@ -220,11 +226,24 @@ export default function SettingsPage() {
         auto_print_receipt: form.auto_print_receipt,
         receipt_width_mm: form.receipt_width_mm ?? 58,
         owner_telegram_chat_id: form.owner_telegram_chat_id ? Number(form.owner_telegram_chat_id) : null,
+      }
+      const before = JSON.parse(settingsSnapshot ?? '{}')
+      const changes = Object.entries(fields).filter(([key]) => JSON.stringify(before[key]) !== JSON.stringify(form[key as keyof ShopSettings]))
+      if (!changes.length) { toast.warning('Немає змін у налаштуваннях магазину. Реквізити зберігаються окремо.'); return }
+      const expected = Object.fromEntries(changes.map(([key]) => [key, before[key] ?? null]))
+      const saved = await adminApi.updateSettings(Object.fromEntries(changes), { expected })
+      setSettingsConflict(false)
+      const next = { ...form, ...saved?.data }
+      localStorage.setItem('forsage_receipt_width_mm', String(next.receipt_width_mm ?? 58))
+      setForm(current => {
+        if (current === form) return next
+        const editedWhileSaving = Object.entries(current).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(form[key as keyof ShopSettings]))
+        return { ...next, ...Object.fromEntries(editedWhileSaving) }
       })
-      localStorage.setItem('forsage_receipt_width_mm', String(form.receipt_width_mm ?? 58))
-      setSettingsSnapshot(JSON.stringify(form))
+      setSettingsSnapshot(JSON.stringify(next))
       toast.success('Налаштування збережено')
     } catch (e) {
+      if (e instanceof Error && e.message.includes('іншому ПК')) setSettingsConflict(true)
       toast.error(e instanceof Error ? e.message : 'Помилка')
     } finally {
       setSaving(false)
@@ -234,16 +253,25 @@ export default function SettingsPage() {
   function addRule() {
     const minVal = parseFloat(newMin)
     const maxVal = isInfinity ? 99999999 : parseFloat(newMax)
-    const pctVal = parseInt(newPct)
+    const pctVal = Number(newPct)
 
     if (isNaN(minVal) || minVal < 0) { toast.error('Введіть коректну ціну "Від"'); return }
     if (!isInfinity && (isNaN(maxVal) || maxVal <= minVal)) { toast.error('Ціна "До" має бути більшою за "Від"'); return }
-    if (isNaN(pctVal) || pctVal < 0) { toast.error('Введіть коректний відсоток націнки'); return }
+    if (!newPct.trim() || !Number.isSafeInteger(pctVal) || pctVal < 0) { toast.error('Націнка має бути цілим невід’ємним відсотком'); return }
 
     const minCents = Math.round(minVal * 100)
     const maxCents = isInfinity ? 9999999900 : Math.round(maxVal * 100)
 
     const currentRules = form.markup_rules ?? []
+    if (Math.abs(minCents - minVal * 100) > 0.00001 || Math.abs(maxCents - maxVal * 100) > 0.00001) {
+      toast.error('Вкажіть ціну з точністю до копійки'); return
+    }
+    if (minCents >= maxCents || !Number.isSafeInteger(minCents) || !Number.isSafeInteger(maxCents)) {
+      toast.error('Перевірте межі цін у гривнях і копійках'); return
+    }
+    if (currentRules.some(rule => minCents < rule.maxPrice && rule.minPrice < maxCents)) {
+      toast.error('Діапазон перетинається з наявним правилом. Перевірте межі цін.'); return
+    }
     const updated = [...currentRules, { minPrice: minCents, maxPrice: maxCents, markupPct: pctVal }]
       .sort((a, b) => a.minPrice - b.minPrice)
 
@@ -282,11 +310,11 @@ export default function SettingsPage() {
   // ─── POS Quick Items helpers ───────────────────────────────────
   // Якщо не налаштовано — показуємо ті самі дефолтні кнопки, що й каса,
   // щоб власник міг їх відредагувати/видалити (а не бачив порожньо).
-  const quickItems = (form.pos_quick_items && form.pos_quick_items.length > 0)
-    ? form.pos_quick_items
-    : DEFAULT_QUICK_ITEMS
+  const quickItems = form.pos_quick_items ?? DEFAULT_QUICK_ITEMS
 
   function setQuickItems(items: QuickItemConfig[]) {
+    setGalleryPreview(null)
+    setGalleryQuery('')
     set('pos_quick_items', items)
   }
 
@@ -302,7 +330,8 @@ export default function SettingsPage() {
       type: 'static',
       category_filter: [],
     }
-    setQuickItems([...quickItems, newItem])
+    setEditIdx(quickItems.length)
+    setEditItem({ ...newItem, sku: '', label: '' })
   }
 
   function removeQuickItem(idx: number) {
@@ -317,6 +346,12 @@ export default function SettingsPage() {
     setQuickItems(arr)
   }
 
+  useEffect(() => {
+    setChildLabel('')
+    setChildSku('')
+    setAddChildOpen(false)
+  }, [editIdx])
+
   function openEditModal(idx: number) {
     setEditIdx(idx)
     setEditItem({ ...quickItems[idx], children: [...(quickItems[idx].children ?? [])] })
@@ -326,23 +361,26 @@ export default function SettingsPage() {
     if (editIdx === null || !editItem) return
     if (!editItem.sku.trim() || !editItem.label.trim()) { toast.error('SKU та назва обов\'язкові'); return }
     const arr = [...quickItems]
-    arr[editIdx] = editItem
+    if (editItem.type === 'food_popup' && !editItem.category_filter?.length && !editItem.category_ids?.length) {
+      toast.error('Оберіть категорії для галереї')
+      return
+    }
+    arr[editIdx] = { ...editItem, sku: editItem.sku.trim(), label: editItem.label.trim() }
     setQuickItems(arr)
     setEditIdx(null)
     setEditItem(null)
   }
 
   function addChild() {
-    if (!editItem || !childLabel.trim()) { toast.error('Вкажіть назву'); return }
+    if (!editItem || !childLabel.trim() || !childSku.trim()) { toast.error('Вкажіть назву та артикул товару'); return }
     const child: QuickChildItem = {
       label: childLabel.trim(),
-      sku: childSku.trim() || `${editItem.sku}_${(editItem.children?.length ?? 0) + 1}`,
-      price: childPrice ? Math.round(parseFloat(childPrice) * 100) : 0,
+      sku: childSku.trim(),
+      price: 0,
     }
     setEditItem({ ...editItem, children: [...(editItem.children ?? []), child] })
     setChildLabel('')
     setChildSku('')
-    setChildPrice('')
     setAddChildOpen(false)
   }
 
@@ -364,6 +402,7 @@ export default function SettingsPage() {
 
   return (
     <Layout title="Налаштування магазину">
+      <form id="markup-rule-draft" noValidate onSubmit={e => { e.preventDefault(); addRule() }} />
       <SettingsTabsProvider allowed={settingsTabs.map(tab => tab.id)}>
       <div className="lg:flex lg:items-start lg:gap-6">
       <SettingsNav tabs={settingsTabs} />
@@ -373,6 +412,8 @@ export default function SettingsPage() {
         {currentRole === 'owner' && (
           <SettingsSection tab="suppliers" title="Постачальники з API Омега GPL Автотехнікс Еліт ключ логін пароль склади"
             hint="Товари постачальників під замовлення: ціна, склад, залишок. На склад магазину не додаються; на сайті показуються разом із нашими.">
+            {/* 07.12.2026 (пакет 181): доступи, якими головний ПК ходить до постачальників сам (лише на головному ПК). */}
+            <MainPcSupplierAccess />
             <SupplierApiCard />
           </SettingsSection>
         )}
@@ -740,7 +781,7 @@ export default function SettingsPage() {
 
             <div className="space-y-3">
               <p className="text-xs text-gray-400">
-                Налаштуйте націнку (%) на товари залежно від діапазону закупівельної ціни. Діапазони вказуються в гривнях.
+                Налаштуйте націнку (%) на товари залежно від діапазону закупівельної ціни. Межа «Від» включається, «До» — ні. Націнка у цілих відсотках.
               </p>
 
               <div className="border border-gray-100 rounded-xl overflow-hidden">
@@ -783,7 +824,7 @@ export default function SettingsPage() {
               <div className="bg-gray-50 p-4 rounded-xl border border-gray-100 flex flex-col md:flex-row gap-3 items-end">
                 <div className="flex-1 w-full">
                   <label className="block text-xs font-semibold text-gray-500 mb-1">Ціна від (грн)</label>
-                  <input type="number" min={0} step={0.01} value={newMin} onChange={(e) => setNewMin(e.target.value)}
+                  <input form="markup-rule-draft" type="number" min={0} step={0.01} value={newMin} onChange={(e) => setNewMin(e.target.value)}
                     aria-label="Ціна від у гривнях"
                     className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300" />
                 </div>
@@ -795,20 +836,30 @@ export default function SettingsPage() {
                       Безкінечність
                     </label>
                   </div>
-                  <input type="number" min={0} step={0.01} disabled={isInfinity} value={isInfinity ? '' : newMax} onChange={(e) => setNewMax(e.target.value)}
+                  <input form="markup-rule-draft" type="number" min={0} step={0.01} disabled={isInfinity} value={isInfinity ? '' : newMax} onChange={(e) => setNewMax(e.target.value)}
                     aria-label="Ціна до у гривнях"
                     className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300 disabled:bg-gray-100 disabled:text-gray-400" />
                 </div>
                 <div className="flex-1 w-full">
                   <label className="block text-xs font-semibold text-gray-500 mb-1">Націнка (%)</label>
-                  <input type="number" min={0} step={1} value={newPct} onChange={(e) => setNewPct(e.target.value)}
+                  <input form="markup-rule-draft" type="number" min={0} step={1} value={newPct} onChange={(e) => setNewPct(e.target.value)}
                     aria-label="Націнка у відсотках"
                     className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300" />
                 </div>
-                <button type="button" onClick={addRule} className="bg-yellow-400 hover:bg-yellow-300 text-gray-900 font-bold px-4 py-2 rounded-lg text-sm transition-colors w-full md:w-auto h-[38px] shrink-0 cursor-pointer">
+                <button form="markup-rule-draft" type="submit" className="bg-yellow-400 hover:bg-yellow-300 text-gray-900 font-bold px-4 py-2 rounded-lg text-sm transition-colors w-full md:w-auto h-[38px] shrink-0 cursor-pointer">
                   Додати
                 </button>
               </div>
+
+              {(newMin || newMax || newPct) && <p className="text-xs text-amber-800">
+                Чернетка не входить до матриці. Натисніть «Додати», потім збережіть налаштування.
+                <button type="button" className="ml-2 underline" onClick={() => { setNewMin(''); setNewMax(''); setNewPct(''); setIsInfinity(false) }}>Очистити чернетку</button>
+              </p>}
+              <label className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-3 text-sm">
+                Перевірити закупку, грн
+                <input inputMode="decimal" value={previewBuy} onChange={e => setPreviewBuy(e.target.value)} placeholder="75,00" className="w-28 rounded border bg-white px-2 py-1" />
+                {previewBuy && <strong>{previewPrice === null ? 'Немає відповідного правила' : 'Продаж · ' + formatMoney(previewPrice)}</strong>}
+              </label>
 
               {/* Округлення підсумкової ціни */}
               <div className="rounded-xl border border-gray-100 bg-white p-4 space-y-3">
@@ -919,13 +970,34 @@ export default function SettingsPage() {
                 <Zap size={18} className="text-purple-500" />
                 <h3 className="text-sm font-semibold text-gray-800">Швидкі кнопки POS</h3>
               </div>
-              <span className="text-xs text-gray-400">{quickItems.length} кнопок</span>
+              <span className="text-xs text-gray-400">Кількість · {quickItems.length}</span>
             </div>
 
             <p className="text-xs text-gray-400">
-              Кнопки відображаються внизу екрану каси. Максимум 8 кнопок. Кожна кнопка може мати підменю з дочірніми товарами.
+              Каса збирає товари з цих категорій та артикулів у спільну галерею разом із позначеними зіркою. Актуальну ціну бере з картки товару.
             </p>
 
+            <button type="button" className="text-sm underline" onClick={() => {
+              if (window.confirm('Замінити поточний набір стандартним? Збережіть налаштування, щоб застосувати.')) setQuickItems(DEFAULT_QUICK_ITEMS)
+            }}>Повернути стандартний набір</button>
+            <div>
+              <button type="button" className="rounded-lg border px-3 py-2 text-sm font-medium" disabled={previewLoading} onClick={async () => {
+                if (galleryPreview) { setGalleryPreview(null); return }
+                setPreviewLoading(true)
+                try {
+                  const { loadQuickGallery } = await import('../pos/FavoritesPanel')
+                  setGalleryPreview(await loadQuickGallery(quickItems))
+                } catch { toast.error('Не вдалося отримати товари для перегляду') }
+                finally { setPreviewLoading(false) }
+              }}>{previewLoading ? 'Завантаження…' : galleryPreview ? 'Закрити перегляд' : 'Переглянути товари каси'}</button>
+              {galleryPreview && <div className="mt-2 space-y-2">
+                <input className="w-full rounded border p-2 text-sm" type="search" value={galleryQuery} placeholder="Назва або артикул" onChange={e => setGalleryQuery(e.target.value)} />
+                <p className="text-xs">У галереї — {galleryPreview.length}. Порядок на касі залежить від фото, категорії та назви.</p>
+                <ul className="max-h-56 overflow-auto text-sm">{galleryPreview.filter(p => (p.sku + ' ' + p.name).toLowerCase().includes(galleryQuery.trim().toLowerCase())).slice(0, 100).map((p, i) =>
+                  <li className="flex justify-between gap-2 border-b py-1" key={i}><span>{p.sku} · {p.name}</span><strong className="shrink-0">{formatMoney(p.retail_price)}</strong></li>)}</ul>
+                {galleryPreview.length > 100 && <p className="text-xs">Показано до 100 збігів. Пошук охоплює весь список.</p>}
+              </div>}
+            </div>
             {/* Quick items list */}
             <div className="space-y-2">
               {quickItems.map((item, idx) => (
@@ -940,15 +1012,14 @@ export default function SettingsPage() {
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-bold text-gray-800 truncate">{item.label}</p>
                     <p className="text-[11px] text-gray-400 flex gap-2">
-                      <span>SKU: {item.sku}</span>
-                      {item.price && item.price > 0 && <span>• {formatMoney(item.price)}</span>}
+                      <span>{item.type === 'food_popup' ? 'Код групи' : 'SKU'}: {item.sku}</span>
                       {item.type === 'food_popup' && <span className="text-purple-500">• Меню категорій</span>}
                       {(item.children?.length ?? 0) > 0 && <span className="text-blue-500">• {item.children!.length} підтоварів</span>}
                     </p>
                   </div>
 
                   {/* Actions */}
-                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className="flex items-center gap-1 opacity-100">
                     <button type="button" onClick={() => moveItem(idx, -1)} disabled={idx === 0}
                       className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 disabled:opacity-30" title="Вгору">
                       <ArrowUp size={14} />
@@ -1013,9 +1084,17 @@ export default function SettingsPage() {
           </Card>
           </SettingsSection>
 
-          <SettingsFormOnly tabs={['shop', 'prices', 'till', 'telegram', 'ai']} rareTabs={['shop', 'till']}>
+          <SettingsFormOnly tabs={['shop', 'prices', 'till', 'telegram']} rareTabs={['shop', 'till']}>
           {/* ========== Зберегти ========== */}
           <div className="mt-6">
+            {settingsConflict && <div role="alert" className="mb-2 rounded-lg bg-amber-50 p-3 text-sm">
+              Налаштування змінили на іншому ПК. Ваші правки залишилися у формі.
+              <button className="ml-2 underline" type="button" onClick={() => {
+                if (window.confirm('Завантажити актуальні значення та відкинути незбережені зміни форми магазину?')) {
+                  setSettingsConflict(false); setSettingsRevision(n => n + 1)
+                }
+              }}>Оновити дані</button></div>}
+            <p className="mb-2 text-xs text-gray-600">{JSON.stringify(form) !== settingsSnapshot ? 'Є незбережені зміни. ' : ''}Спільні правила магазину, цін, друку й повідомлень. Реквізити продавця зберігаються окремо.</p>
             <Button type="submit" loading={saving} icon={<Save size={16} />}>
               Зберегти налаштування магазину
             </Button>
@@ -1059,6 +1138,7 @@ export default function SettingsPage() {
             onChange={(e) => setSellerField('director', e.target.value)}
             placeholder="Петренко А.В." />
           <div>
+            {JSON.stringify(seller) !== sellerSnapshot && <p className="text-sm text-amber-700">Реквізити змінено. Збережіть їх окремо.</p>}
             <Button type="button" onClick={handleSaveSeller} loading={sellerSaving} icon={<Save size={16} />}>
               Зберегти реквізити
             </Button>
@@ -1070,6 +1150,7 @@ export default function SettingsPage() {
           hint="Ключ і правила ШІ-помічника: розбір накладних, пошук крос-номерів, відповіді по товару.">
         {/* ========== Помічник АІ (Claude) ========== */}
         {/* Окремо від форми магазину: ключ шифрується й зберігається через власний ендпойнт. */}
+        {offlineMode && <p className="rounded-lg bg-amber-50 p-4 text-sm">Налаштування ШІ доступні після підключення до сервісу. Локальні замовлення працюють без нього.</p>}
         {!offlineMode && (
         <Card className="mt-6 space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-gray-100">
@@ -1178,97 +1259,32 @@ export default function SettingsPage() {
           <div className="space-y-4">
             {/* Основні поля */}
             <div className="grid grid-cols-2 gap-3">
-              <Input label="SKU *" value={editItem.sku}
+              <Input label={editItem.type === 'food_popup' ? 'Код групи *' : 'SKU *'} value={editItem.sku}
                 onChange={(e) => setEditItem({ ...editItem, sku: e.target.value })} />
               <Input label="Назва *" value={editItem.label}
                 onChange={(e) => setEditItem({ ...editItem, label: e.target.value })} />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1">Ціна (грн), 0 = з бази</label>
-                <input type="number" min={0} step={0.01}
-                  value={editItem.price ? (editItem.price / 100).toFixed(2) : ''}
-                  onChange={(e) => setEditItem({ ...editItem, price: Math.round(parseFloat(e.target.value || '0') * 100) })}
-                  placeholder="0.00"
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent" />
-              </div>
+              <p className="rounded-lg bg-slate-50 p-3 text-sm">Ціна в касі завжди береться з картки товару. Змінюйте її в «Товари».</p>
               <div>
                 <label className="block text-xs font-semibold text-gray-500 mb-1">Тип</label>
                 <select value={editItem.type ?? 'static'}
                   onChange={(e) => setEditItem({ ...editItem, type: e.target.value as 'static' | 'food_popup' })}
                   className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent bg-white">
-                  <option value="static">Статичний</option>
+                  <option value="static">Товари за артикулом</option>
                   <option value="food_popup">Меню категорій</option>
                 </select>
               </div>
             </div>
 
-            {/* Фільтр категорій (для food_popup) */}
-            {editItem.type === 'food_popup' && (
-              <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1">
-                  Категорії (через кому)
-                </label>
-                <input
-                  value={(editItem.category_filter ?? []).join(', ')}
-                  onChange={(e) => setEditItem({
-                    ...editItem,
-                    category_filter: e.target.value.split(',').map(s => s.trim()).filter(Boolean),
-                  })}
-                  placeholder="Кава та напої, Снеки та хотдоги"
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent" />
-                <p className="text-xs text-gray-400 mt-1">Назви категорій з каталогу</p>
-              </div>
-            )}
-
-            {/* Emoji */}
-            <div>
-              <label className="block text-xs font-semibold text-gray-500 mb-1">Емодзі</label>
-              <div className="flex flex-wrap gap-1.5">
-                {EMOJI_OPTIONS.map((em) => (
-                  <button key={em} type="button"
-                    onClick={() => setEditItem({ ...editItem, emoji: em })}
-                    className={`w-9 h-9 rounded-lg text-lg flex items-center justify-center transition-all cursor-pointer ${editItem.emoji === em ? 'ring-2 ring-yellow-400 bg-yellow-50 scale-110' : 'bg-gray-50 hover:bg-gray-100'}`}>
-                    {em}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Color */}
-            <div>
-              <label className="block text-xs font-semibold text-gray-500 mb-1">Колір</label>
-              <div className="flex flex-wrap gap-1.5">
-                {COLOR_OPTIONS.map((col) => (
-                  <button key={col} type="button"
-                    onClick={() => setEditItem({ ...editItem, color: col })}
-                    className={`w-9 h-9 rounded-lg transition-all cursor-pointer ${editItem.color === col ? 'ring-2 ring-yellow-400 scale-110' : 'hover:scale-105'}`}
-                    style={{ background: col }} />
-                ))}
-              </div>
-            </div>
-
-            {/* Preview */}
-            <div>
-              <label className="block text-xs font-semibold text-gray-500 mb-2">Превʼю</label>
-              <div className="flex justify-center">
-                <div className="w-28 h-20 rounded-xl flex flex-col items-center justify-center text-white font-bold shadow-lg"
-                  style={{ background: editItem.color ?? '#2C2C2C' }}>
-                  <span className="text-2xl">{editItem.emoji ?? '📦'}</span>
-                  <span className="text-[10px] font-bold mt-0.5 uppercase tracking-wide">{editItem.label}</span>
-                  {(editItem.price ?? 0) > 0 && (
-                    <span className="text-[10px] font-mono text-white/80">{formatMoney(editItem.price!)}</span>
-                  )}
-                </div>
-              </div>
-            </div>
+            {editItem.type === 'food_popup' && <QuickCategoryPicker item={editItem} onChange={setEditItem} />}
 
             {/* Children (submenu items) */}
             {editItem.type !== 'food_popup' && (
               <div className="border-t border-gray-100 pt-3">
                 <div className="flex items-center justify-between mb-2">
-                  <label className="text-xs font-semibold text-gray-500">Підменю ({(editItem.children ?? []).length})</label>
+                  <label className="text-xs font-semibold text-gray-500">Додаткові товари ({(editItem.children ?? []).length})</label>
                   <button type="button" onClick={() => setAddChildOpen(true)}
                     className="text-xs text-purple-500 hover:text-purple-700 font-semibold flex items-center gap-1 cursor-pointer">
                     <Plus size={12} /> Додати
@@ -1282,9 +1298,7 @@ export default function SettingsPage() {
                       <div key={ci} className="flex items-center gap-2 p-2 bg-gray-50 rounded-lg text-sm">
                         <span className="font-medium text-gray-700 flex-1">{child.label}</span>
                         <span className="text-gray-400 text-xs">{child.sku}</span>
-                        <span className="text-gray-500 font-mono text-xs">
-                          {(child.price ?? 0) > 0 ? formatMoney(child.price!) : 'з бази'}
-                        </span>
+
                         <button type="button" onClick={() => removeChild(ci)}
                           className="text-red-400 hover:text-red-600 p-1 cursor-pointer"><X size={12} /></button>
                       </div>
@@ -1295,24 +1309,19 @@ export default function SettingsPage() {
                 {/* Inline add child form */}
                 {addChildOpen && (
                   <div className="mt-3 p-3 bg-purple-50 rounded-xl border border-purple-100 space-y-2">
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 gap-2">
                       <Input label="Назва *" value={childLabel}
                         onChange={(e) => setChildLabel(e.target.value)} autoFocus />
-                      <Input label="SKU" value={childSku}
-                        onChange={(e) => setChildSku(e.target.value)} placeholder="auto" />
-                      <div>
-                        <label className="block text-xs font-semibold text-gray-500 mb-1">Ціна (грн)</label>
-                        <input type="number" min={0} step={0.01} value={childPrice}
-                          onChange={(e) => setChildPrice(e.target.value)} placeholder="0 = з бази"
-                          className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent bg-white" />
-                      </div>
+                      <Input label="SKU *" value={childSku}
+                        onChange={(e) => setChildSku(e.target.value)} placeholder="Артикул товару" />
+
                     </div>
                     <div className="flex gap-2">
                       <button type="button" onClick={addChild}
                         className="bg-purple-500 hover:bg-purple-600 text-white font-bold px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer">
                         Додати
                       </button>
-                      <button type="button" onClick={() => setAddChildOpen(false)}
+                      <button type="button" onClick={() => { setAddChildOpen(false); setChildLabel(''); setChildSku('') }}
                         className="text-gray-400 hover:text-gray-600 text-xs font-semibold cursor-pointer">
                         Скасувати
                       </button>

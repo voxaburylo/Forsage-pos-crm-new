@@ -7,7 +7,7 @@ import { syncOrderReserves } from './orders/orderReserves'
 import { listSupplierOrderLines, type SupplierOrderLine } from './orders/supplierOrderLines'
 import { hasInitialStatus, initialOrderStatus, isNotebookInitialStatus, REGISTERED_INITIAL_STATUS } from './orders/orderInitialStatus'
 import { itemReadyToHandOver, orderStatusAfterSave, orderStatusFromItems, type ReadinessItem } from './orders/orderItemReadiness'
-import { ORDER_VEHICLE_SEARCH_SQL } from './orders/orderListSearch'
+import { ORDER_VEHICLE_SEARCH_SQL, orderPhoneNeedle } from './orders/orderListSearch'
 import { assertHandOverNotBelowCost } from './orders/orderHandOverCost'
 import { nextOrderNumber } from './orders/orderNumber'
 import { LocalStaffRepository } from './staffRepository'
@@ -72,6 +72,16 @@ type LocalOrderItemState = { item_status: string; source_type: string | null; se
 
 type PaymentMethod = 'cash' | 'card' | 'transfer' | 'account' | 'bonus'
 
+/** Do not turn a valid payment into an unexplained surplus on edit or item cancellation. */
+function assertPaidFits(order: { total_amount: number; total_paid: number; prepayment: number; discount_amount: number }, nextTotal: number) {
+  const previous = num(order.total_amount)
+  if (nextTotal === previous) return
+  const paid = Math.max(num(order.total_paid), num(order.prepayment))
+  if (paid > Math.max(0, nextTotal - num(order.discount_amount))) {
+    throw new Error('Нова сума замовлення менша за вже внесену оплату. Звірте оплату або скасуйте замовлення із зарахуванням коштів клієнту.')
+  }
+}
+
 function isUnpricedOrder(order: any): boolean {
   if (!['lead', 'quoted', 'new'].includes(order.status) || num(order.total_amount) !== 0) return false
   const active = order.items.filter((item: any) => !['canceled', 'returned'].includes(item.item_status))
@@ -110,10 +120,13 @@ export class LocalOrderRepository {
 
     if (raw) {
       const q = raw
+      const phone = orderPhoneNeedle(q)
       searchSql = ` AND (
         instr(CAST(o.order_number AS TEXT), ?) > 0
         OR instr(forsage_lower(o.kp_number), forsage_lower(?)) > 0
+        OR instr(forsage_lower(o.comment), forsage_lower(?)) > 0
         OR instr(COALESCE(c.phone, ''), ?) > 0
+        ${phone ? 'OR instr(forsage_phone(c.phone), ?) > 0' : ''}
         OR instr(forsage_lower(c.full_name), forsage_lower(?)) > 0
         OR instr(forsage_lower(c.card_barcode), forsage_lower(?)) > 0
         OR EXISTS (
@@ -123,7 +136,7 @@ export class LocalOrderRepository {
         )
         OR ${ORDER_VEHICLE_SEARCH_SQL}
       )`
-      params.push(q, q, q, q, q, q, q, q)
+      params.push(q, q, q, q, ...(phone ? [phone] : []), q, q, q, q, q)
     }
     params.push(limit, offset)
     const rows = this.db.prepare(`
@@ -203,14 +216,18 @@ export class LocalOrderRepository {
         if (item.product_id && !this.db.prepare('SELECT id FROM products WHERE id=? AND tenant_id=? AND deleted_at IS NULL').get(item.product_id, tenantId)) throw new Error('Товар замовлення не знайдений на головному ПК')
       }
       if (body.customer_id && !this.db.prepare('SELECT id FROM customers WHERE id=? AND tenant_id=? AND deleted_at IS NULL').get(body.customer_id, tenantId)) throw new Error('Клієнт замовлення не знайдений на головному ПК')
-      const result = this.saveOrder({
+      let result = this.saveOrder({
         tenant_id: tenantId, manager_id: session.id,
-        customer_id: body.customer_id, vehicle_info: body.vehicle_info,
+        customer_id: body.customer_id, chat_id: body.chat_id, vehicle_info: body.vehicle_info,
         comment: body.comment, source: body.source, items: body.items,
         expected_updated_at: envelope.expected_updated_at,
         // 28.11.2026: «Оформити замовлення» без зв'язку — створюємо оформленим (з бронню); лише нове й лише 'new'.
         ...(!envelope.order_id && body.initial_status === REGISTERED_INITIAL_STATUS ? { initial_status: REGISTERED_INITIAL_STATUS } : {}),
       }, envelope.order_id || undefined)
+      // The receipt must cover both the edited draft and registration. Replaying it cannot reserve twice.
+      if (envelope.order_id && body.register_on_delivery === true && ['lead', 'quoted'].includes(result.status)) {
+        result = this.updateOrderStatusInTransaction(result.id, 'new', tenantId)
+      }
       this.db.prepare('INSERT INTO app_meta(key,value_json,updated_at) VALUES(?,?,?)')
         .run(key, JSON.stringify({ fingerprint, result }), nowIso())
       return result
@@ -319,6 +336,7 @@ export class LocalOrderRepository {
     // Payment totals are a ledger projection and may only be changed by POS operations.
     const totalPaid = existing?.total_paid ?? 0
     const prepayment = existing?.prepayment ?? 0
+    if (existing) assertPaidFits(existing, totalAmount)
 
     this.db.transaction(() => {
       this.db.prepare(`
@@ -589,6 +607,7 @@ export class LocalOrderRepository {
       + Math.round(num(item.sell_price) * stockQuantity(item.qty))
       + Math.round(num(item.core_deposit_amount) * stockQuantity(item.qty)), 0)
     assertOrderTotal(totalAmount)
+    assertPaidFits(order, totalAmount)
     // 30.11.2026 (пакет А): стан замовлення — з позицій, одне правило з видачею (orderItemReadiness.ts).
     // Було: одна замовлена з двох → усе замовлення «Замовлено»; усе прибуло + товар зі складу → «Нове».
     const nextStatus = orderStatusFromItems(String(order.status), activeItems)
@@ -934,16 +953,22 @@ export class LocalOrderRepository {
       where += ' AND o.customer_id = ?'
       params.push(input.customer_id)
     }
-    if (search) {
+    const scanned = /^ord-?(\d+)$/i.exec(search)
+    if (scanned) {
+      where += ' AND o.order_number = ?'
+      params.push(scanned[1])
+    } else if (search) {
+      const phone = orderPhoneNeedle(search)
       where += ` AND (
         instr(CAST(o.order_number AS TEXT), ?) > 0
         OR instr(forsage_lower(o.kp_number), ?) > 0
         OR instr(COALESCE(c.phone, ''), ?) > 0
+        ${phone ? 'OR instr(forsage_phone(c.phone), ?) > 0' : ''}
         OR instr(forsage_lower(c.full_name), ?) > 0
         OR instr(forsage_lower(c.card_barcode), ?) > 0
       )`
       const q = search
-      params.push(q, q, q, q, q)
+      params.push(q, q, q, ...(phone ? [phone] : []), q, q)
     }
     params.push(limit)
 
@@ -1738,6 +1763,22 @@ export class LocalOrderRepository {
       WHERE tenant_id = ? AND order_id = ? AND deleted_at IS NULL
       ORDER BY created_at ASC, rowid ASC
     `).all(tenantId, row.id) as any[]
+    // Read only on the detail page. Old receipts have no order-line key, so never guess between repeated products.
+    const returned = new Map<string, { returned_qty: number; refunded_amount: number }>()
+    if (row.sale_id && !loadedItems) {
+      const totals = this.db.prepare(`
+        SELECT ri.product_id, ROUND(SUM(ri.quantity), 3) AS qty, SUM(ri.total_kopecks) AS amount
+        FROM customer_returns r JOIN customer_return_items ri ON ri.return_id = r.id AND ri.tenant_id = r.tenant_id
+        WHERE r.tenant_id = ? AND r.sale_id = ? AND r.status = 'completed'
+          AND r.deleted_at IS NULL AND ri.deleted_at IS NULL GROUP BY ri.product_id
+      `).all(tenantId, row.sale_id) as { product_id: string; qty: number; amount: number }[]
+      for (const result of totals) {
+        const matches = items.filter(item => item.product_id === result.product_id && item.item_status !== 'canceled')
+        if (matches.length === 1 && result.qty <= num(matches[0].qty)) {
+          returned.set(matches[0].id, { returned_qty: result.qty, refunded_amount: result.amount })
+        }
+      }
+    }
     return {
       id: row.id,
       // Список бере позначку тим самим запитом (без окремого читання на кожне замовлення).
@@ -1771,6 +1812,7 @@ export class LocalOrderRepository {
         bonus_balance: num(row.customer_bonus_balance),
       } : null,
       items: items.map((item) => ({
+        ...returned.get(item.id),
         id: item.id,
         order_id: item.order_id,
         name: item.name,

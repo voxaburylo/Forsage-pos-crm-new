@@ -1,3 +1,5 @@
+import { documentPrintError, printDocumentOnDesktop } from "./desktopDocumentPrint";
+
 export interface PrintOptions {
   mode?: "window" | "iframe";
   title?: string;
@@ -198,6 +200,21 @@ export class PrintService {
         console.error("Failed to print document through desktop bridge", error);
         PrintService.endPrint();
         PrintService.notifyPrintError(error, "Помилка локального друку");
+      });
+      return;
+    }
+
+    // 07.12.2026: на ПК нове вікно не відкривається — документ друкує сама програма (desktopDocumentPrint.ts).
+    if (mode === "window" && desktopPrint) {
+      PrintService.beginPrint();
+      printDocumentOnDesktop(desktopPrint, htmlContent, options.title).then(() => {
+        PrintService.endPrint();
+      }).catch((error: unknown) => {
+        PrintService.endPrint();
+        const message = documentPrintError(error);
+        if (!message) return;
+        console.error("Failed to print document through desktop bridge", error);
+        PrintService.notifyPrintError(new Error(message));
       });
       return;
     }

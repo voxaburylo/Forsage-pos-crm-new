@@ -58,13 +58,18 @@ const EXACT_RULES = new Map<string, readonly DesktopRole[]>([
   ['desktop:warehouse:list-writeoffs', ['owner', 'admin', 'manager', 'storekeeper', 'cashier']],
   ['desktop:warehouse:get-writeoff', ['owner', 'admin', 'manager', 'storekeeper', 'cashier']],
   ['desktop:pos:sales-period-report', ['owner', 'admin', 'manager']],
+  ['desktop:pos:control-report', ['owner', 'admin', 'manager']],
   ['desktop:auth:save-server-session', ALL_ROLES],
   ['desktop:auth:restore-server-session', ALL_ROLES],
   ['desktop:staff:restore-user', OWNER_ROLES],
   ['desktop:staff:save-settings', OWNER_ROLES],
   ['desktop:staff:list-users', OWNER_ROLES],
+  ['desktop:link:configure-cloud', ['owner']],
+  ['desktop:lan-copy:export', ['owner', 'admin', 'manager']],
+  ['desktop:orders:accept-customer', ['owner', 'admin', 'manager']],
   ['desktop:orders:accept-offline', ['owner', 'admin', 'manager']],
   ['desktop:orders:discard-offline', ['owner', 'admin', 'manager']],
+  ['desktop:orders:resolve-customer', ['owner', 'admin', 'manager']],
   ['desktop:orders:retry-offline', ['owner', 'admin', 'manager']],
   ['desktop:catalog:agent-scan', OWNER_ROLES],
   ['desktop:pos:list-open-shifts', ['owner', 'admin', 'manager']],
@@ -201,6 +206,8 @@ const PREFIX_RULES: Array<[string, readonly DesktopRole[]]> = [
   ['desktop:staff:', OWNER_ROLES],
   // 30.11.2026: товари постачальників для бланка замовлення через головний ПК (link/supplierOffersRelay.ts) — лише читання.
   ['desktop:supplier-offers:', ['owner', 'admin', 'manager', 'cashier']],
+  // 07.12.2026 (пакет 181): доступи постачальників на головному ПК — лише власник (як «Налаштування → Постачальники», пакет 174).
+  ['desktop:supplier-access:', ['owner']],
   // 03.12.2026: прайси постачальників, прихід, переміщення й резерви — і касиру (видалення — окремими правилами вище).
   ['desktop:supplier-catalog:', RECEIVING_ROLES],
   ['desktop:supply:', RECEIVING_ROLES],

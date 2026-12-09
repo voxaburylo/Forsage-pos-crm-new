@@ -2,7 +2,7 @@ import { kopecksToHryvnia, type Product } from '@/types/product'
 import { expectedDate, type SupplierOffer } from './SupplierOfferSuggestions'
 import { codeKey, makerKey } from './orderAvailabilityModel'
 import { makerWords } from './orderSearchRows'
-import { availableStock, orderNumber } from './orderUx'
+import { availableStock, combinedOrderQty, orderNumber } from './orderUx'
 import { sameSupplierName, supplierRank } from './orderSupplierRank'
 
 /**
@@ -213,7 +213,7 @@ export function shownSources(options: readonly LineSourceOption[], currentKey: s
 /** Рядок із нашої картки, вибраної в списку «Де взяти»: зі складу, ціни картки; кількість лишається. */
 export function warehouseCardPatch(row: Pick<LineSourceRow, 'name' | 'name_manual' | 'sell_manual'>, product: Product) {
   return {
-    product_id: product.id, stock: availableStock(product), source_type: 'warehouse' as const, supplier_id: '', expected_date: '',
+    product_id: product.id, core_deposit_amount: product.requires_core_return ? product.core_deposit_amount : undefined, stock: availableStock(product), source_type: 'warehouse' as const, supplier_id: '', expected_date: '',
     item_type: 'product' as const, item_status: 'pending' as const,
     ...(row.sell_manual ? {} : { sell_price: kopecksToHryvnia(product.retail_price), sell_auto: false }),
     buy_price: product.purchase_price ? kopecksToHryvnia(product.purchase_price) : '0',
@@ -229,7 +229,7 @@ export function lineWithOurCard<T extends LineSourceRow & { qty: string }>(rows:
   const row = rows[index]
   if (!row) return [...rows]
   const twin = rows.findIndex((item, at) => at !== index && item.product_id === product.id)
-  if (twin >= 0) return rows.filter((_, at) => at !== index).map(item => item.product_id === product.id ? { ...item, qty: String((orderNumber(item.qty) || 0) + (orderNumber(row.qty) || 0)) } : item)
+  if (twin >= 0) return rows.filter((_, at) => at !== index).map(item => item.product_id === product.id ? { ...item, qty: combinedOrderQty(item.qty, row.qty) } : item)
   return rows.map((item, at) => at === index ? { ...item, ...warehouseCardPatch(item, product) } : item)
 }
 

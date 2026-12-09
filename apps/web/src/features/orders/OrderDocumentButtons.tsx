@@ -13,7 +13,7 @@ import { refreshSellerRequisites } from './sellerRequisitesShared'
  */
 export function printOrderDocument(order: CustomerOrder, kind: 'invoice' | 'delivery') {
   const seller = loadSellerRequisites()
-  if (!hasSellerRequisites(seller)) toast.warning('Реквізити продавця не заповнені (Налаштування → Реквізити продавця)')
+  if (!hasSellerRequisites(seller)) toast.warning('Реквізити продавця не заповнені (Налаштування → Магазин → Реквізити продавця)')
   try {
     if (kind === 'invoice') printInvoice(order, seller)
     else printDeliveryNote(order, seller)

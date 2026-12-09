@@ -34,8 +34,11 @@ describe('order editor workflow', () => {
     const reserved = { ...row, product_id: product.id }
     expect(replaceOrderProduct(reserved, { ...product, qty_on_hand: 0, qty_available: 0 })).toBe(reserved)
   })
-  it.each(['0', '-1', '', 'abc'])('rejects quantity %s instead of silently saving one', (qty) => expect(validateOrderRows([{ ...row, qty }])).toContain('кількість'))
-  it.each(['-5', 'abc', ''])('rejects invalid sale price %s', (sell_price) => expect(validateOrderRows([{ ...row, sell_price }])).toContain('ціну'))
+  it.each(['0', '-1', '', 'abc', '1.0001', '1e3', '1 2'])('rejects quantity %s instead of silently saving one', (qty) => expect(validateOrderRows([{ ...row, qty }])).toContain('кількість'))
+  it.each(['-5', 'abc', '', '12,505', '2e2', '1 2'])('rejects invalid sale price %s', (sell_price) => expect(validateOrderRows([{ ...row, sell_price }])).toContain('ціну'))
+  it('accepts fractional units and a grouped price with a comma', () => {
+    expect(validateOrderRows([{ ...row, qty: '1,125', sell_price: '1 700,50' }])).toBeNull()
+  })
   it('warns immediately about stock shortage but permits explicit backorders', () => {
     expect(validateOrderRows([{ ...row, qty: '4' }])).toContain('доступно 3')
     expect(validateOrderRows([{ ...row, qty: '4', source_type: 'supplier' }])).toBeNull()

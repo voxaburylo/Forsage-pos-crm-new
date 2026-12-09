@@ -11,7 +11,10 @@ export type ItemStatus = 'pending' | 'ordered' | 'arrived' | 'handed' | 'cancele
 export type OrderSource = 'walk_in' | 'phone' | 'messenger' | 'telegram_bot' | 'mobile_draft' | 'site'
 
 export interface CustomerOrderItem {
+  returned_qty?: number
+  refunded_amount?: number
   is_draft_note?: boolean
+  core_deposit_amount?: number
   id: string
   order_id: string
   name: string
@@ -167,15 +170,17 @@ export const orderApi = {
         })),
     }, opts)
   },
-  update: async (id: string, body: CreateOrderPayload, opts: OrderRequestOptions = {}) => {
+  update: async (id: string, body: CreateOrderPayload, opts: OrderRequestOptions & { registerOnDelivery?: boolean } = {}) => {
     if (!body.expected_updated_at?.trim()) throw new Error('Немає версії замовлення. Відкрийте актуальну картку перед редагуванням.')
     const local = desktopBridge()?.orders?.save
     if (local) {
-      const data = await local(body, id)
+      const data = await local(opts.registerOnDelivery ? { ...body, register_on_delivery: true } : body, id)
       requestOrderSync()
       return { data: data as CustomerOrder }
     }
-    return api.put<{ data: CustomerOrder }>('/api/v1/customer-orders/' + id, body, { timeoutMs: ORDER_WRITE_TIMEOUT_MS, ...opts })
+    return api.put<{ data: CustomerOrder }>('/api/v1/customer-orders/' + id, body, {
+      timeoutMs: opts.timeoutMs ?? ORDER_WRITE_TIMEOUT_MS, silent: opts.silent,
+    })
   },
 
   getSaveResult: async (operationId: string, id?: string): Promise<CustomerOrder | null> => {

@@ -20,9 +20,9 @@ export const ANALYTICS_GROUPS: AnalyticsGroup[] = [
     { label: 'P&L', to: '/analytics/sales?tab=profit', roles: ADMIN },
   ] },
   { id: 'products', label: 'Товари', links: [
-    // Два різні показники (не дубль): прогноз за швидкістю продажів (сервер) і залишок нижче мінімуму картки (каса).
+    // 09.12.2026 (власник: «лишнее убери»): «Нижче мінімуму» прибрано з меню — мінімум не заданий у жодної картки, і список
+    // був просто всіма 10 518 нулями разом із послугами. Товари, що дійшли до заданого мінімуму, і так входять у «Закінчуються».
     { label: 'Закінчуються (за продажами)', to: '/analytics/control?tab=running', roles: OFFICE },
-    { label: 'Нижче мінімуму', to: '/analytics/sales?tab=lowstock', roles: ADMIN },
     { label: 'Перерахунок', to: '/analytics/recount', roles: OFFICE },
     { label: 'Залежані', to: '/analytics/control?tab=stale', roles: OFFICE },
     { label: 'Нижче закупки', to: '/analytics/control?tab=below', roles: OFFICE },

@@ -53,7 +53,26 @@ export class LocalPosReturns extends LocalPosSales {
       LIMIT 1
     `).get(returnId, tenantId) as any
     if (!row) throw new Error('Повернення не знайдено')
-    return this.decorateReturn(row, tenantId)
+    const result = this.decorateReturn(row, tenantId)
+    if (row.refund_method === 'debt_reduction') {
+      const cash = this.db.prepare("SELECT amount FROM cash_operations WHERE tenant_id=? AND id=? AND type='cash_out' AND deleted_at IS NULL").get(tenantId, returnId) as { amount: number } | undefined
+      if (cash) return { ...result, cash_remainder: cash.amount }
+    }
+    return result
+  }
+
+  /** Debt payments belong to the customer. Never offset more than this receipt originally left unpaid. */
+  private refundDebt(sale: any, tenantId: string): { balance: number; limit: number; noncash?: boolean } {
+    if (!sale.customer_id || !(sale.debt_amount > 0)) return { balance: 0, limit: 0 }
+    const balance = Math.max(0, Number(this.getCustomerForMoney(sale.customer_id, tenantId).debt_balance))
+    const offsets = this.db.prepare(`
+      SELECT COALESCE(SUM(r.refund_kopecks - COALESCE(c.amount, 0)), 0) AS n
+      FROM customer_returns r LEFT JOIN cash_operations c
+        ON c.tenant_id=r.tenant_id AND c.id=r.id AND c.type='cash_out' AND c.deleted_at IS NULL
+      WHERE r.tenant_id=? AND r.sale_id=? AND r.status='completed' AND r.deleted_at IS NULL AND r.refund_method='debt_reduction'
+    `).get(tenantId, sale.id) as { n: number }
+    return { balance, limit: Math.min(balance, Math.max(0, sale.debt_amount - Number(offsets.n))),
+      noncash: sale.card_amount > 0 || sale.transfer_amount > 0 }
   }
 
   getSaleForReturn(saleId: string, tenantId = DEFAULT_TENANT_ID): any {
@@ -153,6 +172,7 @@ export class LocalPosReturns extends LocalPosSales {
         completed_at: sale.completed_at,
         is_fiscal: sale.is_fiscal,
         fiscal_number: sale.fiscal_number,
+        refund_debt: this.refundDebt(sale, tenantId),
         product_refund_pool: productRefundPool,
         already_refunded_kopecks: alreadyRefunded,
         refundable_kopecks: Math.max(0, productRefundPool - alreadyRefunded),
@@ -279,6 +299,10 @@ export class LocalPosReturns extends LocalPosSales {
         this.assertFiscalIntentCanReturn(clientOperationId, returnHash, input.fiscal_number)
       }
       const ready = this.assertReturnReady(input)
+      const offset = ready.refund - ready.cashRemainder
+      const splitNote = ready.cashRemainder
+        ? `Залік боргу ${(offset / 100).toFixed(2)} грн, готівкою ${(ready.cashRemainder / 100).toFixed(2)} грн` : ''
+      const reasonNote = splitNote ? [input.reason_note, splitNote].filter(Boolean).join(' · ') : input.reason_note ?? null
       const normalized = ready.normalized.map((item) => ({ ...item, id: randomUUID() }))
 
       this.db.prepare(`
@@ -294,7 +318,7 @@ export class LocalPosReturns extends LocalPosSales {
         ready.sale.id,
         ready.sale.customer_id ?? null,
         String(input.reason ?? 'other'),
-        input.reason_note ?? null,
+        reasonNote,
         ready.refund_method,
         ready.refund,
         ready.stock_action,
@@ -415,15 +439,24 @@ export class LocalPosReturns extends LocalPosSales {
           WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL
             AND COALESCE(debt_balance, 0) >= ?
         `).run(
-          ready.refund,
+          offset,
           timestamp,
           timestamp,
           ready.sale.customer_id,
           tenantId,
-          ready.refund,
+          offset,
         ) as { changes: number | bigint }
         if (Number(updated.changes) !== 1) {
           throw new Error('Сума боргу клієнта менша за суму повернення')
+        }
+        if (ready.cashRemainder) {
+          // One stock return and one cash movement. Their shared ID also links shift reporting after restore.
+          const note = `Повернення за чеком ${ready.sale.sale_number} · ${splitNote}`
+          const amount = ready.cashRemainder
+          this.addCashOperation(tenantId, ready.shift_id, ready.approved_by, 'cash_out', amount, note, timestamp, returnId)
+          this.addOutbox(tenantId, 'cash_operation', returnId, 'cash_operation.created', {
+            id: returnId, shift_id: ready.shift_id, type: 'out', amount, note, source: 'cashbox', user_id: ready.approved_by,
+          }, timestamp)
         }
       } else if (ready.sale.customer_id && ready.refund_method === 'credit') {
         const customer = this.getCustomerForMoney(ready.sale.customer_id, tenantId)
@@ -476,7 +509,7 @@ export class LocalPosReturns extends LocalPosSales {
         client_operation_id: clientOperationId,
         sale_id: ready.sale.id,
         reason: input.reason,
-        reason_note: input.reason_note ?? null,
+        reason_note: reasonNote,
         refund_method: ready.refund_method,
         stock_action: ready.stock_action,
         fiscal_number: input.fiscal_number ?? null,
@@ -563,6 +596,7 @@ export class LocalPosReturns extends LocalPosSales {
       condition: string
     }>
     refund: number
+    cashRemainder: number
     refund_method: string
     stock_action: string
     approved_by: string
@@ -619,6 +653,9 @@ export class LocalPosReturns extends LocalPosSales {
         throw new Error(`Для ${source.product_name} доступно до повернення: ${source.available_qty}`)
       }
       const condition = String(item.condition ?? 'good')
+      if (input.reason === 'defective' && (condition !== 'defective' || stockAction === 'return_to_stock')) {
+        throw new Error('Бракований товар не можна повернути у продаж. Перевірте стан і дію.')
+      }
       if (
         !['good', 'damaged', 'opened_packaging', 'defective'].includes(condition)
         || (condition === 'defective' && stockAction === 'return_to_stock')
@@ -648,10 +685,22 @@ export class LocalPosReturns extends LocalPosSales {
     const refund = normalized.reduce((sum: number, item: any) => sum + item.total, 0)
     const approvedBy = input.approved_by ?? sale.cashier_id ?? 'local'
     const shiftId = input.shift_id ?? this.findOpenShift(approvedBy, tenantId) ?? null
+    const debt = available.sale.refund_debt
+    const cashRemainder = input.cash_remainder ?? 0
+    const receiptOffset = Math.min(refund, debt.limit)
+    if (receiptOffset > 0 && refundMethod !== 'debt_reduction') {
+      throw new Error('За цим чеком є борг. Спочатку зарахуйте повернення в рахунок боргу клієнта.')
+    }
+    if (!Number.isSafeInteger(cashRemainder) || cashRemainder < 0 || (cashRemainder > 0 &&
+        (refundMethod !== 'debt_reduction' || !receiptOffset || cashRemainder !== refund - receiptOffset ||
+         debt.noncash || sale.is_fiscal || sale.fiscal_number || input.is_fiscal || !operationId(input.client_operation_id)))) {
+      throw new Error('Сума повернення змінилась або каса не підтримує такий розподіл. Відкрийте чек повторно.')
+    }
     if (refundMethod === 'credit' || refundMethod === 'debt_reduction') {
       const customer = this.getCustomerForMoney(sale.customer_id, tenantId)
-      if (refundMethod === 'debt_reduction' && Number(customer.debt_balance ?? 0) < refund) {
-        throw new Error('Сума боргу клієнта менша за суму повернення')
+      if (refundMethod === 'debt_reduction' && (Number(customer.debt_balance ?? 0) < refund - cashRemainder ||
+          (sale.debt_amount > 0 && refund - cashRemainder !== receiptOffset))) {
+        throw new Error('Сума боргу клієнта менша за суму повернення. Перевірте розподіл і відкрийте чек повторно.')
       }
     }
     if (shiftId !== null) {
@@ -663,11 +712,12 @@ export class LocalPosReturns extends LocalPosSales {
       `).get(shiftId, tenantId, approvedBy)
       if (!openShift) throw new Error('Касова зміна для повернення вже закрита або належить іншому касиру')
     }
-    if (refundMethod === 'cash') {
+    if (refundMethod === 'cash' || cashRemainder > 0) {
+      const cashDue = cashRemainder || refund
       if (!shiftId) throw new Error('Для повернення готівки потрібна відкрита касова зміна')
       const expectedCash = this.getExpectedCash(approvedBy, tenantId)?.expected_amount ?? 0
-      if (expectedCash < refund) {
-        throw new Error(`У касі недостатньо готівки. Доступно ${(expectedCash / 100).toFixed(2)} грн, потрібно ${(refund / 100).toFixed(2)} грн`)
+      if (expectedCash < cashDue) {
+        throw new Error(`У касі недостатньо готівки. Доступно ${(expectedCash / 100).toFixed(2)} грн, потрібно ${(cashDue / 100).toFixed(2)} грн`)
       }
     }
     return {
@@ -675,6 +725,7 @@ export class LocalPosReturns extends LocalPosSales {
       sale,
       normalized,
       refund,
+      cashRemainder,
       refund_method: refundMethod,
       stock_action: stockAction,
       approved_by: approvedBy,
@@ -691,6 +742,7 @@ export class LocalPosReturns extends LocalPosSales {
       reason: String(input.reason ?? 'other'),
       reason_note: input.reason_note ?? null,
       refund_method: String(input.refund_method ?? 'cash'),
+      ...(input.cash_remainder ? { cash_remainder: input.cash_remainder } : {}),
       stock_action: String(input.stock_action ?? 'return_to_stock'),
       is_fiscal: input.is_fiscal === true,
       items: Array.isArray(input.items)

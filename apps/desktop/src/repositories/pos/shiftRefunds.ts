@@ -7,7 +7,7 @@ type ReportShift = { id: string; cashier_id: string; opened_at: string; closed_a
 type RefundRow = {
   id: string; shift_id: string | null; cash_shift_id: string | null
   event_shift_ids: string; interval_shift_ids: string; known_link_shift_ids: string
-  refund_method: string; refund_kopecks: number
+  refund_method: string; refund_kopecks: number; split_cash: number
 }
 
 /** Read-only compatibility for returns written before shift_id was persisted.
@@ -24,6 +24,7 @@ export function readShiftRefunds(db: LocalDatabase, tenantId: string, shift: Rep
       WHERE tenant_id = ? AND aggregate_type = 'customer_return' AND operation_type = 'return.created'
     )
     SELECT r.id, r.shift_id, r.refund_method, r.refund_kopecks, c.shift_id AS cash_shift_id,
+           CASE WHEN c.type = 'cash_out' AND r.refund_method = 'debt_reduction' THEN c.amount ELSE 0 END AS split_cash,
            (SELECT json_group_array(e.shift_id) FROM event_links e
             WHERE e.aggregate_id = r.id AND typeof(e.shift_id) = 'text' AND length(trim(e.shift_id)) > 0) AS event_shift_ids,
            (SELECT json_group_array(s.id) FROM shifts s
@@ -36,7 +37,7 @@ export function readShiftRefunds(db: LocalDatabase, tenantId: string, shift: Rep
               AND julianday(r.created_at) <= julianday(COALESCE(s.closed_at, ?))) AS interval_shift_ids
     FROM customer_returns r
     LEFT JOIN cash_operations c ON c.id = r.id AND c.tenant_id = r.tenant_id
-      AND c.type = 'return_cash' AND c.deleted_at IS NULL
+      AND (c.type = 'return_cash' OR (c.type = 'cash_out' AND r.refund_method = 'debt_reduction')) AND c.deleted_at IS NULL
     WHERE r.tenant_id = ? AND r.deleted_at IS NULL AND r.status = 'completed'
       AND (
         r.shift_id = ? OR c.shift_id = ?
@@ -73,7 +74,10 @@ export function readShiftRefunds(db: LocalDatabase, tenantId: string, shift: Rep
       unassignedCount += 1
       continue
     }
-    byMethod[bucket] = cashSum(byMethod[bucket], amount)
+    const split = Number(row.split_cash)
+    if (!Number.isSafeInteger(split) || split < 0 || split > amount) { unassignedCount++; continue }
+    byMethod[bucket] = cashSum(byMethod[bucket], amount - split)
+    byMethod.cash = cashSum(byMethod.cash, split)
     total = cashSum(total, amount)
   }
   // Reducing an unpaid debt changes net sales, not money already received.

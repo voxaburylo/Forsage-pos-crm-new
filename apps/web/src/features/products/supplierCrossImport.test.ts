@@ -36,7 +36,7 @@ describe('Omega crosses into our cards', () => {
   })
 
   it('the main PC runs it hourly next to the supplier photos, marking the source as Omega', () => {
-    expect(SUPPLIER_CROSS_SOURCE).toContain('Омега')
+    expect(SUPPLIER_CROSS_SOURCE).toBe('Кроси постачальників')
     expect(readFileSync(new URL('../../hooks/useTillLink.ts', import.meta.url), 'utf8')).toContain("runSupplierCrossImport()")
     const till = readFileSync(new URL('../../../../desktop/src/link/tillDeviceLink.ts', import.meta.url), 'utf8')
     expect(till).toContain('/^\\/supplier-crosses(?:')

@@ -1,3 +1,12 @@
+import { customerPhoneKey } from '../pos/customerValidation'
+
+/** Only phone-like input can match digits across separators. Keep article codes literal. */
+export function orderPhoneNeedle(raw: string): string {
+  if (!/^[+()\d.\s-]+$/.test(raw)) return ''
+  const digits = customerPhoneKey(raw)
+  return digits.length >= 3 ? digits : ''
+}
+
 /**
  * Пошук у списку замовлень за автомобілем (30.11.2026, план замовлень, пакет А; новий код — окремим файлом).
  *

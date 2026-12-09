@@ -52,6 +52,8 @@ try{
   await page.getByLabel('Кількість повернення: Олива B',{exact:true}).fill('1.5')
   await page.getByRole('button',{name:/Далі: Причина і оплата/}).click()
   assert.match(await page.getByRole('button',{name:/Оформити повернення на/}).innerText(),/15[,.]00/)
+  assert.equal(await page.getByRole('button',{name:/Оформити повернення на/}).isDisabled(),true)
+  await page.locator('input[name="reason"][value="changed_mind"]').check()
   await page.getByRole('button',{name:/Оформити повернення на/}).evaluate(button=>{button.form.requestSubmit();button.form.requestSubmit()})
   await page.waitForFunction(()=>fixture.returns.length===1)
   assert.equal(await search.isDisabled(),true)

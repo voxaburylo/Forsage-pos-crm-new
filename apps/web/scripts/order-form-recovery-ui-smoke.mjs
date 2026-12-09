@@ -33,6 +33,10 @@ const bootstrap=`
 window.forsageDesktop={};window.fixture={recognized:[],errors:[],warnings:[],messages:[],writes:[],lookups:[],photoRequests:[],vinRequests:[],mode:window.testMode??'normal',route:window.testRoute??'/orders/new'};
 const a={id:'a',full_name:'Перший клієнт',phone:'111',debt_balance:0},b={id:'b',full_name:'Другий клієнт',phone:'222',debt_balance:0};
 fixture.base={id:'order',status:'lead',updated_at:'r1',customer_id:'a',customer:a,vehicle_info:{make:'Old',model:'Original',vin:'OLDVIN'},total:10000,total_paid:0,items:[{id:'line',name:'Фільтр тестовий',sku:'W67',qty:2,sell_price:5000,buy_price:3000,source_type:'supplier',item_status:'pending',item_type:'product'}]};
+if(fixture.mode==='deposit'){
+  Object.assign(fixture.base,{ total_amount:40000, discount_amount:2000, total_paid:5000 })
+  Object.assign(fixture.base.items[0], {name:'Стартер QA',product_id:'warehouse-qa',sell_price:15000,core_deposit_amount:5000,source_type:'warehouse'})
+}
 fixture.customers={list:async params=>({data:params?.search?[a,b].filter(c=>c.phone.includes(params.search)||c.full_name.includes(params.search)):[a,b]}),get:id=>new Promise(resolve=>fixture.resolveCustomer=()=>resolve({data:id==='a'?a:b}))};
 fixture.vehicles={list:id=>id==='a'?new Promise(resolve=>fixture.resolveOldVehicle=()=>resolve({data:[{id:'old',customer_id:'a',brand:'Old',model:'Original',vin:'OLDVIN'}]})):Promise.resolve({data:[{id:'new',customer_id:'b',brand:'New',model:'Current',vin:'NEWVIN'}]})};
 // 05.12.2026 (пакет 171): покинутий новий бланк при відкритті сам записується чернеткою. У сценаріях відновлення головний ПК
@@ -64,6 +68,16 @@ try{
   }
   const save=p=>p.getByRole('button',{name:/^(Зберегти чернетку|Зберегти зміни)$/})
   const waitSaved=p=>p.waitForFunction(()=>document.querySelector('[data-testid=location]').textContent==='/orders/created'||document.querySelector('[data-testid=location]').textContent==='/orders/order')
+  const deposit=await setup('deposit','/orders/order/edit')
+  await deposit.locator('[data-order-line-sum]').filter({hasText:/застава/}).first().waitFor()
+  const rendered=await deposit.locator('body').innerText()
+  assert.match(rendered, /застава\s+100[,.]00/)
+  assert.match(rendered, /400[,.]00/)
+  assert.match(rendered, /330[,.]00/)
+  assert.match(await deposit.locator('[data-order-form-total]').innerText(), /До сплати:\s*330[,.]00/)
+  assert.match(await deposit.locator('[data-order-items-header]').innerText(), /1 поз\. · к-сть 2/)
+  if(shots)await deposit.screenshot({path:path.join(shots,'order-with-deposit.png')})
+  await deposit.close()
   const durable=await setup()
   await durable.getByLabel('Кількість',{exact:true}).fill('98')
   await durable.waitForFunction(()=>JSON.parse(localStorage.getItem(fixture.key)).data.items[0].qty==='98')

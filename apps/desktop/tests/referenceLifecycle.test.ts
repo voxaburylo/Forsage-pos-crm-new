@@ -10,6 +10,32 @@ describe('reference edits survive failed queue writes without partial changes',(
   beforeEach(()=>{root=mkdtempSync(path.join(tmpdir(),'forsage-reference-life-'));db=new LocalDatabase(root);catalog=new LocalCatalogRepository(db);supply=new LocalSupplyRepository(db)})
   afterEach(()=>{db.close();if(path.dirname(root)===tmpdir()&&path.basename(root).startsWith('forsage-reference-life-'))rmSync(root,{recursive:true,force:true})})
   const fail=()=>db.prepare("CREATE TEMP TRIGGER no_outbox BEFORE INSERT ON sync_outbox BEGIN SELECT RAISE(ABORT,'simulated full disk'); END").run()
+  it('keeps settings and outbox atomic and rejects a stale field without overwriting the new value',()=>{
+    catalog.updateSettings({max_discount_pct:18})
+    expect(()=>catalog.updateSettings({max_discount_pct:10},undefined,{max_discount_pct:12})).toThrow(/іншому ПК/)
+    catalog.updateSettings({shop_address:'A'},undefined,{shop_address:null})
+    expect(catalog.getSettings().max_discount_pct).toBe(18)
+    fail()
+    expect(()=>catalog.updateSettings({shop_address:'B'})).toThrow('simulated')
+    expect(catalog.getSettings().shop_address).toBe('A')
+  })
+  it('refuses overlapping or fractional markup rules while allowing adjacent ranges',()=>{
+    const r={minPrice:0,maxPrice:10000,markupPct:30}
+    expect(()=>catalog.updateSettings({markup_rules:[r,{...r,minPrice:5000,maxPrice:15000}]})).toThrow(/перетинаються/)
+    expect(()=>catalog.updateSettings({markup_rules:[{...r,markupPct:12.5}]})).toThrow(/відсоток/)
+    catalog.updateSettings({markup_rules:[r,{...r,minPrice:10000,maxPrice:15000}]})
+    expect(catalog.getSettings().markup_rules).toHaveLength(2)
+  })
+  it('keeps the old category when the destination went away and only enqueues one delete',()=>{
+    const a=catalog.createCategory('A'),b=catalog.createCategory('B')
+    catalog.upsertProduct({id:'audit-2',sku:'T2',name:'Тест',category_id:a.id})
+    expect(catalog.listCategories().find(c=>c.id===a.id)?.product_count).toBe(1)
+    expect(()=>catalog.updateCategory(a.id,'a'.repeat(121))).toThrow(/120/)
+    catalog.deleteCategory(b.id);catalog.deleteCategory(b.id)
+    expect(db.prepare("select count(*) n from sync_outbox where operation_type='category.deleted'").get()).toMatchObject({n:1})
+    expect(()=>catalog.saveProduct({id:'audit-2',sku:'T2',name:'Тест',category_id:b.id})).toThrow(/видалено/)
+    expect(catalog.findById('audit-2')?.category_id).toBe(a.id)
+  })
   it('rolls back creation of supplier, category and brand',()=>{
     fail()
     expect(()=>supply.saveSupplier({name:'Постачальник'})).toThrow('simulated')

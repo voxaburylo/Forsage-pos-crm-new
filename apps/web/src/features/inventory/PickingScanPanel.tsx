@@ -97,11 +97,11 @@ export function PickingScanPanel({ orders, onChanged }: { orders: EnrichedCustom
         <div className="flex shrink-0 items-center gap-2 text-yellow-400"><Barcode size={22} /><span className="text-xs font-bold uppercase tracking-wider text-gray-300">Прибулий товар:</span></div>
         <input ref={input} type="text" value={value} disabled={busy} onChange={event => setValue(event.target.value)}
           onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void scan() } }}
-          placeholder="Відскануйте штрихкод або введіть артикул і натисніть Enter" aria-label="Штрихкод або артикул прибулого товару"
+          placeholder="Штрихкод або артикул · Enter" aria-label="Штрихкод або артикул прибулого товару"
           className="w-full flex-1 rounded-lg border border-gray-800 bg-[#242424] px-3 py-2 text-sm font-semibold text-white focus:border-yellow-400 focus:outline-none focus:ring-1 focus:ring-yellow-400" />
         <Button size="sm" variant="secondary" onClick={() => setOpen(false)} className="shrink-0">Згорнути</Button>
       </div>
-      <p className="mt-2 text-xs text-gray-400">Програма сама знайде, для якого замовлення цей товар, відмітить позицію «надійшло» й покаже комірку. Заводський штрихкод з коробки теж підходить: програма знайде артикул у прайсах постачальників (потрібен інтернет). Товару без штрихкоду вводьте артикул.</p>
+      <p className="mt-2 text-xs text-gray-400">Відскануйте код з коробки або введіть артикул і натисніть Enter. Програма знайде замовлення, відмітить надходження й покаже комірку. Без інтернету доступні коди зі збережених прайсів.</p>
       {problem && <p role="alert" className="mt-3 rounded-lg border border-red-500/50 bg-red-900/25 px-3 py-2 text-sm text-red-200" data-picking-scan-problem>{problem}</p>}
       {last && text && (
         <div className="mt-3 rounded-xl border border-emerald-500/50 bg-emerald-900/20 p-3" data-picking-scan-result>

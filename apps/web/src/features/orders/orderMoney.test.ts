@@ -1,11 +1,28 @@
 import { describe, expect, it } from 'vitest'
-import { orderDiscount, orderDue, orderPaidAmount, orderPayable } from './orderMoney'
+import { orderViberText, formOrderViberText } from './orderViberText'
+import { combinedOrderQty } from './orderUx'
+import { orderLineAmounts, orderDiscount, orderDue, orderPaidAmount, orderPayable } from './orderMoney'
 import { orderHasDebt } from './orderListDebt'
 import { orderDebt } from './orderViewModel'
 import { orderFormHtml } from './orderDocuments'
 
 // 07.12.2026, перевірка власника: «подивись, де неправильно рахує».
 describe('one «to pay» rule for every order screen', () => {
+  it('uses the same cents for a returnable part in the form, print and customer text', () => {
+    const item = { name: 'Стартер', qty: 2, sell_price: 15000, core_deposit_amount: 5000 }
+    const order = { id: 'test', created_at: '2026-12-09', items: [item], total_amount: 40000, discount_amount: 2000, total_paid: 38000 } as never
+    const text = orderViberText(order)
+    expect(text).toContain('Застава — 100 грн')
+    expect(text).toContain('Знижка — 20 грн')
+    expect(text).toContain('Сума: 380 грн\nОплачено')
+    expect(formOrderViberText({ items: [{ ...item, qty: '2', sell_price: '150' }], discountKop: 2000, fullyPaid: true, selectedVehicle: null, loadedVehicleInfo: null })).toBe(text)
+    const html = orderFormHtml(order, {} as never)
+    expect(html).toContain('застава 100')
+    expect(html).toContain('400')
+    expect(combinedOrderQty('0,1', '0.2')).toBe('0.3')
+    expect(orderLineAmounts(101, 0.5, 101)).toEqual({ goods: 51, deposit: 51, total: 102 })
+  })
+
   const paidWithDiscount = { status: 'ordered', total_amount: 1615850, discount_amount: 50000, total_paid: 1565850, prepayment: 0 }
 
   it('a fully paid order with a discount owes nothing (was «Борг 500 грн»)', () => {

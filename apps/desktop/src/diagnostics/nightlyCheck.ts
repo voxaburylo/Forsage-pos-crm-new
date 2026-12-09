@@ -10,8 +10,8 @@ export type NightlyFinding = { code: string; severity: 'error' | 'warning'; titl
 export type NightlyResult = { checked_at: string; duration_ms: number; findings: NightlyFinding[] }
 
 /** Коди всіх перевірок: те, що цього разу не знайдено, закривається в журналі проблем. */
-export const NIGHTLY_CODES = ['nightly-db-file', 'nightly-db-references', 'nightly-stock-ledger', 'nightly-sale-totals', 'nightly-stale-shift', 'nightly-fiscal-stuck',
-  'nightly-price-below-cost', 'nightly-same-name-cards', 'nightly-supply-never-sold'] as const
+export const NIGHTLY_CODES = ['nightly-db-file', 'nightly-db-references', 'nightly-stock-ledger', 'nightly-sale-totals', 'nightly-order-overpaid', 'nightly-stale-shift', 'nightly-fiscal-stuck',
+  'nightly-price-below-cost', 'nightly-zero-retail', 'nightly-negative-stock', 'nightly-same-name-cards', 'nightly-supply-never-sold'] as const
 /** «Приходить, але не продається»: стільки приходів за стільки днів без жодного продажу. */
 export const NEVER_SOLD_SUPPLIES = 3
 export const NEVER_SOLD_DAYS = 21
@@ -69,14 +69,25 @@ export function runNightlyCheck(db: LocalDatabase, options: { tenantId?: string;
 
   // 4. Чек: сума рядків проти суми чека (обидві в копійках).
   const totals = all(`
-    SELECT s.id AS id, s.total AS total, COALESCE(SUM(i.total), 0) AS lines
-    FROM sales s LEFT JOIN sale_items i ON i.sale_id = s.id AND i.deleted_at IS NULL
-    WHERE s.tenant_id = ? AND s.deleted_at IS NULL AND s.status = 'completed' AND s.created_at >= ?
+    SELECT s.sale_number AS id, s.total AS total, COALESCE(SUM(i.total), 0) AS lines
+    FROM sales s LEFT JOIN sale_items i ON i.sale_id = s.id AND i.tenant_id = s.tenant_id AND i.deleted_at IS NULL
+    WHERE s.tenant_id = ? AND s.deleted_at IS NULL AND s.status IN ('completed', 'returned')
     GROUP BY s.id HAVING ABS(s.total - COALESCE(SUM(i.total), 0)) > 1
-    ORDER BY s.created_at DESC LIMIT 100`, tenant, new Date(startedAt.getTime() - 45 * 86_400_000).toISOString())
+    ORDER BY s.created_at DESC`, tenant)
   if (totals.length) {
     findings.push({ code: 'nightly-sale-totals', severity: 'warning', title: 'Сума чека не дорівнює сумі його рядків', count: totals.length,
-      detail: `Чеків за останні 45 днів: ${totals.length}. Приклади (чек: сума / рядки, коп.): ` + totals.slice(0, EXAMPLES).map(row => `${String(row.id).slice(0, 8)}: ${row.total} / ${row.lines}`).join('; ') })
+      detail: `Чеків за весь період: ${totals.length}. Приклади (чек: сума / рядки, коп.): ` + totals.slice(0, EXAMPLES).map(row => `${row.id}: ${row.total} / ${row.lines}`).join('; ') })
+  }
+
+  // Перевіряємо також архів. У скасованих замовленнях аванс уже міг перейти на депозит.
+  const excess = all(`SELECT order_number, MAX(total_paid, prepayment) - MAX(0, total_amount - discount_amount) AS overpaid FROM customer_orders
+    WHERE tenant_id = ? AND deleted_at IS NULL AND status NOT IN ('canceled', 'cancelled')
+      AND (total_amount > 0 OR status NOT IN ('lead', 'quoted', 'new'))
+      AND MAX(total_paid, prepayment) > MAX(0, total_amount - discount_amount) ORDER BY overpaid DESC`, tenant)
+  if (excess.length) {
+    findings.push({ code: 'nightly-order-overpaid', severity: 'warning', title: 'Сплачено більше за суму замовлення', count: excess.length,
+      detail: 'Звірте платежі, повернення й депозит клієнта. ' + excess.slice(0, EXAMPLES)
+        .map(row => `№${row.order_number} · різниця ${(Number(row.overpaid) / 100).toFixed(2)} грн`).join('; ') })
   }
 
   // 5. Забута зміна.
@@ -108,6 +119,19 @@ export function runNightlyCheck(db: LocalDatabase, options: { tenantId?: string;
         + '. Часто це ціна за упаковку проти ціни за штуку. Програма цін сама не змінює — виправте в картці.' })
   }
 
+  const negatives = all(`SELECT p.sku, p.qty_on_hand FROM products p WHERE ${ACTIVE} AND p.qty_on_hand < 0 ORDER BY p.qty_on_hand`, tenant)
+  if (negatives.length) {
+    findings.push({ code: 'nightly-negative-stock', severity: 'warning', title: 'Від’ємний залишок товару', count: negatives.length,
+      detail: 'Звірте фактичну кількість і документи. Артикули: ' + names(negatives, 'sku') })
+  }
+
+  const zeroPrices = all(`SELECT p.sku, p.name FROM products p WHERE ${ACTIVE}
+    AND p.qty_on_hand > 0 AND p.retail_price = 0 ORDER BY p.sku`, tenant)
+  if (zeroPrices.length) {
+    findings.push({ code: 'nightly-zero-retail', severity: 'warning', title: 'Нульова ціна продажу', count: zeroPrices.length,
+      detail: 'Перевірте роздрібну ціну за накладною перед продажем. Артикули: ' + names(zeroPrices, 'sku') })
+  }
+
   // 8. Кілька діючих карток із точно однаковою назвою: накладна на такий товар не проводиться, залишок і ціна розходяться.
   // Групуємо тут, а не в запиті: SQLite не вміє переводити кирилицю в малі літери («Запобіжники» ≠ «запобіжники»).
   const groups = new Map<string, { name: string; cards: number; qty: number }>()
@@ -129,14 +153,14 @@ export function runNightlyCheck(db: LocalDatabase, options: { tenantId?: string;
 
   // 9. Товар кілька разів приходив накладними, але з цієї картки не продано жодної штуки: імовірно, у картці чужий
   // артикул постачальника (26.11.2026: антифриз шість накладних поспіль ішов у «Масло Промывочное», 44 зайві штуки).
-  const ghosts = all(`SELECT p.sku AS sku, p.name AS name, p.qty_on_hand AS qty, COUNT(*) AS supplies
+  const ghosts = all(`SELECT p.sku AS sku, p.name AS name, p.qty_on_hand AS qty, COUNT(DISTINCT v.id) AS supplies
     FROM supply_invoice_items i
-    JOIN supply_invoices v ON v.id = i.invoice_id AND v.tenant_id = i.tenant_id AND v.deleted_at IS NULL
+    JOIN supply_invoices v ON v.id = i.invoice_id AND v.tenant_id = i.tenant_id AND v.deleted_at IS NULL AND v.status = 'posted'
     JOIN products p ON p.id = i.product_id AND p.tenant_id = i.tenant_id
     WHERE ${ACTIVE} AND i.deleted_at IS NULL AND p.qty_on_hand > 0
       AND NOT EXISTS (SELECT 1 FROM sale_items s WHERE s.product_id = p.id AND s.tenant_id = p.tenant_id AND s.deleted_at IS NULL)
-    GROUP BY p.id HAVING COUNT(*) >= ${NEVER_SOLD_SUPPLIES} AND julianday(MAX(v.created_at)) - julianday(MIN(v.created_at)) >= ${NEVER_SOLD_DAYS}
-    ORDER BY COUNT(*) DESC, p.qty_on_hand DESC`, tenant)
+    GROUP BY p.id HAVING COUNT(DISTINCT v.id) >= ${NEVER_SOLD_SUPPLIES} AND julianday(MAX(v.created_at)) - julianday(MIN(v.created_at)) >= ${NEVER_SOLD_DAYS}
+    ORDER BY supplies DESC, p.qty_on_hand DESC`, tenant)
   if (ghosts.length) {
     findings.push({ code: 'nightly-supply-never-sold', severity: 'warning', title: 'Товар приходить, але з картки не продається', count: ghosts.length,
       detail: `Карток: ${ghosts.length}. Приклади: ` + ghosts.slice(0, EXAMPLES).map(row => `${row.name}: приходів ${row.supplies}, залишок ${row.qty}`).join('; ')
