@@ -149,7 +149,7 @@ export function isLanProxyChannel(channel: string): boolean {
     'desktop:link:',
     'desktop:orders:offline-status',
     'desktop:orders:discard-offline',
-    'desktop:orders:retry-offline',
+    'desktop:orders:retry-offline', 'desktop:orders:resolve-customer',
     'desktop:print:',
     'desktop:fiscal:',
     'desktop:sync:',

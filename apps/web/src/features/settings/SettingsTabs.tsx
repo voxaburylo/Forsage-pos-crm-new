@@ -75,7 +75,22 @@ function initialTab(): SettingsTabId {
  */
 export function settingsSectionVisible(section: { tab: SettingsTabId; title: string; rare?: boolean }, active: SettingsTabId, query: string, showRare = false): boolean {
   const needle = query.trim().toLocaleLowerCase('uk-UA')
-  if (needle) return section.title.toLocaleLowerCase('uk-UA').includes(needle)
+  if (needle) {
+    const keywords: [string, string][] = [
+      ['Копія на сервері', 'supabase супабейс копія для вебперегляду час останньої передачі передача черга синхронизация сервер облако'],
+      ['Резервні копії', 'резервна копія резервная копия бэкап backup'],
+      ['Категорії бренди', 'категорія категории категория бренды товары фильтры фільтри групи артикул'],
+      ['Матриця націнок', 'націнки наценка наценки прайс ціна цены округление'],
+      ['Локальна мережа', 'офлайн оффлайн offline локальная сеть підключення менеджер інтернет'],
+      ['Принтер етикеток', 'штрихкод штрих-код печать этикеток'],
+      ['Друк чека', 'печать чеков принтер кассы'],
+      ['Правила продажу', 'скидки продажа отрицательный остаток'],
+      ['Швидкі кнопки', 'швидкий доступ быстрый доступ избранное'],
+      ['Журнал проблем', 'ошибки диагностика'],
+    ]
+    const haystack = (section.title + ' ' + (keywords.find(([prefix]) => section.title.startsWith(prefix))?.[1] ?? '')).toLocaleLowerCase('uk-UA')
+    return needle.split(/\s+/).every(word => haystack.includes(word))
+  }
   return section.tab === active && (!section.rare || showRare)
 }
 
@@ -145,7 +160,8 @@ export function SettingsTabBar() {
 export function SettingsSection({ tab, title, hint, rare, children }: { tab: SettingsTabId; title: string; hint?: string; rare?: boolean; children: ReactNode }) {
   const { active, query, showRare } = useSettingsTabs()
   return (
-    <div hidden={!settingsSectionVisible({ tab, title, rare }, active, query, showRare)} data-settings-tab={tab} data-settings-rare={rare ? 'true' : undefined}
+    <div hidden={!settingsSectionVisible({ tab, title, rare }, active, query, showRare)} data-settings-tab={tab}
+      data-shop-fields={/^(Основна інформація|Декодер VIN|Правила продажу|Матриця націнок|Швидкі відсотки|Знижка для працівників|Правила повернення|Друк чека|Швидкі кнопки POS|Повідомлення Telegram)/.test(title) ? 'true' : undefined} data-settings-rare={rare ? 'true' : undefined}
       style={{ order: settingsBlockOrder(title, rare) }}
       className="[&:has(>:not([data-settings-hint]))]:mt-6 [&>*:first-child]:mt-0 [&>#pos-quick-settings>*]:mt-0">
       {children}

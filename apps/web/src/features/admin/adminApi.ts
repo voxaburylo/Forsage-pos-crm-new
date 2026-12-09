@@ -49,7 +49,8 @@ export interface QuickItemConfig {
   price?: number
   color?: string
   children?: QuickChildItem[]
-  type?: 'static' | 'food_popup'       // static = фіксована ціна, food_popup = вікно з категоріями
+  type?: 'static' | 'food_popup'       // static = артикул, food_popup = категорії галереї
+  category_ids?: string[]
   category_filter?: string[]            // для food_popup: які категорії показувати
 }
 
@@ -258,14 +259,14 @@ export const adminApi = {
     if (local) return { data: await local() as ShopSettings }
     return api.get<{ data: ShopSettings }>('/api/v1/settings')
   },
-  updateSettings: async (body: Partial<ShopSettings>, opts?: { silent?: boolean }) => {
+  updateSettings: async (body: Partial<ShopSettings>, opts?: { silent?: boolean; expected?: Record<string, unknown> }) => {
     const local = desktopBridge()?.catalog.updateSettings
     if (local) {
-      const data = await local(body)
+      const data = await local(body, opts?.expected)
       window.dispatchEvent(new Event('forsage:desktop-sync-requested'))
       return { data: data as ShopSettings }
     }
-    return api.put<{ data: ShopSettings }>('/api/v1/settings', body, opts)
+    return api.put<{ data: ShopSettings }>('/api/v1/settings', body, { silent: opts?.silent })
   },
 }
 

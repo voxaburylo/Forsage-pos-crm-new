@@ -68,6 +68,7 @@ const EXACT_RULES = new Map<string, readonly DesktopRole[]>([
   ['desktop:orders:accept-customer', ['owner', 'admin', 'manager']],
   ['desktop:orders:accept-offline', ['owner', 'admin', 'manager']],
   ['desktop:orders:discard-offline', ['owner', 'admin', 'manager']],
+  ['desktop:orders:resolve-customer', ['owner', 'admin', 'manager']],
   ['desktop:orders:retry-offline', ['owner', 'admin', 'manager']],
   ['desktop:catalog:agent-scan', OWNER_ROLES],
   ['desktop:pos:list-open-shifts', ['owner', 'admin', 'manager']],

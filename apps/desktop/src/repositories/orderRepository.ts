@@ -113,6 +113,7 @@ export class LocalOrderRepository {
       searchSql = ` AND (
         instr(CAST(o.order_number AS TEXT), ?) > 0
         OR instr(forsage_lower(o.kp_number), forsage_lower(?)) > 0
+        OR instr(forsage_lower(o.comment), forsage_lower(?)) > 0
         OR instr(COALESCE(c.phone, ''), ?) > 0
         OR instr(forsage_lower(c.full_name), forsage_lower(?)) > 0
         OR instr(forsage_lower(c.card_barcode), forsage_lower(?)) > 0
@@ -123,7 +124,7 @@ export class LocalOrderRepository {
         )
         OR ${ORDER_VEHICLE_SEARCH_SQL}
       )`
-      params.push(q, q, q, q, q, q, q, q)
+      params.push(q, q, q, q, q, q, q, q, q)
     }
     params.push(limit, offset)
     const rows = this.db.prepare(`

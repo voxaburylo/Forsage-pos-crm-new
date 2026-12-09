@@ -116,9 +116,20 @@ export default function ProductsPage() {
   const [categories, setCategories] = useState<Category[]>([])
   const [brandFilter, setBrandFilter] = useListViewState('products:brandFilter', '')
   const [brands, setBrands]         = useState<Brand[]>([])
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [checkedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [bulkMoveCategoryId, setBulkMoveCategoryId] = useState('')
   const [bulkMoving, setBulkMoving] = useState(false)
+  const [mobileFolders, setMobileFolders] = useState(false)
+  const [metaError, setMetaError] = useState(false)
+  const [offlineCopy, setOfflineCopy] = useState<string | null>(null)
+  const [bulkErrors, setBulkErrors] = useState<string[]>([])
+  const mutationPending = useRef(false)
+  const latestMeta = useRef(0)
+  function clearSelection() {
+    setSelectedIds(new Set())
+    setBulkMoveCategoryId('')
+    setBulkErrors([])
+  }
   const [bulkOpen, setBulkOpen]     = useState(false)
   const [mergeProduct, setMergeProduct] = useState<Product | null>(null)
   const [importOpen, setImportOpen] = useState(false)
@@ -150,6 +161,7 @@ export default function ProductsPage() {
   }
 
   function handleSearchChange(value: string) {
+    if (value !== search) clearSelection()
     setSearch(value)
     setPage(1)
     setPages({})
@@ -159,6 +171,7 @@ export default function ProductsPage() {
   // Однаково для сканера на касі й камери телефона у вебі: штрихкод одразу шукає товар.
   const applyScannedCode = (code: string) => {
     updateSearchScope('scan', code)
+    clearSelection()
     setSearch(code)
     setDebouncedSearch(code)
     setPage(1)
@@ -225,29 +238,48 @@ export default function ProductsPage() {
 
   // Завантаження категорій та брендів
   const loadMeta = useCallback(async () => {
+    const request = ++latestMeta.current
     const desktopCatalog = desktopBridge()?.catalog
-    if (desktopCatalog) {
-      const [localCategories, localBrands] = await Promise.all([
-        desktopCatalog.listCategories?.().catch(() => []),
-        desktopCatalog.listBrands?.().catch(() => []),
-      ])
-      setCategories(localCategories ?? [])
-      setBrands(localBrands ?? [])
-      return
-    }
-    if (scopeKey) {
+    if (!desktopCatalog && scopeKey) {
       const [cachedCategories, cachedBrands] = await Promise.all([
         getCachedCategories(scopeKey).catch(() => []),
         getCachedBrands(scopeKey).catch(() => []),
       ])
+      if (request !== latestMeta.current) return
       if (cachedCategories.length) setCategories(cachedCategories)
       if (cachedBrands.length) setBrands(cachedBrands)
     }
-    adminApi.listCategories().then((r) => setCategories(r.data)).catch(() => {})
-    adminApi.listBrands().then((r) => setBrands(r.data)).catch(() => {})
+    const [folders, labels] = await Promise.allSettled([
+      desktopCatalog?.listCategories ? desktopCatalog.listCategories() : adminApi.listCategories().then(r => r.data),
+      desktopCatalog?.listBrands ? desktopCatalog.listBrands() : adminApi.listBrands().then(r => r.data),
+    ])
+    if (request !== latestMeta.current) return
+    if (folders.status === 'fulfilled') setCategories(folders.value)
+    if (labels.status === 'fulfilled') setBrands(labels.value)
+    setMetaError(folders.status === 'rejected' || labels.status === 'rejected')
   }, [scopeKey])
 
   useEffect(() => { loadMeta() }, [loadMeta])
+
+  useEffect(() => {
+    const read = desktopBridge()?.orders?.offlineStatus
+    if (!read) return
+    let active = true
+    let disconnected = false
+    const check = async () => {
+      try {
+        const state = await read()
+        if (!active) return
+        const offline = state.client && !state.connected
+        if (offline !== disconnected) void loadMeta()
+        disconnected = offline
+        setOfflineCopy(offline ? state.catalog_at || state.copy_at || '' : null)
+      } catch { /* The catalog can still be read independently. */ }
+    }
+    void check()
+    const timer = window.setInterval(check, 15000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [loadMeta])
 
   // Debounce пошуку
   useEffect(() => {
@@ -331,6 +363,7 @@ export default function ProductsPage() {
   useEffect(() => {
     if (previousFilterKeyRef.current === filterKey) return
     previousFilterKeyRef.current = filterKey
+    clearSelection()
     pageAdvanceLockedRef.current = true
     loadRequestRef.current++
     catalogSourceRef.current = null
@@ -363,6 +396,7 @@ export default function ProductsPage() {
   }, [pages])
 
   const products = accumulated
+  const selectedIds = useMemo(() => new Set(products.filter(p => checkedIds.has(p.id)).map(p => p.id)), [products, checkedIds])
 
   const totalCount = result?.pagination.total ?? 0
   const hasMore = canAdvanceCatalogPage(page, result, accumulated.length, Object.prototype.hasOwnProperty.call(pages, page))
@@ -391,6 +425,7 @@ export default function ProductsPage() {
   }
 
   function toggleSelect(id: string) {
+    if (mutationPending.current) return
     setSelectedIds((prev) => {
       const n = new Set(prev)
       if (n.has(id)) {
@@ -403,6 +438,7 @@ export default function ProductsPage() {
   }
 
   function toggleSelectAll() {
+    if (mutationPending.current) return
     setSelectedIds((previous) => toggleDisplayedProductsSelection(products, previous))
   }
 
@@ -507,63 +543,64 @@ export default function ProductsPage() {
     })
   }
 
+  async function runBulk(action: 'move' | 'delete') {
+    if (mutationPending.current || !selectedProducts.length) return
+    mutationPending.current = true
+    setBulkMoving(true)
+    const failed = new Set<string>()
+    const reasons: string[] = []
+    try {
+      for (const product of selectedProducts) {
+        try {
+          if (action === 'delete') await productApi.delete(product.id)
+          else await productApi.update(product.id, { category_id: bulkMoveCategoryId === UNCATEGORIZED_CATEGORY_ID ? '' : bulkMoveCategoryId }, { silent: true })
+        } catch (error) {
+          failed.add(product.id)
+          reasons.push((product.sku || product.name) + ' — ' + (error instanceof Error ? error.message : 'помилка запису'))
+        }
+      }
+      const done = selectedProducts.length - failed.size
+      if (done) toast.success((action === 'delete' ? 'Видалено товарів — ' : 'Переміщено товарів — ') + done)
+      if (failed.size) toast.error('Не вдалося обробити товарів — ' + failed.size)
+      if (previousFilterKeyRef.current === filterKey) {
+        setSelectedIds(failed)
+        setBulkErrors(reasons)
+        if (!failed.size) setBulkMoveCategoryId('')
+        loadedRangeRef.current = false
+        await load()
+      }
+      await loadMeta()
+    } finally {
+      mutationPending.current = false
+      setBulkMoving(false)
+    }
+  }
+
   function askBulkDelete() {
-    const n = selectedIds.size
     setConfirmState({
-      title: `Видалити ${n} товарів`,
+      title: 'Видалити ' + selectedProducts.length + ' товарів',
       confirmLabel: 'Видалити',
       danger: true,
       message: 'Цю дію не можна скасувати.',
-      onConfirm: async () => {
-        let done = 0; let failed = 0
-        for (const id of selectedIds) {
-          try { await productApi.delete(id); done++ }
-          catch { failed++ }
-        }
-        if (done > 0) toast.success(`Видалено ${done} товарів${failed > 0 ? `, помилок: ${failed}` : ''}`)
-        else toast.error('Не вдалося видалити')
-        setSelectedIds(new Set())
-        load()
-      },
+      onConfirm: () => runBulk('delete'),
     })
   }
 
   function askBulkMoveCategory() {
-    if (!bulkMoveCategoryId) {
-      toast.warning('Виберіть категорію для переміщення')
-      return
-    }
-    const ids = Array.from(selectedIds)
     const targetName = bulkMoveCategoryId === UNCATEGORIZED_CATEGORY_ID
       ? 'Без категорії'
-      : categories.find((category) => category.id === bulkMoveCategoryId)?.name ?? 'вибрану категорію'
-    const targetCategoryId = bulkMoveCategoryId === UNCATEGORIZED_CATEGORY_ID ? null : bulkMoveCategoryId
+      : categories.find(category => category.id === bulkMoveCategoryId)?.name
+    if (!targetName) {
+      toast.warning('Виберіть актуальну категорію для переміщення')
+      void loadMeta()
+      return
+    }
     setConfirmState({
       title: 'Перемістити товари',
       confirmLabel: 'Перемістити',
       danger: false,
-      message: <>Перемістити <strong>{ids.length}</strong> товарів у категорію <strong>{targetName}</strong>?</>,
-      onConfirm: async () => {
-        setBulkMoving(true)
-        let done = 0
-        let failed = 0
-        for (const id of ids) {
-          try {
-            await productApi.update(id, { category_id: targetCategoryId ?? '' }, { silent: true })
-            done += 1
-          } catch {
-            failed += 1
-          }
-        }
-        setBulkMoving(false)
-        if (done > 0) toast.success(`Переміщено ${done} товарів${failed > 0 ? `, помилок: ${failed}` : ''}`)
-        else toast.error('Не вдалося перемістити товари')
-        setSelectedIds(new Set())
-        setBulkMoveCategoryId('')
-        setPages({})
-        setPage(1)
-        load()
-      },
+      message: <>Перемістити в категорію <strong>{targetName}</strong>? Кількість товарів — <strong>{selectedProducts.length}</strong>.</>,
+      onConfirm: () => runBulk('move'),
     })
   }
   const allSelected = areAllDisplayedProductsSelected(products, selectedIds)
@@ -603,6 +640,13 @@ export default function ProductsPage() {
         </div>
       }
     >
+      {(metaError || offlineCopy !== null) && <div role="status" className="mb-2 rounded-lg bg-amber-50 p-3 text-sm">
+        {offlineCopy !== null && <>Немає зв’язку з касою. Локальна копія каталогу {offlineCopy ? new Date(offlineCopy).toLocaleString('uk-UA') : 'без дати'}. </>}
+        {metaError && <>Не всі категорії та бренди завантажено. </>}
+        <button type="button" className="underline" onClick={() => void loadMeta()}>Оновити довідники</button>
+      </div>}
+      <button type="button" className="mb-2 rounded-lg border px-3 py-2 text-sm md:hidden" aria-expanded={mobileFolders}
+        onClick={() => setMobileFolders(open => !open)}>{mobileFolders ? 'Закрити категорії' : 'Керувати категоріями'}</button>
       {/* Мобільні фільтр-чіпи (категорії) — тільки на телефоні */}
       {categories.length > 0 && (
         <div className="flex md:hidden gap-1.5 mb-3 overflow-x-auto pb-1">
@@ -635,15 +679,14 @@ export default function ProductsPage() {
         </div>
       )}
 
-      <div className="flex gap-5 min-h-0">
+      <div className="flex flex-col md:flex-row gap-5 min-h-0">
 
-        {/* ── Ліва колонка: категорії — тільки desktop ── */}
-        <div className="hidden md:block sticky top-16 self-start">
+        <div className={`${mobileFolders ? 'block' : 'hidden'} w-full md:w-auto md:block md:sticky md:top-16 self-start`}>
           <CategorySidebar
             categories={categories}
             activeCategory={categoryFilter}
-            onCategory={(id) => { setCategoryFilter(id); setPage(1) }}
-            onReload={loadMeta}
+            onCategory={(id) => { setCategoryFilter(id); setPage(1); setMobileFolders(false) }}
+            onReload={() => { loadedRangeRef.current = false; void loadMeta(); void load() }}
             canEdit={canEditCatalog}
             canDelete={isAdmin}
           />
@@ -718,16 +761,22 @@ export default function ProductsPage() {
           </div>
 
           {/* Bulk toolbar */}
+          {bulkErrors.length > 0 && <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">
+            <strong>Не оброблено — {bulkErrors.length}. Перевірте позначені картки й повторіть дію.</strong>
+            <ul className="max-h-32 overflow-auto">{bulkErrors.map((reason, i) => <li key={i}>{reason}</li>)}</ul>
+            <button type="button" className="underline" onClick={() => setBulkErrors([])}>Закрити</button>
+          </div>}
           {selectedIds.size > 0 && (
             <div className="flex flex-col gap-2 rounded-xl border border-yellow-200 bg-yellow-50 px-4 py-2 lg:flex-row lg:items-center lg:justify-between">
-              <span className="text-sm font-medium text-yellow-800">Вибрано {selectedIds.size} товарів</span>
+              <span className="text-sm font-medium text-yellow-800">Вибрано товарів — {selectedIds.size}</span>
               <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
                 <div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-yellow-200 bg-white px-2 py-1">
-                  <span className="shrink-0 text-xs font-semibold text-gray-500">Перемістити:</span>
                   <select
+                    disabled={bulkMoving || !canEditCatalog}
+                    aria-label="Категорія призначення"
                     value={bulkMoveCategoryId}
                     onChange={(e) => setBulkMoveCategoryId(e.target.value)}
-                    className="min-w-[180px] flex-1 rounded border border-gray-200 px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-yellow-400"
+                    className="min-w-0 sm:min-w-[150px] flex-1 rounded border border-gray-200 px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-yellow-400"
                   >
                     <option value="">Вибрати категорію</option>
                     <option value={UNCATEGORIZED_CATEGORY_ID}>Без категорії</option>
@@ -737,14 +786,14 @@ export default function ProductsPage() {
                   </select>
                   <button
                     type="button"
-                    disabled={!bulkMoveCategoryId || bulkMoving}
+                    disabled={!bulkMoveCategoryId || bulkMoving || !canEditCatalog}
                     onClick={askBulkMoveCategory}
                     className="rounded bg-yellow-400 px-2.5 py-1 text-xs font-bold text-black hover:bg-yellow-300 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {bulkMoving ? '...' : 'OK'}
+                    {bulkMoving ? 'Обробка…' : 'Перемістити ' + selectedIds.size}
                   </button>
                 </div>
-                <Button size="sm" disabled={!canEditCatalog} onClick={() => setBulkOpen(true)}>✏️ Редагувати</Button>
+                <Button size="sm" disabled={bulkMoving || !canEditCatalog} onClick={() => setBulkOpen(true)}>✏️ Редагувати</Button>
                 <Button size="sm" variant="secondary" className="hidden sm:inline-flex" onClick={() => setBulkPrintOpen(true)}>🏷️ Друк етикеток</Button>
                 {isDesktopRuntime() && ['owner', 'admin', 'manager'].includes(role) && (
                   <Button size="sm" variant="secondary" onClick={() => setPriceLinkOpen(true)}>🔗 Прайс для клієнта</Button>
@@ -754,12 +803,12 @@ export default function ProductsPage() {
                 )}
                 {isAdmin && (
                   <Button size="sm" variant="secondary"
-                    onClick={askBulkDelete}
+                    disabled={bulkMoving} onClick={askBulkDelete}
                     className="!text-red-600 !border-red-200 hover:!bg-red-50">
                     🗑 Видалити
                   </Button>
                 )}
-                <Button size="sm" variant="secondary" onClick={() => { setSelectedIds(new Set()); setBulkMoveCategoryId('') }}>✕</Button>
+                <Button size="sm" variant="secondary" disabled={bulkMoving} onClick={clearSelection}>Зняти вибір</Button>
               </div>
             </div>
           )}

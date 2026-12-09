@@ -486,3 +486,6 @@ html.forsage-native-scan body > *:not([data-native-scan-overlay]) { visibility: 
 [data-native-scan-overlay] button {
   position: relative; padding: 14px 34px; border: 0; border-radius: 14px; background: #ffd000; color: #0d0d0d; font-size: 17px; font-weight: 700;
 }
+
+/* Keep the shop submit next to editable fields, including during search. */
+[data-settings-body]:not(:has([data-shop-fields="true"]:not([hidden]))) [data-settings-save] { display: none; }

@@ -117,7 +117,7 @@ describe('settings layout: sections by meaning', () => {
 
   it('the save button shows only on tabs that have shop form fields', () => {
     // 05.12.2026: декодер VIN і швидкі кнопки — поля форми під «Рідко потрібне»; розгорнуто — кнопка стає під ними.
-    expect(page).toContain("<SettingsFormOnly tabs={['shop', 'prices', 'till', 'telegram', 'ai']} rareTabs={['shop', 'till']}>")
+    expect(page).toContain("<SettingsFormOnly tabs={['shop', 'prices', 'till', 'telegram']} rareTabs={['shop', 'till']}>")
     expect(read('./SettingsTabs.tsx')).toContain('showRare && !query.trim() && rareTabs.includes(active) ? SETTINGS_RARE_ORDER + 50 : SETTINGS_SAVE_ORDER')
     expect(page).not.toContain('Чернова номенклатура</p>')
   })

@@ -683,7 +683,7 @@ export interface ForsageDesktopBridge {
     generateBarcode?: () => Promise<string>
     listStaff?: () => Promise<any[]>
     getSettings?: () => Promise<any>
-    updateSettings?: (input: any) => Promise<any>
+    updateSettings?: (input: any, expected?: Record<string, unknown>) => Promise<any>
     searchProducts: (query: string, limit?: number) => Promise<DesktopProduct[]>
     analytics?: (input: { kind: 'abc' | 'staff'; from: string; to: string; startDate: string; endDate: string }) => Promise<any[]>
     applyBatch?: (input: { operation_id: string; kind: 'import' | 'bulk'; payload: any }) => Promise<any>
@@ -832,8 +832,9 @@ export interface ForsageDesktopBridge {
   }
   orders?: {
     count?: (input: { statuses: string[]; picking?: boolean }) => Promise<number>
-    offlineStatus?: () => Promise<{ client: boolean; connected: boolean; pending: number; blocked: number; lastError: string | null; pending_customers?: number; customer_error?: string; copy_at?: string | null; catalog_at?: string | null }>
+    offlineStatus?: () => Promise<{ client: boolean; connected: boolean; pending: number; blocked: number; lastError: string | null; pending_customers?: number; customer_error?: string; customer_conflicts?: Array<{ id: string; name: string; phone: string; message: string; editable: boolean; orders: number }>; copy_at?: string | null; catalog_at?: string | null }>
     discardOffline?: (id: string) => Promise<{ success: true }>
+    resolveCustomer?: (input: { id: string; action: 'correct' | 'discard' | 'link' | 'retry'; phone?: string; targetId?: string }) => Promise<void>
     retryOffline?: (id: string) => Promise<void>
     listReady: (input?: { tenant_id?: string; search?: string; customer_id?: string; limit?: number }) => Promise<any[]>
     list?: (input?: any) => Promise<any[]>

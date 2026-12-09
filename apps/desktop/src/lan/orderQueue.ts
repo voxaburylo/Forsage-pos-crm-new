@@ -10,6 +10,8 @@ export class LanUnavailableError extends Error {}
 export type OrderSender = (channel: string, args: unknown[], session: LanSession) => Promise<any>
 type Job = { operationId: string; payload: any; attempted: boolean; expectedVersion?: string; followsPrevious: boolean }
 type Draft = { id: string; serverId?: string; baseVersion?: string; createOperationId?: string; createFingerprint?: string; view: any; jobs: Job[]; error?: string }
+export type CustomerDecision = { id: string; action: 'retry' | 'discard' | 'correct' | 'link'; phone?: string; targetId?: string }
+const phoneConflict = (row: PendingCustomer) => row.error?.includes('Телефон уже належить іншому імені') === true
 type State = { customers?: PendingCustomer[]; drafts: Draft[]; cache: Record<string, { value: any; at: string }> }
 const PREFIX = 'lan-order-workspace:v1:'
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value))
@@ -74,7 +76,11 @@ export class LanOrderQueue {
     const drafts = state.drafts.filter(d => d.jobs.length)
     const customers = state.customers?.filter(row => !row.serverId) ?? []
     return { pending: drafts.length + customers.length, blocked: drafts.filter(d => d.error).length + customers.filter(c => c.error).length,
-      ...(customers.length ? { pending_customers: customers.length, customer_error: customers.find(c => c.error)?.error } : {}) }
+      ...(customers.length ? { pending_customers: customers.length, customer_error: customers.find(c => c.error)?.error,
+        customer_conflicts: customers.filter(c => c.error).map(c => ({
+          id: c.id, name: String(c.input.full_name || ''), phone: String(c.input.phone), message: c.error!,
+          editable: phoneConflict(c), orders: drafts.filter(d => d.jobs.some(j => j.payload.customer_id === c.id)).length,
+        })) } : {}) }
   }
   saveNewCustomer(hub: string, actor: LanSession, input: any) {
     const key = this.key(hub, actor), state = this.load(key)
@@ -92,9 +98,47 @@ export class LanOrderQueue {
   customerRows(hub: string, actor: LanSession) {
     return this.load(this.key(hub, actor)).customers ?? []
   }
+  resolveCustomer(hub: string, actor: LanSession, action: CustomerDecision, target?: { id: string; phone: string; full_name?: string }) {
+    const key = this.key(hub, actor)
+    if (this.flights.has(key)) throw new Error('Дочекайтеся завершення передавання')
+    const state = this.load(key)
+    const row = state.customers?.find(c => c.id === action.id && !c.serverId)
+    if (!row?.error) throw new Error('Картку вже оброблено. Оновіть список.')
+    const jobs = state.drafts.flatMap(d => d.jobs).filter(j => j.payload.customer_id === row.id)
+    if (action.action === 'retry') {
+      delete row.error
+    } else {
+      if (!phoneConflict(row) || jobs.some(j => j.attempted)) throw new Error('Спочатку перевірте результат передавання на головному ПК')
+      if (action.action === 'discard') {
+        if (jobs.length) throw new Error('Спочатку виправте клієнта в пов’язаних замовленнях')
+        state.customers = state.customers!.filter(c => c !== row)
+      } else if (action.action === 'correct') {
+        const corrected = customerDraft({ ...row.input, phone: action.phone?.trim() }, actor)
+        const next = customerPhoneKey(corrected.input.phone)
+        if (next === customerPhoneKey(row.input.phone)) throw new Error('Вкажіть інший номер телефону')
+        if (state.customers?.some(c => c !== row && !c.serverId && customerPhoneKey(c.input.phone) === next)) {
+          throw new Error('Цей телефон уже є у черзі')
+        }
+        row.input = corrected.input
+        delete row.error
+      } else if (action.action === 'link' && target?.id && target.id === action.targetId
+        && customerPhoneKey(target.phone) === customerPhoneKey(row.input.phone)) {
+        row.serverId = target.id
+        row.input = { phone: target.phone, full_name: target.full_name }
+        for (const job of jobs) job.payload.customer_id = target.id
+        delete row.error
+      } else throw new Error('Виберіть картку головного ПК з тим самим телефоном')
+      for (const draft of state.drafts) {
+        if (draft.view.customer_id !== row.id) continue
+        draft.view.customer_id = row.serverId ?? row.id
+        draft.view.customer = localCustomer(row)
+      }
+    }
+    this.persist(key, state)
+  }
   private async sendCustomers(key: string, session: LanSession) {
     for (const row of this.load(key).customers ?? []) {
-      if (row.serverId) continue
+      if (row.serverId || row.error) continue
       try {
         const result = await this.send(ACCEPT_CUSTOMER, [{ id: row.id, input: row.input }], session)
         if (!result?.id) throw new LanUnavailableError('Не отримано підтвердження клієнта')
@@ -338,11 +382,12 @@ export class LanOrderQueue {
     const state = this.load(key)
     const pending = state.drafts.filter(d => d.jobs.length).map(d => this.present(d))
     const q = String(input.search ?? '').trim().toLocaleLowerCase('uk-UA')
-    const statuses = String(input.status ?? '').split(',').filter(Boolean)
+    const statuses = String(input.status ?? '').split(',').map(s => s.trim()).filter(Boolean)
     const matches = (row: any) => (!input.customer_id || row.customer_id === input.customer_id)
       && (!input.chat_id || row.chat_id === input.chat_id)
       && (!statuses.length || statuses.includes(row.status))
-      && (!q || [row.order_number, row.comment, row.customer?.phone, row.customer?.full_name, ...(row.items ?? []).flatMap((item: any) => [item.name, item.sku])].join(' ').toLocaleLowerCase('uk-UA').includes(q))
+      && (!q || [row.order_number, row.kp_number, row.comment, row.customer?.phone, row.customer?.full_name, row.customer?.card_barcode,
+        row.vehicle_info?.vin, row.vehicle_info?.make, row.vehicle_info?.model, ...(row.items ?? []).flatMap((item: any) => [item.name, item.sku])].join(' ').toLocaleLowerCase('uk-UA').includes(q))
     const local = pending.filter(matches)
     const offset = Math.max(0, Math.trunc(Number(input.offset) || 0)), limit = Math.min(500, Math.max(1, Math.trunc(Number(input.limit) || 200)))
     const pageLocal = local.slice(offset, offset + limit)

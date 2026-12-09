@@ -30,7 +30,9 @@ export function quickGallerySources(config: readonly QuickItemConfig[]): QuickGa
   const skus = new Set<string>()
   for (const item of config) {
     if (item.type === 'food_popup') {
-      for (const name of item.category_filter ?? []) if (name.trim()) categoryNames.add(name.trim())
+      item.category_filter?.forEach((name, index) => {
+        if (!item.category_ids?.[index] && name.trim()) categoryNames.add(name.trim())
+      })
       continue
     }
     if (item.sku.trim()) skus.add(item.sku.trim())
@@ -47,6 +49,12 @@ export function categoryKey(name: string): string {
 export function matchCategoryIds(categories: ReadonlyArray<{ id: string; name: string }>, names: readonly string[]): string[] {
   const wanted = new Set(names.map(categoryKey))
   return categories.filter(category => wanted.has(categoryKey(category.name))).map(category => category.id)
+}
+
+export function galleryCategoryIds(categories: ReadonlyArray<{ id: string; name: string }>, config: readonly QuickItemConfig[]) {
+  const stable = config.flatMap(item => item.type === 'food_popup' ? item.category_ids ?? [] : []).filter(Boolean)
+  const named = matchCategoryIds(categories, quickGallerySources(config).categoryNames)
+  return [...new Set([...stable, ...named])]
 }
 
 export interface QuickGalleryProduct {

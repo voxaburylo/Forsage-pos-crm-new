@@ -8,7 +8,7 @@ import type { LanCopyStore } from './copyStore'
  */
 const CATALOG_CHANNELS = new Set([
   'desktop:catalog:search-products', 'desktop:catalog:find-by-id', 'desktop:catalog:find-by-barcode',
-  'desktop:catalog:find-by-sku', 'desktop:catalog:list-products',
+  'desktop:catalog:find-by-sku', 'desktop:catalog:list-products', 'desktop:catalog:list-categories', 'desktop:catalog:list-brands',
 ])
 const CUSTOMER_CHANNELS = new Set([
   'desktop:pos:search-customers', 'desktop:pos:list-customers', 'desktop:pos:get-customer', 'desktop:pos:list-customer-vehicles', 'desktop:pos:find-customer-by-barcode',
@@ -34,6 +34,8 @@ export function readFromCopy(store: LanCopyStore, channel: string, args: unknown
   if (CATALOG_CHANNELS.has(channel)) {
     if (!store.has('catalog')) return undefined
     const catalog = store.catalog()
+    if (channel === 'desktop:catalog:list-categories') return catalog.listCategories(tenant)
+    if (channel === 'desktop:catalog:list-brands') return catalog.listBrands(tenant)
     if (channel === 'desktop:catalog:search-products') return catalog.searchProducts(String(args[0] ?? ''), tenant, Number(args[1]) || undefined)
     if (channel === 'desktop:catalog:find-by-id') return catalog.findById(String(args[0] ?? ''), tenant)
     if (channel === 'desktop:catalog:find-by-barcode') return catalog.findByBarcode(String(args[0] ?? ''), tenant)

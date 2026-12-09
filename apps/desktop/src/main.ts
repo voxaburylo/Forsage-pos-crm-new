@@ -1911,8 +1911,8 @@ app.whenReady().then(async () => {
     // 29.11.2026: ключі ПРРО/VIN/банку й chat ID власника — лише власнику й адміністратору (як на сервері).
     visibleTillSettings(requireLocalCatalog().getSettings(), (() => { try { return requireDesktopSession().role } catch { return null } })()),
   )
-  handleDesktopIpc('desktop:catalog:update-settings', (_event, input) =>
-    requireLocalCatalog().updateSettings(input),
+  handleDesktopIpc('desktop:catalog:update-settings', (_event, input, expected) =>
+    requireLocalCatalog().updateSettings(input, undefined, expected),
   )
   handleDesktopIpc('desktop:catalog:search-products', (_event, query: string, limit?: number) =>
     requireLocalCatalog().searchProducts(query, undefined, limit),
@@ -2415,6 +2415,10 @@ app.whenReady().then(async () => {
     requireLocalOrders().acceptOfflineOrder(input, requireDesktopSession()),
   )
   handleDesktopIpc('desktop:orders:offline-status', () => lanOrderClient?.status(requireDesktopSession()))
+  handleDesktopIpc('desktop:orders:resolve-customer', (_event, input) => {
+    if (localNetwork?.getStatus().mode !== 'client') throw new Error('Ця дія доступна тільки на ПК менеджера')
+    return lanOrderClient!.resolveCustomer(requireDesktopSession(), input)
+  })
   handleDesktopIpc('desktop:orders:retry-offline', (_event, id: string) => {
     if (localNetwork?.getStatus().mode !== 'client') throw new Error('Ця дія доступна тільки на ПК менеджера')
     return lanOrderClient!.retry(requireDesktopSession(), id)

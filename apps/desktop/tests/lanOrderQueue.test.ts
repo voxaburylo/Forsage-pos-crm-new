@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LocalDatabase } from '../src/db/localDatabase'
 import { DEFAULT_TENANT_ID } from '../src/db/localTypes'
+import { LocalCatalogRepository } from '../src/repositories/catalogRepository'
 import { LocalPosRepository } from '../src/repositories/posRepository'
 import { ACCEPT_CUSTOMER, acceptCustomer } from '../src/lan/offlineCustomers'
 import { COPY_EXPORT_CHANNEL } from '../src/lan/copySync'
@@ -52,6 +53,7 @@ describe('manager order-only offline workspace', () => {
     const remote: OrderSender = async (channel, args, actor) => {
       if (!connected) throw new LanUnavailableError('offline')
       if (channel === COPY_EXPORT_CHANNEL) return exportCopyPage(hub, actor.tenant_id, args[0], { withOrders: true })
+      if (channel === 'desktop:pos:get-customer') return new LocalPosRepository(hub).getCustomer(String(args[0]),actor.tenant_id)
       if (channel === ACCEPT_CUSTOMER) {
         const result = acceptCustomer(hub, new LocalPosRepository(hub), actor, args[0] as any)
         if (loseReply) { loseReply = false; throw new LanUnavailableError('lost response') }
@@ -133,6 +135,44 @@ describe('manager order-only offline workspace', () => {
     expect(pc.status(session).pending).toBe(0)
   })
 
+  it('finds a pending order by vehicle and keeps the comment searchable after acknowledgement',async()=>{
+    const pc=manager()
+    try {
+      const catalog = new LocalCatalogRepository(hub)
+      const folder = catalog.createCategory('Деталі')
+      const brand = catalog.createBrand('Тестова марка')
+      hub.prepare('UPDATE products SET category_id = ?, brand_id = ? WHERE id = ?').run(folder.id, brand.id, productId)
+      connected = true
+      await pc.refresh(session)
+      connected = false
+      expect(await pc.invoke('desktop:catalog:list-categories', [], session)).toMatchObject([{ id: folder.id, product_count: 1 }])
+      expect(await pc.invoke('desktop:catalog:list-brands', [], session)).toMatchObject([{ id: brand.id }])
+      await pc.invoke('desktop:orders:save',[{...registered(productId),comment:'QA-comment',vehicle_info:{make:'Skoda',model:'Octavia',vin:'TMBJG7NE7J0123456'}}],session)
+      for(const online of [false,true]){
+        connected=online
+        if(online)await pc.flush(session)
+        for(const search of ['TMBJG7','skoda','Octavia','QA-comment'])expect(await pc.invoke('desktop:orders:list',[{search}],session)).toHaveLength(1)
+      }
+    }finally{await pc.close()}
+  })
+  it.each(['correct','link','discard'] as const)('resolves rejected phones explicitly with %s',async action=>{
+    const pc=manager()
+    try{
+      const pos=new LocalPosRepository(hub)
+      const original=pos.saveCustomer({phone:'0502223355',full_name:'Original'}).data
+      const card=await pc.invoke('desktop:pos:save-customer',[{phone:'0502223355',full_name:'Other'}],session) as any
+      const draft=await pc.invoke('desktop:orders:save',[{...registered(productId),customer_id:card.data.id}],session) as any
+      connected=true;await pc.flush(session)
+      expect(pc.status(session)).toMatchObject({pending:2,blocked:1,customer_conflicts:[{editable:true,orders:1}]})
+      await expect(pc.resolveCustomer(session,{id:card.data.id,action:'discard'})).rejects.toThrow(/замовленнях/)
+      if(action==='discard') pc.discard(session,draft.id)
+      await pc.resolveCustomer(session,{id:card.data.id,action,targetId:original.id,phone:'0502223356'})
+      expect(pc.status(session).pending).toBe(0)
+      expect(count(hub,'customers')).toBe(action==='correct'?2:1)
+      expect(count(hub,'customer_orders')).toBe(action==='discard'?0:1)
+      if(action==='link')expect(orders.listOrders()[0].customer_id).toBe(original.id)
+    }finally{await pc.close()}
+  })
   it('keeps an order pending when a different name already owns the new phone on the hub', async () => {
     const pc = manager()
     try {

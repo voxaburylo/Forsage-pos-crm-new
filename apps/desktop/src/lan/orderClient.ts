@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { LanSession, LocalNetworkCoordinator } from './localNetwork'
 import { localCustomer } from './offlineCustomers'
 import { customerPhoneKey } from '../repositories/pos/customerValidation'
-import { LanOrderQueue, LanUnavailableError } from './orderQueue'
+import { LanOrderQueue, LanUnavailableError, type CustomerDecision } from './orderQueue'
 import { LanCopyStore } from './copyStore'
 import { LanCopySync } from './copySync'
 import path from 'node:path'
@@ -153,6 +153,14 @@ export class LanOrderClient {
     return { client: network.mode === 'client', connected: network.connected,
       ...(network.mode === 'client' ? this.queue.status(this.scope(), session) : { pending: 0, blocked: 0 }),
       lastError: network.lastError, copy_at: copyAt, catalog_at: catalogAt }
+  }
+  async resolveCustomer(session: LanSession, decision: CustomerDecision) {
+    const hub = this.scope()
+    const target = decision.action === 'link' && decision.targetId
+      ? await this.network.invoke('desktop:pos:get-customer', [decision.targetId, session.tenant_id], session) : undefined
+    if (this.scope() !== hub) throw new Error('Змінилося підключення до головного ПК')
+    this.queue.resolveCustomer(hub, session, decision, target as { id: string; phone: string; full_name?: string } | undefined)
+    if (this.network.getStatus().connected) await this.queue.flush(hub, session)
   }
   discard(session: LanSession, id: string) { return this.queue.discard(this.scope(), session, id) }
   retry(session: LanSession, id: string) { return this.queue.retry(this.scope(), session, id) }

@@ -27,7 +27,7 @@ const WEB_DENIED_PREFIXES = [
   'desktop:auth:', 'desktop:lan:', 'desktop:link:', 'desktop:print:', 'desktop:fiscal:', 'desktop:sync:', 'desktop:bootstrap:',
   'desktop:backup', 'desktop:problems:', 'desktop:web-rpc:', 'desktop:window:', 'desktop:get-runtime-info',
   'desktop:lan-copy:', 'desktop:orders:accept-customer',
-  'desktop:catalog:cleanup-', 'desktop:orders:offline-status', 'desktop:orders:discard-offline', 'desktop:orders:retry-offline',
+  'desktop:catalog:cleanup-', 'desktop:orders:offline-status', 'desktop:orders:discard-offline', 'desktop:orders:retry-offline', 'desktop:orders:resolve-customer',
   'desktop:diagnostic',
   // 30.11.2026: товари постачальників через головний ПК — лише для ПК менеджера; у вебі є свій вхід на сервер.
   'desktop:supplier-offers:',

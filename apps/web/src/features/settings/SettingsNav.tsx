@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Bell, Bot, ChevronLeft, ChevronRight, Globe, HardDrive, Monitor, Percent, Printer, Search, Store, Truck } from 'lucide-react'
 import { useSettingsTabs, type SettingsTabMeta } from './SettingsTabs'
 
@@ -20,7 +20,7 @@ export function SettingsNav({ tabs }: { tabs: readonly SettingsTabMeta[] }) {
       className={`${listOpen || searching ? 'block' : 'hidden'} lg:sticky lg:top-4 lg:block lg:w-72 lg:shrink-0`}>
       <label className="mb-2 flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2">
         <Search size={14} className="text-gray-400" />
-        <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Пошук: принтер, націнка, копія…"
+        <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Пошук: принтер, націнка, копія…"
           aria-label="Пошук налаштування" className="w-full bg-transparent text-sm outline-none" />
       </label>
       <ul role="tablist" aria-orientation="vertical" className={`${searching ? 'hidden lg:block' : ''} overflow-hidden rounded-xl border border-gray-200 bg-white`}>
@@ -47,18 +47,35 @@ export function SettingsNav({ tabs }: { tabs: readonly SettingsTabMeta[] }) {
 
 /** Вміст розділу: заголовок з описом; на телефоні — стрілка «Усі налаштування» назад до списку. */
 export function SettingsBody({ tabs, children }: { tabs: readonly SettingsTabMeta[]; children: ReactNode }) {
-  const { active, query, listOpen, setListOpen, setQuery } = useSettingsTabs()
+  const { active, query, listOpen, setListOpen, setQuery, setActive, setShowRare } = useSettingsTabs()
+  const body = useRef<HTMLDivElement>(null)
+  const [found, setFound] = useState(0)
+  useLayoutEffect(() => {
+    if (!query.trim()) return
+    setFound(body.current?.querySelectorAll('[data-settings-tab]:not([hidden])').length ?? 0)
+  }, [query, tabs])
   const searching = Boolean(query.trim())
   const tab = tabs.find(item => item.id === active)
   return (
-    <div data-settings-body className={`${listOpen && !searching ? 'hidden lg:flex' : 'flex'} min-w-0 max-w-2xl flex-1 flex-col`}>
+    <div ref={body} onInvalidCapture={event => {
+      const input = event.target as HTMLInputElement
+      if (input.form?.querySelector('input:invalid, select:invalid, textarea:invalid') !== input) return
+      const section = input.closest<HTMLElement>('[data-settings-tab]')
+      if (!section?.dataset.settingsTab || input.offsetWidth) return
+      event.preventDefault()
+      setActive(section.dataset.settingsTab as Parameters<typeof setActive>[0])
+      if (section.dataset.settingsRare) setShowRare(true)
+      requestAnimationFrame(() => { if (input.offsetWidth) { input.scrollIntoView({ block: 'center' }); input.focus(); input.reportValidity() } })
+    }} data-settings-body className={`${listOpen && !searching ? 'hidden lg:flex' : 'flex'} min-w-0 max-w-2xl flex-1 flex-col`}>
       <div style={{ order: 0 }} className="mb-1" data-settings-heading>
         <button type="button" onClick={() => { setQuery(''); setListOpen(true) }}
           className="mb-2 inline-flex items-center gap-1 rounded-lg py-1 pr-2 text-sm font-medium text-gray-600 hover:text-gray-900 lg:hidden">
           <ChevronLeft size={16} aria-hidden="true" />Усі налаштування
         </button>
         {searching
-          ? <h2 className="text-lg font-semibold text-gray-900">Знайдено за «{query.trim()}»</h2>
+          ? <div role="status"><h2 className="text-lg font-semibold text-gray-900">{found ? 'Результати пошуку · ' + found : 'Нічого не знайдено'} · «{query.trim()}»</h2>
+            {!found && <p className="text-sm text-gray-600">Спробуйте «копія», «мережа», «ціни» або «категорії».</p>}
+            <button type="button" className="text-sm underline" onClick={() => setQuery('')}>Очистити пошук</button></div>
           : tab && <>
             <h2 className="text-lg font-semibold text-gray-900">{tab.label}</h2>
             <p className="text-sm text-gray-500">{tab.hint}</p>

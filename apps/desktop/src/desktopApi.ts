@@ -130,8 +130,8 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
         ipcRenderer.invoke('desktop:catalog:list-staff'),
       getSettings: () =>
         ipcRenderer.invoke('desktop:catalog:get-settings'),
-      updateSettings: (input: unknown) =>
-        ipcRenderer.invoke('desktop:catalog:update-settings', input),
+      updateSettings: (input: unknown, expected?: Record<string, unknown>) =>
+        ipcRenderer.invoke('desktop:catalog:update-settings', input, expected),
       searchProducts: (query: string, limit?: number) =>
         ipcRenderer.invoke('desktop:catalog:search-products', query, limit),
       analytics: (input: unknown) => ipcRenderer.invoke('desktop:catalog:analytics', input),
@@ -256,6 +256,7 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
     orders: {
       offlineStatus: () => ipcRenderer.invoke('desktop:orders:offline-status'),
       discardOffline: (id: string) => ipcRenderer.invoke('desktop:orders:discard-offline', id),
+      resolveCustomer: (input: unknown) => ipcRenderer.invoke('desktop:orders:resolve-customer', input),
       retryOffline: (id: string) => ipcRenderer.invoke('desktop:orders:retry-offline', id),
       listReady: (input?: unknown) => ipcRenderer.invoke('desktop:orders:list-ready', input),
       list: (input?: unknown) => ipcRenderer.invoke('desktop:orders:list', input),
