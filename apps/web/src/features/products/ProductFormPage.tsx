@@ -284,6 +284,11 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
       const payload = productEditorPayload(form, canSeeMargin, {
         category: { draft: catSearch, options: categories }, brand: { draft: brandSearch, options: brands },
       })
+      const previous = JSON.parse(baseline) as ProductFormData
+      const pricesChanged = !isEdit || previous.purchase_price !== form.purchase_price || previous.retail_price !== form.retail_price
+      if (canSeeMargin && pricesChanged && productHasNegativeMargin(form.purchase_price, form.retail_price)
+        && !window.confirm('Ціна продажу ' + form.retail_price + ' грн нижча за закупку ' + form.purchase_price +
+          ' грн. Каса заблокує продаж за цією ціною. Перевірте одиниці й роздільник тисяч. Зберегти таку ціну?')) return
       const submittedForm = { ...form, category_id: payload.category_id ?? '', brand_id: payload.brand_id ?? '' }
       // The existing typed/source-aware cross-number tools below the card own this field.
       // 02.12.2026: у ревізії список кросів надсилаємо лише тоді, коли його справді змінили (інакше картка лишає свої).
@@ -445,7 +450,7 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
                   && (
                     <div className="mt-1 flex items-center gap-1 text-xs text-yellow-700 bg-yellow-50 border border-yellow-200 rounded-md px-2 py-1">
                       <span>⚠</span>
-                      <span>Увага: ціна закупівлі вища за роздрібну (прибуток від'ємний). Товар буде збережено.</span>
+                      <span>Увага: ціна закупівлі вища за роздрібну — каса заблокує продаж за цією ціною.</span>
                     </div>
                   )}
               </div>

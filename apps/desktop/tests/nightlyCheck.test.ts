@@ -39,6 +39,13 @@ describe('nightly check of the till database', () => {
     expect(result.checked_at).toBe(now.toISOString())
   })
 
+  it('reports zero retail separately without modifying the in-stock card', () => {
+    product('zero', 3)
+    db.prepare("UPDATE products SET purchase_price=12500, retail_price=0 WHERE id='zero'").run()
+    expect(check().findings.find(item => item.code === 'nightly-zero-retail')?.count).toBe(1)
+    expect(db.prepare("SELECT retail_price FROM products WHERE id='zero'").get()).toMatchObject({ retail_price: 0 })
+  })
+
   it('stock on the card that differs from the last stock movement is reported, with the true number of goods', () => {
     product('ok', 4); movement('m-ok-1', 'ok', 10, 10, 50); movement('m-ok-2', 'ok', -6, 4, 20)
     // Ревізія записала «стало 51», а в картці лишився 0 — як у справжній базі 23.11.2026.

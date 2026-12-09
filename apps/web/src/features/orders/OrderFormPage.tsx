@@ -370,17 +370,21 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         setTotalPaid(orderPaidAmount(o))
         setOrderDiscountKop(orderDiscount(o))
         setLoadedStatus(o.status)
-        setCustomerId(o.customer_id ?? '')
+        const linkedId = o.customer_id === undefined ? o.customer?.id : o.customer_id
+        setCustomerId(linkedId ?? '')
+        setSelectedCustomer(null)
+        setSelectedVehicle(null)
+        setVehicles([])
         // Keep the order's own vehicle data even if the customer/garage request is offline.
         if (o.vehicle_info) setLoadedVehicleInfo(o.vehicle_info)
         
         // Load customer
-        if (o.customer) {
-          setCustomerId(o.customer.id)
+        if (linkedId) {
+          const linked = o.customer?.id === linkedId ? o.customer : null
           const fallbackCust: Customer = {
-            id: o.customer.id,
-            phone: o.customer.phone,
-            full_name: o.customer.full_name,
+            id: linkedId,
+            phone: linked?.phone ?? '',
+            full_name: linked?.full_name ?? null,
             email: '',
             debt_balance: 0,
             notes: null,
@@ -397,10 +401,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             deleted_at: null,
           }
           setSelectedCustomer(fallbackCust)
-          customerApi.get(o.customer.id)
+          customerApi.get(linkedId)
             .then((res) => {
               if (request !== customerVehicleRequest.current || savingRef.current || cancelled) return
-              if (res.data) setSelectedCustomer(res.data)
+              if (res.data?.id === linkedId) setSelectedCustomer(res.data)
               else setSelectedCustomer(fallbackCust)
             })
             .catch(() => {
@@ -409,7 +413,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             })
           
           // Load vehicles
-          customerVehiclesApi.list(o.customer.id)
+          customerVehiclesApi.list(linkedId)
             .then((res) => {
               if (request !== customerVehicleRequest.current || savingRef.current || cancelled) return
               const list = res.data || []

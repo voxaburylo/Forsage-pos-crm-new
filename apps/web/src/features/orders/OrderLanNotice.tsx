@@ -9,7 +9,7 @@ export function OrderLanBadge({ order }: { order: { lan_sync?: CustomerOrder['la
 }
 
 export function OrderLanNotice() {
-  const [status, setStatus] = useState<{ client: boolean; connected: boolean; pending: number; blocked: number } | null>(null)
+  const [status, setStatus] = useState<{ client: boolean; connected: boolean; pending: number; blocked: number; pending_customers?: number; customer_error?: string; copy_at?: string | null; catalog_at?: string | null } | null>(null)
   useEffect(() => {
     const read = desktopBridge()?.orders?.offlineStatus
     if (!read) return
@@ -33,7 +33,9 @@ export function OrderLanNotice() {
   return <div role="status" className="mx-3 my-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
     <p className="font-semibold">{status.connected ? 'Передавання замовлень на головний ПК' : 'Немає зв’язку з головним ПК — замовлення можна зберігати тут'}</p>
     <p>Оплата, видача, прихід, списання та ревізія — лише за наявності зв’язку. Офлайн-замовлення не змінюють залишки й резерви.</p>
-    {status.pending > 0 && <p>Очікують підтвердження: {status.pending}.{status.blocked > 0 ? ` Потребують перевірки: ${status.blocked}. Відкрийте позначені замовлення.` : ' Передавання повториться автоматично.'}</p>}
-    {!status.connected && <p className="mt-1 text-xs">Нові дані клієнта можна записати у примітці замовлення. Створення картки клієнта потребує зв’язку.</p>}
+    {!status.connected && <p>Замовлення й клієнти — {status.copy_at ? new Date(status.copy_at).toLocaleString('uk-UA') : 'повної копії ще немає'}. Товари — {status.catalog_at ? new Date(status.catalog_at).toLocaleString('uk-UA') : 'копія ще не готова'}.</p>}
+    {status.pending > 0 && <p>Очікують підтвердження (клієнти й замовлення): {status.pending}.{status.blocked > 0 ? ` Потребують перевірки: ${status.blocked}. Відкрийте позначені замовлення.` : ' Передавання повториться автоматично.'}</p>}
+    {status.customer_error && <p role="alert">Клієнт очікує перевірки. {status.customer_error}</p>}
+    {!status.connected && <p className="mt-1 text-xs">Менеджер може створити клієнта без штрихкоду. Картка надійде на головний ПК перед замовленням.</p>}
   </div>
 }

@@ -197,7 +197,8 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
       })
       const { data } = result
       if (!attempt.isCurrent()) return
-      toast.success(result.meta?.reused
+      if (result.meta?.offline) toast.warning('Клієнта збережено на цьому ПК. Передавання відбудеться перед замовленням.')
+      else toast.success(result.meta?.reused
         ? result.meta.card_attached
           ? result.meta.vehicle_added ? 'Клієнт уже є — картку й автомобіль додано' : 'Клієнт уже є — штрихкод картки збережено'
           : result.meta.vehicle_added ? 'Клієнт уже існував — автомобіль додано до його картки' : 'Клієнт уже є в базі — вибрано його картку'

@@ -6,6 +6,10 @@ if (!process.env.DATABASE_URL) {
 
 export const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
+  ...(process.env.FORSAGE_SUPABASE_CA ? {
+    ssl: { ca: process.env.FORSAGE_SUPABASE_CA, rejectUnauthorized: true },
+    query_timeout: 45_000,
+  } : {}),
   // Для Vercel використовуємо малий пул: багато великих пулів швидко
   // вичерпають ліміт підключень Supabase. DATABASE_URL у Vercel має вести
   // на transaction pooler Supabase (порт 6543).

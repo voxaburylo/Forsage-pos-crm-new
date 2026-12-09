@@ -386,6 +386,9 @@ export interface DesktopSyncPullResult {
 }
 
 export interface DesktopSyncStatus {
+  cloud_mode?: 'client' | 'local' | 'supabase' | 'server'
+  can_configure_cloud?: boolean
+  push_last_success_at?: string | null
   /** Щойно створені, ще не відправлені. */
   pending: number
   /** Впали, але ще будуть повторені автоматично. */
@@ -577,6 +580,7 @@ export interface ForsageDesktopBridge {
     register: (token: string) => Promise<TillLinkStatus>
     commandsTaken: () => Promise<void>
     /** 23.11.2026: передати зміни каси на сервер ключем ПК. null — ключа ще немає (тоді вікно надсилає своєю сесією). */
+    configureCloud?: () => Promise<boolean>
     pushOutbox?: () => Promise<{ pushed: number; failed: number; pending: number; resetRequired: boolean } | null>
     /** 24.11.2026: запит помічника ключем головного ПК (без пароля працівника). null — ключа немає або це не головний ПК. */
     assistant?: (input: { method: string; path: string; body?: string }) => Promise<{ status: number; content_type: string; text: string } | null>
@@ -828,7 +832,7 @@ export interface ForsageDesktopBridge {
   }
   orders?: {
     count?: (input: { statuses: string[]; picking?: boolean }) => Promise<number>
-    offlineStatus?: () => Promise<{ client: boolean; connected: boolean; pending: number; blocked: number; lastError: string | null }>
+    offlineStatus?: () => Promise<{ client: boolean; connected: boolean; pending: number; blocked: number; lastError: string | null; pending_customers?: number; customer_error?: string; copy_at?: string | null; catalog_at?: string | null }>
     discardOffline?: (id: string) => Promise<{ success: true }>
     retryOffline?: (id: string) => Promise<void>
     listReady: (input?: { tenant_id?: string; search?: string; customer_id?: string; limit?: number }) => Promise<any[]>

@@ -1,20 +1,52 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { ACCEPT_CUSTOMER, customerDraft, localCustomer, type PendingCustomer } from './offlineCustomers'
+import { customerPhoneKey } from '../repositories/pos/customerValidation'
 import type { LocalDatabase } from '../db/localDatabase'
 import type { LanSession } from './localNetwork'
 import { assertOrderItemAmounts, assertOrderTotal } from '../repositories/orderValidation'
+import type { LanCopyStore } from './copyStore'
 
 export class LanUnavailableError extends Error {}
 export type OrderSender = (channel: string, args: unknown[], session: LanSession) => Promise<any>
 type Job = { operationId: string; payload: any; attempted: boolean; expectedVersion?: string; followsPrevious: boolean }
 type Draft = { id: string; serverId?: string; baseVersion?: string; createOperationId?: string; createFingerprint?: string; view: any; jobs: Job[]; error?: string }
-type State = { drafts: Draft[]; cache: Record<string, { value: any; at: string }> }
+type State = { customers?: PendingCustomer[]; drafts: Draft[]; cache: Record<string, { value: any; at: string }> }
 const PREFIX = 'lan-order-workspace:v1:'
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value))
 
 /** Deliberately stores only order envelopes in app_meta, never warehouse rows or the cloud outbox. */
+const copyTime = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+/** «станом на 08.12, 14:32» — коли копія прийшла з головного ПК. */
+export function copyMoment(at: string): string {
+  const time = Date.parse(at)
+  return Number.isFinite(time) ? copyTime.format(new Date(time)) : 'невідомо'
+}
+const COPY_NOTE = 'Оплата, видача та зміна статусу потребують звʼязку з головним ПК.'
+
 export class LanOrderQueue {
   private flights = new Map<string, Promise<void>>()
+  /** 08.12.2026: повна копія замовлень головного ПК (lan/copyStore.ts) — без звʼязку її видно всім на цьому ПК. */
+  private copy: LanCopyStore | null = null
   constructor(private readonly db: LocalDatabase, private readonly send: OrderSender) {}
+  useCopy(copy: LanCopyStore | null): void { this.copy = copy }
+  private copyOrders(): { at: string; read: <T>(work: (orders: ReturnType<LanCopyStore['orders']>) => T) => T | undefined } | null {
+    const copy = this.copy
+    if (!copy) return null
+    let at: string | undefined
+    try { at = copy.stamps().orders } catch { return null }
+    if (!at) return null
+    return { at, read: work => { try { return work(copy.orders()) } catch { return undefined } } }
+  }
+
+  // Preserve the legacy workspace (including save receipts) when DHCP moves a paired hub.
+  pairedScope(pairHash: string, legacy: string): string {
+    const key = 'lan-order-scope:v1:' + pairHash
+    const lookup = () => this.db.prepare('SELECT value_json FROM app_meta WHERE key=?').get(key) as { value_json: string } | undefined
+    const known = lookup()
+    if (known) return JSON.parse(known.value_json)
+    this.db.prepare('INSERT OR IGNORE INTO app_meta(key,value_json,updated_at) VALUES(?,?,?)').run(key, JSON.stringify(legacy), new Date().toISOString())
+    return JSON.parse(lookup()!.value_json)
+  }
 
   private key(hub: string, session: LanSession): string {
     return PREFIX + createHash('sha256').update(JSON.stringify([hub, session.tenant_id, session.id])).digest('hex')
@@ -32,11 +64,58 @@ export class LanOrderQueue {
   }
   hasPending(): boolean {
     return (this.db.prepare('SELECT value_json FROM app_meta WHERE key LIKE ?').all(PREFIX + '%') as Array<{ value_json: string }>)
-      .some(row => (JSON.parse(row.value_json) as State).drafts.some(draft => draft.jobs.length > 0))
+      .some(row => {
+        const state = JSON.parse(row.value_json) as State
+        return state.drafts.some(draft => draft.jobs.length > 0) || state.customers?.some(c => !c.serverId)
+      })
   }
   status(hub: string, session: LanSession) {
-    const drafts = this.load(this.key(hub, session)).drafts.filter(d => d.jobs.length)
-    return { pending: drafts.length, blocked: drafts.filter(d => d.error).length }
+    const state = this.load(this.key(hub, session))
+    const drafts = state.drafts.filter(d => d.jobs.length)
+    const customers = state.customers?.filter(row => !row.serverId) ?? []
+    return { pending: drafts.length + customers.length, blocked: drafts.filter(d => d.error).length + customers.filter(c => c.error).length,
+      ...(customers.length ? { pending_customers: customers.length, customer_error: customers.find(c => c.error)?.error } : {}) }
+  }
+  saveNewCustomer(hub: string, actor: LanSession, input: any) {
+    const key = this.key(hub, actor), state = this.load(key)
+    const row = customerDraft(input, actor)
+    const customers = state.customers ??= []
+    const existing = customers.find(c => !c.serverId && customerPhoneKey(c.input.phone) === customerPhoneKey(row.input.phone))
+    if (existing) {
+      if (JSON.stringify(existing.input) !== JSON.stringify(row.input)) throw new Error('Перевірте збережену картку з таким телефоном. Повтор із іншими даними не створено.')
+      return { data: localCustomer(existing), meta: { reused: true, vehicle_added: false, offline: true } }
+    }
+    customers.push(row)
+    this.persist(key, state)
+    return { data: localCustomer(row), meta: { reused: false, vehicle_added: Boolean(row.input.vehicle), offline: true } }
+  }
+  customerRows(hub: string, actor: LanSession) {
+    return this.load(this.key(hub, actor)).customers ?? []
+  }
+  private async sendCustomers(key: string, session: LanSession) {
+    for (const row of this.load(key).customers ?? []) {
+      if (row.serverId) continue
+      try {
+        const result = await this.send(ACCEPT_CUSTOMER, [{ id: row.id, input: row.input }], session)
+        if (!result?.id) throw new LanUnavailableError('Не отримано підтвердження клієнта')
+        const state = this.load(key), current = state.customers!.find(c => c.id === row.id)!
+        current.serverId = result.id
+        delete current.error
+        for (const draft of state.drafts) {
+          if (draft.view.customer_id === row.id) {
+            draft.view.customer_id = result.id
+            draft.view.customer = localCustomer(current)
+          }
+          for (const job of draft.jobs) if (job.payload.customer_id === row.id && !job.attempted) job.payload.customer_id = result.id
+        }
+        this.persist(key, state)
+      } catch (error) {
+        if (error instanceof LanUnavailableError) return
+        const state = this.load(key)
+        state.customers!.find(c => c.id === row.id)!.error = error instanceof Error ? error.message : 'Перевірте клієнта'
+        this.persist(key, state)
+      }
+    }
   }
   async settle(): Promise<void> { await Promise.allSettled([...this.flights.values()]) }
   assertNoPending(hub: string, session: LanSession, id?: string): void {
@@ -47,6 +126,7 @@ export class LanOrderQueue {
 
   private present(draft: Draft): any {
     const view = clone(draft.view)
+    if (view.customer && view.customer.id !== view.customer_id) view.customer = null
     if (draft.jobs.length) view.lan_sync = { state: draft.error ? 'blocked' : 'pending', message: draft.error || 'Правки збережено тут. Очікують підтвердження головного ПК; наявність і резерв ще не перевірено.', local_id: draft.id }
     return view
   }
@@ -106,6 +186,8 @@ export class LanOrderQueue {
       })
       const timestamp = new Date(Math.max(Date.now(), (Date.parse(base?.updated_at ?? '') || 0) + 1)).toISOString()
       const payload = clone({ ...input, items, tenant_id: session.tenant_id })
+      const newCustomer = state.customers?.find(c => c.id === payload.customer_id)
+      if (newCustomer?.serverId) payload.customer_id = newCustomer.serverId
       delete payload.expected_updated_at
       delete payload.operation_id
       delete payload.manager_id
@@ -124,11 +206,17 @@ export class LanOrderQueue {
       assertOrderTotal(totalAmount)
       draft.jobs.push({ operationId: randomUUID(), payload, attempted: false,
         expectedVersion: draft.baseVersion, followsPrevious: draft.jobs.length > 0 })
+      const customerId = payload.customer_id === undefined ? base?.customer_id : payload.customer_id
+      let customer = customerId && customerId === base?.customer?.id ? base.customer : null
+      if (newCustomer) customer = localCustomer(newCustomer)
+      if (customerId && !customer && this.copy) {
+        try { customer = this.copy.pos().getCustomer(customerId, session.tenant_id) } catch { /* no cached card */ }
+      }
       draft.view = { ...(base || {}), ...payload, id: draft.id, manager_id: session.id,
         // 28.11.2026: «Оформити замовлення» без зв'язку — у списку одразу оформлене (головний ПК створить його з бронню).
         order_number: base?.order_number ?? null, status: base?.status ?? (payload.initial_status === 'new' ? 'new' : 'lead'),
         created_at: base?.created_at ?? timestamp, updated_at: timestamp,
-        customer: base?.customer ?? null, prepayment: base?.prepayment ?? 0,
+        customer, prepayment: base?.prepayment ?? 0,
         total_paid: base?.total_paid ?? 0, discount_amount: base?.discount_amount ?? 0,
         total_amount: totalAmount,
         items: items.map((item: any) => ({ ...item, order_id: draft!.id })) }
@@ -155,10 +243,12 @@ export class LanOrderQueue {
     return work
   }
   private async drain(key: string, session: LanSession): Promise<void> {
+    await this.sendCustomers(key, session)
     // A bounded pass cannot monopolise the app if the manager keeps adding work.
     for (let sent = 0; sent < 50; sent++) {
       const state = this.load(key)
-      const draft = state.drafts.find(d => d.jobs.length > 0 && !d.error)
+      const draft = state.drafts.find(d => d.jobs.length > 0 && !d.error &&
+        !state.customers?.some(c => !c.serverId && c.id === d.jobs[0].payload.customer_id))
       if (!draft) return
       const job = draft.jobs[0]
       job.attempted = true
@@ -210,32 +300,40 @@ export class LanOrderQueue {
     await this.flush(hub, session) // the SAME immutable operation and expected version, never force-overwrite
   }
 
-  private cache(key: string, entry: string, value: any): void {
+  private cache(key: string, entry: string, value: any, at = new Date().toISOString()): void {
     const state = this.load(key)
-    state.cache[entry] = { value, at: new Date().toISOString() }
+    state.cache[entry] = { value, at }
     const keys = Object.keys(state.cache).sort((a, b) => state.cache[b].at.localeCompare(state.cache[a].at))
     for (const old of keys.slice(200)) delete state.cache[old]
     this.persist(key, state)
   }
 
-  async get(hub: string, session: LanSession, id: string): Promise<any> {
+  async get(hub: string, session: LanSession, id: string, offline = false): Promise<any> {
     const key = this.key(hub, session)
     const state = this.load(key), draft = state.drafts.find(d => d.id === id || d.serverId === id)
     if (draft?.jobs.length) return this.present(draft)
     const serverId = draft?.serverId || id
     try {
+      if (offline) throw new LanUnavailableError()
       const result = await this.send('desktop:orders:get', [serverId], session)
       this.cache(key, 'get:' + serverId, result)
       return result
     } catch (error) {
       if (!(error instanceof LanUnavailableError)) throw error
       const cached = state.cache['get:' + serverId]
+      // Копія головного ПК — якщо вона свіжіша за те, що цей працівник сам відкривав.
+      const copy = this.copyOrders()
+      const fromCopy = copy && (!cached?.at || copy.at >= cached.at) ? copy.read(orders => orders.getOrder(serverId, session.tenant_id)) : undefined
+      if (fromCopy) {
+        this.cache(key, 'get:' + serverId, fromCopy, copy!.at)
+        return { ...fromCopy, lan_sync: { state: 'cached', message: `Копія з головного ПК станом на ${copyMoment(copy!.at)}. ${COPY_NOTE}`, cached_at: copy!.at } }
+      }
       if (!cached?.value) throw new Error('Немає зв’язку з головним ПК і збереженої копії цього замовлення')
       return { ...cached.value, lan_sync: { state: 'cached', message: 'Збережена копія. Оплата, видача та зміна статусу потребують зв’язку з головним ПК.', cached_at: cached.at } }
     }
   }
 
-  async list(hub: string, session: LanSession, input: any = {}): Promise<any[]> {
+  async list(hub: string, session: LanSession, input: any = {}, offline = false): Promise<any[]> {
     const key = this.key(hub, session)
     const state = this.load(key)
     const pending = state.drafts.filter(d => d.jobs.length).map(d => this.present(d))
@@ -254,6 +352,7 @@ export class LanOrderQueue {
     const entry = 'list:' + JSON.stringify(remoteInput)
     let rows: any[] = [], stale = false
     try {
+      if (offline) throw new LanUnavailableError()
       rows = await this.send('desktop:orders:list', [remoteInput], session)
       const updated = this.load(key), at = new Date().toISOString()
       updated.cache[entry] = { value: rows, at }
@@ -264,6 +363,13 @@ export class LanOrderQueue {
       this.persist(key, updated)
     } catch (error) {
       if (!(error instanceof LanUnavailableError)) throw error
+      // 08.12.2026: повна копія замовлень головного ПК — та сама вибірка (пошук, статуси, клієнт), що й на головному ПК.
+      const copy = this.copyOrders()
+      const copyRows = copy?.read(orders => orders.listOrders({ ...remoteInput, tenant_id: session.tenant_id }))
+      if (copy && Array.isArray(copyRows)) {
+        const message = `Копія з головного ПК станом на ${copyMoment(copy.at)}. ${COPY_NOTE}`
+        return [...pageLocal, ...copyRows.map(row => ({ ...row, lan_sync: { state: 'cached', message, cached_at: copy.at } }))]
+      }
       const cachedRows = this.load(key).cache[entry]?.value
       if ((!Array.isArray(cachedRows) || cachedRows.length === 0) && pageLocal.length === 0) {
         throw new Error('Немає зв’язку з головним ПК і збереженої історії за цим запитом. Відсутність замовлень не підтверджена.')

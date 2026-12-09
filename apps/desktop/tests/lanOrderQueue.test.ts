@@ -5,6 +5,10 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LocalDatabase } from '../src/db/localDatabase'
 import { DEFAULT_TENANT_ID } from '../src/db/localTypes'
+import { LocalPosRepository } from '../src/repositories/posRepository'
+import { ACCEPT_CUSTOMER, acceptCustomer } from '../src/lan/offlineCustomers'
+import { COPY_EXPORT_CHANNEL } from '../src/lan/copySync'
+import { exportCopyPage } from '../src/lan/copyTables'
 import { LocalOrderRepository } from '../src/repositories/orderRepository'
 import { LanOrderQueue, LanUnavailableError, type OrderSender } from '../src/lan/orderQueue'
 import { LanOrderClient } from '../src/lan/orderClient'
@@ -43,6 +47,107 @@ describe('manager order-only offline workspace', () => {
   // 28.11.2026: чернетка не бронює; «Оформити замовлення» нового бланка надсилає initial_status 'new' (orderFormSave.ts).
   const registered = (product?: string) => ({ ...payload(product), initial_status: 'new' })
   const count = (db: LocalDatabase, table: string) => Number((db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as any).n)
+
+  function manager() {
+    const remote: OrderSender = async (channel, args, actor) => {
+      if (!connected) throw new LanUnavailableError('offline')
+      if (channel === COPY_EXPORT_CHANNEL) return exportCopyPage(hub, actor.tenant_id, args[0], { withOrders: true })
+      if (channel === ACCEPT_CUSTOMER) {
+        const result = acceptCustomer(hub, new LocalPosRepository(hub), actor, args[0] as any)
+        if (loseReply) { loseReply = false; throw new LanUnavailableError('lost response') }
+        return result
+      }
+      return send(channel, args, actor)
+    }
+    queue = new LanOrderQueue(client, remote)
+    return new LanOrderClient({ getStatus: () => ({ mode: 'client', connected, hubAddress: 'test', accessKey: 'pair' }),
+      invoke: remote, testConnection: async () => ({}) } as unknown as LocalNetworkCoordinator, queue, roots[0])
+  }
+
+  it('keeps a copied order linked to B across offline reopen, fresh session and second save', async () => {
+    const pos = new LocalPosRepository(hub)
+    const a = pos.saveCustomer({ phone: '0501112244', full_name: 'First' }).data
+    const b = pos.saveCustomer({ phone: '0501112255', full_name: 'Second', vehicle: { brand: 'Brand', model: 'B' } }).data
+    const order = orders.saveOrder({ ...payload(), manager_id: session.id, customer_id: a.id })
+    const pc = manager()
+    try {
+      connected = true
+      await pc.refresh(session)
+      connected = false
+      const actor = { ...session, id: randomUUID() }
+      const call = (channel: string, ...args: any[]) => pc.invoke('desktop:' + channel, args, actor) as Promise<any>
+      expect(await call('catalog:search-products', 'TEST-1')).toEqual(expect.arrayContaining([expect.objectContaining({ id: productId })]))
+      expect(await call('pos:search-customers', { search: 'Second' })).toMatchObject([{ id: b.id }])
+      expect((await call('pos:list-customers', { search: 'Second' })).data).toMatchObject([{ id: b.id }])
+      expect(await call('pos:list-customer-vehicles', b.id)).toMatchObject([{ model: 'B' }])
+      expect(await call('orders:list', { customer_id: a.id })).toMatchObject([{ id: order.id }])
+      const saved = await call('orders:get', order.id)
+      expect(saved.customer.id).toBe(a.id)
+      await call('orders:save', { ...payload(), customer_id: b.id, expected_updated_at: saved.updated_at }, order.id)
+      const edited = await call('orders:get', order.id)
+      expect(edited.customer.id).toBe(b.id)
+      await call('orders:save', { ...payload(), customer_id: edited.customer_id, expected_updated_at: edited.updated_at }, order.id)
+      connected = true
+      await pc.flush(actor)
+      expect(orders.getOrder(order.id).customer_id).toBe(b.id)
+      expect(pc.status(actor).pending).toBe(0)
+    } finally { await pc.close() }
+  })
+
+  it('replays the customer before its order after restart, with a lost customer response', async () => {
+    let pc = manager()
+    try {
+      const card = await pc.invoke('desktop:pos:save-customer', [{ phone: '0502223300', full_name: 'Offline', vehicle: { brand: 'Test', model: 'Model' } }], session) as any
+      expect(card.meta.offline).toBe(true)
+      const body = { ...registered(productId), customer_id: card.data.id }
+      await pc.invoke('desktop:orders:save', [body], session)
+      await pc.close()
+      client.close()
+      client = new LocalDatabase(roots[0])
+      pc = manager()
+      expect((await pc.invoke('desktop:pos:search-customers', [{ search: 'Offline' }], session) as any[])[0].id).toBe(card.data.id)
+      connected = true
+      loseReply = true
+      await pc.flush(session)
+      expect(count(hub, 'customer_orders')).toBe(0)
+      await pc.flush(session)
+      await pc.flush(session)
+      expect(count(hub, 'customers')).toBe(1)
+      expect(count(hub, 'customer_vehicles')).toBe(1)
+      expect(count(hub, 'customer_orders')).toBe(1)
+      expect(count(hub, 'stock_reserves')).toBe(1)
+      expect(orders.listOrders()[0].customer.full_name).toBe('Offline')
+      expect(pc.status(session).pending).toBe(0)
+    } finally { await pc.close() }
+  })
+
+  it('retains pending drafts when the paired hub receives another IP, without mixing pairings', async () => {
+    const status = { mode: 'client', connected: false, secureTransport: 1, hubAddress: 'first', accessKey: 'one' }
+    const pc = new LanOrderClient({ getStatus: () => status } as unknown as LocalNetworkCoordinator, queue)
+    const original = pc.scope()
+    await pc.invoke('desktop:orders:save', [payload()], session)
+    status.hubAddress = 'second'
+    expect(pc.scope()).toBe(original)
+    expect(pc.status(session).pending).toBe(1)
+    status.accessKey = 'another'
+    expect(pc.status(session).pending).toBe(0)
+  })
+
+  it('keeps an order pending when a different name already owns the new phone on the hub', async () => {
+    const pc = manager()
+    try {
+      const pos = new LocalPosRepository(hub)
+      pos.saveCustomer({ phone: '+380502223355', full_name: 'Person A' })
+      const card = await pc.invoke('desktop:pos:save-customer', [{ phone: '0502223355', full_name: 'Person B' }], session) as any
+      await pc.invoke('desktop:orders:save', [{ ...registered(productId), customer_id: card.data.id }], session)
+      connected = true
+      await pc.flush(session)
+      expect(pc.status(session)).toMatchObject({ pending: 2, blocked: 1 })
+      expect(count(hub, 'customer_orders')).toBe(0)
+      expect(count(hub, 'customers')).toBe(1)
+      expect(count(hub, 'stock_reserves')).toBe(0)
+    } finally { await pc.close() }
+  })
 
   it('does not report an uncached scoped history as empty while the hub is offline', async () => {
     await expect(queue.list('hub-A', session, { customer_id: 'never-cached' })).rejects.toThrow(/зв’язку/)

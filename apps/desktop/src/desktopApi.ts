@@ -10,6 +10,7 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       wake: () => ipcRenderer.invoke('desktop:link:wake'),
       register: (token: string) => ipcRenderer.invoke('desktop:link:register', token),
       commandsTaken: () => ipcRenderer.invoke('desktop:link:commands-taken'),
+      configureCloud: () => ipcRenderer.invoke('desktop:link:configure-cloud'),
       pushOutbox: () => ipcRenderer.invoke('desktop:link:push-outbox'),
       assistant: (input: { method: string; path: string; body?: string }) => ipcRenderer.invoke('desktop:link:assistant', input),
     },

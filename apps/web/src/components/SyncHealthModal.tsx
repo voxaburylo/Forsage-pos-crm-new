@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { Modal } from '@/components/ui'
+import { desktopBridge } from '@/lib/desktopBridge'
 import { listDesktopStuckOperations } from '@/lib/desktopSyncApi'
 import type { DesktopSyncStatus, DesktopSyncStuckOperation } from '@/lib/desktopBridge'
 
@@ -43,12 +44,23 @@ function formatMoment(value: string): string {
 }
 
 /**
- * Read-only diagnostics opened explicitly from Settings, never from the work screen.
+ * Diagnostics and owner-only setup of the local background sender.
  * The background worker owns retries. This window does not modify stock or the queue.
  */
 export function SyncHealthModal({ open, onClose, status }: Props) {
   const [operations, setOperations] = useState<DesktopSyncStuckOperation[]>([])
   const [loading, setLoading] = useState(false)
+  const [configuring, setConfiguring] = useState(false)
+  const [notice, setNotice] = useState('')
+  async function configureCloud() {
+    if (configuring) return
+    setConfiguring(true)
+    setNotice('')
+    try {
+      if (await desktopBridge()?.link?.configureCloud?.()) setNotice('Supabase перевірено. Передавання відбувається у фоні.')
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Перевірте з’єднання з Supabase') }
+    finally { setConfiguring(false) }
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -68,19 +80,29 @@ export function SyncHealthModal({ open, onClose, status }: Props) {
   return (
     <Modal open={open} onClose={onClose} title="Стан копії для вебперегляду" size="xl">
       <div className="space-y-4">
+        <div className="space-y-2 text-sm">
+          <p>Основна база — на головному ПК. Очікування хмарної копії не заважає роботі в локальній базі.</p>
+          {status?.cloud_mode === 'local' && <p>Фонову передачу в Supabase ще не налаштовано. Документи залишаються в черзі.</p>}
+          {status?.cloud_mode === 'supabase' && <p>Передавання з головного ПК у Supabase увімкнено.</p>}
+          {status?.cloud_mode === 'client' && <p>Копію до Supabase передає головний ПК.</p>}
+          {status?.can_configure_cloud && <button type="button" className="rounded border px-3 py-2" disabled={configuring} onClick={() => void configureCloud()}>
+            {configuring ? 'Перевіряємо підключення…' : 'Вибрати файл сервера й увімкнути передачу в Supabase'}
+          </button>}
+          {notice && <p role="status">{notice}</p>}
+        </div>
         <div className="grid grid-cols-3 gap-3">
           <SummaryTile label="Чекають відправки" value={status ? waiting : '—'} tone="neutral" />
           <SummaryTile label="Не відправлено" value={status?.stuck ?? '—'} tone="danger" />
           <SummaryTile
-            label="Останній обмін"
-            value={status?.pull_last_success_at ? formatMoment(status.pull_last_success_at) : '—'}
+            label="Остання підтверджена передача"
+            value={status?.push_last_success_at ? formatMoment(status.push_last_success_at) : '—'}
             tone="neutral"
           />
         </div>
 
         {status?.last_error && (
           <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900">
-            <span className="font-semibold">Остання помилка: </span>{status.last_error}
+            <span className="font-semibold">Остання помилка: </span>{/HTTP 402/.test(status.last_error) ? 'Попередній сервер вимкнено. Локальні документи збережено.' : status.last_error}
           </p>
         )}
 
@@ -116,7 +138,7 @@ export function SyncHealthModal({ open, onClose, status }: Props) {
                       <td className="px-3 py-2 whitespace-nowrap text-gray-600">{formatMoment(operation.created_at)}</td>
                       <td className="px-3 py-2 text-gray-600">
                         <span className="line-clamp-2" title={operation.last_error ?? ''}>
-                          {operation.last_error ?? '—'}
+                          {/HTTP 402/.test(operation.last_error ?? '') ? 'Очікує нового підключення' : operation.last_error ?? '—'}
                         </span>
                       </td>
                     </tr>

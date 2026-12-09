@@ -26,6 +26,7 @@ const RPC_POLL_SLOW_AFTER_MS = 3_000
 const WEB_DENIED_PREFIXES = [
   'desktop:auth:', 'desktop:lan:', 'desktop:link:', 'desktop:print:', 'desktop:fiscal:', 'desktop:sync:', 'desktop:bootstrap:',
   'desktop:backup', 'desktop:problems:', 'desktop:web-rpc:', 'desktop:window:', 'desktop:get-runtime-info',
+  'desktop:lan-copy:', 'desktop:orders:accept-customer',
   'desktop:catalog:cleanup-', 'desktop:orders:offline-status', 'desktop:orders:discard-offline', 'desktop:orders:retry-offline',
   'desktop:diagnostic',
   // 30.11.2026: товари постачальників через головний ПК — лише для ПК менеджера; у вебі є свій вхід на сервер.

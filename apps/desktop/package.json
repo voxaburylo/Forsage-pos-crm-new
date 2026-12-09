@@ -8,7 +8,7 @@
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "scripts": {
-    "build": "node scripts/clean-build.cjs && node scripts/verify-web-env.cjs && tsc -p tsconfig.json && node scripts/bundle-preload.cjs",
+    "build": "node scripts/clean-build.cjs && node scripts/verify-web-env.cjs && tsc -p tsconfig.json && node scripts/bundle-preload.cjs && node scripts/bundle-sync.cjs",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run",
     "test:watch": "vitest",

@@ -162,6 +162,12 @@ export class LocalSyncRepository {
    *               вони розсмоктуються без людини; лічильник потрібен власнику
    *               для звірки, а не касиру для чергування біля значка.
    */
+  lastPushAt(): string | null {
+    const row = this.db.prepare(`SELECT MAX(synced_at) AS stamp FROM sync_outbox
+      WHERE status='synced' AND last_error IS NULL`).get() as { stamp: string | null }
+    return row.stamp
+  }
+
   getSyncStatus(): {
     pending: number
     retrying: number
@@ -1273,10 +1279,22 @@ export class LocalSyncRepository {
     // позначку знімало, наступний pull повертав серверний залишок, і
     // перерахунок власника зникав. Саме тому ревізію доводилося робити знову.
     const result = this.db.prepare(`
-      UPDATE products
-      SET dirty_at = NULL
-      WHERE dirty_at IS NOT NULL
-        AND NOT ${unsyncedProductWorkExists('products.id', 'products.tenant_id')}
+      WITH backlog AS MATERIALIZED (
+        SELECT tenant_id, aggregate_type, aggregate_id, operation_type,
+               CASE WHEN json_valid(payload_json) THEN payload_json ELSE '{}' END AS body
+        FROM sync_outbox WHERE status <> 'synced'
+      ), protected_products(tenant_id, product_id) AS MATERIALIZED (
+        SELECT tenant_id, aggregate_id FROM backlog WHERE aggregate_type = 'product'
+        UNION SELECT tenant_id, json_extract(body, '$.product_id') FROM backlog
+        UNION SELECT o.tenant_id, s.value FROM backlog o, json_each(o.body, '$.source_ids') s
+          WHERE o.operation_type = 'product.catalog_cleanup'
+        UNION SELECT o.tenant_id, json_extract(i.value, '$.product_id')
+          FROM backlog o, json_each(o.body, '$.items') i WHERE json_valid(i.value)
+      )
+      UPDATE products SET dirty_at = NULL
+      WHERE dirty_at IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM protected_products p WHERE p.tenant_id = products.tenant_id AND p.product_id = products.id
+      )
     `).run()
     if (result.changes > 0) {
       this.db.prepare('DELETE FROM app_meta WHERE key = ?').run(LAST_REFERENCE_SYNC_KEY)
@@ -1368,16 +1386,18 @@ export class LocalSyncRepository {
 
   private coalesceSupersededProductOperations(): void {
     const rows = this.db.prepare(`
+      WITH cleanups AS MATERIALIZED (
+        SELECT tenant_id, aggregate_id, payload_json FROM sync_outbox
+        WHERE operation_type='product.catalog_cleanup' AND status<>'synced' AND json_valid(payload_json)
+      )
       SELECT sequence, aggregate_id, operation_type, payload_json
       FROM sync_outbox product_version
       WHERE aggregate_type = 'product'
         AND operation_type IN ('product.upsert', 'product.deleted')
         AND status IN ('pending', 'failed')
         AND NOT EXISTS (
-          SELECT 1 FROM sync_outbox cleanup
+          SELECT 1 FROM cleanups cleanup
           WHERE cleanup.tenant_id=product_version.tenant_id
-            AND cleanup.operation_type='product.catalog_cleanup' AND cleanup.status<>'synced'
-            AND json_valid(cleanup.payload_json)
             AND (cleanup.aggregate_id=product_version.aggregate_id OR EXISTS (
               SELECT 1 FROM json_each(cleanup.payload_json,'$.source_ids') source
               WHERE source.value=product_version.aggregate_id

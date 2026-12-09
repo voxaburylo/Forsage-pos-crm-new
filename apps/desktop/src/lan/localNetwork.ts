@@ -367,6 +367,7 @@ export class LocalNetworkCoordinator {
 
   /** Через інтернет ідуть вхід і звичайні команди. Оновлення програми (≈100 МБ) — лише в локальній мережі. */
   private relayable(payload: unknown): boolean {
+    if ((payload as { channel?: string } | null)?.channel === 'desktop:lan-copy:export') return false
     const action = (payload as { action?: unknown } | null)?.action
     return this.config.secureTransport === 1 && this.relay?.available() === true && (action === 'probe' || action === 'login' || action === 'rpc')
   }
@@ -590,6 +591,7 @@ export class LocalNetworkCoordinator {
     if (typeof input.user_id !== 'string' || typeof input.tenant_id !== 'string') throw new Error('Потрібен вхід працівника')
     const session = this.currentHubSession(input.user_id, input.tenant_id)
     if (input.action === 'rpc') {
+      if (source === 'relay' && input.channel === 'desktop:lan-copy:export') throw new Error('Копія доступна лише в локальній мережі')
       this.rememberClient(input.client_build)
       if (typeof input.channel !== 'string' || !isLanProxyChannel(input.channel) || !Array.isArray(input.args)) throw new Error('Цю команду не можна виконувати через мережу')
       return this.invokeRemote(input.channel, input.args, session)

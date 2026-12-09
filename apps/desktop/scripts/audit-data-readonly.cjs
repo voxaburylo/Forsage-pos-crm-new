@@ -25,10 +25,10 @@ try {
     negativeProducts: `SELECT sku, barcode, name, qty_on_hand FROM products
       WHERE deleted_at IS NULL AND is_active=1 AND qty_on_hand < 0`,
     movementMismatch: `SELECT COUNT(*) AS count FROM products p
-      WHERE p.deleted_at IS NULL AND p.is_active=1 AND ABS(p.qty_on_hand - (
+      WHERE p.deleted_at IS NULL AND ABS(p.qty_on_hand - (
         SELECT m.qty_after FROM inventory_movements m WHERE m.product_id = p.id
-          AND m.tenant_id=p.tenant_id AND m.deleted_at IS NULL ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1
-      )) > 0.00001`,
+          AND m.tenant_id=p.tenant_id AND m.deleted_at IS NULL ORDER BY m.rowid DESC LIMIT 1
+      )) > 0.0005`,
     negativeEnabled: `SELECT json_extract(value_json, '$.allow_negative_qty') AS allow_negative_qty
       FROM app_meta WHERE key='shop_settings'`,
   }

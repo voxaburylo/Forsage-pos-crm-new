@@ -11,7 +11,7 @@ export type NightlyResult = { checked_at: string; duration_ms: number; findings:
 
 /** Коди всіх перевірок: те, що цього разу не знайдено, закривається в журналі проблем. */
 export const NIGHTLY_CODES = ['nightly-db-file', 'nightly-db-references', 'nightly-stock-ledger', 'nightly-sale-totals', 'nightly-stale-shift', 'nightly-fiscal-stuck',
-  'nightly-price-below-cost', 'nightly-same-name-cards', 'nightly-supply-never-sold'] as const
+  'nightly-price-below-cost', 'nightly-zero-retail', 'nightly-negative-stock', 'nightly-same-name-cards', 'nightly-supply-never-sold'] as const
 /** «Приходить, але не продається»: стільки приходів за стільки днів без жодного продажу. */
 export const NEVER_SOLD_SUPPLIES = 3
 export const NEVER_SOLD_DAYS = 21
@@ -106,6 +106,19 @@ export function runNightlyCheck(db: LocalDatabase, options: { tenantId?: string;
     findings.push({ code: 'nightly-price-below-cost', severity: 'warning', title: 'Ціна продажу нижча за закупку', count: belowCount,
       detail: `Товарів на полиці: ${belowCount}. Приклади: ` + rows.map(row => `${row.name}: закупка ${(Number(row.buy) / 100).toFixed(2)}, продаж ${(Number(row.sell) / 100).toFixed(2)}`).join('; ')
         + '. Часто це ціна за упаковку проти ціни за штуку. Програма цін сама не змінює — виправте в картці.' })
+  }
+
+  const negatives = all(`SELECT p.sku, p.qty_on_hand FROM products p WHERE ${ACTIVE} AND p.qty_on_hand < 0 ORDER BY p.qty_on_hand`, tenant)
+  if (negatives.length) {
+    findings.push({ code: 'nightly-negative-stock', severity: 'warning', title: 'Від’ємний залишок товару', count: negatives.length,
+      detail: 'Звірте фактичну кількість і документи. Артикули: ' + names(negatives, 'sku') })
+  }
+
+  const zeroPrices = all(`SELECT p.sku, p.name FROM products p WHERE ${ACTIVE}
+    AND p.qty_on_hand > 0 AND p.purchase_price > 0 AND p.retail_price = 0 ORDER BY p.sku`, tenant)
+  if (zeroPrices.length) {
+    findings.push({ code: 'nightly-zero-retail', severity: 'warning', title: 'Нульова ціна продажу', count: zeroPrices.length,
+      detail: 'Перевірте роздрібну ціну за накладною перед продажем. Артикули: ' + names(zeroPrices, 'sku') })
   }
 
   // 8. Кілька діючих карток із точно однаковою назвою: накладна на такий товар не проводиться, залишок і ціна розходяться.
