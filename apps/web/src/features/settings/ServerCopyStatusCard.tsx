@@ -10,18 +10,18 @@ export function ServerCopyStatusCard() {
   const role = useAuthStore(state => state.session?.user?.app_metadata?.role)
   const allowed = role === 'owner' || role === 'admin'
   const [open, setOpen] = useState(false)
-  const { status } = useDesktopSyncHealth(allowed && open)
+  const { status, refresh } = useDesktopSyncHealth(allowed && open)
   if (!allowed) return null
   return (
     <Card className="mt-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900"><CloudUpload size={18} />Копія для вебперегляду</h3>
-          <p className="mt-1 text-xs text-gray-500">Передавання працює у фоні. Стан і помилки можна переглянути тут.</p>
+          <p className="mt-1 text-xs text-gray-500">Тут можна перевірити підключення, чергу й час останньої передачі.</p>
         </div>
         <Button type="button" variant="secondary" onClick={() => setOpen(true)}>Переглянути стан</Button>
       </div>
-      {open && <SyncHealthModal open onClose={() => setOpen(false)} status={status} />}
+      {open && <SyncHealthModal open onClose={() => setOpen(false)} status={status} onConfigured={refresh} />}
     </Card>
   )
 }

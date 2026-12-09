@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { cloudQueueMessage } from './cloudQueueMessage'
 import { AlertTriangle } from 'lucide-react'
 import { Modal } from '@/components/ui'
 import { desktopBridge } from '@/lib/desktopBridge'
@@ -8,6 +9,7 @@ import type { DesktopSyncStatus, DesktopSyncStuckOperation } from '@/lib/desktop
 interface Props {
   open: boolean
   onClose: () => void
+  onConfigured?: () => Promise<void>
   status: DesktopSyncStatus | null
 }
 
@@ -47,7 +49,7 @@ function formatMoment(value: string): string {
  * Diagnostics and owner-only setup of the local background sender.
  * The background worker owns retries. This window does not modify stock or the queue.
  */
-export function SyncHealthModal({ open, onClose, status }: Props) {
+export function SyncHealthModal({ open, onClose, status, onConfigured }: Props) {
   const [operations, setOperations] = useState<DesktopSyncStuckOperation[]>([])
   const [loading, setLoading] = useState(false)
   const [configuring, setConfiguring] = useState(false)
@@ -57,7 +59,10 @@ export function SyncHealthModal({ open, onClose, status }: Props) {
     setConfiguring(true)
     setNotice('')
     try {
-      if (await desktopBridge()?.link?.configureCloud?.()) setNotice('Supabase перевірено. Передавання відбувається у фоні.')
+      if (await desktopBridge()?.link?.configureCloud?.()) {
+        await Promise.all([onConfigured?.(), load()])
+        setNotice('Supabase перевірено. Передавання відбувається у фоні.')
+      }
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Перевірте з’єднання з Supabase') }
     finally { setConfiguring(false) }
   }
@@ -82,7 +87,7 @@ export function SyncHealthModal({ open, onClose, status }: Props) {
       <div className="space-y-4">
         <div className="space-y-2 text-sm">
           <p>Основна база — на головному ПК. Очікування хмарної копії не заважає роботі в локальній базі.</p>
-          {status?.cloud_mode === 'local' && <p>Фонову передачу в Supabase ще не налаштовано. Документи залишаються в черзі.</p>}
+          {status?.cloud_mode === 'local' && <p>Фонову передачу в Supabase ще не налаштовано.</p>}
           {status?.cloud_mode === 'supabase' && <p>Передавання з головного ПК у Supabase увімкнено.</p>}
           {status?.cloud_mode === 'client' && <p>Копію до Supabase передає головний ПК.</p>}
           {status?.can_configure_cloud && <button type="button" className="rounded border px-3 py-2" disabled={configuring} onClick={() => void configureCloud()}>
@@ -108,13 +113,7 @@ export function SyncHealthModal({ open, onClose, status }: Props) {
 
         {operations.length === 0 ? (
           <p className="rounded-lg bg-gray-50 px-3 py-6 text-center text-sm text-gray-500">
-            {loading
-              ? 'Завантаження…'
-              : !status
-                ? 'Стан копії поки недоступний. Локальна робота триває.'
-                : waiting > 0
-                ? 'Є операції в черзі. Програма повторює передавання у фоні.'
-                : 'Усе синхронізовано.'}
+            {loading ? 'Завантаження…' : cloudQueueMessage(status)}
           </p>
         ) : (
           <div>
