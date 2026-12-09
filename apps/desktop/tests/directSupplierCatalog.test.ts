@@ -82,6 +82,25 @@ it('reads zero-based Omega pages and restores a missing first page after an inte
   expect(repair.status().omega.message).toContain('1002')
   expect(repair.local('ABC1002', 'cashier', [])[0]?.number).toBe('ABC1002')
 })
+it('continues from the validated first page when the Omega total has changed during recovery', async () => {
+  const { open, access, state, root } = setup()
+  const saved = access.status().find(row => row.provider === 'omega')!.saved_at!
+  const store = PriceCopyStore.open(path.join(root, 'cache', 'direct', 'omega', String(Date.parse(saved))))
+  store.setMeta('direct-job', JSON.stringify({ page: 2, pass: 1234, seen: 2, written: 2, total: 1002 }))
+  store.close()
+  state.count = 1003
+  const first = open()
+  await first.step('omega')
+  expect(state.page).toBe(0)
+  expect(first.status().omega.message).toContain('1000 із 1003')
+  first.close()
+  const second = open()
+  await second.step('omega')
+  expect(state.page).toBe(1)
+  expect(second.status().omega.message).toContain('1003 позицій')
+  expect(second.local('ABC1003', 'cashier', [])[0]?.number).toBe('ABC1003')
+})
+
 it('never restores stale quantities or barcodes after a supplier renumbers an item', async () => {
   const { open, root } = setup()
   const base = PriceCopyStore.open(root)

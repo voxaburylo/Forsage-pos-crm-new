@@ -111,8 +111,8 @@ export class DirectCatalog {
       const store = feed.store
       // Save a new cursor only after the page was read and written successfully.
       const legacy = key === 'omega' && feed.job && !feed.job.omegaFromZero ? feed.job : null
-      const repair = !!legacy && legacy.page === Math.ceil(legacy.total / 1000) && legacy.total - legacy.seen === 1000
-      const job: Job = feed.job && (!legacy || repair) ? { ...feed.job } :
+      let repair = !!legacy && legacy.page === Math.ceil(legacy.total / 1000) && legacy.total - legacy.seen === 1000
+      let job: Job = feed.job && (!legacy || repair) ? { ...feed.job } :
         { page: 1, pass: Date.now(), seen: 0, written: 0, total: 0 }
       if (key === 'omega') job.omegaFromZero = true
       if (key === 'autotechnics') {
@@ -129,9 +129,10 @@ export class DirectCatalog {
         if (!this.current(key, feed)) return
         if (repair && (job.total !== page.total || !page.rows.length ||
           page.rows.every(row => store.hasOffer(key, row.external_id)))) {
-          feed.job = null
-          store.setMeta('direct-job', 'null')
-          throw new Error('Прайс змінився')
+          // This is already the validated first page of a new pass. Continue with it instead of
+          // discarding the page and waiting 15 minutes after a routine change in the supplier list.
+          repair = false
+          job = { page: 1, pass: Date.now(), seen: 0, written: 0, total: 0, omegaFromZero: true }
         }
         if (!page.rows.length) throw new Error('Неповна сторінка прайсу')
         this.write(key, feed, page.rows, job.pass)
