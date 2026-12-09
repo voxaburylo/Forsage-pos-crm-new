@@ -51,8 +51,11 @@ function runAndExit(code, env, cwd) {
     `, undefined, p.appDir) // 01.12.2026: як на касі — робоча тека = тека програми, яку помічник міняє
     // Запускач уже завершився (spawnSync повернувся) — тепер має відпрацювати помічник.
     assert.equal(fs.existsSync(p.dispatched), true, 'слід «помічника запущено» записано до запуску')
-    await waitFor(() => fs.existsSync(p.result), 45_000, 'result.json від помічника')
-    const result = JSON.parse(fs.readFileSync(p.result, 'utf8'))
+    // 09.12.2026 (PR №173): на раннері GitHub помічник двічі не вклався в 45 с, а файл, що вже існує, ще може дописуватись —
+    // чекаємо до 90 с, доки result.json прочитається цілим JSON.
+    const readResult = () => { try { return JSON.parse(fs.readFileSync(p.result, 'utf8')) } catch { return null } }
+    await waitFor(() => readResult() !== null, 90_000, 'result.json від помічника')
+    const result = readResult()
     assert.equal(result.state, 'installed', JSON.stringify(result))
     assert.equal(result.releaseId, lock.releaseId)
     assert.equal(fs.readFileSync(path.join(p.appDir, 'Forsage.exe'), 'utf8'), 'new build s', 'у теці програми — нова версія')
@@ -88,7 +91,10 @@ function runAndExit(code, env, cwd) {
       // 03.12.2026: на раннері GitHub PowerShell стартує за ~0,2 с, але Out-File дописує файл лише через ~30 с (перші
       // запуски модулів), — рівно на межі 30 с, тож тест падав через раз (PR №142, №143). Перевіряємо тут «скрипт
       // виконався ПІСЛЯ виходу батька», а не швидкість, тому чекаємо до 90 с; фактичний час — у підсумку (longRanMs).
-      await waitFor(() => { if (startedMs === null && fs.existsSync(startedMark)) startedMs = Date.now() - longStarted; return fs.existsSync(mark) }, 90_000, 'довгий скрипт виконався після виходу батька')
+      // 09.12.2026 (PR №173): Out-File спершу створює порожній файл, потім пише — раз прочитали «порожньо» й упали.
+      // Готово, коли у файлі вже є рядок «ran …».
+      const markWritten = () => { try { return /^ran /.test(fs.readFileSync(mark, 'utf8')) } catch { return false } }
+      await waitFor(() => { if (startedMs === null && fs.existsSync(startedMark)) startedMs = Date.now() - longStarted; return markWritten() }, 90_000, 'довгий скрипт виконався після виходу батька')
     } catch (error) {
       // Ще хвилину чекаємо, щоб відрізнити «повільно» від «не запустився взагалі», і пишемо, що бачимо.
       const late = await waitFor(() => fs.existsSync(mark), 60_000, 'x').then(() => Date.now() - longStarted, () => null)
