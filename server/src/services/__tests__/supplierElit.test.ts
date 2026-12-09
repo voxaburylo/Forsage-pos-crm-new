@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const query = vi.hoisted(() => vi.fn())
 vi.mock('../../db/pg.js', () => ({ pool: { query } }))
 import {
-  ELIT_COMPANY, ELIT_SEED_GIVE_UP_AFTER, elitCheck, elitCredentials, elitList, elitNumber, elitOffers, elitPurchase, elitSyncStep, forgetElitState, liveElit,
+  ELIT_COMPANY, ELIT_SEED_GIVE_UP_AFTER, elitCheck, elitCredentials, elitList, elitNumber, elitOffers, elitPurchase, elitSyncStep, forgetElitState, liveElit, liveElitCrosses,
   nextSeedNumbers, xmlBlocks, xmlEscape, xmlText, xmlValue,
 } from '../supplierElit.js'
 import { connectionSchema } from '../supplierApiService.js'
@@ -99,6 +99,36 @@ describe('Elit: login and the request we send', () => {
 
 describe('Elit: live search from the order form', () => {
   const connection = { id: 'c1', tenant_id: 't1', api_key: SECRET, meta: {} }
+
+  it('checks 52 analogues in two limited calls, deduplicates numbers and keeps direct search independent', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes("provider = 'elit'")) return { rows: [connection] }
+      if (sql.includes('RETURNING id')) return { rows: [{ id: 'c1' }] }
+      return { rows: [] }
+    })
+    const numbers = ['W79', 'W 79', ...Array.from({ length: 51 }, (_, i) => 'AB' + (100 + i))]
+    const server = elitServer(body => ({ text: listAnswer(body.includes('<itemNo>W79</itemNo>') ? item('E1', 'MANN W 79', 'MANN', 'Фільтр') + info('E1') + item('EXTRA', 'MANN OTHER', 'MANN', 'Інша деталь') + info('EXTRA') : '') }))
+    const write = vi.fn(async () => undefined)
+    await liveElitCrosses('t1', numbers, write, { fetchImpl: server.fetchImpl })
+    expect(server.bodies.map(body => body.split('<itemNo>').length - 1)).toEqual([50, 2])
+    expect(write).toHaveBeenCalledWith('t1', 'c1', [expect.objectContaining({ number_code: 'W79', external_id: 'E1' })])
+    await liveElitCrosses('t1', numbers, write, { fetchImpl: server.fetchImpl })
+    expect(server.bodies).toHaveLength(2)
+    await liveElit('t1', 'W79', ['W79'], write, { fetchImpl: server.fetchImpl })
+    expect(server.bodies).toHaveLength(3)
+  })
+
+  it('does not call a disabled account or spend another request after a refusal', async () => {
+    const server = elitServer(() => ({ text: listAnswer('', 'UserNotAllowed') }))
+    const write = vi.fn(async () => undefined)
+    query.mockResolvedValue({ rows: [] })
+    await liveElitCrosses('t1', ['W79'], write, { fetchImpl: server.fetchImpl })
+    expect(server.bodies).toHaveLength(0)
+    query.mockImplementation(async (sql: string) => ({ rows: sql.includes("provider = 'elit'") ? [connection] : [{ id: 'c1' }] }))
+    await liveElitCrosses('t1', Array.from({ length: 80 }, (_, i) => 'KIT' + i), write, { fetchImpl: server.fetchImpl })
+    expect(server.bodies).toHaveLength(1)
+    expect(write).not.toHaveBeenCalled()
+  })
 
   it('asks the number as typed and as a code, writes what it found, and remembers the asked number for 10 minutes', async () => {
     query.mockImplementation(async (sql: string) => {

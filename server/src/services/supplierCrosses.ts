@@ -143,6 +143,12 @@ export async function searchCrosses(tenantId: string, query: string, withPurchas
   const rows = pickCrossRows(crossList.filter((row: any) => String(row.code_key) !== needle), reference).slice(0, 300)
   const keys = [...new Set(rows.map((row: any) => String(row.code_key)))]
   if (!keys.length) return { query: needle, crosses: [], pending }
+  // Не затримуємо видачу з бази через помилку Еліта. Продажні ціни рахуємо так само, як у пошуку товару.
+  try {
+    const [{ liveElitCrosses }, { writeOffers, retailFor }] = await Promise.all([import('./supplierElit.js'), import('./supplierApiService.js')])
+    await liveElitCrosses(tenantId, keys, async (tenant, connectionId, offers) =>
+      writeOffers(tenant, connectionId, offers, await retailFor(tenant)), deps)
+  } catch { /* Залишаємо доступними пропозиції з бази. */ }
   const ours = (await pool.query(
     `SELECT id, name, sku, qty_on_hand, retail_price, regexp_replace(upper(COALESCE(sku, '')), '[^A-ZА-ЯІЇЄҐ0-9]', '', 'g') AS sku_key
        FROM products WHERE tenant_id = $1 AND deleted_at IS NULL
