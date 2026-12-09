@@ -7,7 +7,7 @@ import { ReportSourceNote } from './ReportSourceNote'
 import { TrendingDown, TrendingUp } from 'lucide-react'
 import { Layout } from '@/components/Layout'
 import { Card } from '@/components/ui'
-import { api } from '@/lib/api'
+import { controlReportIsLocal, loadControlReport } from './controlReportLocal'
 import { formatDate, formatDateTime, formatMoney } from '@/lib/utils'
 import {
   COMPARE_ROWS, changePct, defaultPeriod, lossTotal, orderCostTotal, staffRows, staleStockCost,
@@ -17,9 +17,12 @@ import {
 type Tab = 'compare' | 'staff' | 'running' | 'below' | 'low' | 'stale'
 const CONTROL_TABS: readonly Tab[] = ['compare', 'staff', 'running', 'below', 'low', 'stale']
 const isControlTab = (value: string | null): value is Tab => CONTROL_TABS.includes(value as Tab)
+/** Розділи, що залежать від вибраного періоду. */
+const PERIOD_TABS: readonly Tab[] = ['compare', 'staff', 'below', 'low']
 
 /** «Контроль» для власника: порівняння періодів, продажі нижче закупки, низька націнка, залежані товари. */
 export default function ControlReportPage() {
+  const local = controlReportIsLocal()
   const [period, setPeriod] = useState(defaultPeriod)
   const [marginPct, setMarginPct] = useState(10)
   const [staleDays, setStaleDays] = useState(90)
@@ -44,13 +47,17 @@ export default function ControlReportPage() {
     if (!period.from || !period.to || period.from > period.to) return
     let cancelled = false
     setLoading(true); setError('')
-    const query = new URLSearchParams({ from: period.from, to: period.to, margin_pct: String(marginPct), stale_days: String(staleDays) })
-    api.get<{ data: ControlReport }>('/api/v1/reports/control?' + query.toString(), { silent: true, timeoutMs: 60_000 })
-      .then(({ data }) => { if (!cancelled) setReport(data) })
-      .catch(() => { if (!cancelled) setError('Не вдалося побудувати звіт. Перевірте інтернет і спробуйте ще раз.') })
+    loadControlReport({ from: period.from, to: period.to, margin_pct: marginPct, stale_days: staleDays })
+      .then(data => { if (!cancelled) setReport(data) })
+      .catch((reason: unknown) => {
+        if (cancelled) return
+        setError(local
+          ? 'Не вдалося побудувати звіт: ' + (reason instanceof Error ? reason.message : 'невідома помилка')
+          : 'Не вдалося побудувати звіт. Перевірте інтернет і спробуйте ще раз.')
+      })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [period.from, period.to, marginPct, staleDays])
+  }, [period.from, period.to, marginPct, staleDays, local])
 
   const allTabs: Array<{ id: Tab; label: string; count?: number }> = [
     { id: 'compare', label: 'Порівняння періодів' },
@@ -64,24 +71,27 @@ export default function ControlReportPage() {
 
   return (
     <Layout title="Контроль">
-      <ReportSourceNote local={false} server />
-      {/* План B4 (23.11.2026): журнал аудиту — частина контролю, а не налаштувань магазину. */}
-      {canSeeIncome && <p className="mb-3 text-sm"><Link to="/audit" className="font-medium text-blue-700 hover:text-blue-900">Журнал аудиту: хто й коли змінював дані →</Link></p>}
-      <Card className="mb-3 flex flex-wrap items-end gap-3 text-sm">
-        <label>З <input type="date" value={period.from} onChange={e => setPeriod(p => ({ ...p, from: e.target.value }))} className="ml-1 rounded-lg border border-gray-200 px-2 py-1.5" /></label>
-        <label>По <input type="date" value={period.to} onChange={e => setPeriod(p => ({ ...p, to: e.target.value }))} className="ml-1 rounded-lg border border-gray-200 px-2 py-1.5" /></label>
-        <label>Низька націнка до
+      <ReportSourceNote local={local} server={!local} />
+      {/* 09.12.2026 (власник: «лишнее убери, должно быть информативно и удобно»): у кожному розділі — лише його поля.
+          Період потрібен порівнянню, працівникам і рядкам чеків; «Закінчуються» й «Залежані» рахуються від сьогодні. */}
+      {canSeeIncome && tab === 'compare' && <p className="mb-3 text-sm"><Link to="/audit" className="font-medium text-blue-700 hover:text-blue-900">Журнал аудиту: хто й коли змінював дані →</Link></p>}
+      {(PERIOD_TABS.includes(tab) || tab === 'stale') && <Card className="mb-3 flex flex-wrap items-end gap-3 text-sm">
+        {PERIOD_TABS.includes(tab) && <>
+          <label>З <input type="date" value={period.from} onChange={e => setPeriod(p => ({ ...p, from: e.target.value }))} className="ml-1 rounded-lg border border-gray-200 px-2 py-1.5" /></label>
+          <label>По <input type="date" value={period.to} onChange={e => setPeriod(p => ({ ...p, to: e.target.value }))} className="ml-1 rounded-lg border border-gray-200 px-2 py-1.5" /></label>
+        </>}
+        {tab === 'low' && <label>Низька націнка до
           <select value={marginPct} onChange={e => setMarginPct(Number(e.target.value))} className="ml-1 rounded-lg border border-gray-200 px-2 py-1.5">
             {[5, 10, 15, 20, 30].map(v => <option key={v} value={v}>{v}%</option>)}
           </select>
-        </label>
-        <label>Без продажів
+        </label>}
+        {tab === 'stale' && <label>Без продажів
           <select value={staleDays} onChange={e => setStaleDays(Number(e.target.value))} className="ml-1 rounded-lg border border-gray-200 px-2 py-1.5">
             {[30, 60, 90, 180, 365].map(v => <option key={v} value={v}>{v} днів</option>)}
           </select>
-        </label>
-        {loading && <span className="text-gray-400">Оновлення…</span>}
-      </Card>
+        </label>}
+      </Card>}
+      {loading && <p className="mb-2 text-xs text-gray-400">Оновлення…</p>}
       {/* 05.12.2026 (власник: «вибір — випадаючим меню»): на телефоні вкладки переносились у кілька рядків. Звіти групи
           там вибираються списком навігації аналітики (AnalyticsNav); свій список — лише коли групи немає. */}
       {tabs.length > 1 && !groupTabs && <div className="mb-3 sm:hidden">
@@ -104,9 +114,9 @@ export default function ControlReportPage() {
       {report && tab === 'stale' && <Stale report={report} />}
       {report && tab === 'staff' && <Staff report={report} />}
       {report && tab === 'running' && <RunningOut report={report} />}
-      <p className="mt-3 text-xs text-gray-400">
+      {(tab === 'below' || tab === 'low') && <p className="mt-3 text-xs text-gray-400">
         Закупка рядка — ціна закупки на момент продажу. Рядки, де закупка не була відома, не враховуються. Показано до 300 рядків.
-      </p>
+      </p>}
     </Layout>
   )
 }
@@ -164,7 +174,7 @@ function Lines({ lines, empty, summary }: { lines: ControlLine[]; empty: string;
 }
 
 function Staff({ report }: { report: ControlReport }) {
-  if (!report.staff) return <Card className="text-sm text-gray-500">Сервер ще не оновлено — розділ з’явиться після оновлення.</Card>
+  if (!report.staff) return <Card className="text-sm text-gray-500">Розділ з’явиться після оновлення програми.</Card>
   const rows = staffRows(report)
   if (!rows.length) return <Card className="text-sm text-gray-500">За період немає чеків</Card>
   return (
@@ -198,7 +208,7 @@ function Staff({ report }: { report: ControlReport }) {
 }
 
 function RunningOut({ report }: { report: ControlReport }) {
-  if (!report.running_out) return <Card className="text-sm text-gray-500">Сервер ще не оновлено — розділ з’явиться після оновлення.</Card>
+  if (!report.running_out) return <Card className="text-sm text-gray-500">Розділ з’явиться після оновлення програми.</Card>
   if (!report.running_out.length) return <Card className="text-sm text-gray-500">Нічого не закінчується 👍</Card>
   return (
     <Card className="p-0">

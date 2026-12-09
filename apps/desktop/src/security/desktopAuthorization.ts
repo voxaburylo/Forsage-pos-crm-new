@@ -58,6 +58,7 @@ const EXACT_RULES = new Map<string, readonly DesktopRole[]>([
   ['desktop:warehouse:list-writeoffs', ['owner', 'admin', 'manager', 'storekeeper', 'cashier']],
   ['desktop:warehouse:get-writeoff', ['owner', 'admin', 'manager', 'storekeeper', 'cashier']],
   ['desktop:pos:sales-period-report', ['owner', 'admin', 'manager']],
+  ['desktop:pos:control-report', ['owner', 'admin', 'manager']],
   ['desktop:auth:save-server-session', ALL_ROLES],
   ['desktop:auth:restore-server-session', ALL_ROLES],
   ['desktop:staff:restore-user', OWNER_ROLES],

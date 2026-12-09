@@ -1,4 +1,4 @@
-import { localAnalytics } from './repositories/localAnalytics'
+import { registerAnalyticsIpc } from './repositories/analyticsIpc'
 import path from 'node:path'
 import { pendingUnitSpellings, tidyUnitSpellings } from './repositories/catalogUnitTidy'
 import { pendingErasedBarcodes, restoreErasedBarcodes } from './repositories/restoreErasedBarcodes'
@@ -1918,7 +1918,8 @@ app.whenReady().then(async () => {
     requireLocalCatalog().searchProducts(query, undefined, limit),
   )
   handleDesktopIpc('desktop:catalog:upsert-product', () => assertLocalDataAuthority('desktop:catalog:upsert-product'))
-  handleDesktopIpc('desktop:catalog:analytics', (_event, input) => localAnalytics(requireLocalDatabase(), input))
+  // ABC, «Прибутковість» і «Контроль» з бази головного ПК: repositories/analyticsIpc.ts.
+  registerAnalyticsIpc({ handle: handleDesktopIpc, database: requireLocalDatabase, role: () => requireDesktopSession().role })
   handleDesktopIpc('desktop:catalog:agent-scan', (_event, input) => runCatalogAgent(requireLocalDatabase().dataRoot, 'scan', input ?? {}, requireDesktopSession().id))
   handleDesktopIpc('desktop:catalog:cleanup-scan', async () => {
     const session = cleanupSession()

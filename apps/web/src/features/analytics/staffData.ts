@@ -24,6 +24,10 @@ export function parseStaffRows(data: unknown): StaffProfitabilityItem[] {
   if (!parsed.success) throw new Error('Звіт працівників містить неповні або неузгоджені дані')
   return parsed.data
 }
+/** 09.12.2026 (власник: «лишнее убери»): працівник без продажів і без нарахувань за період — порожній рядок, не показуємо. */
+export function activeStaffRows(rows: StaffProfitabilityItem[]): StaffProfitabilityItem[] {
+  return rows.filter(row => [row.total_revenue, row.total_cogs, row.salary_cost, row.bonus_cost, row.advance_cost, row.penalty_cost].some(value => value !== 0))
+}
 export function validStaffRange(startDate: string, endDate: string): boolean {
   const validDate = (value: string) => {
     const date = new Date(value + 'T00:00:00Z')

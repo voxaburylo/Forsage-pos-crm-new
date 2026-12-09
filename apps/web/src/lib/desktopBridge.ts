@@ -918,6 +918,8 @@ export interface ForsageDesktopBridge {
     dashboardSummary?: (input: { tenant_id?: string; date_from: string; date_to: string }) => Promise<any>
     soldItemsReport?: (input: { tenant_id?: string; date_from: string; date_to: string }) => Promise<any[]>
     salesPeriodReport?: (input: { tenant_id?: string; date_from: string; date_to: string }) => Promise<unknown>
+    /** 09.12.2026: «Аналітика → Контроль» з бази головного ПК (features/analytics/controlReportLocal.ts). */
+    controlReport?: (input: unknown) => Promise<unknown>
     listReturns?: (input?: any) => Promise<any>
     getReturn?: (id: string, tenantId?: string) => Promise<any>
     getReturnByOperation?: (id: string) => Promise<any | null>

@@ -315,6 +315,7 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       dashboardSummary: (input: unknown) => ipcRenderer.invoke('desktop:pos:dashboard-summary', input),
       soldItemsReport: (input: unknown) => ipcRenderer.invoke('desktop:pos:sold-items-report', input),
       salesPeriodReport: (input: unknown) => ipcRenderer.invoke('desktop:pos:sales-period-report', input),
+      controlReport: (input: unknown) => ipcRenderer.invoke('desktop:pos:control-report', input),
       listReturns: (input?: unknown) => ipcRenderer.invoke('desktop:pos:list-returns', input),
       getReturn: (id: string, tenantId?: string) => ipcRenderer.invoke('desktop:pos:get-return', id, tenantId),
       getReturnByOperation: (id: string) => ipcRenderer.invoke('desktop:pos:get-return-by-operation', id),

@@ -258,14 +258,16 @@ export default function DashboardPage() {
       {/* Bottom row */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
 
-        {lowStock > 0 && (
+        {/* 09.12.2026: число — ходовий товар (продавався за 90 днів, лишилось ≤ 1 шт), а не «нижче мінімуму». Для власника те саме
+            вже є плиткою «Закінчуються» в зведенні на ранок — другу картку не показуємо. */}
+        {lowStock > 0 && !(canSeeProfit && desktopBridge()) && (
           <Card className="border-orange-200 bg-orange-50 flex items-start gap-3">
             <AlertTriangle size={20} className="text-orange-500 shrink-0 mt-0.5" />
             <div>
-              <p className="font-semibold text-orange-800 text-sm">{lowStock} товар{lowStock > 1 ? 'ів' : ''} з низьким залишком</p>
-              <p className="text-orange-600 text-xs mt-0.5">Залишок нижче мінімального рівня</p>
+              <p className="font-semibold text-orange-800 text-sm">{lowStock} ходових товар{lowStock > 1 ? 'ів' : ''} закінчуються</p>
+              <p className="text-orange-600 text-xs mt-0.5">Продавались за 90 днів, лишилось 1 шт або менше</p>
               <Button variant="ghost" size="sm" className="text-orange-700 hover:bg-orange-100 mt-2 px-0"
-                onClick={() => navigate('/products?low_stock=true')}>Переглянути →</Button>
+                onClick={() => navigate('/analytics/control?tab=running')}>Переглянути →</Button>
             </div>
           </Card>
         )}

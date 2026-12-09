@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useListViewState } from '@/hooks/useViewNavigation'
-import { parseStaffRows, staffDateRange, staffExportRows, validStaffRange } from './staffData'
+import { activeStaffRows, parseStaffRows, staffDateRange, staffExportRows, validStaffRange } from './staffData'
 import { useReportRows } from './useReportRows'
 import { ReportError } from './ReportError'
 import { AnalyticsLayout as Layout } from '@/features/analytics/AnalyticsLayout'
@@ -25,10 +25,12 @@ export default function StaffAnalytics() {
       endDate: customRange.endDate || fallback.endDate } : fallback
   }, [period, isCustom, customRange])
 
-  const { rows: items, loading, error, retry } = useReportRows(
+  const { rows: allItems, loading, error, retry } = useReportRows(
     `/api/v1/analytics/staff-profitability?startDate=${range.startDate}&endDate=${range.endDate}`,
     validStaffRange(range.startDate, range.endDate), parseStaffRows,
   )
+
+  const items = useMemo(() => activeStaffRows(allItems), [allItems])
 
   // Summary Metrics
   const summary = useMemo(() => {
@@ -255,7 +257,6 @@ export default function StaffAnalytics() {
                     <tr key={mgr.manager_id} className="hover:bg-gray-50/50 transition-colors">
                       <td data-label="Співробітник" className="px-6 py-4">
                         <div className="font-semibold text-gray-900">{mgr.manager_name}</div>
-                        <div className="text-[10px] text-gray-400 font-mono mt-0.5">{mgr.manager_id.slice(0, 8)}</div>
                       </td>
                       
                       <td data-label="Виручка (POS / Замовлення)" className="px-4 py-4 text-right">
