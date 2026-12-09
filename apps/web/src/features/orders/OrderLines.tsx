@@ -10,6 +10,7 @@ import type { Supplier } from './SupplierQuickPicker'
  * 1 500 рядків, а правка зачепила саме цей шматок: у рядку з'явився список «Де взяти»).
  */
 interface Props<T extends OrderLine> {
+  cardPct?: number
   items: T[]
   setItems: Dispatch<SetStateAction<T[]>>
   suppliers: Supplier[]
@@ -25,12 +26,12 @@ interface Props<T extends OrderLine> {
   onCreateSupplier: (name: string) => Promise<Supplier | null>
 }
 
-export function OrderLines<T extends OrderLine>({ items, setItems, suppliers, markupOptions, showPurchase, onRemove, onReplace, onMarkup, onMarkupTable, onBuyCommitted, onNameCommitted, onSkuCommitted, onCreateSupplier }: Props<T>) {
+export function OrderLines<T extends OrderLine>({ cardPct, items, setItems, suppliers, markupOptions, showPurchase, onRemove, onReplace, onMarkup, onMarkupTable, onBuyCommitted, onNameCommitted, onSkuCommitted, onCreateSupplier }: Props<T>) {
   return (
     <div className="divide-y divide-gray-100" data-order-items-table>
       {/* 30.11.2026 (пакет Б, п. 9 і 11): рядок позиції — OrderLineRow.tsx (назва на всю ширину; на телефоні — два рядки й «ще»). */}
       {items.map((row, idx) => (
-        <OrderLineRow key={row.id ?? row.local_key ?? idx} row={row} index={idx} suppliers={suppliers} markupOptions={markupOptions}
+        <OrderLineRow key={row.id ?? row.local_key ?? idx} row={row} index={idx} cardPct={cardPct} suppliers={suppliers} markupOptions={markupOptions}
           onPatch={patch => setItems(rows => rows.map((item, index) => index === idx ? { ...item, ...patch } : item))}
           onRemove={() => onRemove(idx)} onReplace={() => onReplace(idx)}
           onMarkup={percent => onMarkup(idx, percent)} onMarkupTable={() => onMarkupTable(idx)}

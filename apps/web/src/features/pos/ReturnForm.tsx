@@ -106,7 +106,9 @@ export default function ReturnForm() {
   const [loadingItems, setLoadingItems] = useState(false)
   const [searching, setSearching] = useState(false)
 
-  const [reason, setReason] = useState<ReturnReason>('defective')
+  const [reason, setReason] = useState<ReturnReason | ''>('')
+  const [debt, setDebt] = useState<{ balance: number; limit: number; noncash?: boolean }>({ balance: 0, limit: 0 })
+  const [fiscalSale, setFiscalSale] = useState(false)
   const [reasonNote, setReasonNote] = useState('')
   const [method, setMethod] = useState<RefundMethod>('cash')
 
@@ -214,6 +216,9 @@ export default function ReturnForm() {
     )
   }
   const totalRefund = activeItems.reduce((sum, item) => sum + selectedRefund(item), 0)
+  const offset = Math.min(debt.limit, totalRefund)
+  const cashRemainder = offset > 0 ? totalRefund - offset : 0
+  const unsupportedSplit = cashRemainder > 0 && (fiscalSale || debt.noncash === true)
   const hasSelection = activeItems.length > 0
   const selectedUnresolvedReturn = unresolvedReturns.find(
     (item) => item.operation_id === selectedUnresolvedId,
@@ -309,6 +314,13 @@ export default function ReturnForm() {
       const itemsResult = await returnApi.getSaleItems(sale.id)
       if (version !== requestVersion.current) return
       const data = itemsResult.data
+      setDebt(data.sale.refund_debt ?? { balance: 0, limit: 0 })
+      setFiscalSale(Boolean(data.sale.is_fiscal || data.sale.fiscal_number))
+      setMethod(data.sale.refund_debt?.limit ? 'debt_reduction' : 'cash')
+      setReason('')
+      setReasonNote('')
+      setGlobalCondition('good')
+      setStockAction('return_to_stock')
       setSaleItems(data.items)
       setSaleFiscalNumber(data.sale.fiscal_number ?? null)
       const initSelected: SelectedItem[] = data.items.map((item) => ({
@@ -403,6 +415,10 @@ export default function ReturnForm() {
     if (invalidQuantity) { toast.error('Перевірте кількість: до 3 знаків після коми та не більше доступного до повернення.'); return }
     if (!Number.isSafeInteger(totalRefund) || totalRefund < 0) { toast.error('Не вдалося визначити суму повернення. Відкрийте чек повторно; гроші не списано.'); return }
 
+    if (!reason) { toast.error('Оберіть причину повернення'); return }
+    if (unsupportedSplit || (offset > 0 && method !== 'debt_reduction')) {
+      toast.error('Перевірте суму боргу та спосіб повернення'); return
+    }
     if (reason === 'other' && !reasonNote.trim()) {
       toast.error('Уточніть причину')
       return
@@ -415,6 +431,7 @@ export default function ReturnForm() {
       reason,
       reason_note: reasonNote || null,
       refund_method: method,
+      ...(cashRemainder ? { cash_remainder: cashRemainder } : {}),
       stock_action: stockAction,
       fiscal_number: null,
       items: activeItems.map((item) => ({
@@ -668,7 +685,9 @@ export default function ReturnForm() {
     setCandidateHint('')
     setSearching(false)
     setLoadingItems(false)
-    setReason('defective')
+    setReason('')
+    setDebt({ balance: 0, limit: 0 })
+    setFiscalSale(false)
     setReasonNote('')
     setMethod('cash')
     setGlobalCondition('good')
@@ -730,7 +749,9 @@ export default function ReturnForm() {
             {confirmedReturn ? STOCK_ACTION_LABELS[confirmedReturn.stock_action as StockAction] : ITEM_CONDITION_LABELS[globalCondition] + ' → ' + STOCK_ACTION_LABELS[stockAction]}
           </p>
           <p className="text-gray-500 text-sm mb-2">
-            {REFUND_METHOD_LABELS[confirmedReturn?.refund_method ?? method]}
+            {confirmedReturn?.cash_remainder
+              ? `Зменшено борг на ${formatMoney(confirmedReturn.refund_kopecks - confirmedReturn.cash_remainder)} · видати готівкою ${formatMoney(confirmedReturn.cash_remainder)}`
+              : REFUND_METHOD_LABELS[confirmedReturn?.refund_method ?? method]}
           </p>
           {returnFiscalNumber && (
             <p className="text-gray-500 text-sm mb-2">
@@ -873,6 +894,9 @@ export default function ReturnForm() {
                         <p className="text-xs text-gray-400">
                           {item.sku + ' | ' + formatMoney(item.unit_price) + ' / ' + item.unit}
                         </p>
+                        {item.refundable_total < Math.round(item.unit_price * item.original_qty) && (
+                          <p className="text-xs text-emerald-700">Зі знижкою за рядок {formatMoney(item.refundable_total)} · до повернення за вибране {formatMoney(selectedRefund(item))}</p>
+                        )}
                         {alreadyReturned > 0 && (
                           <p className="text-xs text-orange-500">
                             {'Вже повернуто: ' + alreadyReturned + ' ' + item.unit}
@@ -947,7 +971,11 @@ export default function ReturnForm() {
                         name="reason"
                         value={value}
                         checked={reason === value}
-                        onChange={() => setReason(value)}
+                        onChange={() => {
+                          setReason(value)
+                          if (value === 'defective') { setGlobalCondition('defective'); setStockAction('send_to_supplier') }
+                          else if (reason === 'defective') { setGlobalCondition('good'); setStockAction('return_to_stock') }
+                        }}
                         className="accent-yellow-500"
                       />
                       {label}
@@ -986,6 +1014,7 @@ export default function ReturnForm() {
                           type="radio"
                           name="condition"
                           value={value}
+                          disabled={reason === 'defective' && value !== 'defective'}
                           checked={globalCondition === value}
                           onChange={() => setGlobalCondition(value as ItemCondition)}
                           className="accent-yellow-500 mt-0.5"
@@ -1049,7 +1078,7 @@ export default function ReturnForm() {
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">Повернення коштів *</label>
                 <div className="grid grid-cols-2 gap-2">
-                  {METHODS.map(([value, label]) => (
+                  {METHODS.filter(([value]) => !offset || value === 'debt_reduction').map(([value, label]) => (
                     <label
                       key={value}
                       className={
@@ -1073,6 +1102,12 @@ export default function ReturnForm() {
                 </div>
               </div>
 
+              {offset > 0 && <div role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+                <p>Загальний борг клієнта {formatMoney(debt.balance)} · зарахувати {formatMoney(offset)}</p>
+                <p>Борг після повернення {formatMoney(debt.balance - offset)}</p>
+                <b>{unsupportedSplit ? 'За фіскальним чеком або з безготівковою оплатою автоматично видати решту готівкою не можна. Гроші не видавайте.' :
+                  cashRemainder ? 'Видати готівкою лише ' + formatMoney(cashRemainder) : 'Гроші не видавати'}</b>
+              </div>}
               {/* Підсумок */}
               <div className="bg-gray-50 rounded-xl p-4 text-sm space-y-1">
                 <p className="text-gray-600">
@@ -1091,8 +1126,8 @@ export default function ReturnForm() {
                 <Button type="button" variant="ghost" onClick={() => setStep(2)}>
                   Назад до вибору позицій
                 </Button>
-                <Button type="submit" loading={submitting} disabled={invalidQuantity} icon={<RotateCcw size={16} />} size="lg">
-                  {'Оформити повернення на ' + formatMoney(totalRefund)}
+                <Button type="submit" loading={submitting} disabled={invalidQuantity || !reason || unsupportedSplit} icon={<RotateCcw size={16} />} size="lg">
+                  {unsupportedSplit ? 'Розподіл недоступний' : offset > 0 ? 'Зменшити борг на ' + formatMoney(offset) + (cashRemainder ? ' · готівка ' + formatMoney(cashRemainder) : '') : 'Оформити повернення на ' + formatMoney(totalRefund)}
                 </Button>
               </div>
             </Card>

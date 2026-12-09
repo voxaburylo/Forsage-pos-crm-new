@@ -668,6 +668,11 @@ export default function OrderDetailPage() {
                     </div>
                     <div className="flex items-center justify-between md:justify-end gap-3 shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-gray-200/60">
                       <span className="text-right text-gray-950 text-sm font-semibold">{item.qty} × {formatMoney(item.sell_price)}
+                        {item.returned_qty != null && item.returned_qty > 0 && (
+                          <span className="block text-xs font-normal text-amber-800" data-order-item-refund>
+                            Повернуто {item.returned_qty} · {formatMoney(item.refunded_amount ?? 0)} · у клієнта {Math.max(0, Math.round((item.qty - item.returned_qty) * 1000) / 1000)}
+                          </span>
+                        )}
                         {itemPurchaseText(item, showPurchase) && <span className="block text-[11px] font-normal text-gray-500" data-order-item-purchase>{itemPurchaseText(item, showPurchase)}</span>}</span>
                       <OrderItemActions actions={actions ?? []} onAction={status => void handleItemStatus(item.id, status as ItemStatus)}
                         onLabel={() => { setSelectedOrderItem(item); setItemLabelCopies(Math.ceil(item.qty)); setItemLabelModal(true) }} />

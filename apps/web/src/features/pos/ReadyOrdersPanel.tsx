@@ -1,3 +1,4 @@
+import { parseCustomerMoney } from '@/features/customers/customerUi'
 import { isDesktopAccessLocked } from '@/lib/desktopAccessState'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -14,6 +15,7 @@ import { OrderHandoverItems } from './OrderHandoverItems'
 import { handOverConfirmText } from '@/features/orders/HandOverOrderButton'
 
 interface OrderItem {
+  item_type?: string
   id: string
   product_id: string | null
   sku: string | null
@@ -40,6 +42,17 @@ interface ReadyOrder {
   pickup_cell: string | null
 }
 
+function OrderBreakdown({ order }: { order: ReadyOrder }) {
+  const deposit = (order.items ?? []).reduce((sum, i) => ['returned', 'canceled'].includes(i.item_status) ? sum : sum + Math.round((i.core_deposit_amount ?? 0) * i.qty), 0)
+  const discount = Math.min(order.total_amount, order.discount_amount ?? 0)
+  if (!deposit && !discount) return null
+  return <span className="block text-xs text-gray-300">
+    Товари {formatMoney(order.total_amount - deposit)}
+    {deposit > 0 && <> · застава +{formatMoney(deposit)}</>}
+    {discount > 0 && <> · знижка −{formatMoney(discount)}</>}
+  </span>
+}
+
 const READY_ORDER_READ_TIMEOUT_MS = 10_000
 const READY_ORDER_WRITE_TIMEOUT_MS = 30_000
 /** 22.11.2026 (етап 6): каса відмовила, бо такий самий платіж за це замовлення щойно вже внесено. */
@@ -51,6 +64,10 @@ type PaymentAction = 'deposit' | 'full'
 
 function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback
+}
+
+function needsShelfPick(order: ReadyOrder) {
+  return order.items?.some(i => i.source_type === 'warehouse' && i.item_status === 'pending' && i.item_type !== 'service')
 }
 
 function canIssueOrder(order: ReadyOrder) {
@@ -77,6 +94,16 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
   
   // Search & Payment states
   const [search, setSearch] = useState('')
+  const [scan, setScan] = useState<{ id: string | null; serial: number } | null>(null)
+  const lastScan = useRef(0)
+  const notified = useRef(0)
+  function changeSearch(text: string, scanCustomer?: string | null) {
+    if (text === search && scanCustomer === undefined && !scan) return
+    ++loadGeneration.current
+    setOrders([])
+    setSearch(text)
+    setScan(scanCustomer === undefined ? null : { id: scanCustomer, serial: ++lastScan.current })
+  }
   const [payOrder, setPayOrder] = useState<ReadyOrder | null>(null)
   const [payAmount, setPayAmount] = useState('')
   const [payAction, setPayAction] = useState<PaymentAction>('deposit')
@@ -129,40 +156,33 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
       const c = (event as CustomEvent<any>).detail
       if (!c?.phone && !c?.full_name) return
       event.preventDefault()
-      setSearch(c.phone ?? c.full_name)
+      if (payOrder) { toast.warning('Спочатку завершіть або скасуйте оплату'); return }
+      changeSearch(c.phone || c.full_name, c.id)
       toast.success(`Замовлення клієнта: ${c.full_name ?? c.phone}`)
     }
     window.addEventListener('forsage:pos-customer-scanned', handler)
     return () => window.removeEventListener('forsage:pos-customer-scanned', handler)
-  }, [open, isMobileInline, embedded])
+  }, [open, isMobileInline, embedded, payOrder])
 
   // Скан штрих-коду замовлення (ORD-1043) на касі → відкриває список з діями
   useEffect(() => {
     if (embedded) return
-    const handler = async (event: Event) => {
+    const handler = (event: Event) => {
       const num = (event as CustomEvent<{ number?: string }>).detail?.number
-      if (!num) return
-      setSearch(num)
+      if (!num || !/^\d+$/.test(num)) return
+      if (payOrder) { toast.warning('Спочатку завершіть або скасуйте оплату'); return }
+      changeSearch('ORD-' + num, null)
       setOpen(true)
-      try {
-        const { data } = await posOrderApi.listReady({ search: num, limit: 5 }, { silent: true, timeoutMs: READY_ORDER_READ_TIMEOUT_MS })
-        const order = (data ?? []).find((o) => String(o.order_number) === String(num)) ?? (data ?? [])[0]
-        if (!order) { toast.error(`Замовлення №${num} не знайдено`); return }
-        if (order.status === 'completed') { toast.error(`Замовлення №${num} вже видане`); return }
-        toast.success(`Знайдено замовлення №${order.order_number ?? order.id.slice(0, 8)} — оберіть дію`)
-      } catch (e) {
-        toast.error(getErrorMessage(e, 'Не вдалося знайти замовлення'))
-      }
     }
     window.addEventListener('forsage:pos-pay-order', handler)
     return () => window.removeEventListener('forsage:pos-pay-order', handler)
-  }, [embedded])
+  }, [embedded, payOrder])
 
   useEffect(() => {
     if (embedded) return
     const orderQuery = (searchParams.get('order') ?? searchParams.get('customer') ?? '').trim()
     if (!orderQuery) return
-    setSearch(orderQuery)
+    changeSearch(orderQuery)
     setOpen(true)
     const next = new URLSearchParams(searchParams)
     next.delete('order')
@@ -175,14 +195,23 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     const generation = ++loadGeneration.current
     setLoading(true)
     try {
+      const exact = /^ORD-?(\d+)$/i.exec(search.trim())?.[1]
       const { data } = await posOrderApi.listReady(
         search.trim()
-          ? { search: search.trim(), customer_id: selectedCustomerId, limit: 50 }
+          ? { search: exact && !desktopBridge() ? exact : search.trim(), customer_id: scan ? scan.id : selectedCustomerId, limit: 50 }
           : { activeStatuses: ACTIVE_ORDER_STATUSES, customer_id: selectedCustomerId, limit: 80 },
         { silent: true, timeoutMs: READY_ORDER_READ_TIMEOUT_MS },
       ) as { data: ReadyOrder[] }
       if (generation !== loadGeneration.current) return
-      setOrders((data ?? []).filter((order) => !['completed', 'canceled', 'archived'].includes(order.status)))
+      const active = (data ?? []).filter(order => !['completed', 'canceled', 'archived'].includes(order.status)
+        && (!exact || String(order.order_number) === exact)
+        && (!scan?.id || order.customer?.id === scan.id))
+      setOrders(exact && active.length !== 1 ? [] : active)
+      if (exact && scan && notified.current !== scan.serial) {
+        notified.current = scan.serial
+        if (active.length === 1) toast.success('Знайдено замовлення №' + exact)
+        else toast.error(active.length ? 'Кілька замовлень з однаковим номером. Уточніть клієнта.' : 'Відкрите замовлення №' + exact + ' не знайдено')
+      }
     } catch (e) {
       if (generation === loadGeneration.current && (open || isMobileInline || search.trim())) {
         toast.error(getErrorMessage(e, 'Не вдалося завантажити замовлення для видачі'))
@@ -190,7 +219,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     } finally {
       if (generation === loadGeneration.current) setLoading(false)
     }
-  }, [isMobileInline, open, search, selectedCustomerId])
+  }, [isMobileInline, open, search, selectedCustomerId, scan])
 
   useEffect(() => {
     const poller = createReadPoller({ read: load, intervalMs: open || isMobileInline ? 10_000 : 60_000,
@@ -222,6 +251,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
       toast.success('Замовлення вже сплачено повністю — можна видавати')
       return
     }
+    setPayMethod('cash')
     setPayOrder(order)
     setPayAction(action)
     setCloseAfterPayment(action === 'full' && issueAfterPayment && canIssueOrder(order))
@@ -239,9 +269,9 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
   async function handleAddPayment() {
     if (!payOrder || paying || paymentInFlight.current) return
     const remaining = remainingDue(payOrder)
-    const amountVal = payAction === 'full' ? remaining : Math.round(parseFloat(payAmount) * 100)
+    const amountVal = payAction === 'full' ? remaining : (parseCustomerMoney(payAmount) ?? 0)
     if (!Number.isSafeInteger(amountVal) || amountVal <= 0) {
-      toast.error(payAction === 'full' ? 'Замовлення вже сплачено' : 'Некоректна сума')
+      toast.error(payAction === 'full' ? 'Замовлення вже сплачено' : 'Перевірте суму. Вкажіть не більше двох знаків після коми.')
       return
     }
 
@@ -368,7 +398,8 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
   async function handOverOnDebt(order: ReadyOrder) {
     const remaining = remainingDue(order)
     if (!order.customer?.id) { toast.error('Неоплачене замовлення видається в борг лише клієнту'); return }
-    if (!window.confirm(handOverConfirmText({ number: '№' + (order.order_number ?? order.id.slice(0, 8)), customer: order.customer.full_name ?? order.customer.phone, remaining }))) return
+    const checkPick = needsShelfPick(order) ? 'Збірку не підтверджено. Перевірте товар і кількість перед видачею.\n\n' : ''
+    if (!window.confirm(checkPick + handOverConfirmText({ number: '№' + (order.order_number ?? order.id.slice(0, 8)), customer: order.customer.full_name ?? order.customer.phone, remaining }))) return
     setCompleting(order.id)
     try {
       const result = await posOrderApi.handOver(order.id)
@@ -419,7 +450,11 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         )}
         {canIssueAction && (
           <button
-            onClick={() => remaining > 0 ? openPayment(order, 'full', true) : completeOrder(order)}
+            onClick={() => {
+              if (needsShelfPick(order) && !window.confirm('Замовлення ще не зібрано. Ви взяли всі позиції з полиці та перевірили кількість?')) return
+              if (remaining > 0) openPayment(order, 'full', true)
+              else void completeOrder(order)
+            }}
             disabled={isCompleting}
             style={minHeight}
             className={`py-2.5 text-sm ${rounded} font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed bg-green-600 hover:bg-green-500 active:bg-green-700 text-white ${canDeposit || canFullPay ? '' : 'col-span-2'}`}
@@ -464,7 +499,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
           <input
             type="text"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => changeSearch(e.target.value)}
             placeholder="№ замовлення, телефон, клієнт або штрихкод картки..."
             className="w-full bg-[#2C2C2C] text-white placeholder-gray-500 text-sm rounded-xl px-4 py-2.5 
                        border border-gray-700 focus:outline-none focus:border-yellow-400"
@@ -491,7 +526,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
             let statusLabel = order.status
             let statusColor = 'bg-gray-700 text-gray-300'
             if (order.status === 'ready') {
-              statusLabel = 'Готовий'
+              statusLabel = needsShelfPick(order) ? 'Є на складі · ще не зібрано' : 'Готовий'
               statusColor = 'bg-green-900/60 text-green-300'
             } else if (order.status === 'lead') {
               statusLabel = 'Чернетка'
@@ -534,7 +569,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
                       </span>
                     </div>
                     <div className="text-[11px] text-gray-400 mt-1.5">
-                      № {order.order_number ?? order.id.slice(0, 8)} &nbsp;·&nbsp; {formatMoney(order.total_amount)}
+                      № {order.order_number ?? order.id.slice(0, 8)} &nbsp;·&nbsp; {formatMoney(order.total_amount)}<OrderBreakdown order={order} />
                       {remaining > 0 ? (
                         <span className="text-orange-400 ml-1">· залишок {formatMoney(remaining)}</span>
                       ) : (
@@ -558,13 +593,14 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         {/* Модалка оплати замовлення */}
         {payOrder && (
           <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[100] p-4">
-            <div className="bg-gray-800 border border-gray-700 rounded-2xl p-5 w-full max-w-sm shadow-2xl">
-              <h3 className="text-white font-semibold text-sm mb-4">{payAction === 'full' ? 'Повна оплата замовлення' : 'Передоплата замовлення'}</h3>
+            <div className="bg-gray-800 border border-gray-700 rounded-2xl p-5 w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain shadow-2xl">
+              <h3 className="text-white font-semibold text-sm mb-4">{payAction === 'full' ? 'Повна оплата замовлення' : 'Передоплата замовлення'} №{payOrder.order_number ?? payOrder.id.slice(0, 8)}</h3>
               
               <div className="text-xs text-gray-400 mb-4 space-y-1">
                 <div>Клієнт: {payOrder.customer?.full_name ?? payOrder.customer?.phone}</div>
+                <OrderBreakdown order={payOrder} />
                 <div>До сплати за замовлення: {formatMoney(payableTotal(payOrder))}</div>
-                <div>Вже сплачено: {formatMoney(payOrder.total_paid)}</div>
+                <div>Вже сплачено: {formatMoney(Math.max(payOrder.total_paid || 0, payOrder.prepayment || 0))}</div>
                 <div className="text-white font-medium">Залишок до сплати: {formatMoney(remainingDue(payOrder))}</div>
               </div>
 
@@ -657,11 +693,11 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
                   <label className="flex items-center gap-3 rounded-xl border border-green-800/60 bg-green-950/30 px-3 py-3 text-sm text-green-100">
                     <input type="checkbox" checked={closeAfterPayment} onChange={(e) => setCloseAfterPayment(e.target.checked)}
                       className="h-4 w-4 accent-green-500" />
-                    Оплатити і одразу видати товар
+                    {needsShelfPick(payOrder) ? 'Взято з полиці, кількість перевірено — видати після оплати' : 'Оплатити і одразу видати товар'}
                   </label>
                 )}
 
-                <div className="flex gap-2 pt-2">
+                <div className="sticky -bottom-5 flex gap-2 py-2 bg-gray-800 z-10">
                   <button
                     type="button"
                     onClick={closePaymentModal}
@@ -719,7 +755,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => changeSearch(e.target.value)}
               placeholder="№ замовлення, телефон, клієнт або штрихкод картки..."
               className="w-full bg-gray-900 text-white placeholder-gray-500 text-xs rounded-lg px-3 py-1.5 
                          border border-gray-700 focus:outline-none focus:border-yellow-500"
@@ -746,7 +782,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
               let statusLabel = order.status
               let statusColor = 'bg-gray-700 text-gray-300'
               if (order.status === 'ready') {
-                statusLabel = 'Готовий'
+                statusLabel = needsShelfPick(order) ? 'Є на складі · ще не зібрано' : 'Готовий'
                 statusColor = 'bg-green-900/60 text-green-300'
               } else if (order.status === 'lead') {
                 statusLabel = 'Чернетка'
@@ -789,7 +825,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
                         </span>
                       </div>
                       <div className="text-[11px] text-gray-400 mt-1">
-                        № {order.order_number ?? order.id.slice(0, 8)} &nbsp;·&nbsp; {formatMoney(order.total_amount)}
+                        № {order.order_number ?? order.id.slice(0, 8)} &nbsp;·&nbsp; {formatMoney(order.total_amount)}<OrderBreakdown order={order} />
                         {remaining > 0 ? (
                           <span className="text-orange-400 ml-1">· залишок {formatMoney(remaining)}</span>
                         ) : (
@@ -815,13 +851,14 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
       {/* Модалка оплати замовлення */}
       {payOrder && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[100] p-4">
-          <div className="bg-gray-800 border border-gray-700 rounded-xl p-5 w-full max-w-sm shadow-2xl">
-            <h3 className="text-white font-semibold text-sm mb-4">{payAction === 'full' ? 'Повна оплата замовлення' : 'Передоплата замовлення'}</h3>
+          <div className="bg-gray-800 border border-gray-700 rounded-xl p-5 w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain shadow-2xl">
+            <h3 className="text-white font-semibold text-sm mb-4">{payAction === 'full' ? 'Повна оплата замовлення' : 'Передоплата замовлення'} №{payOrder.order_number ?? payOrder.id.slice(0, 8)}</h3>
             
             <div className="text-xs text-gray-400 mb-4 space-y-1">
               <div>Клієнт: {payOrder.customer?.full_name ?? payOrder.customer?.phone}</div>
-              <div>До сплати за замовлення: {formatMoney(payableTotal(payOrder))}</div>
-              <div>Вже сплачено: {formatMoney(payOrder.total_paid)}</div>
+              <OrderBreakdown order={payOrder} />
+                <div>До сплати за замовлення: {formatMoney(payableTotal(payOrder))}</div>
+              <div>Вже сплачено: {formatMoney(Math.max(payOrder.total_paid || 0, payOrder.prepayment || 0))}</div>
               <div className="text-white font-medium">Залишок до сплати: {formatMoney(remainingDue(payOrder))}</div>
             </div>
 
@@ -914,11 +951,11 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
                   <label className="flex items-center gap-3 rounded-lg border border-green-800/60 bg-green-950/30 px-3 py-3 text-sm text-green-100">
                     <input type="checkbox" checked={closeAfterPayment} onChange={(e) => setCloseAfterPayment(e.target.checked)}
                       className="h-4 w-4 accent-green-500" />
-                    Оплатити і одразу видати товар
+                    {needsShelfPick(payOrder) ? 'Взято з полиці, кількість перевірено — видати після оплати' : 'Оплатити і одразу видати товар'}
                   </label>
                 )}
 
-                <div className="flex gap-2 pt-2">
+                <div className="sticky -bottom-5 flex gap-2 py-2 bg-gray-800 z-10">
                 <button
                   type="button"
                   onClick={closePaymentModal}

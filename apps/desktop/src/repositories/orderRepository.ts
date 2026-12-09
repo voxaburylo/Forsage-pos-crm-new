@@ -941,16 +941,22 @@ export class LocalOrderRepository {
       where += ' AND o.customer_id = ?'
       params.push(input.customer_id)
     }
-    if (search) {
+    const scanned = /^ord-?(\d+)$/i.exec(search)
+    if (scanned) {
+      where += ' AND o.order_number = ?'
+      params.push(scanned[1])
+    } else if (search) {
+      const phone = orderPhoneNeedle(search)
       where += ` AND (
         instr(CAST(o.order_number AS TEXT), ?) > 0
         OR instr(forsage_lower(o.kp_number), ?) > 0
         OR instr(COALESCE(c.phone, ''), ?) > 0
+        ${phone ? 'OR instr(forsage_phone(c.phone), ?) > 0' : ''}
         OR instr(forsage_lower(c.full_name), ?) > 0
         OR instr(forsage_lower(c.card_barcode), ?) > 0
       )`
       const q = search
-      params.push(q, q, q, q, q)
+      params.push(q, q, q, ...(phone ? [phone] : []), q, q)
     }
     params.push(limit)
 
@@ -1745,6 +1751,22 @@ export class LocalOrderRepository {
       WHERE tenant_id = ? AND order_id = ? AND deleted_at IS NULL
       ORDER BY created_at ASC, rowid ASC
     `).all(tenantId, row.id) as any[]
+    // Read only on the detail page. Old receipts have no order-line key, so never guess between repeated products.
+    const returned = new Map<string, { returned_qty: number; refunded_amount: number }>()
+    if (row.sale_id && !loadedItems) {
+      const totals = this.db.prepare(`
+        SELECT ri.product_id, ROUND(SUM(ri.quantity), 3) AS qty, SUM(ri.total_kopecks) AS amount
+        FROM customer_returns r JOIN customer_return_items ri ON ri.return_id = r.id AND ri.tenant_id = r.tenant_id
+        WHERE r.tenant_id = ? AND r.sale_id = ? AND r.status = 'completed'
+          AND r.deleted_at IS NULL AND ri.deleted_at IS NULL GROUP BY ri.product_id
+      `).all(tenantId, row.sale_id) as { product_id: string; qty: number; amount: number }[]
+      for (const result of totals) {
+        const matches = items.filter(item => item.product_id === result.product_id && item.item_status !== 'canceled')
+        if (matches.length === 1 && result.qty <= num(matches[0].qty)) {
+          returned.set(matches[0].id, { returned_qty: result.qty, refunded_amount: result.amount })
+        }
+      }
+    }
     return {
       id: row.id,
       // Список бере позначку тим самим запитом (без окремого читання на кожне замовлення).
@@ -1778,6 +1800,7 @@ export class LocalOrderRepository {
         bonus_balance: num(row.customer_bonus_balance),
       } : null,
       items: items.map((item) => ({
+        ...returned.get(item.id),
         id: item.id,
         order_id: item.order_id,
         name: item.name,

@@ -101,6 +101,7 @@ export interface SaleForReturn {
   sale: {
     id: string
     sale_number: string
+    refund_debt?: { balance: number; limit: number; noncash?: boolean }
     status: string
     customer_id: string | null
     total: number
@@ -121,6 +122,7 @@ export interface ReturnItemBody {
 
 /** Тіло POST /api/v1/returns */
 export interface CreateReturnBody {
+  cash_remainder?: number
   sale_id: string
   reason: ReturnReason
   reason_note?: string | null
@@ -133,6 +135,7 @@ export interface CreateReturnBody {
 
 /** Повернення з БД */
 export interface CustomerReturn {
+  cash_remainder?: number
   id: string
   sale_id: string
   customer_id: string | null

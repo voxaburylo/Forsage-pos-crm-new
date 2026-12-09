@@ -82,10 +82,37 @@ export default function WarehousePicking() {
   // фото карток для рядків і вікно підтвердження «зібрати все».
   const [counted, setCountedState] = useState<Record<string, number>>({})
   const countedRef = useRef<Record<string, number>>({})
-  function setCounted(update: (current: Record<string, number>) => Record<string, number>) { countedRef.current = update(countedRef.current); setCountedState(countedRef.current) }
+  const detailRequest = useRef(0)
+  function setCounted(update: (current: Record<string, number>) => Record<string, number>) {
+    const next = update(countedRef.current)
+    countedRef.current = next
+    setCountedState(next)
+    const order = orderRef.current
+    if (!order) return
+    try {
+      const partial = order.items.filter(i => isPickLine(i) && i.item_status === 'pending' && next[i.id] > 0 && next[i.id] < i.qty)
+        .map(i => [i.id, i.product_id, i.sku, i.qty, next[i.id]])
+      const key = 'forsage:pick-count:' + order.id
+      if (partial.length) sessionStorage.setItem(key, JSON.stringify(partial))
+      else sessionStorage.removeItem(key)
+    } catch { /* При недоступному сховищі лічильник працює до перезавантаження. */ }
+  }
+  function restoreCount(order: EnrichedCustomerOrder) {
+    const next: Record<string, number> = {}
+    try {
+      const partial = JSON.parse(sessionStorage.getItem('forsage:pick-count:' + order.id) ?? '[]')
+      if (Array.isArray(partial)) for (const row of partial) {
+        if (!Array.isArray(row)) continue
+        const [id, product, sku, qty, count] = row
+        const item = order.items.find(i => i.id === id && i.product_id === product && i.sku === sku && i.qty === qty)
+        if (item && isPickLine(item) && item.item_status === 'pending' && Number.isSafeInteger(count) && count > 0 && count < qty) next[item.id] = count
+      }
+    } catch { /* Пошкоджений лічильник не підтверджує жодної позиції. */ }
+    setCounted(() => next)
+  }
   const [pickAllOpen, setPickAllOpen] = useState(false)
   const photos = usePickingPhotos(currentOrder?.items ?? [])
-  useEffect(() => { setCounted(() => ({})) }, [orderId])
+
   // Не рендеримо весь список одразу — лише перші N, решту за «показати всі».
   const [showAllPickOrders, setShowAllPickOrders] = useState(false)
   const PICK_RENDER_CAP = 80
@@ -105,26 +132,32 @@ export default function WarehousePicking() {
 
   // Завантажити деталі вибраного замовлення
   async function loadOrderDetail(id: string) {
+    const request = ++detailRequest.current
     setLoadingDetail(true)
     try {
       const res = await pickingApi.getOrderDetails(id)
+      if (detailRequest.current !== request) return
       setCurrentOrder(res.data)
+      restoreCount(res.data)
       setPickupCell(res.data.pickup_cell || '')
     } catch {
+      if (detailRequest.current !== request) return
       toast.error('Помилка завантаження деталей замовлення')
       setSearchParams({})
     } finally {
-      setLoadingDetail(false)
+      if (detailRequest.current === request) setLoadingDetail(false)
     }
   }
 
   useEffect(() => {
+    setCurrentOrder(null)
     if (orderId) {
       loadOrderDetail(orderId)
     } else {
       setCurrentOrder(null)
       loadOrders()
     }
+    return () => { detailRequest.current++ }
   }, [orderId])
 
   // Позначити позицію як зібрану / не зібрану
@@ -133,7 +166,9 @@ export default function WarehousePicking() {
     const newStatus: EnrichedOrderItem['item_status'] = isPicked ? 'arrived' : 'pending'
     try {
       await pickingApi.pickItem(item.id, newStatus, currentOrder.id)
+      if (orderRef.current?.id !== currentOrder.id) return
       if (isPicked) {
+        setCounted(current => { const next = { ...current }; delete next[item.id]; return next })
         playSuccessBeep()
         toast.success('Товар зібрано')
       } else {
@@ -211,6 +246,7 @@ export default function WarehousePicking() {
         await pickingApi.pickItem(item.id, 'arrived', currentOrder.id)
       }
       playSuccessBeep()
+      setCounted(() => ({}))
       toast.success('Усі складські позиції позначено як зібрані')
       
       await loadOrderDetail(currentOrder.id)
@@ -328,6 +364,7 @@ export default function WarehousePicking() {
     try {
       const cell = pickupCell.trim()
       await pickingApi.updatePickupCell(currentOrder.id, cell)
+      setCounted(() => ({}))
       if (printAfterSave) await printPickupCellLabel(cell)
       toast.success('Комірку видачі збережено, замовлення готове до видачі!')
       setCellModalOpen(false)
@@ -446,6 +483,9 @@ export default function WarehousePicking() {
                 </div>
               </div>
             </div>
+            {Number(currentOrder.discount_amount) > 0 && (
+              <p className="mt-2 text-sm text-amber-800">Знижка на все замовлення. Видача лише всіх позицій разом.</p>
+            )}
             {currentOrder.comment && (
               <div className="mt-4 italic text-sm text-gray-500 border-t border-gray-100 pt-3">
                 Коментар: {currentOrder.comment}

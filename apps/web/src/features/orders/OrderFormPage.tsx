@@ -56,6 +56,8 @@ import { CustomerOpenOrders } from './CustomerOpenOrders'
 import type { OrderLine } from './OrderLineRow'
 import { useLineAutoPrice } from './useLineAutoPrice'
 import { useLineSupplierHints } from './useLineSupplierHints'
+import { customerDiscountPct } from '../customers/customerDiscount'
+import { discountableLine, orderLinePrice, validDiscount } from './orderLineDiscount'
 import { OrderLines } from './OrderLines'
 import { focusLastLineName, looksLikeProductBarcode, pickSearchFallback } from './orderFormKeys'
 import { articleLines, isArticleQuery } from './orderArticleLookup'
@@ -232,12 +234,14 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   const customerVehicleRequest = useRef(0)
   const vehicleReadRevision = useRef(0)
   const [items, setItems] = useState<ItemRow[]>([])
-  const totalKop = useMemo(() => items.reduce((sum, row) => {
+  const cardPct = totalPaid || orderDiscountKop ? undefined : customerDiscountPct(selectedCustomer ?? {})
+  const pricedItems = useMemo(() => items.map(row => orderLinePrice(row, cardPct)), [items, cardPct])
+  const totalKop = useMemo(() => pricedItems.reduce((sum, row) => {
     if (!row.name.trim() || row.item_status === 'canceled' || row.item_status === 'returned') return sum
     const price = orderNumber(row.sell_price) || 0
     const qty = orderNumber(row.qty) || 0
     return sum + orderLineAmounts(Math.round(price * 100), qty, row.core_deposit_amount).total
-  }, 0), [items])
+  }, 0), [pricedItems])
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [suppliersReady, setSuppliersReady] = useState(false)
   const [comment, setComment] = useState('')
@@ -902,13 +906,13 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
   // Копіювання списку для месенджера (підтвердження клієнту)
   // 05.12.2026 (пакет 170): текст для Вайбера — orderViberText.ts (без артикулів і хвоста постачальника).
-  const formViberText = () => formOrderViberText({ items, selectedVehicle, loadedVehicleInfo, fullyPaid: totalPaid >= totalKop - discountKop && totalKop > 0, discountKop,
+  const formViberText = () => formOrderViberText({ items: pricedItems, selectedVehicle, loadedVehicleInfo, fullyPaid: totalPaid >= totalKop - discountKop && totalKop > 0, discountKop,
     suppliers: suppliers.map(supplier => supplier.name) })
 
   // Складаємо CustomerOrder-подібний об'єкт із поточного стану форми для документів,
   // щоб можна було сформувати рахунок/накладну прямо з рядків, ще до збереження.
   function buildOrderForDocs(): CustomerOrder {
-    const validItems = items.filter((r) => r.name.trim())
+    const validItems = pricedItems.filter((r) => r.name.trim())
     const veh = selectedVehicle
       ? { make: selectedVehicle.brand, model: selectedVehicle.model, year: selectedVehicle.year ?? undefined, vin: selectedVehicle.vin ?? undefined }
       : loadedVehicleInfo ?? null
@@ -1150,7 +1154,12 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   // Save a draft without advancing supply status. Only explicit registration activates it.
   async function handleSave(action: 'save' | 'order' = 'save') {
     if (savingRef.current || pendingSave || initialBackup.error) return
-    const validItems = items.filter((row) => row.name.trim())
+    if (items.some(row => row.name.trim() && discountableLine(row, cardPct) && !validDiscount(row.discount_input))) {
+      toast.error('Знижка має бути від 0 до 100% і не більше двох знаків після коми')
+      setStep(3)
+      return
+    }
+    const validItems = pricedItems.filter((row) => row.name.trim())
     if (!validItems.length) { toast.error('Додайте хоча б одну позицію з назвою'); setStep(3); return }
     const error = validateOrderRows(validItems) ?? (action === 'order' ? missingPurchaseError(validItems, canSeeSupplierPurchase) : null)
     if (error) { toast.error(error); setStep(3); return }
@@ -1742,7 +1751,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   Почніть із пошуку товару вгорі або додайте замовлену запчастину вручну кнопкою внизу.
                 </p>
               ) : (
-                <OrderLines items={items} setItems={setItems} suppliers={suppliers} markupOptions={markupOptions} showPurchase={canSeeSupplierPurchase}
+                <OrderLines items={items} setItems={setItems} cardPct={cardPct} suppliers={suppliers} markupOptions={markupOptions} showPurchase={canSeeSupplierPurchase}
                   onRemove={removeItem} onReplace={startReplacement} onMarkup={applyMarkup} onMarkupTable={index => { void autoPrice.priceByTable(index) }}
                   onBuyCommitted={autoPrice.buyCommitted}
                   onNameCommitted={(row, changed) => { void articleNames.refill(row, 'name', changed) }} onSkuCommitted={(row, changed) => { void articleNames.refill(row, 'sku', changed) }}

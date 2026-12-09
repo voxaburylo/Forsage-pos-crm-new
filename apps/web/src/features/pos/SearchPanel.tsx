@@ -335,8 +335,7 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
     const ordMatch = normalizedCode.match(/^ORD-?(\d+)$/i)
     if (ordMatch) {
       window.dispatchEvent(new CustomEvent('forsage:pos-pay-order', { detail: { number: ordMatch[1] } }))
-      playSuccessBeep()
-      reportScannerStage('added', normalizedCode, `Замовлення №${ordMatch[1]}`)
+      // The order panel confirms an exact match after the lookup.
       return
     }
 
