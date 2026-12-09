@@ -56,5 +56,8 @@ describe('order items header', () => {
     expect(html).toContain('3 поз. · к-сть 5')
     expect(html).toContain('Скрин кошика')
     expect(html).toContain('data-order-paste-clipboard')
+    // 09.12.2026, власник: «чому скрин кошика — скріпка, це ж скриншот».
+    expect(html).toContain('🖼️ Скрин кошика')
+    expect(html).not.toContain('📎')
   })
 })

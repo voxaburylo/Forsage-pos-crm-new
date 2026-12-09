@@ -19,7 +19,8 @@ export function OrderItemsHeader({ count, quantity, cartBusy, onCartFiles, onPas
           onDragOver={(event) => event.preventDefault()}
           onDrop={(event) => { event.preventDefault(); onCartFiles(Array.from(event.dataTransfer.files)) }}
           className={link}>
-          {cartBusy ? 'Розпізнаю…' : '📎 Скрин кошика'}
+          {/* 09.12.2026 (власник: «чому скрин кошика — скріпка, це ж скриншот»): значок картинки замість скріпки. */}
+          {cartBusy ? 'Розпізнаю…' : '🖼️ Скрин кошика'}
           <input type="file" accept="image/*" multiple className="hidden" disabled={cartBusy}
             onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ''; onCartFiles(files) }} />
         </label>
