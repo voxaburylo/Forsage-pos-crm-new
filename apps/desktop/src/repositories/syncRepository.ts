@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { wakeDependentCopies } from './wakeDependentCopies'
 import { writePullCompletion } from './syncPullCompletion'
 import type { LocalDatabase } from '../db/localDatabase'
 import { DEFAULT_TENANT_ID, type LocalBootstrapImportResult, type LocalBootstrapSnapshot, type LocalSyncOutboxOperation, type LocalSyncPullChanges, type LocalSyncPullResult, type LocalSyncPullState, type LocalSyncPushResult, type LocalSyncStuckOperation } from '../db/localTypes'
@@ -763,6 +764,7 @@ export class LocalSyncRepository {
       }
       // All statuses must be final before dirty flags are inspected. Otherwise
       // a reverse-ordered acknowledgement batch can leave a newer dirty_at orphaned.
+      wakeDependentCopies(this.db, acknowledged)
       for (const operation of acknowledged) this.clearDirtyAfterPush(operation)
     })
     // Пишемо після коміту: журнал фіксує те, що вже реально сталося з чергою.

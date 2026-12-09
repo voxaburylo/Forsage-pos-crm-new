@@ -214,7 +214,7 @@ try {
       await page.getByRole('textbox', { name: 'Пошук' }).fill('NONE404')
       const empty = page.locator('[data-search-status][data-search-copy]')
       await empty.waitFor({ timeout: 10000 })
-      assert.equal((await empty.innerText()).trim(), 'Немає звʼязку з сервером. У копії прайсів від 04.12 10:05 такого номера немає.')
+      assert.equal((await empty.innerText()).trim(), 'У локальній копії прайсів від 04.12 10:05 такого номера немає.')
       assert.deepEqual(errors, [], view.name + ': помилки сторінки')
       assert.deepEqual(blocked, [], view.name + ': жодних зовнішніх запитів')
       cases.push(view.name)

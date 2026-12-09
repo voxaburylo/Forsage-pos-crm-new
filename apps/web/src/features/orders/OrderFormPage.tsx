@@ -242,6 +242,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     const qty = orderNumber(row.qty) || 0
     return sum + orderLineAmounts(Math.round(price * 100), qty, row.core_deposit_amount).total
   }, 0), [pricedItems])
+  const activeLines = items.filter(row => row.name.trim() && row.item_status !== 'canceled' && row.item_status !== 'returned')
+  const orderQuantity = activeLines.reduce((sum, row) => sum + (orderNumber(row.qty) || 0), 0)
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [suppliersReady, setSuppliersReady] = useState(false)
   const [comment, setComment] = useState('')
@@ -1744,7 +1746,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
             {/* ─── Додані позиції замовлення ─── */}
             <Card padding="none">
-              <OrderItemsHeader count={items.filter((r) => r.name.trim()).length} cartBusy={cartBusy}
+              <OrderItemsHeader count={activeLines.length} quantity={orderQuantity} cartBusy={cartBusy}
                 onCartFiles={files => { void addCartScreenshot(files) }} onPaste={() => { void pasteFromClipboard() }} />
               {items.length === 0 ? (
                 <p className="px-4 py-8 text-center text-sm text-gray-400">
@@ -1904,7 +1906,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         {/* Документи й збереження — OrderFormActions.tsx. 30.11.2026 (пакет А): панель — останній елемент УСІЄЇ форми,
             а не розділу «Завершення оформлення»: так вона закріплена внизу від початку бланка, а не лише в його кінці. */}
         {(isDesktop || step === 4) && (
-          <OrderFormActions hasValidItems={hasValidItems} saving={saving} isDesktop={isDesktop} totalKop={totalKop} lineCount={items.filter(item => item.name.trim()).length}
+          <OrderFormActions hasValidItems={hasValidItems} saving={saving} isDesktop={isDesktop} totalKop={totalKop} toPayKop={toPayKop} lineCount={activeLines.length}
             editing={Boolean(id)} draft={!id || ['lead', 'quoted'].includes(loadedStatus)}
             onPrint={printDoc} viberText={formViberText} onSave={action => { void handleSave(action) }} />
         )}

@@ -72,6 +72,16 @@ type LocalOrderItemState = { item_status: string; source_type: string | null; se
 
 type PaymentMethod = 'cash' | 'card' | 'transfer' | 'account' | 'bonus'
 
+/** Do not turn a valid payment into an unexplained surplus on edit or item cancellation. */
+function assertPaidFits(order: { total_amount: number; total_paid: number; prepayment: number; discount_amount: number }, nextTotal: number) {
+  const previous = num(order.total_amount)
+  if (nextTotal === previous) return
+  const paid = Math.max(num(order.total_paid), num(order.prepayment))
+  if (paid > Math.max(0, nextTotal - num(order.discount_amount))) {
+    throw new Error('Нова сума замовлення менша за вже внесену оплату. Звірте оплату або скасуйте замовлення із зарахуванням коштів клієнту.')
+  }
+}
+
 function isUnpricedOrder(order: any): boolean {
   if (!['lead', 'quoted', 'new'].includes(order.status) || num(order.total_amount) !== 0) return false
   const active = order.items.filter((item: any) => !['canceled', 'returned'].includes(item.item_status))
@@ -326,6 +336,7 @@ export class LocalOrderRepository {
     // Payment totals are a ledger projection and may only be changed by POS operations.
     const totalPaid = existing?.total_paid ?? 0
     const prepayment = existing?.prepayment ?? 0
+    if (existing) assertPaidFits(existing, totalAmount)
 
     this.db.transaction(() => {
       this.db.prepare(`
@@ -596,6 +607,7 @@ export class LocalOrderRepository {
       + Math.round(num(item.sell_price) * stockQuantity(item.qty))
       + Math.round(num(item.core_deposit_amount) * stockQuantity(item.qty)), 0)
     assertOrderTotal(totalAmount)
+    assertPaidFits(order, totalAmount)
     // 30.11.2026 (пакет А): стан замовлення — з позицій, одне правило з видачею (orderItemReadiness.ts).
     // Було: одна замовлена з двох → усе замовлення «Замовлено»; усе прибуло + товар зі складу → «Нове».
     const nextStatus = orderStatusFromItems(String(order.status), activeItems)

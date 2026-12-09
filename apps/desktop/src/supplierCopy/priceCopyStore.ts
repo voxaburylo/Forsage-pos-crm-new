@@ -160,8 +160,7 @@ export class PriceCopyStore {
 
   /** Товари за ключем номера: точний збіг, далі (для ключа від 5 знаків) — ті, що з нього починаються. Як на сервері. */
   byNumber(needle: string, limit: number): StoredOffer[] {
-    const columns = `o.connection_id, c.name AS supplier, c.supplier_id, o.external_id, o.number, o.brand, o.name, o.image_url, o.purchase_price, o.retail_price, o.stock, o.total_qty, o.product_id, o.pass`
-    const from = 'FROM offers o JOIN connections c ON c.id = o.connection_id AND c.skipped = 0'
+    const { columns, from } = this.offerQuery()
     const exact = this.database.prepare(`SELECT ${columns} ${from} WHERE o.number_code = ? ORDER BY (o.total_qty > 0) DESC, o.retail_price LIMIT ?`).all(needle, limit) as Array<Record<string, unknown>>
     let rows = exact
     if (needle.length >= 5 && exact.length < limit) {
@@ -170,6 +169,23 @@ export class PriceCopyStore {
         .all(needle, needle + String.fromCharCode(0xffff), limit) as Array<Record<string, unknown>>
       rows = [...exact, ...starts].slice(0, limit)
     }
+    return this.mapOffers(rows)
+  }
+
+  private offerQuery() {
+    const columns = `o.connection_id, c.name AS supplier, c.supplier_id, o.external_id, o.number, o.brand, o.name, o.image_url, o.purchase_price, o.retail_price, o.stock, o.total_qty, o.product_id, o.pass`
+    const from = 'FROM offers o JOIN connections c ON c.id = o.connection_id AND c.skipped = 0'
+    return { columns, from }
+  }
+
+  byExternalId(connection: string, externalId: string): StoredOffer | undefined {
+    const { columns, from } = this.offerQuery()
+    const row = this.database.prepare(`SELECT ${columns} ${from} WHERE o.connection_id = ? AND o.external_id = ?`)
+      .get(connection, externalId)
+    return row ? this.mapOffers([row])[0] : undefined
+  }
+
+  private mapOffers(rows: Array<Record<string, unknown>>): StoredOffer[] {
     return rows.map(row => {
       let stock: Array<{ w: string; q: number }> = []
       try { const parsed = JSON.parse(String(row.stock ?? '[]')); if (Array.isArray(parsed)) stock = parsed } catch { /* зіпсований рядок — без складів */ }
@@ -196,9 +212,9 @@ export class PriceCopyStore {
   }
 
   barcodeMatches(barcode: string) {
-    return this.database.prepare(`SELECT o.number,o.number_code,o.brand,o.name,o.product_id,c.name AS supplier
+    return this.database.prepare(`SELECT o.connection_id,o.external_id,o.number,o.number_code,o.brand,o.name,o.product_id,c.name AS supplier
       FROM offers o JOIN connections c ON c.id=o.connection_id WHERE o.barcode=? AND c.skipped=0 LIMIT 40`)
-      .all(barcode) as { number: string; number_code: string; name: string; brand: string | null; supplier: string; product_id: string | null }[]
+      .all(barcode) as { connection_id: string; external_id: string; number: string; number_code: string; name: string; brand: string | null; supplier: string; product_id: string | null }[]
   }
 
   /** Коли востаннє закінчився повний прохід хоч одного постачальника; null — користуватись копією ще не можна. */

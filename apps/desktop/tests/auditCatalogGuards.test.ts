@@ -78,10 +78,11 @@ describe('nightly check finds card mistakes before the owner does', () => {
     for (const days of [3, 2, 1]) supply('fresh', days) // три приходи за три дні — ще рано судити
     product('gone', 'Розпродано без чеків', { qty: 0 })
     for (const days of [90, 60, 30]) supply('gone', days)
+    db.prepare("UPDATE supply_invoices SET status='draft' WHERE id IN (SELECT invoice_id FROM supply_invoice_items WHERE product_id='ghost' ORDER BY created_at DESC LIMIT 1)").run()
     const finding = find('nightly-supply-never-sold')!
     expect(NEVER_SOLD_DAYS).toBe(21)
     expect(finding.count).toBe(1)
-    expect(finding.detail).toContain('Масло Промывочное GNL Flush 4L: приходів 5, залишок 44')
+    expect(finding.detail).toContain('Масло Промывочное GNL Flush 4L: приходів 4, залишок 44')
     expect(finding.detail).toContain('чужий артикул постачальника')
   })
 })

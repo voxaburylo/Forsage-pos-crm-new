@@ -129,6 +129,12 @@ function directSetup(over: { access?: boolean; fetch?: (url: string, init: Reque
 }
 
 describe('live search from the main PC (Autotechnics, its own access)', () => {
+  it('keeps letter prefixes when a supplier article is typed with spaces', async () => {
+    const { search, calls } = directSetup()
+    await search.search('OX 123/1D', 'manager', 7_000)
+    expect(calls[1].body).toEqual({ code: 'OX1231D' })
+  })
+
   it('answers like the copy: our price by the grid, today’s delivery, warehouse names, our card and photo', async () => {
     const { search, calls } = directSetup()
     const offers = await search.search('ман W79', 'manager', 7_000)

@@ -504,7 +504,7 @@ export default function WarehousePicking() {
                 type="text"
                 data-scan-field
                 data-picking-scan
-                placeholder="Відскануйте штрихкод або введіть артикул і натисніть Enter…"
+                placeholder="Штрихкод або артикул · Enter" aria-label="Штрихкод або артикул для збірки"
                 value={barcodeInput}
                 onChange={(e) => setBarcodeInput(e.target.value)}
                 onKeyDown={handleBarcodeScan}

@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { PriceCopyStore } from '../supplierCopy/priceCopyStore'
-import { searchCopy, PURCHASE_ROLES, type CopyOffer } from '../supplierCopy/priceCopySearch'
+import { formatCopyRows, searchCopy, PURCHASE_ROLES, type CopyOffer } from '../supplierCopy/priceCopySearch'
 import { articleQuery } from '../supplierCopy/articleQuery'
 import { numberCode, type DirectOffer } from './autotechnics'
 import { type DirectProvider, type SupplierAccessStore } from './accessStore'
@@ -23,9 +23,9 @@ interface Options {
   canRun: () => boolean
   fetchImpl?: typeof fetch
 }
-type Job = { page: number; pass: number; seen: number; written: number; total: number }
+type Job = { page: number; pass: number; seen: number; written: number; total: number; omegaFromZero?: boolean }
 type Cross = OfferCross & { sourceName: string }
-type Feed = { store: PriceCopyStore; job: Job | null; session: { token?: string }; next: number; state: State; running: boolean }
+type Feed = { name: string; connectionId?: string; store: PriceCopyStore; job: Job | null; session: { token?: string }; next: number; state: State; running: boolean }
 
 /** Each verified account has its own local index. A cloud refresh cannot erase these prices. */
 export class DirectCatalog {
@@ -60,8 +60,9 @@ export class DirectCatalog {
       const at = Date.parse(store.fullAt() ?? '') || 0
       let job: Job | null = null
       try { job = JSON.parse(store.meta('direct-job') ?? 'null') } catch { /* start a fresh pass */ }
-      this.stores.set(key, { store, session: {}, job, next: job ? 0 : at + 86_400_000, running: false,
-        state: { message: key === 'elit' ? 'Пошук за артикулом підключено' : at ? 'Прайс оновлено ' + new Date(at).toLocaleString('uk-UA') : 'Вхід перевірено. Очікуємо прайс.' } })
+      this.stores.set(key, { name: conn?.name ?? names[key], connectionId: conn?.id, store, session: {}, job, next: job ? 0 : at + 86_400_000, running: false,
+        state: { message: key === 'elit' ? 'Пошук за артикулом підключено' : job ? 'Отримано ' + job.seen + ' із ' + job.total + ' рядків' :
+          at ? store.meta('direct-summary') ?? 'Прайс оновлено ' + new Date(at).toLocaleString('uk-UA') : 'Вхід перевірено. Очікуємо прайс.' } })
     }
     this.loaded = true
   }
@@ -108,7 +109,12 @@ export class DirectCatalog {
       const access = this.options.access()?.get(key)
       if (!access) return
       const store = feed.store
-      const job = feed.job ?? { page: 1, pass: Date.now(), seen: 0, written: 0, total: 0 }
+      // Save a new cursor only after the page was read and written successfully.
+      const legacy = key === 'omega' && feed.job && !feed.job.omegaFromZero ? feed.job : null
+      let repair = !!legacy && legacy.page === Math.ceil(legacy.total / 1000) && legacy.total - legacy.seen === 1000
+      let job: Job = feed.job && (!legacy || repair) ? { ...feed.job } :
+        { page: 1, pass: Date.now(), seen: 0, written: 0, total: 0 }
+      if (key === 'omega') job.omegaFromZero = true
       if (key === 'autotechnics') {
         if (!('login' in access)) return
         feed.state = { message: 'Завантажуємо прайс Автотехнікса…' }
@@ -118,13 +124,22 @@ export class DirectCatalog {
           feed.state = { message: 'Завантажуємо прайс · ' + (job.seen += rows.length) + ' позицій' }
         }, () => this.current(key, feed), this.fetch)
       } else {
-        const page = await readPage(key, access, job.page, feed.session, this.fetch)
+        // Older installations stopped on the empty page after the last one. Recover just the missing first page.
+        const page = await readPage(key, access, repair ? 1 : job.page, feed.session, this.fetch)
         if (!this.current(key, feed)) return
+        if (repair && (job.total !== page.total || !page.rows.length ||
+          page.rows.every(row => store.hasOffer(key, row.external_id)))) {
+          // This is already the validated first page of a new pass. Continue with it instead of
+          // discarding the page and waiting 15 minutes after a routine change in the supplier list.
+          repair = false
+          job = { page: 1, pass: Date.now(), seen: 0, written: 0, total: 0, omegaFromZero: true }
+        }
+        if (!page.rows.length) throw new Error('Неповна сторінка прайсу')
         this.write(key, feed, page.rows, job.pass)
         job.seen += page.size
         job.total = page.total
         job.written += page.rows.length
-        if (!page.last) {
+        if (!page.last && !repair) {
           job.page++
           feed.job = job
           store.setMeta('direct-job', JSON.stringify(job))
@@ -132,7 +147,7 @@ export class DirectCatalog {
           feed.next = Date.now() + 16_000
           return
         }
-        if (job.seen < job.total) {
+        if (job.seen < job.total || (key === 'omega' && job.seen !== job.total)) {
           feed.job = null
           store.setMeta('direct-job', 'null')
           throw new Error('Неповний прайс')
@@ -148,10 +163,19 @@ export class DirectCatalog {
       const unique = store.countSince(job.pass)
       if (!job.written || unique < Math.max(baseline, job.written) * 0.8) throw new Error('Неповний прайс')
       store.finishFull(key, job.pass, new Date().toISOString())
-      feed.state = { message: 'Прайс оновлено · ' + store.count() + ' позицій · ' + new Date().toLocaleString('uk-UA') }
+      const skipped = Math.max(0, job.seen - job.written)
+      const repeats = Math.max(0, job.written - unique)
+      const message = 'Прайс оновлено · ' + store.count() + ' позицій' +
+        (skipped ? ' · пропущено рядків: ' + skipped : '') + (repeats ? ' · повторів: ' + repeats : '') +
+        ' · ' + new Date().toLocaleString('uk-UA')
+      store.setMeta('direct-summary', message)
+      feed.state = { message }
       feed.next = Date.now() + 86_400_000
-    } catch {
-      feed.state = { message: 'Не завершено завантаження. Збережені позиції доступні. Наступна спроба через 15 хв.', error: true }
+    } catch (error) {
+      const detail = error instanceof Error && ['Неповна сторінка прайсу', 'Обірваний прайс', 'Неповний прайс', 'Прайс змінився'].includes(error.message)
+        ? error.message : 'Не завершено завантаження'
+      const progress = feed.job ? ' · ' + feed.job.seen + ' із ' + feed.job.total + ' рядків' : ''
+      feed.state = { message: detail + progress + '. Збережені позиції доступні. Наступна спроба через 15 хв.', error: true }
       feed.next = Date.now() + 900_000
     } finally { feed.running = false }
   }
@@ -162,15 +186,23 @@ export class DirectCatalog {
     for (const [provider, feed] of this.stores) {
       const at = feed.store.meta('direct-at') ?? feed.store.fullAt()
       if (!at) continue
-      const fresh = searchCopy(feed.store, query, PURCHASE_ROLES.includes(role), at)
-      for (const row of fresh) {
-        const prior = found.get(keyOf(row))
-        found.set(keyOf(row), { ...row, product_id: prior?.product_id ?? null, image_url: row.image_url ?? prior?.image_url ?? null })
+      const withPurchase = PURCHASE_ROLES.includes(role)
+      const fresh = searchCopy(feed.store, query, withPurchase, at)
+      const returned = new Set(fresh.map(keyOf))
+      const complete = provider !== 'elit' && !!feed.store.fullAt()
+      const changed = []
+      for (const old of original) {
+        if (old.supplier !== feed.name || returned.has(keyOf(old))) continue
+        // Some suppliers change the article but retain their item ID. Never revive stock from the older list.
+        const current = feed.store.byExternalId(provider, old.external_id)
+        if (current || complete) found.delete(keyOf(old))
+        if (current && !namesConflict(old.name, current.name)) changed.push({ ...current,
+          product_id: old.product_id, image_url: current.image_url ?? old.image_url })
       }
-      if (feed.store.fullAt() && provider !== 'elit') {
-        for (const old of original) if (old.supplier === (fresh[0]?.supplier ?? names[provider]) && !fresh.some(row => keyOf(row) === keyOf(old))) {
-          if (!feed.store.hasOffer(provider, old.external_id)) found.delete(keyOf(old))
-        }
+      for (const row of [...fresh, ...formatCopyRows(feed.store, changed, withPurchase, at)]) {
+        const prior = found.get(keyOf(row))
+        const compatible = prior && !namesConflict(prior.name, row.name) ? prior : undefined
+        found.set(keyOf(row), { ...row, product_id: compatible?.product_id ?? row.product_id, image_url: row.image_url ?? compatible?.image_url ?? null })
       }
     }
     const keys = articleQuery(query).needles
@@ -181,9 +213,21 @@ export class DirectCatalog {
   barcode(value: string) {
     const barcode = value.replace(/[\s-]/g, '')
     if (!/^\d{8,14}$/.test(barcode)) return null
-    const sources = [this.options.copy(), ...[...this.stores.values()].map(f => f.store)]
-    const rows = sources.flatMap(s => s?.barcodeMatches(barcode) ?? [])
-    const articles = [...new Map(rows.map(({ product_id, ...r }) => [r.supplier + '|' + r.number_code + '|' + r.brand, r])).values()]
+    const rows = this.options.copy()?.barcodeMatches(barcode) ?? []
+    for (const [key, feed] of this.stores) {
+      const fresh = feed.store.barcodeMatches(barcode)
+      const complete = key !== 'elit' && !!feed.store.fullAt()
+      for (let i = rows.length - 1; i >= 0; i--) {
+        const old = rows[i]
+        if (feed.connectionId ? old.connection_id !== feed.connectionId : old.supplier !== feed.name) continue
+        const match = fresh.find(row => row.external_id === old.external_id)
+        if (match && !namesConflict(old.name, match.name)) match.product_id ??= old.product_id
+        if (match || complete || feed.store.hasOffer(key, old.external_id)) rows.splice(i, 1)
+      }
+      rows.push(...fresh)
+    }
+    const articles = [...new Map(rows.map(({ supplier, number_code, number, brand, name }) =>
+      [supplier + '|' + number_code + '|' + brand, { supplier, number_code, number, brand, name }])).values()]
     return rows.length ? { barcode, articles, product_ids: [...new Set(rows.map(r => r.product_id).filter(Boolean))] } : null
   }
   remember(needle: string, offers: DirectOffer[]) {
@@ -214,7 +258,7 @@ export class DirectCatalog {
     const feed = this.stores.get('elit')
     const access = feed && this.options.access()?.get('elit')
     const { needles, brands } = articleQuery(query)
-    const key = (brands.length && needles.length > 1 ? needles[1] : needles[0])
+    const key = (brands.length && needles.length > 1 && !/^[a-z]{1,2}\s+\d/i.test(query.trim()) ? needles[1] : needles[0])
     if (!feed || !access || !('login' in access) || !key || !this.current('elit', feed)) return []
     if (timeout < 1000 || (this.recent.get('elit-error') ?? 0) > Date.now() - 60_000) return []
     if ((this.recent.get('elit:' + key) ?? 0) > Date.now() - 600_000) return []
@@ -243,7 +287,7 @@ export class DirectCatalog {
     const feed = this.stores.get('omega')
     const access = feed && this.options.access()?.get('omega')
     if (!feed || !access || !('key' in access)) return
-    const matches = rows.filter(r => numberCode(r.number) === needle && r.supplier === names.omega && /^-?\d{1,15}$/.test(r.external_id))
+    const matches = rows.filter(r => numberCode(r.number) === needle && r.supplier === feed.name && /^-?\d{1,15}$/.test(r.external_id))
     if (matches.length !== 1) return
     const source = matches[0]
     const now = Date.now()
@@ -265,9 +309,10 @@ export class DirectCatalog {
 
   async crosses(query: string, role: string, read: (q: string, role: string) => CopyOffer[]) {
     const { needles, brands } = articleQuery(query)
-    const needle = (brands.length && needles.length > 1 ? needles[1] : needles[0]) ?? numberCode(query)
-    if (needle.length < 3) return null
     const original = read(query, role)
+    const needle = needles.find(candidate => original.some(row => numberCode(row.number) === candidate))
+      ?? (brands.length && needles.length > 1 ? needles[1] : needles[0]) ?? numberCode(query)
+    if (needle.length < 3) return null
     await this.omega(needle, original)
     const card = this.options.card?.(needle)
     const rows: Cross[] = (card?.numbers ?? []).map(n => ({ code: n.number, code_key: numberCode(n.number), brand: n.brand ?? '',

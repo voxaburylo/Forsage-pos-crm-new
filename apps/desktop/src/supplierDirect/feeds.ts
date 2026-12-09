@@ -14,7 +14,7 @@ export async function readPage(provider: 'omega' | 'gpl', access: ProviderAccess
   if (omega && 'key' in access) {
     response = await fetchImpl(OMEGA_BASE + '/product/pricelist/paged', {
       ...common, method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ From: page, Count: 1000, AddSupplierRests: false, IsPrepay: false, Key: access.key }),
+      body: JSON.stringify({ From: page - 1, Count: 1000, AddSupplierRests: false, IsPrepay: false, Key: access.key }),
     })
   } else if (!omega && 'login' in access) {
     session.token ??= await gplLogin(access, fetchImpl)
@@ -30,6 +30,8 @@ export async function readPage(provider: 'omega' | 'gpl', access: ProviderAccess
   const list = omega ? data.Result : data.data
   if (data.Success === false || data.success === false || !Array.isArray(list) || !list.length ||
       !Number.isSafeInteger(total) || total <= 0 || !Number.isSafeInteger(lastPage) || lastPage < page) throw new Error('Неповна сторінка прайсу')
+  // The job cursor starts at one. Omega's From starts at zero, unlike GPL.
+  if (omega && list.length !== Math.min(1000, total - (page - 1) * 1000)) throw new Error('Неповна сторінка прайсу')
   const rows = list.map(item => omega ? omegaOffer(item as OmegaItem, n => n) : gplOffer(item as GplItem))
     .filter((row): row is OfferRow => row !== null)
   return { rows, total, last: page === lastPage, size: list.length }
