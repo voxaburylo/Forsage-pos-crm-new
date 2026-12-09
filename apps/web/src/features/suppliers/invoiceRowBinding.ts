@@ -1,3 +1,4 @@
+import { hasManualPrice } from './invoiceManualPrice'
 import type { Product } from '@/types/product'
 import type { LineItem } from './invoiceFormModel'
 import { invoiceProductBase, normalizeInvoiceUnit } from './invoiceFormModel'
@@ -9,11 +10,13 @@ import { invoiceProductBase, normalizeInvoiceUnit } from './invoiceFormModel'
  */
 export function bindProductToRow(item: LineItem, product: Product): LineItem {
   const purchase = item.ai_review || item.purchase_price > 0 ? item.purchase_price : product.purchase_price
-  const retail = Math.max(item.retail_price > 0 ? item.retail_price : 0, product.retail_price ?? 0)
+  const keep = item.product_id === product.id && hasManualPrice(item)
+  const retail = keep ? item.retail_price : Math.max(item.retail_price > 0 ? item.retail_price : 0, product.retail_price ?? 0)
   return {
     ...item,
     product_id: product.id,
-    product_base: invoiceProductBase(product),
+    product_base: keep ? item.product_base ?? invoiceProductBase(product) : invoiceProductBase(product),
+    manual_retail: keep ? item.manual_retail : undefined,
     ai_category_name: undefined,
     ai_review: item.ai_review ? { ...item.ai_review, choice: product.id } : undefined,
     is_new: false,

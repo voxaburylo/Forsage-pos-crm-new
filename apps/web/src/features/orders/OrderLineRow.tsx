@@ -1,3 +1,4 @@
+import { manualOrderPrice } from './orderManualPrice'
 import { useRef, useState } from 'react'
 import { ChevronDown, Trash2, X } from 'lucide-react'
 import type { Product } from '@/types/product'
@@ -42,6 +43,7 @@ export interface OrderLine {
   photo_data_url?: string
   /** 30.11.2026: ціну продажу поставила програма за сіткою націнок — при зміні закупки перерахує; людина виправила — не чіпає. */
   sell_auto?: boolean
+  sell_manual?: boolean
   /** 04.12.2026: назву стерли хрестиком і вводять вручну — склад постачальника до такої назви не дописуємо. */
   name_manual?: boolean
   /**
@@ -187,7 +189,7 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
         </div>
         <label className="lg:order-4 lg:w-24">
           <span className={caption}>Продаж, грн{row.sell_auto ? <span className="text-gray-400" data-sell-auto> · за сіткою</span> : null}</span>
-          <input inputMode="decimal" value={row.sell_price} onChange={(event) => onPatch({ sell_price: event.target.value, sell_auto: false })}
+          <input inputMode="decimal" value={row.sell_price} onChange={(event) => onPatch(manualOrderPrice(event.target.value))}
             onFocus={(event) => event.target.select()} className={field + ' font-semibold'} />
         </label>
         {discountableLine(row, cardPct) && (

@@ -159,8 +159,38 @@ describe('atomic receiving on isolated SQLite', () => {
     commitReceiving(db, body([{ ...row, retail_price: 1500 }]))
     expect(catalog.findById(row.product_id!)?.retail_price).toBe(1800)
   })
+  it('applies the price typed for the selected card on receiving, including a lower price after restart', () => {
+    const row = linked()
+    const data = body([{ ...row, purchase_price: 800, retail_price: 1200, manual_retail: { product_id: row.product_id!, price: 1200 } }])
+    const receipt = commitReceiving(db, data)
+    expect(commitReceiving(db, data).id).toBe(receipt.id)
+    db.close()
+    db = new LocalDatabase(root)
+    const saved = new LocalCatalogRepository(db).findById(row.product_id!)
+    expect(saved).toMatchObject({ retail_price: 1200, purchase_price: 800, qty_on_hand: 101 })
+  })
+  it('does not allow a stale invoice to override a newer price from another manager', () => {
+    const row = linked()
+    db.prepare('UPDATE products SET retail_price = 1600 WHERE id = ?').run(row.product_id!)
+    const before = snapshot()
+    expect(() => commitReceiving(db, body([{ ...row, retail_price: 1200, manual_retail: { product_id: row.product_id!, price: 1200 } }]))).toThrow(/Ціну картки вже змінили/)
+    expect(snapshot()).toEqual(before)
+  })
+  it('rejects manual retail below cost, mismatched price or card and unmatched SKU discounts atomically', () => {
+    const row = linked()
+    const before = snapshot()
+    for (const entry of [
+      { ...row, retail_price: 999, manual_retail: { product_id: row.product_id!, price: 999 } },
+      { ...row, retail_price: 1200, manual_retail: { product_id: row.product_id!, price: 1299 } },
+      { ...row, retail_price: 1200, manual_retail: { product_id: 'another', price: 1200 } },
+      { ...row, product_id: undefined, retail_price: 1200, manual_retail: { product_id: null, price: 1200 } },
+    ]) {
+      expect(() => commitReceiving(db, body([entry]))).toThrow(/RECEIVING_LINE/)
+      expect(snapshot()).toEqual(before)
+    }
+  })
   // 08.12.2026, слово власника «Так, заборонити»: накладна не знижує ціну наявної картки (з 01.11 знизились 23 картки —
-  // зміна закупки в рядку сама ставила нижчу ціну за сіткою). Знизити — лише в картці.
+  // зміна закупки в рядку сама ставила нижчу ціну за сіткою). Знизити — у картці або явною правкою ціни рядка (PR №175).
   it('a linked invoice line with a lower sale price does not lower the card price', () => {
     const row = linked()
     commitReceiving(db, body([{ ...row, purchase_price: 800, retail_price: 1200 }]))
