@@ -56,7 +56,9 @@ export class DirectSupplierSearch {
     // Перший варіант articleQuery — увесь запит разом; зі словом-виробником («ман W79» → «МАНW79») такого номера в
     // постачальника немає — не витрачаємо на нього запит, питаємо сам номер (як бланк: orderArticleLookup.ts).
     const { needles: all, brands } = articleQuery(query)
-    const needles = (brands.length ? all.slice(1) : all).slice(0, 2)
+    // A short prefix can belong to the article itself (OX 123/1D, OC 90). Keep it for a direct lookup.
+    const separateBrand = brands.length && !/^[a-z]{1,2}\s+\d/i.test(query.trim())
+    const needles = (separateBrand && all.length > 1 ? all.slice(1) : all).slice(0, 2)
     if (!needles.length || timeoutMs < 1_000) return null
     const generation = this.generation
     const deadline = this.now() + timeoutMs

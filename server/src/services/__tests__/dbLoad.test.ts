@@ -55,7 +55,7 @@ describe('a price-list pass does not rewrite goods that did not change', () => {
     query.mockImplementation(async (sql: string) => ({ rows: /calls_hour_count/.test(String(sql)) ? [{ id: 'c' }] : [] }))
     const item = { ProductId: -1, Card: '1', Number: 'S-7 s', BrandDescription: 'Bosch', Description: 'Свічка', DescriptionUkr: 'Свічка запалювання s', Price: 100, Rests: [{ Key: 'Львів 1', Value: '2' }] }
     const fetchImpl = vi.fn(async (_url: unknown, init: RequestInit) =>
-      new Response(JSON.stringify({ Result: JSON.parse(String(init.body)).From === 1 ? [item] : [], Total: 1 }), { status: 200 })) as unknown as typeof fetch
+      new Response(JSON.stringify({ Result: JSON.parse(String(init.body)).From === 0 ? [item] : [], Total: 1 }), { status: 200 })) as unknown as typeof fetch
     await syncConnectionStep({ id: 'c', tenant_id: 't', api_key: 'K', sync_page: 1, sync_started_at: null, last_full_sync_at: null }, { fetchImpl })
     const calls = query.mock.calls.map(call => ({ sql: String(call[0]), params: call[1] as unknown[] }))
     const upsert = calls.find(call => call.sql.includes('INSERT INTO supplier_offers'))!

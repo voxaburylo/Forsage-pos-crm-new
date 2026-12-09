@@ -32,12 +32,19 @@ describe('Omega supplier', () => {
     expect(query).not.toHaveBeenCalled()
   })
 
+  it('does not clear stock when an Omega page is incomplete', async () => {
+    query.mockImplementation(async (sql: string) => ({ rows: /calls_hour_count/.test(String(sql)) ? [{ id: 'c' }] : [] }))
+    const connection = { id: 'c', tenant_id: 't', api_key: 'K', sync_page: 1, sync_started_at: null, last_full_sync_at: null }
+    await expect(syncConnectionStep(connection, { fetchImpl: json({ Result: [omegaItem()], Total: 2000 }) })).rejects.toThrow('неповна сторінка')
+    expect(query.mock.calls.some(call => String(call[0]).includes("stock = '[]'::jsonb, total_qty = 0"))).toBe(false)
+  })
+
   it('a step takes pages until the end, zeroes what disappeared and links to our cards; waits an hour between passes', async () => {
     // Лічильник запитів дає дозвіл; решта запитів до бази порожні.
     query.mockImplementation(async (sql: string) => ({ rows: /calls_hour_count/.test(String(sql)) ? [{ id: 'c' }] : [] }))
     const fetchImpl = vi.fn(async (_url: unknown, init: RequestInit) => {
       const from = JSON.parse(String(init.body)).From
-      return new Response(JSON.stringify({ Result: from === 1 ? [omegaItem()] : [], Total: 1 }), { status: 200 })
+      return new Response(JSON.stringify({ Result: from === 0 ? [omegaItem()] : [], Total: 1 }), { status: 200 })
     }) as unknown as typeof fetch
     const result = await syncConnectionStep({ id: 'c', tenant_id: 't', api_key: 'K', sync_page: 1, sync_started_at: null, last_full_sync_at: null }, { fetchImpl })
     expect(result).toMatchObject({ ran: true, done: true, fetched: 1 })

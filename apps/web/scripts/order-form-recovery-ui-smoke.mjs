@@ -74,6 +74,8 @@ try{
   assert.match(rendered, /застава\s+100[,.]00/)
   assert.match(rendered, /400[,.]00/)
   assert.match(rendered, /330[,.]00/)
+  assert.match(await deposit.locator('[data-order-form-total]').innerText(), /До сплати:\s*330[,.]00/)
+  assert.match(await deposit.locator('[data-order-items-header]').innerText(), /1 поз\. · к-сть 2/)
   if(shots)await deposit.screenshot({path:path.join(shots,'order-with-deposit.png')})
   await deposit.close()
   const durable=await setup()

@@ -87,8 +87,14 @@ export async function omegaAccount(key: string, deps: OmegaDeps = {}) {
 }
 
 export async function omegaPage(key: string, page: number, deps: OmegaDeps = {}) {
-  const answer = await omegaCall<{ Result?: OmegaItem[]; Total?: number }>('/product/pricelist/paged', key, { From: page, Count: OMEGA_PAGE_SIZE, AddSupplierRests: false, IsPrepay: false }, deps)
-  return { items: Array.isArray(answer.Result) ? answer.Result : [], total: Number(answer.Total) || 0 }
+  const answer = await omegaCall<{ Result?: OmegaItem[]; Total?: number }>('/product/pricelist/paged', key, { From: page - 1, Count: OMEGA_PAGE_SIZE, AddSupplierRests: false, IsPrepay: false }, deps)
+  // Never mark missing stock as zero following an empty or truncated response.
+  const total = Number(answer.Total)
+  const expected = Math.min(OMEGA_PAGE_SIZE, total - (page - 1) * OMEGA_PAGE_SIZE)
+  if (!Number.isSafeInteger(total) || expected <= 0 || !Array.isArray(answer.Result) || answer.Result.length !== expected) {
+    throw new Error('Омега: неповна сторінка прайсу')
+  }
+  return { items: answer.Result, total }
 }
 
 // ── Налаштування (власник) ─────────────────────────────────────────────────────────────────────
@@ -615,7 +621,7 @@ export async function syncConnectionStep(connection: { id: string; tenant_id: st
       const offers = items.map(item => omegaOffer(item, retail)).filter((offer): offer is OfferRow => Boolean(offer))
       await writeOffers(connection.tenant_id, connection.id, offers, retail)
       fetched += items.length
-      if (!items.length || page * OMEGA_PAGE_SIZE >= reported) { done = true; break }
+      if (page * OMEGA_PAGE_SIZE >= reported) { done = true; break }
       page += 1
     }
   } catch (error) {

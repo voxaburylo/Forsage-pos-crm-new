@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SupplierAccessStore } from '../src/supplierDirect/accessStore'
+import { PriceCopyStore } from '../src/supplierCopy/priceCopyStore'
+import { searchCopy } from '../src/supplierCopy/priceCopySearch'
 import { DirectCatalog } from '../src/supplierDirect/directCatalog'
 import { verifyAccess } from '../src/supplierDirect/verify'
 import { registerSupplierOffersRelay } from '../src/link/supplierOffersRelay'
@@ -23,7 +25,7 @@ function setup() {
     encryptString: value => Buffer.from(value), decryptString: data => data.toString() }, 'win32')
   for (const provider of ['autotechnics', 'gpl', 'elit'] as const) access.save(provider, credentials)
   access.save('omega', { key: 'fixture' })
-  const state = { offline: false, truncated: false, page: 0, currency: 'UAH' }
+  const state = { count: 1, offline: false, truncated: false, page: 0, currency: 'UAH' }
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = String(input)
     if (state.offline) throw new Error('offline')
@@ -31,6 +33,9 @@ function setup() {
     if (url.endsWith('/profile/account')) return Response.json({ Success: true })
     if (url.endsWith('/pricelist/paged')) {
       state.page = JSON.parse(String(init?.body)).From
+      if (state.count > 1) return Response.json({ Total: state.count, Result: Array.from({ length: Math.min(1000, state.count - state.page * 1000) }, (_, i) => ({
+        ProductId: state.page * 1000 + i + 1, Number: 'ABC' + (state.page * 1000 + i + 1), Description: 'Фільтр', Price: 42,
+      })) })
       return Response.json({ Result: [{ ProductId: 1, Number: 'ASCD-ESC', Description: 'Фільтр масляний', Price: 100,
         Rests: [{ Key: 'K', Value: '2' }] }], Total: 1 })
     }
@@ -48,8 +53,55 @@ function setup() {
     cleanups.push(() => catalog.close())
     return catalog
   }
-  return { open, access, state, fetchImpl }
+  return { open, access, state, fetchImpl, root }
 }
+it('reads zero-based Omega pages and restores a missing first page after an interrupted legacy pass', async () => {
+  const { open, access, state, root } = setup()
+  state.count = 1002
+  const first = open()
+  await first.step('omega')
+  expect(state.page).toBe(0)
+  expect(first.local('ABC1', 'owner', [])[0]?.number).toBe('ABC1')
+  first.close()
+  const second = open()
+  await second.step('omega')
+  expect(state.page).toBe(1)
+  expect(second.status().omega.message).toContain('1002')
+  second.close()
+  const saved = access.status().find(row => row.provider === 'omega')!.saved_at!
+  const store = PriceCopyStore.open(path.join(root, 'cache', 'direct', 'omega', String(Date.parse(saved))))
+  const pass = Date.now()
+  store.applyRows([1001, 1002].map(n => ({ c: 'omega', e: String(n), n: 'ABC' + n, k: 'ABC' + n, t: 'Фільтр', b: null,
+    bc: null, i: null, p: 4200, r: 5200, s: [], q: 0, pid: null })), pass)
+  store.finishFull('omega', pass, new Date().toISOString())
+  store.setMeta('direct-job', JSON.stringify({ page: 2, pass, seen: 2, written: 2, total: 1002 }))
+  store.close()
+  const repair = open()
+  await repair.step('omega')
+  expect(state.page).toBe(0)
+  expect(repair.status().omega.message).toContain('1002')
+  expect(repair.local('ABC1002', 'cashier', [])[0]?.number).toBe('ABC1002')
+})
+it('never restores stale quantities or barcodes after a supplier renumbers an item', async () => {
+  const { open, root } = setup()
+  const base = PriceCopyStore.open(root)
+  cleanups.push(() => base.close())
+  base.saveHead([{ id: 'cloud', supplier_id: 's', name: 'Наш постачальник', provider: 'autotechnics', total: 2 }], [], 20)
+  const old = { c: 'cloud', e: source.ItemNo, n: 'W79OLD', k: 'W79OLD', b: 'MANN', t: source.Name,
+    bc: '1234567890123', i: null, p: 9000, r: 12500, s: [{ w: 'Київ', q: 8 }], q: 8, pid: 'p' }
+  base.applyRows([old, { ...old, e: 'REMOVED', n: 'DEL79', k: 'DEL79' }], 1)
+  const catalog = open(() => base)
+  await catalog.step('autotechnics')
+  const local = (q: string) => catalog.local(q, 'cashier', searchCopy(base, q, false, 'old'))
+  expect(local('W79OLD')[0]).toMatchObject({ number: 'W79', total_qty: 3, product_id: 'p' })
+  expect(local('W79OLD')[0]).not.toHaveProperty('purchase_price')
+  expect(local('DEL79')).toEqual([])
+  expect(catalog.barcode(old.bc)).toBeNull()
+  expect(catalog.barcode(source.Barcode)?.articles[0].number).toBe('W79')
+  const zero = priceRowToOffer({ ...source, CatItemNo: 'WNEW', Київ: 0 }, new Map())!
+  catalog.remember('WNEW', [zero])
+  expect(local('W79OLD')[0]).toMatchObject({ number: 'WNEW', total_qty: 0, stock: [] })
+})
 it('verifies the four direct account contracts and rejects an unconfirmed ELIT response', async () => {
   const { fetchImpl, access } = setup()
   for (const provider of ['autotechnics', 'omega', 'gpl', 'elit'] as const) await verifyAccess(provider, access.get(provider)!, fetchImpl)
@@ -59,7 +111,7 @@ it('loads three price lists, stores ELIT in UAH, preserves roles, barcode and Om
   const { open, state } = setup()
   const catalog = open()
   for (const provider of ['autotechnics', 'omega', 'gpl'] as const) await catalog.step(provider)
-  expect(state.page).toBe(1)
+  expect(state.page).toBe(0)
   expect(catalog.local('ASCD-ESC', 'owner', [])[0]).toMatchObject({ purchase_price: 10000, total_qty: 2 })
   expect(catalog.local('GF82', 'owner', [])[0]).toMatchObject({ purchase_price: 12700, total_qty: 8 })
   expect(catalog.local('W79', 'cashier', [])[0]).toMatchObject({ total_qty: 3 })

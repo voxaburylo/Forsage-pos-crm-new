@@ -30,6 +30,22 @@ describe('nightly check of the till database', () => {
   }
   const check = () => runNightlyCheck(db, { now: () => now })
 
+  it('checks unpriced stock, old receipts and archived overpayments but excludes canceled advances', () => {
+    product('uncosted', 1)
+    db.prepare("UPDATE products SET retail_price=0, purchase_price=0 WHERE id='uncosted'").run()
+    shift('closed', 3000, true)
+    db.prepare(`INSERT INTO sales(id,tenant_id,sale_number,cashier_id,shift_id,status,total,created_at,updated_at)
+      VALUES('old',?,'L-20260721-000001','cashier-1','closed','returned',130000,?,?)`).run(tenant, iso(2500), iso(2500))
+    for (const [index, status] of ['archived', 'canceled'].entries()) {
+      db.prepare(`INSERT INTO customer_orders(id,tenant_id,order_number,status,total_paid,total_amount,created_at,updated_at)
+        VALUES(?,?,?,?,200000,45000,?,?)`).run(status, tenant, index + 4, status, iso(100), iso(100))
+    }
+    const findings = check().findings
+    expect(findings.find(item => item.code === 'nightly-zero-retail')?.count).toBe(1)
+    expect(findings.find(item => item.code === 'nightly-order-overpaid')).toMatchObject({ count: 1, detail: expect.stringContaining('1550.00') })
+    expect(findings.find(item => item.code === 'nightly-sale-totals')?.detail).toContain('L-20260721-000001')
+  })
+
   it('a healthy database gives no findings', () => {
     product('a', 5); movement('m1', 'a', 5, 5, 10)
     product('never-moved', 3) // товар без жодного руху не порівнюється — порівнювати нема з чим

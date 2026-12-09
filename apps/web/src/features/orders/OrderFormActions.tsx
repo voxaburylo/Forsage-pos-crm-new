@@ -24,6 +24,7 @@ export function OrderFormActions(props: {
   saving: boolean
   /** 29.11.2026 (план замовлень, пакет 2, п. 6): сума й кількість позицій — завжди на виду в панелі. */
   totalKop?: number
+  toPayKop?: number
   lineCount?: number
   isDesktop: boolean
   editing: boolean
@@ -33,7 +34,7 @@ export function OrderFormActions(props: {
   viberText: () => string
   onSave: (action: 'save' | 'order') => void
 }) {
-  const { hasValidItems, saving, editing, draft, onPrint, viberText, onSave, totalKop, lineCount } = props
+  const { hasValidItems, saving, editing, draft, onPrint, viberText, onSave, totalKop, toPayKop, lineCount } = props
   // Реквізити продавця — спільні для ПК каси; друк читає копію, тож оновлюємо її при відкритті бланка.
   useEffect(() => { void refreshSellerRequisites() }, [])
 
@@ -59,7 +60,7 @@ export function OrderFormActions(props: {
         <div className="flex flex-wrap items-center gap-2">
           {totalKop !== undefined && (
             <p className="mr-1 whitespace-nowrap text-sm text-gray-700" data-order-form-total>
-              Разом: <b className="text-base text-gray-900">{formatMoney(totalKop)}</b>{lineCount ? <span className="text-gray-500"> · позицій: {lineCount}</span> : ''}
+              {toPayKop !== undefined ? 'До сплати' : 'Разом'}: <b className="text-base text-gray-900">{formatMoney(toPayKop ?? totalKop)}</b>{lineCount ? <span className="text-gray-500"> · позицій: {lineCount}</span> : ''}
             </p>
           )}
           {/* 05.12.2026 (пакет 170, власник: «кнопка для зручного копіювання й відправки у Вайбер»; «простота й лаконічність»):

@@ -31,6 +31,11 @@ export function searchCopy(store: Pick<PriceCopyStore, 'byNumber' | 'warehouses'
   }
   if (!rows.length) return []
   if (brands.length) rows = [...rows.filter(row => brandMatches(row.brand, brands)), ...rows.filter(row => !brandMatches(row.brand, brands))]
+  return formatCopyRows(store, rows, withPurchase, copiedAt)
+}
+
+export function formatCopyRows(store: Pick<PriceCopyStore, 'warehouses'>, rows: StoredOffer[], withPurchase: boolean, copiedAt: string): CopyOffer[] {
+  if (!rows.length) return []
   const byKey = new Map(store.warehouses().map(warehouse => [warehouse.connection_id + '|' + warehouse.code, warehouse]))
   return rows.map(row => {
     // 05.12.2026: склад — назвою, однакові назви — одним рядком (stockNames.ts).

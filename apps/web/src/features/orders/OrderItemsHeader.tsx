@@ -3,8 +3,9 @@
  * 29.11.2026 (огляд кнопок): винесено з OrderFormPage.tsx. На телефоні «Скрин кошика», «Вставити з буфера» й «1 шт»
  * стискались у вузькі стовпчики по два рядки поруч із назвою — тепер, якщо не вміщаються, переносяться під назву цілими.
  */
-export function OrderItemsHeader({ count, cartBusy, onCartFiles, onPaste }: {
+export function OrderItemsHeader({ count, quantity, cartBusy, onCartFiles, onPaste }: {
   count: number
+  quantity: number
   cartBusy: boolean
   onCartFiles: (files: File[]) => void
   onPaste: () => void
@@ -28,7 +29,7 @@ export function OrderItemsHeader({ count, cartBusy, onCartFiles, onPaste }: {
           className={link}>
           📋 Вставити з буфера
         </button>
-        <span className="whitespace-nowrap text-xs text-gray-400">{count} шт</span>
+        <span className="whitespace-nowrap text-xs text-gray-400">{count} поз. · к-сть {quantity.toLocaleString('uk-UA', { maximumFractionDigits: 3 })}</span>
       </div>
     </div>
   )

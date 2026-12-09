@@ -895,8 +895,8 @@ function cloudDevice() {
 function useDirectSync() { return Boolean(directCloud?.configured() && localNetwork && isMainTill()) }
 function serverUrl(): string | null {
   try {
-    const url = requireTrustedAuthConfig().apiUrl
-    return url && new URL(url).hostname !== 'forsage-pos-crm-new-web.vercel.app' ? url : null
+    // Use the trusted build address again. A temporary provider outage is handled by the outbox retries.
+    return requireTrustedAuthConfig().apiUrl || null
   } catch { return null }
 }
 let outboxPusher: OutboxPusher | null = null
