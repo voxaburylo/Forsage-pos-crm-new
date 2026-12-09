@@ -50,9 +50,10 @@ describe('selected tab looks the same everywhere', () => {
 
 describe('order items header', () => {
   it('wraps its links under the title on a phone instead of squeezing them', () => {
-    const html = renderToStaticMarkup(<OrderItemsHeader count={3} cartBusy={false} onCartFiles={() => undefined} onPaste={() => undefined} />)
+    // 09.12.2026 (835a2b25): у заголовку — позиції й загальна кількість, а не «N шт» (3 позиції, разом 5 шт).
+    const html = renderToStaticMarkup(<OrderItemsHeader count={3} quantity={5} cartBusy={false} onCartFiles={() => undefined} onPaste={() => undefined} />)
     expect(html).toContain('flex-wrap')
-    expect(html).toContain('3 шт')
+    expect(html).toContain('3 поз. · к-сть 5')
     expect(html).toContain('Скрин кошика')
     expect(html).toContain('data-order-paste-clipboard')
   })
