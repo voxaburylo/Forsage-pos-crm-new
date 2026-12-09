@@ -184,11 +184,11 @@ export default function CustomerDetailPage() {
               </p>
             </div>
             <div>
-              <p className="text-xs text-gray-400 mb-0.5">{customer.loyalty_mode === 'cashback' ? 'Накопичення' : 'Знижка в касі'}</p>
+              <p className="text-xs text-gray-400 mb-0.5">{customer.loyalty_mode === 'cashback' ? 'Накопичення бонусів' : 'Знижка в касі'}</p>
               <p className="text-sm font-semibold text-gray-900">{customer.loyalty_mode === 'cashback' ? (customer.discount_pct ?? 0) : customerDiscountPct(customer)}%</p>
             </div>
           </div>
-          {customer.price_tier && <p className="mt-2 text-sm text-gray-600">Ціновий рівень · {customer.price_tier.name}</p>}
+          {customer.loyalty_mode !== 'cashback' && customer.price_tier && <p className="mt-2 text-sm text-gray-600">Ціновий рівень · {customer.price_tier.name}</p>}
           {customer.primary_vin && <p className="mt-2 break-all font-mono text-sm">VIN · {customer.primary_vin}</p>}
 
           {customer.tags.length > 0 && (

@@ -8,6 +8,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { pricingApi } from '@/features/admin/pricingApi'
 import type { PriceTier } from '@/features/admin/pricingApi'
 import { CustomerContacts, CustomerColumns, CustomerCarInputs, CustomerExtras } from './CustomerFields'
+import { customerDiscountText } from './customerUi'
 import { customerVehicleProblem } from './customerEntry'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { canEditCustomerCard, canManageCustomerStatus } from './customerEditPermissions'
@@ -299,10 +300,10 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
                         </p>
                         <p className="font-mono text-xs text-gray-500">{c.phone}</p>
                       </div>
-                      <div className="shrink-0 text-right">
-                        {c.price_tier && (
+                      <div className="max-w-[48%] shrink-0 break-words text-right">
+                        {customerDiscountText(c) && (
                           <span className="text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded-full font-medium">
-                            {c.price_tier.name} -{c.price_tier.discount_pct}%
+                            {customerDiscountText(c)}
                           </span>
                         )}
                         {c.debt_balance > 0 && (

@@ -25,20 +25,20 @@ export function CustomerCreationLoyaltyFields({ role, mode, discount, tierId, ti
         <label htmlFor={`${id}-mode`} className="mb-1 block text-sm font-medium text-gray-700">Процент працює як</label>
         <select id={`${id}-mode`} value={effectiveMode} onChange={(e) => onModeChange(e.target.value as CustomerLoyaltyMode)} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm">
           <option value="discount">Знижка в касі</option>
-          <option value="cashback">Накопичення на рахунок</option>
+          <option value="cashback">Накопичення бонусів</option>
         </select>
       </div>}
       <Input id={`${id}-percentage`} label={effectiveMode === 'cashback' ? 'Накопичення (%)' : 'Персональна знижка (%)'} disabled={!canManageCustomerDiscount(role)} type="text" inputMode="decimal" value={discount} onChange={(e) => onDiscountChange(e.target.value)} />
     </div>
-    {canManageFinancials && tiers.length > 0 && <div>
+    {canManageFinancials && effectiveMode !== 'cashback' && tiers.length > 0 && <div>
       <label htmlFor={`${id}-tier`} className="mb-1 block text-sm font-medium text-gray-700">Ціновий рівень</label>
       <select id={`${id}-tier`} value={tierId} onChange={(e) => onTierChange(e.target.value)} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm">
-        <option value="">{effectiveMode === 'cashback' ? 'Персональний відсоток з картки' : 'Персональна знижка з картки'}</option>
+        <option value="">Персональна знижка з картки</option>
         {tiers.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.discount_pct}%)</option>)}
       </select>
     </div>}
     <p className="text-xs text-gray-600">{effectiveMode === 'cashback'
-      ? 'Ціна в чеку не зменшується: накопичення зараховується на рахунок клієнта. Бонуси — окремий баланс.'
+      ? 'Ціна в чеку не зменшується. Бонуси нараховуються за особистим відсотком клієнта.'
       : tier
         ? `У касі діє знижка цінової групи «${tier.name}» — ${tier.discount_pct}%. Для персональної знижки виберіть її у списку вище.`
         : 'У касі діє персональна знижка з цієї картки.'}</p>

@@ -15,9 +15,9 @@ describe('customer creation flow uses the existing loyalty rules', () => {
     expect(source).not.toContain('setPhone(query.trim())')
   })
 
-  it('does not describe account cashback as a bonus balance', () => {
+  it('describes the actual till bonus accrual separately from deposits', () => {
     const source = readFileSync(new URL('QuickCustomerEditModal.tsx', import.meta.url), 'utf8')
-    expect(source).not.toContain('Цей клієнт накопичує бонуси.')
-    expect(source).toContain('Цей клієнт накопичує кошти на рахунку.')
+    expect(source).toContain('Цей клієнт накопичує бонуси.')
+    expect(source).not.toContain('Цей клієнт накопичує кошти на рахунку.')
   })
 })

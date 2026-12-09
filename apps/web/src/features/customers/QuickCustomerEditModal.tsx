@@ -241,27 +241,27 @@ export function CustomerEditor({ customer, open, onClose, onSaved, onRefresh, on
             <div className="cc-pair">
               <label className="block text-sm font-medium text-gray-700">Процент працює як
                 <select value={form.loyalty_mode} onChange={e => set('loyalty_mode', e.target.value as 'discount' | 'cashback')} className="mt-1 block w-full rounded-lg border border-gray-200 px-2 font-normal">
-                  <option value="discount">Знижка в касі</option><option value="cashback">Накопичення на рахунок</option>
+                  <option value="discount">Знижка в касі</option><option value="cashback">Накопичення бонусів</option>
                 </select>
               </label>
               <Input label={form.loyalty_mode === 'cashback' ? 'Накопичення, %' : 'Персональна знижка, %'} inputMode="decimal" value={form.discount_pct} onChange={e => set('discount_pct', e.target.value)}/>
             </div>
-            {(tiers.length > 0 || form.price_tier_id) && <label className="block text-sm font-medium text-gray-700">Ціновий рівень
+            {form.loyalty_mode !== 'cashback' && (tiers.length > 0 || form.price_tier_id) && <label className="block text-sm font-medium text-gray-700">Ціновий рівень
               <select value={form.price_tier_id} onChange={e => set('price_tier_id', e.target.value)} className="mt-1 block w-full rounded-lg border border-gray-200 px-2 font-normal">
-                <option value="">{form.loyalty_mode === 'cashback' ? 'Персональний відсоток з картки' : 'Персональна знижка з картки'}</option>
+                <option value="">Персональна знижка з картки</option>
                 {form.price_tier_id && !tiers.some(t => t.id === form.price_tier_id) && <option value={form.price_tier_id}>{current.price_tier?.name || 'Збережений рівень'}</option>}
                 {tiers.map(tier => <option key={tier.id} value={tier.id}>{tier.name} ({tier.discount_pct}%)</option>)}
               </select>
             </label>}
             <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">{form.loyalty_mode === 'cashback'
-              ? 'Накопичення зараховується на рахунок. Ціна в чеку не змінюється.'
+              ? 'Бонуси нараховуються за особистим відсотком клієнта. Ціна в чеку не змінюється.'
               : form.price_tier_id ? 'У касі діє знижка цінової групи. Вона має пріоритет над персональною.'
               : 'У касі діє персональна знижка з цієї картки.'}</p>
             <Input label="Бонусів на рахунку, грн" inputMode="decimal" value={form.bonus_balance} onChange={e => set('bonus_balance', e.target.value)}/>
           </> : (
             <div className="space-y-2 text-xs text-gray-600">
-              {canManageDiscount ? <Input label="Персональна знижка, %" inputMode="decimal" value={form.discount_pct} onChange={(e) => set('discount_pct', e.target.value)} /> : <p>Цей клієнт накопичує кошти на рахунку. Процент накопичень змінює менеджер або адміністратор.</p>}
-              {form.price_tier_id && <p className="mt-2">Знижка цінової групи має пріоритет над персональною. Цінову групу змінює менеджер.</p>}
+              {canManageDiscount ? <Input label="Персональна знижка, %" inputMode="decimal" value={form.discount_pct} onChange={(e) => set('discount_pct', e.target.value)} /> : <p>Цей клієнт накопичує бонуси. Процент накопичень змінює менеджер або адміністратор.</p>}
+              {form.loyalty_mode !== 'cashback' && form.price_tier_id && <p className="mt-2">Знижка цінової групи має пріоритет над персональною. Цінову групу змінює менеджер.</p>}
               <p className="mt-2">Бонусний баланс і ціновий рівень змінює менеджер або адміністратор.</p>
             </div>
           )}

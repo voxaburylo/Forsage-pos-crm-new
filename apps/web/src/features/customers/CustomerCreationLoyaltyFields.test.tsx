@@ -8,7 +8,7 @@ describe('creation fields visible rule and permissions', () => {
   it.each(['owner', 'admin', 'manager'])('%s sees the existing mode selector at creation', (role) => {
     const html = renderToStaticMarkup(<CustomerCreationLoyaltyFields {...base} role={role} />)
     expect(html).toContain('Процент працює як')
-    expect(html).toContain('Накопичення на рахунок')
+    expect(html).toContain('Накопичення бонусів')
     expect(html).toContain('Персональна знижка з картки')
     expect(html).not.toContain('Стандартна ціна (роздріб)')
   })
@@ -17,11 +17,12 @@ describe('creation fields visible rule and permissions', () => {
     expect(html).toContain('«СТО» — 10%')
     expect(html).toContain('Для персональної знижки виберіть її у списку вище')
   })
-  it('distinguishes cashback from a price discount and bonus balance', () => {
+  it('explains the personal bonus rate without showing a conflicting group discount', () => {
     const html = renderToStaticMarkup(<CustomerCreationLoyaltyFields {...base} role="owner" mode="cashback" />)
     expect(html).toContain('Накопичення (%)')
     expect(html).toContain('Ціна в чеку не зменшується')
-    expect(html).toContain('Бонуси — окремий баланс')
+    expect(html).toContain('Бонуси нараховуються за особистим відсотком клієнта')
+    expect(html).not.toContain('Ціновий рівень')
     expect(html).not.toContain('знижка цінової групи')
   })
   it('cashier can set personal discount but cannot choose mode or group', () => {
