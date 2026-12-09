@@ -5,13 +5,12 @@ import { useNavigate } from 'react-router-dom'
 import {
   Plus, Package, AlertTriangle, Upload, Download,
   ChevronUp, ChevronDown, ChevronsUpDown, Search,
-  Trash2, GitMerge, Copy, FileText,
+  Trash2, GitMerge, Copy,
 } from 'lucide-react'
 import { LiveCameraButton } from '@/components/LiveCameraButton'
 import { ClearFieldButton } from '@/components/ClearFieldButton'
 import { PriceLinkModal } from '@/features/priceLinks/PriceLinkModal'
 import { ProductPhotoSearchModal } from '@/features/ai/ProductPhotoSearchModal'
-import { PhotoAiBulkButton } from '@/features/photoAi/PhotoAiCardButton'
 import { MergeModal } from './MergeModal'
 import { CrossNumberBadge } from './CrossNumberBadge'
 import { AnalogsButton } from './StockAnalogs'
@@ -621,19 +620,8 @@ export default function ProductsPage() {
               { label: 'Експорт CSV', icon: <Download size={14} />, onClick: handleExportCsv },
             ]} />
           </span>
-          {/* 27.11.2026: масовий «Пошук фото з ШІ» для товарів без фото. */}
-          {['owner', 'admin'].includes(role) && <PhotoAiBulkButton onChanged={load} />}
-          {/* План B4 (23.11.2026): категорії, бренди й номенклатура постачальників — тут, а не серед налаштувань магазину. */}
-          {['owner', 'admin'].includes(role) && (
-            <Button variant="secondary" size="sm" icon={<FileText size={13} />} onClick={() => navigate('/settings?tab=catalog')} title="Категорії, бренди, номенклатура постачальників, очищення дублів">
-              Довідники
-            </Button>
-          )}
-          {['owner', 'admin', 'manager', 'storekeeper'].includes(role) && (
-            <Button variant="secondary" size="sm" icon={<FileText size={13} />} onClick={() => navigate('/suppliers/invoices/new')} title="Створити прихідну накладну">
-              Прихід
-            </Button>
-          )}
+          {/* 09.12.2026 (слово власника «сверху убери кнопки довідник прихід фото ші, це непотрібно»): у шапці лише «Файли» й «Товар».
+              «Довідники» — у «Налаштуваннях», прихід — «Поступлення товарів», «Фото ШІ» — «Сайт → Товари → Фото». */}
           <Button size="sm" icon={<Plus size={15} />} onClick={() => navigate('/products/new')} title="Створити одну картку товару">
             Товар
           </Button>

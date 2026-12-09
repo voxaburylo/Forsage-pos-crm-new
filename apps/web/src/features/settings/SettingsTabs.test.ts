@@ -105,12 +105,14 @@ describe('settings layout: sections by meaning', () => {
     for (const bad of [null, undefined, '', 'nope', '<script>']) expect(resolveSettingsTab(bad)).toBeNull()
   })
 
-  it('dictionaries and the audit log left the tabs: they open from «Товари» and «Контроль» and by search', () => {
+  it('dictionaries and the audit log left the tabs: they open from «Контроль» and by search', () => {
     expect(sections.find(section => section.title.startsWith('Категорії бренди'))?.tab).toBe('catalog')
     expect(sections.find(section => section.title.startsWith('Журнал аудиту'))?.tab).toBe('audit')
     expect(SETTINGS_TABS.some(tab => (tab.id as string) === 'catalog' || (tab.id as string) === 'audit')).toBe(false)
     expect(resolveSettingsTab('catalog')).toBe('catalog')
-    expect(read('../products/ProductsPage.tsx')).toContain("navigate('/settings?tab=catalog')")
+    // 09.12.2026 (слово власника «сверху убери кнопки довідник прихід фото ші, це непотрібно»): кнопки «Довідники» в «Товарах»
+    // більше немає — категорії ведуться в лівій панелі «Товарів», дублі — у вкладці «Дублі товарів», решта — пошуком тут.
+    expect(read('../products/ProductsPage.tsx')).not.toContain("navigate('/settings?tab=catalog')")
     expect(read('../analytics/ControlReportPage.tsx')).toContain('<Link to="/audit"')
     expect(settingsSectionVisible({ tab: 'catalog', title: 'Категорії бренди довідники товарів' }, 'shop', 'бренд')).toBe(true)
   })
