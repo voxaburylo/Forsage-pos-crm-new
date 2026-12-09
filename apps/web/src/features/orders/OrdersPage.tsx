@@ -5,7 +5,7 @@ import { useListViewState, useViewNavigation } from '@/hooks/useViewNavigation'
 import {
   Plus, Phone, MessageSquare, FilePen, ClipboardList,
   AlertCircle, Search, Send, User, Car, ExternalLink,
-  Trash2, X, Check, Copy, Clock, Camera, Loader2,
+  Trash2, X, Check, Copy, Clock,
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/authStore'
@@ -32,6 +32,7 @@ import { createReadPoller } from '@/lib/readPoller'
 import { isDesktopAccessLocked } from '@/lib/desktopAccessState'
 import { isDraftOrder as isDraft } from './orderQueues'
 import { orderHasDebt } from './orderListDebt'
+import { OrderVinPhotoButton } from './OrderVinPhotoButton'
 import { OrderNewButton } from './OrderNewButton'
 import { DraftsGrid } from './DraftsGrid'
 import { OrderStatusTabs, orderTabFromUrl } from './OrderStatusTabs'
@@ -1143,10 +1144,8 @@ export default function OrdersPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const session = useAuthStore((s) => s.session)
   const role = (session?.user?.app_metadata?.role as string) ?? 'cashier'
-  const vehiclePhotoInputRef = useRef<HTMLInputElement>(null)
   const vehiclePhotoBusyRef = useRef(false)
   const [vehiclePhotoLoading, setVehiclePhotoLoading] = useState(false)
-  const [vehiclePhotoDragOver, setVehiclePhotoDragOver] = useState(false)
   const vehiclePhotoRevision = useRef(0)
   const photoAccountKey = JSON.stringify([session?.user.id, session?.user.app_metadata?.tenant_id, role])
   const photoContextKey = JSON.stringify([location.key, photoAccountKey])
@@ -1551,7 +1550,7 @@ export default function OrdersPage() {
       <div className="flex-1 flex flex-col min-w-0">
         <OrderLanNotice />
         {/* шапка */}
-        <header className="bg-white border-b border-gray-100 px-3 md:px-6 py-3 md:py-3.5 min-h-[58px] flex items-center justify-between shrink-0 gap-2">
+        <header className="bg-white border-b border-gray-100 px-3 md:px-6 py-3 md:py-3.5 min-h-[58px] flex flex-wrap items-center justify-between shrink-0 gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button className="md:hidden shrink-0 p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors"
               onClick={() => setSidebarOpen(true)} aria-label="Меню">
@@ -1568,46 +1567,8 @@ export default function OrdersPage() {
             <h1 className="font-bold text-gray-900 text-base md:text-lg leading-tight truncate">{chatMode ? 'Чат-боти' : 'Замовлення'}</h1>
           </div>
           {!chatMode && (
-          <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
-            <input
-              ref={vehiclePhotoInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              capture="environment"
-              className="hidden"
-              onChange={(event) => {
-                const file = event.target.files?.[0]
-                if (file) void openOrderFromVehiclePhoto(file)
-                event.target.value = ''
-              }}
-            />
-            <button
-              type="button"
-              disabled={vehiclePhotoLoading}
-              aria-busy={vehiclePhotoLoading}
-              aria-label="Створити замовлення з фото VIN або техпаспорта"
-              title="Фото, файл, перетягування або Ctrl+V"
-              onClick={() => vehiclePhotoInputRef.current?.click()}
-              onDragEnter={(event) => { event.preventDefault(); setVehiclePhotoDragOver(true) }}
-              onDragOver={(event) => { event.preventDefault(); setVehiclePhotoDragOver(true) }}
-              onDragLeave={() => setVehiclePhotoDragOver(false)}
-              onDrop={(event) => {
-                event.preventDefault()
-                setVehiclePhotoDragOver(false)
-                const file = Array.from(event.dataTransfer.files).find((item) => item.type.startsWith('image/'))
-                if (file) void openOrderFromVehiclePhoto(file)
-                else toast.error('Перетягніть фото VIN або техпаспорта')
-              }}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors disabled:cursor-wait disabled:opacity-70 ${
-                vehiclePhotoDragOver
-                  ? 'border-yellow-500 bg-yellow-100 text-yellow-900'
-                  : 'border-yellow-300 bg-yellow-50 text-yellow-800 hover:bg-yellow-100'
-              }`}
-            >
-              {vehiclePhotoLoading ? <Loader2 size={15} className="animate-spin" /> : <Camera size={15} />}
-              <span className="hidden md:inline">{vehiclePhotoLoading ? 'Розпізнаю…' : 'Фото VIN / техпаспорта'}</span>
-              <span className="md:hidden">{vehiclePhotoLoading ? '…' : 'Фото авто'}</span>
-            </button>
+          <div className="ml-auto flex items-center gap-1.5 md:gap-2 shrink-0">
+            <OrderVinPhotoButton loading={vehiclePhotoLoading} onPhoto={openOrderFromVehiclePhoto} />
             <OrderNewButton onOpen={() => viewNavigation.open('/orders/new')} />
           </div>
           )}

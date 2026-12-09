@@ -8,6 +8,7 @@ import { createSmokeCache } from './ui-smoke-cache.mjs'
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../..')
 const require=createRequire(path.join(root,'apps/web/package.json'))
 const {createServer,transformWithEsbuild}=await import(pathToFileURL(require.resolve('vite')).href)
+const {default:tailwindcss}=await import(pathToFileURL(require.resolve('@tailwindcss/vite')).href)
 const mocks={
  '@/features/orders/orderApi':'export const orderApi={list:async()=>({data:[],meta:{has_more:false}})}',
  '@/features/orders/OrderLanNotice':'export function OrderLanNotice(){return null};export function OrderLanBadge(){return null}',
@@ -15,15 +16,15 @@ const mocks={
  '@/features/customers/customerVehiclesApi':'export const customerVehiclesApi={}',
  '@/features/suppliers/supplierApi':'export const supplierApi={list:async()=>({data:[]})}',
  '@/components/Sidebar':'export function Sidebar(){return null}',
- '@/components/SubNavTabs':'export function SubNavTabs(){return null};export const ORDERS_TABS=[]',
+ '@/lib/staffRights':'export function useStaffRights(){return {}}',
  '@/lib/api':'export const api={get:async()=>({data:[]})}',
  '@/lib/vehicleOcr':'export const recognizeVehicleImage=()=>new Promise((resolve,reject)=>fixture.requests.push({resolve,reject}))',
  '@/stores/authStore':"import{useSyncExternalStore}from'react';const state=()=>fixture.state;export const useAuthStore=Object.assign(select=>select(useSyncExternalStore(cb=>{fixture.listeners.add(cb);return()=>fixture.listeners.delete(cb)},state)),{getState:state})",
  '@/components/ui/Toast':'export const toast={success:m=>fixture.messages.push(m),error:m=>fixture.errors.push(m)};export function ToastContainer(){return null}',
 }
-const entry=`import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,useNavigate,useLocation}from'react-router-dom';import Orders from'/src/features/orders/OrdersPage.tsx';import{prepareImageDataUrl}from'/src/lib/prepareImage.ts';fixture.prepare=prepareImageDataUrl;function Controls(){const navigate=useNavigate(),location=useLocation();fixture.navigate=navigate;return <output data-testid="route">{location.pathname+location.search}</output>}createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/orders']}><Controls/><Routes><Route path='/orders' element={<Orders/>}/><Route path='*' element={<p>Other page</p>}/></Routes></MemoryRouter>);`
+const entry=`import '/src/index.css';import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,useNavigate,useLocation}from'react-router-dom';import Orders from'/src/features/orders/OrdersPage.tsx';import{prepareImageDataUrl}from'/src/lib/prepareImage.ts';fixture.prepare=prepareImageDataUrl;function Controls(){const navigate=useNavigate(),location=useLocation();fixture.navigate=navigate;return <output hidden data-testid="route">{location.pathname+location.search}</output>}createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/orders']}><Controls/><Routes><Route path='/orders' element={<Orders/>}/><Route path='*' element={<p>Other page</p>}/></Routes></MemoryRouter>);`
 const bootstrap=`window.fixture={requests:[],messages:[],errors:[],listeners:new Set(),state:{offlineMode:true,session:{user:{id:'one',app_metadata:{tenant_id:'shop',role:'manager'}}}}};fixture.change=(field,value,notify=true)=>{fixture.state=structuredClone(fixture.state);if(field==='id')fixture.state.session.user.id=value;else fixture.state.session.user.app_metadata[field]=value;if(notify)fixture.listeners.forEach(cb=>cb())};fixture.vehicle={vin:'WVWZZZ1JZXW000001',make:'Volkswagen',model:'Golf',year:2001};`
-const server=await createServer({configFile:false,cacheDir:createSmokeCache(),root:path.join(root,'apps/web'),logLevel:'error',esbuild:{jsx:'automatic'},resolve:{alias:{'@':path.join(root,'apps/web/src')}},server:{host:'127.0.0.1',port:0},plugins:[{
+const server=await createServer({configFile:false,cacheDir:createSmokeCache(),root:path.join(root,'apps/web'),logLevel:'error',esbuild:{jsx:'automatic'},resolve:{alias:{'@':path.join(root,'apps/web/src')}},server:{host:'127.0.0.1',port:0},plugins:[tailwindcss(),{
  name:'orders-photo-fixture',enforce:'pre',
  resolveId(id){if(id==='virtual:orders-photo.tsx'||Object.hasOwn(mocks,id))return '\0'+id},
  async load(id){
@@ -32,7 +33,7 @@ const server=await createServer({configFile:false,cacheDir:createSmokeCache(),ro
   for(const[name,mock]of Object.entries(mocks))if(id.replaceAll('\\','/').replace(/\.tsx?$/,'').endsWith('/src/'+name.slice(2)))source=mock
   if(source)return transformWithEsbuild(source,'mock.tsx',{loader:'tsx',jsx:'automatic'})
  },
- configureServer(server){server.middlewares.use('/orders-photo-test',async(_req,res)=>{res.setHeader('content-type','text/html; charset=utf-8');res.end(await server.transformIndexHtml('/orders-photo-test','<html><body><div id="root"></div><script>'+bootstrap+'</script><script type="module" src="/@id/__x00__virtual:orders-photo.tsx"></script></body></html>'))})},
+ configureServer(server){server.middlewares.use('/orders-photo-test',async(_req,res)=>{res.setHeader('content-type','text/html; charset=utf-8');res.end(await server.transformIndexHtml('/orders-photo-test','<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script>'+bootstrap+'</script><script type="module" src="/@id/__x00__virtual:orders-photo.tsx"></script></body></html>'))})},
 }]})
 let browser
 try {
@@ -48,7 +49,27 @@ try {
  const button=page=>page.getByRole('button',{name:'Створити замовлення з фото VIN або техпаспорта'})
  const route=page=>page.getByTestId('route').textContent()
  const settle=page=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
- const normal=await setup();await upload(normal);await upload(normal)
+ const normal=await setup()
+ await normal.locator('[data-sub-nav-tabs]').waitFor({timeout:5000})
+ for(const width of [320,360,393,430,768,1366]){
+  await normal.setViewportSize({width,height:840});await settle(normal)
+  assert.equal(await button(normal).innerText(),'VIN з фото')
+  assert.equal(await normal.locator('header h1').evaluate(el=>el.scrollWidth<=el.clientWidth),true)
+  const bounds=await normal.evaluate(()=>{
+   const tabs=document.querySelector('[data-sub-nav-tabs]').getBoundingClientRect()
+   return [...document.querySelectorAll('header button[aria-busy],header [data-order-new]')].map(el=>{
+    const r=el.getBoundingClientRect()
+    const atBottom=document.elementFromPoint(r.x+r.width/2,r.bottom-2)
+    return {height:r.height,gap:tabs.top-r.bottom,fits:r.left>=0&&r.right<=innerWidth&&el.scrollWidth<=el.clientWidth,clickable:el.contains(atBottom)}
+   })
+  })
+  console.log(width,JSON.stringify(bounds))
+  assert.equal(bounds.length,2)
+  for(const b of bounds)assert.ok(b.height>=36&&b.gap>=8&&b.fits&&b.clickable)
+  if(process.argv[2])await normal.screenshot({path:path.join(process.argv[2],'orders-'+width+'.png'),clip:{x:0,y:0,width,height:200}})
+ }
+ const chooser=normal.waitForEvent('filechooser')
+ await button(normal).click();await (await chooser).setFiles(photo);await upload(normal)
  assert.equal(await normal.evaluate(()=>fixture.requests.length),1)
  await normal.evaluate(()=>fixture.requests[0].resolve(fixture.vehicle))
  await normal.waitForFunction(()=>document.querySelector('[data-testid=route]').textContent.startsWith('/orders/new?vin='))

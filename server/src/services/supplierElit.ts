@@ -243,19 +243,38 @@ export function forgetElitState() { recent.clear() }
  * Будь-яка біда не ламає пошук: бланк покаже те, що вже є в базі.
  */
 export async function liveElit(tenantId: string, query: string, needles: readonly string[], write: Write, deps: OmegaDeps = {}): Promise<{ connectionId: string; externalIds: string[] } | null> {
-  const connection = (await pool.query(`SELECT id, tenant_id, api_key, meta FROM supplier_api_connections WHERE tenant_id = $1 AND provider = 'elit' AND enabled LIMIT 1`, [tenantId])).rows[0] as Connection | undefined
-  if (!connection) return null
   const raw = query.trim().toLocaleUpperCase('uk-UA').slice(0, 80)
   const asked = [...new Set([raw, ...needles.slice(0, 2)].filter(Boolean))]
-  const key = connection.id + '|' + asked.join('|')
+  return requestElit(tenantId, raw, asked, write, deps, LIVE_TIMEOUT_MS)
+}
+
+// Лише підтверджені кроси. Час і кількість запитів обмежені незалежно від довжини списку.
+export async function liveElitCrosses(tenantId: string, numbers: readonly string[], write: Write, deps: OmegaDeps = {}) {
+  const codes = [...new Set(numbers.map(code).filter(n => n.length >= 3 && n.length <= 80))]
+  const deadline = Date.now() + 2400
+  for (let i = 0; i < Math.min(codes.length, 2 * ELIT_BATCH); i += ELIT_BATCH) {
+    const remaining = deadline - Date.now()
+    if (remaining < 500) break
+    const result = await requestElit(tenantId, '', codes.slice(i, i + ELIT_BATCH), write, deps, remaining)
+    if (!result) break
+  }
+}
+
+async function requestElit(tenantId: string, raw: string, asked: string[], write: Write, deps: OmegaDeps, timeout: number) {
+  const connection = (await pool.query(`SELECT id, tenant_id, api_key, meta FROM supplier_api_connections WHERE tenant_id = $1 AND provider = 'elit' AND enabled LIMIT 1`, [tenantId])).rows[0] as Connection | undefined
+  if (!connection) return null
+  const key = connection.id + (raw ? '|search|' : '|cross|') + JSON.stringify([...asked].sort())
   if ((recent.get(key) ?? 0) > Date.now() - LIVE_REPEAT_MS) return { connectionId: connection.id, externalIds: [] }
   recent.set(key, Date.now())
   if (recent.size > 5000) for (const [old, at] of recent) if (at < Date.now() - LIVE_REPEAT_MS) recent.delete(old)
-  const deadline = Date.now() + LIVE_TIMEOUT_MS
-  const left = () => Math.max(1_000, deadline - Date.now())
+  const deadline = Date.now() + timeout
+  const left = () => Math.max(1, deadline - Date.now())
   try {
     const credentials = elitCredentials(connection.api_key)
-    if (!await takeCall(connection.id)) return { connectionId: connection.id, externalIds: [] }
+    if (!await takeCall(connection.id)) {
+      recent.delete(key)
+      return raw ? { connectionId: connection.id, externalIds: [] } : null
+    }
     let parsed = elitOffers(await elitList(credentials, asked, deps, left()))
     if (!parsed.offers.length && raw && deadline - Date.now() > 2_000 && await takeCall(connection.id)) {
       const item = await elitItem(credentials, raw, deps, left())
@@ -264,8 +283,9 @@ export async function liveElit(tenantId: string, query: string, needles: readonl
     await save(connection, parsed, write)
     return { connectionId: connection.id, externalIds: parsed.offers.map(offer => offer.external_id) }
   } catch (error) {
+    recent.set(key, Date.now() - LIVE_REPEAT_MS + 60_000)
     await pool.query('UPDATE supplier_api_connections SET last_error = $2 WHERE id = $1', [connection.id, ('Пошук: ' + (error instanceof Error ? error.message : 'помилка')).slice(0, 500)]).catch(() => undefined)
-    return { connectionId: connection.id, externalIds: [] }
+    return raw ? { connectionId: connection.id, externalIds: [] } : null
   }
 }
 
