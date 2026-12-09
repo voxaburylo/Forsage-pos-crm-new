@@ -16,7 +16,7 @@ const mocks = {
   '@/features/pos/saleApi': 'export const saleApi={get:async id=>{fixture.saleReads.push(id);if(fixture.failSale){fixture.failSale=false;throw Error("Synthetic receipt read failure")}return{data:fixture.sale}}}',
   '@/features/pos/ReceiptPrint': 'export const printReceipt=()=>fixture.prints++;export function ReceiptPrint(){return null}',
   '@/features/customers/customerGroupsApi': 'export const customerGroupsApi={list:async()=>({data:[]})}',
-  '@/features/pos/posCustomerMoneyApi': 'export const posCustomerMoneyApi={getDeposit:async()=>({data:{balance:3000}})}',
+  '@/features/pos/posCustomerMoneyApi': 'export const posCustomerMoneyApi={getDeposit:async()=>{fixture.loadCounts.balance++;return{data:{balance:3000}}}}',
   '@/features/admin/pricingApi': 'export const pricingApi={listTiers:async()=>({data:[{id:"tier",name:"Гурт",discount_pct:10}]})}',
   '@/features/orders/orderApi': 'export const orderApi={list:(offset,opts,limit,filters)=>fixture.readOrders(offset,limit,filters)}',
   '@/features/orders/orderActions': 'export const formatOrderNo=o=>o.order_number;export const startRepeatOrder=()=>{throw new Error("Unexpected repeat")}',
@@ -39,9 +39,10 @@ fixture.observers=[];window.IntersectionObserver=class{constructor(callback){thi
 fixture.customer={id:'a',phone:'00123456',full_name:'Client A',email:'',birth_date:'1990-01-02',notes:'',tags:['VIP','Власний тег'],card_barcode:'000123',discount_pct:5,client_status:'client',loyalty_mode:'discount',bonus_balance:2000,debt_balance:1000,deposit_balance:3000,price_tier_id:null,price_tier:null,vip_level:'standard',risk_profile:'low',updated_at:'v1',created_at:'2026-01-01T00:00:00Z',primary_vin:null};
 fixture.saleReads=[];fixture.prints=0;fixture.sale={id:'sale',sale_number:'SYNTHETIC-SALE',completed_at:'2026-10-01T12:00:00Z',total:12000,discount:0,status:'completed',payment_method:'cash',cashier_id:'cashier',manager_id:'manager',is_order_sale:true,cashier:{id:'cashier',full_name:'Касир чека'},manager:{id:'manager',full_name:'Менеджер замовлення',is_active:false},sale_items:[{id:'line',qty:1,unit_price:12000,total:12000,product:{name:'Історичний товар'}},{id:'third',qty:1,unit_price:0,total:0,product:{name:'Третя позиція для перевірки'}}]};
 fixture.finish=async(kind,body,result)=>{fixture.writes.push({kind,body});if(fixture.pauseWrites)await new Promise(resolve=>fixture.release=resolve);if(fixture.failNext){fixture.failNext=false;throw Error('Synthetic save failure')}return result()};
-fixture.customers={get:async id=>({data:{...fixture.customer,id}}),list:async p=>{fixture.reads.push(p);const page=p.page??1;return{data:page===1?[{...fixture.customer}]:[{...fixture.customer,id:'b',full_name:'Client B'}],pagination:{total:2,total_pages:2,page,per_page:50}}},update:async(id,body)=>fixture.finish('customer',{id,...body},()=>({data:fixture.customer={...fixture.customer,...body,updated_at:'v2'}})),create:async body=>fixture.finish('create',body,()=>({data:fixture.customer={...fixture.customer,...body}})),delete:async()=>{throw new Error('Unexpected delete')}};
+fixture.customers={get:async id=>{fixture.loadCounts.contact++;return{data:{...fixture.customer,id}}},list:async p=>{fixture.reads.push(p);const page=p.page??1;return{data:page===1?[{...fixture.customer}]:[{...fixture.customer,id:'b',full_name:'Client B'}],pagination:{total:2,total_pages:2,page,per_page:50}}},update:async(id,body)=>fixture.finish('customer',{id,...body},()=>({data:fixture.customer={...fixture.customer,...body,updated_at:'v2'}})),create:async body=>fixture.finish('create',body,()=>({data:fixture.customer={...fixture.customer,...body}})),delete:async()=>{throw new Error('Unexpected delete')}};
 fixture.readOrders=async(offset=0,limit=25,filters={})=>{fixture.orderReads.push({offset,limit,...filters});const orders=Array.from({length:fixture.orderScenario&&filters.customer_id==='a'?61:1},(_,i)=>({id:'order-'+filters.customer_id+'-'+i,customer_id:filters.customer_id,chat_id:null,items:[],status:'new',order_number:fixture.orderScenario?'ORDER-'+filters.customer_id+'-'+i:'SYNTHETIC-ORDER',total_amount:5000,total_paid:1000,created_at:'2026-10-01T12:00:00Z'}));if(fixture.failMore&&offset>0){fixture.failMore=false;throw Error('Synthetic older history unavailable')}if(fixture.holdMore&&offset>0)await new Promise(resolve=>fixture.releaseOrders=resolve);return{data:orders.slice(offset,offset+limit),meta:{has_more:orders.length>offset+limit,offset,per_page:limit}}};
-fixture.vehicles={list:async()=>({data:[...fixture.cars]}),create:async(id,body)=>fixture.finish('car',body,()=>{const car={...body,id:'car-1',customer_id:id};fixture.cars.push(car);return{data:car}}),update:async()=>{throw new Error('Unexpected vehicle update')},delete:async(id,carId)=>fixture.finish('car-delete',{id,carId},()=>{fixture.cars=fixture.cars.filter(c=>c.id!==carId)})};
+fixture.loadCounts={contact:0,garage:0,balance:0};
+fixture.vehicles={list:async()=>{fixture.loadCounts.garage++;return{data:[...fixture.cars]}},create:async(id,body)=>fixture.finish('car',body,()=>{const car={...body,id:'car-1',customer_id:id};fixture.cars.push(car);return{data:car}}),update:async()=>{throw new Error('Unexpected vehicle update')},delete:async(id,carId)=>fixture.finish('car-delete',{id,carId},()=>{fixture.cars=fixture.cars.filter(c=>c.id!==carId)})};
 `
 const server = await createServer({ cacheDir: createSmokeCache(), configFile: false, root: path.join(root, 'apps/web'), logLevel: 'error', esbuild: { jsx: 'automatic' }, resolve: { alias: { '@': path.join(root, 'apps/web/src') } }, server: { host: '127.0.0.1', port: 0, hmr: false, watch: null }, plugins: [tailwindcss(), {
   name: 'customer-card-smoke', enforce: 'pre',
@@ -70,6 +71,30 @@ try {
   }
   const card = await setup()
   await card.getByRole('button', { name: 'Зберегти картку', exact: true }).waitFor()
+  await card.getByRole('heading', { name: 'Автомобілі (0)' }).waitFor()
+  assert.deepEqual(await card.evaluate(() => fixture.loadCounts), { contact: 1, garage: 1, balance: 1 })
+  await card.getByRole('button', { name: 'Зберегти картку', exact: true }).click()
+  assert.equal(await card.evaluate(() => fixture.writes.length), 0, 'an unchanged card does not create an update')
+  const typed = await setup('/customers/new')
+  await typed.setViewportSize({ width: 390, height: 844 })
+  const field = key => typed.locator('[data-customer-field="' + key + '"]')
+  for (const [key, value, next] of [['phone', '0671234567', 'name'], ['name', 'Test', 'brand'], ['brand', 'Honda', 'model'], ['model', 'Civic', 'year'], ['year', '2010', 'vin'], ['vin', ' wvw zzz1kzaw 000001 ', 'barcode']]) {
+    await field(key).fill(value)
+    await field(key).press('Enter')
+    assert.equal(await field(next).evaluate(element => element === document.activeElement), true)
+  }
+  await field('barcode').fill('00 123')
+  await field('barcode').press('Enter')
+  assert.equal(await typed.evaluate(() => fixture.writes.length), 0, 'keyboard and scanner did not submit prematurely')
+  await typed.getByLabel('Персональна знижка (%)', { exact: true }).fill('7,5')
+  await typed.getByRole('button', { name: 'Створити клієнта', exact: true }).click()
+  await typed.waitForFunction(() => fixture.writes.length === 1)
+  const saved = await typed.evaluate(() => fixture.writes[0].body)
+  assert.equal(saved.vehicle.vin, 'WVWZZZ1KZAW000001')
+  assert.equal(saved.vehicle.year, 2010)
+  assert.equal(saved.card_barcode, '00123')
+  assert.equal(saved.discount_pct, 7.5)
+  await typed.close()
   const carSelection = await setup()
   await carSelection.getByRole('button', { name: 'Зберегти картку', exact: true }).waitFor()
   await carSelection.evaluate(() => fixture.cars = [

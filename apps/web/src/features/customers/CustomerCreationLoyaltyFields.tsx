@@ -20,7 +20,7 @@ export function CustomerCreationLoyaltyFields({ role, mode, discount, tierId, ti
   const effectiveMode = canManageFinancials ? mode : 'discount'
   const tier = canManageFinancials ? tiers.find((item) => item.id === tierId) : undefined
   return <div className="space-y-3">
-    <div className="grid gap-3 sm:grid-cols-2">
+    <div className="cc-pair">
       {canManageFinancials && <div>
         <label htmlFor={`${id}-mode`} className="mb-1 block text-sm font-medium text-gray-700">Процент працює як</label>
         <select id={`${id}-mode`} value={effectiveMode} onChange={(e) => onModeChange(e.target.value as CustomerLoyaltyMode)} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm">
@@ -28,7 +28,7 @@ export function CustomerCreationLoyaltyFields({ role, mode, discount, tierId, ti
           <option value="cashback">Накопичення на рахунок</option>
         </select>
       </div>}
-      <Input id={`${id}-percentage`} label={effectiveMode === 'cashback' ? 'Накопичення (%)' : 'Персональна знижка (%)'} disabled={!canManageCustomerDiscount(role)} type="number" min="0" max="100" step="any" value={discount} onChange={(e) => onDiscountChange(e.target.value)} />
+      <Input id={`${id}-percentage`} label={effectiveMode === 'cashback' ? 'Накопичення (%)' : 'Персональна знижка (%)'} disabled={!canManageCustomerDiscount(role)} type="text" inputMode="decimal" value={discount} onChange={(e) => onDiscountChange(e.target.value)} />
     </div>
     {canManageFinancials && tiers.length > 0 && <div>
       <label htmlFor={`${id}-tier`} className="mb-1 block text-sm font-medium text-gray-700">Ціновий рівень</label>
@@ -37,11 +37,11 @@ export function CustomerCreationLoyaltyFields({ role, mode, discount, tierId, ti
         {tiers.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.discount_pct}%)</option>)}
       </select>
     </div>}
-    <p className="text-sm text-gray-600">{effectiveMode === 'cashback'
+    <p className="text-xs text-gray-600">{effectiveMode === 'cashback'
       ? 'Ціна в чеку не зменшується: накопичення зараховується на рахунок клієнта. Бонуси — окремий баланс.'
       : tier
         ? `У касі діє знижка цінової групи «${tier.name}» — ${tier.discount_pct}%. Для персональної знижки виберіть її у списку вище.`
-        : 'У касі діє персональна знижка з цієї картки. Вона зменшує ціну, а не накопичує кошти.'}</p>
+        : 'У касі діє персональна знижка з цієї картки.'}</p>
     {!canManageFinancials && <p className="text-xs text-gray-500">Режим накопичення, ціновий рівень і бонусний баланс змінює власник, адміністратор або менеджер. Персональна знижка картки не надає права на ручну знижку в чеку.</p>}
   </div>
 }
