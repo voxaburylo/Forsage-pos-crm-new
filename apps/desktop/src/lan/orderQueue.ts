@@ -4,6 +4,7 @@ import { customerPhoneKey } from '../repositories/pos/customerValidation'
 import type { LocalDatabase } from '../db/localDatabase'
 import type { LanSession } from './localNetwork'
 import { assertOrderItemAmounts, assertOrderTotal } from '../repositories/orderValidation'
+import { orderPhoneNeedle } from '../repositories/orders/orderListSearch'
 import type { LanCopyStore } from './copyStore'
 
 export class LanUnavailableError extends Error {}
@@ -217,6 +218,7 @@ export class LanOrderQueue {
       if (orderId && !base) throw new Error('Спочатку відкрийте це замовлення з головного ПК. Локальної копії ще немає.')
       if (base && ['completed', 'canceled', 'archived'].includes(base.status)) throw new Error('Закрите замовлення не можна редагувати')
       if (orderId && (!input.expected_updated_at || input.expected_updated_at !== base.updated_at)) throw new Error('Замовлення вже змінено. Відкрийте актуальну картку перед редагуванням.')
+      const ids = new Set<string>()
       const items = input.items.map((item: any) => {
         assertOrderItemAmounts(item)
         if (!String(item.name ?? '').trim() || !Number.isFinite(Number(item.qty)) || Number(item.qty) <= 0
@@ -226,7 +228,10 @@ export class LanOrderQueue {
         const previous = base?.items?.find((row: any) => row.id === item.id)
         if (status !== (previous?.item_status ?? 'pending')) throw new Error('Зміна статусу товару потребує зв’язку з головним ПК')
         if (['handed', 'returned'].includes(status)) throw new Error('Виданий або повернений товар не можна редагувати офлайн')
-        return { ...item, id: item.id || randomUUID(), item_status: status }
+        const id = item.id || randomUUID()
+        if (ids.has(id)) throw new Error('Ідентифікатор рядка замовлення повторюється')
+        ids.add(id)
+        return { ...item, id, item_status: status }
       })
       const timestamp = new Date(Math.max(Date.now(), (Date.parse(base?.updated_at ?? '') || 0) + 1)).toISOString()
       const payload = clone({ ...input, items, tenant_id: session.tenant_id })
@@ -245,7 +250,18 @@ export class LanOrderQueue {
       if (!draft.jobs.length) draft.baseVersion = base?.updated_at
       if (state.drafts.filter(d => d.jobs.length > 0).length >= 500 && !draft.jobs.length) throw new Error('Передайте збережені замовлення на головний ПК перед створенням нових')
       if (draft.jobs.length >= 500) throw new Error('У цього замовлення забагато непереданих правок. Передайте їх на головний ПК; попередні правки збережено.')
-      const totalAmount = items.reduce((sum: number, item: any) => sum + (item.item_status === 'canceled' ? 0
+      // Keep a copied price out of the write payload. The till recalculates the deposit from its current product.
+      const displayItems = items.map((item: any) => {
+        if (!item.product_id || Number(item.core_deposit_amount) > 0 || !this.copy) return item
+        try {
+          const product = this.copy.catalog().findById(item.product_id, session.tenant_id)
+          if (product?.requires_core_return && product.core_deposit_amount) {
+            return { ...item, core_deposit_amount: product.core_deposit_amount, core_return_status: 'pending' }
+          }
+        } catch { /* A missing catalog must not prevent a local draft. */ }
+        return item
+      })
+      const totalAmount = displayItems.reduce((sum: number, item: any) => sum + (item.item_status === 'canceled' ? 0
         : Math.round(Number(item.sell_price) * Number(item.qty)) + Math.round(Number(item.core_deposit_amount ?? 0) * Number(item.qty))), 0)
       assertOrderTotal(totalAmount)
       draft.jobs.push({ operationId: randomUUID(), payload, attempted: false,
@@ -263,7 +279,7 @@ export class LanOrderQueue {
         customer, prepayment: base?.prepayment ?? 0,
         total_paid: base?.total_paid ?? 0, discount_amount: base?.discount_amount ?? 0,
         total_amount: totalAmount,
-        items: items.map((item: any) => ({ ...item, order_id: draft!.id })) }
+        items: displayItems.map((item: any) => ({ ...item, order_id: draft!.id })) }
       delete draft.view.lan_sync
       this.persist(key, state)
       if (receiptKey) this.db.prepare('INSERT INTO app_meta(key,value_json,updated_at) VALUES(?,?,?)')
@@ -352,6 +368,21 @@ export class LanOrderQueue {
     this.persist(key, state)
   }
 
+  /** Confirmations may be newer than the last background copy, especially just after reconnecting. */
+  private confirmedRows(state: State, since = '', page: any[] = []) {
+    const pending = new Set(state.drafts.filter(d => d.jobs.length && d.serverId).map(d => d.serverId))
+    const rows = new Map<string, any>()
+    const consider = (row: any) => {
+      if (!row?.id || !row.updated_at || pending.has(row.id) || row.updated_at <= since) return
+      const previous = rows.get(row.id)
+      if (!previous || previous.updated_at < row.updated_at) rows.set(row.id, row)
+    }
+    for (const draft of state.drafts) if (!draft.jobs.length && draft.serverId) consider(draft.view)
+    for (const [key, cached] of Object.entries(state.cache)) if (key.startsWith('get:')) consider(cached.value)
+    for (const row of page) consider(row)
+    return [...rows.values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id.localeCompare(a.id))
+  }
+
   async get(hub: string, session: LanSession, id: string, offline = false): Promise<any> {
     const key = this.key(hub, session)
     const state = this.load(key), draft = state.drafts.find(d => d.id === id || d.serverId === id)
@@ -364,16 +395,20 @@ export class LanOrderQueue {
       return result
     } catch (error) {
       if (!(error instanceof LanUnavailableError)) throw error
-      const cached = state.cache['get:' + serverId]
+      const latest = this.load(key)
+      const pending = latest.drafts.find(d => d.jobs.length && (d.id === id || d.serverId === serverId))
+      if (pending) return this.present(pending)
+      const cached = latest.cache['get:' + serverId]
+      const confirmed = this.confirmedRows(latest).find(row => row.id === serverId)
       // Копія головного ПК — якщо вона свіжіша за те, що цей працівник сам відкривав.
       const copy = this.copyOrders()
-      const fromCopy = copy && (!cached?.at || copy.at >= cached.at) ? copy.read(orders => orders.getOrder(serverId, session.tenant_id)) : undefined
-      if (fromCopy) {
+      const fromCopy = copy?.read(orders => orders.getOrder(serverId, session.tenant_id))
+      if (fromCopy && (!confirmed || fromCopy.updated_at >= confirmed.updated_at)) {
         this.cache(key, 'get:' + serverId, fromCopy, copy!.at)
         return { ...fromCopy, lan_sync: { state: 'cached', message: `Копія з головного ПК станом на ${copyMoment(copy!.at)}. ${COPY_NOTE}`, cached_at: copy!.at } }
       }
-      if (!cached?.value) throw new Error('Немає зв’язку з головним ПК і збереженої копії цього замовлення')
-      return { ...cached.value, lan_sync: { state: 'cached', message: 'Збережена копія. Оплата, видача та зміна статусу потребують зв’язку з головним ПК.', cached_at: cached.at } }
+      if (!confirmed) throw new Error('Немає зв’язку з головним ПК і збереженої копії цього замовлення')
+      return { ...confirmed, lan_sync: { state: 'cached', message: 'Збережена копія. Оплата, видача та зміна статусу потребують зв’язку з головним ПК.', cached_at: cached?.at ?? confirmed.updated_at } }
     }
   }
 
@@ -382,11 +417,12 @@ export class LanOrderQueue {
     const state = this.load(key)
     const pending = state.drafts.filter(d => d.jobs.length).map(d => this.present(d))
     const q = String(input.search ?? '').trim().toLocaleLowerCase('uk-UA')
+    const phone = orderPhoneNeedle(q)
     const statuses = String(input.status ?? '').split(',').map(s => s.trim()).filter(Boolean)
     const matches = (row: any) => (!input.customer_id || row.customer_id === input.customer_id)
       && (!input.chat_id || row.chat_id === input.chat_id)
       && (!statuses.length || statuses.includes(row.status))
-      && (!q || [row.order_number, row.kp_number, row.comment, row.customer?.phone, row.customer?.full_name, row.customer?.card_barcode,
+      && (!q || (phone && customerPhoneKey(row.customer?.phone).includes(phone)) || [row.order_number, row.kp_number, row.comment, row.customer?.phone, row.customer?.full_name, row.customer?.card_barcode,
         row.vehicle_info?.vin, row.vehicle_info?.make, row.vehicle_info?.model, ...(row.items ?? []).flatMap((item: any) => [item.name, item.sku])].join(' ').toLocaleLowerCase('uk-UA').includes(q))
     const local = pending.filter(matches)
     const offset = Math.max(0, Math.trunc(Number(input.offset) || 0)), limit = Math.min(500, Math.max(1, Math.trunc(Number(input.limit) || 200)))
@@ -395,7 +431,7 @@ export class LanOrderQueue {
       exclude_ids: state.drafts.filter(d => d.jobs.length && d.serverId).map(d => d.serverId) }
     if (!remoteInput.limit) return pageLocal
     const entry = 'list:' + JSON.stringify(remoteInput)
-    let rows: any[] = [], stale = false
+    let rows: any[]
     try {
       if (offline) throw new LanUnavailableError()
       rows = await this.send('desktop:orders:list', [remoteInput], session)
@@ -410,22 +446,61 @@ export class LanOrderQueue {
       if (!(error instanceof LanUnavailableError)) throw error
       // 08.12.2026: повна копія замовлень головного ПК — та сама вибірка (пошук, статуси, клієнт), що й на головному ПК.
       const copy = this.copyOrders()
-      const copyRows = copy?.read(orders => orders.listOrders({ ...remoteInput, tenant_id: session.tenant_id }))
+      const latest = this.load(key)
+      const recent = this.confirmedRows(latest, copy?.at)
+      const copyRows = copy?.read(orders => {
+        // Hide outdated versions even when their replacements no longer match the filter.
+        const changed = recent.filter(row => {
+          const stored = orders.getOrder(row.id, session.tenant_id)
+          return !stored || stored.updated_at < row.updated_at
+        })
+        const extra = changed.filter(matches)
+        const first = extra.slice(remoteInput.offset, remoteInput.offset + remoteInput.limit)
+        const remaining = remoteInput.limit - first.length
+        if (!remaining) return first
+        const hide = new Set(changed.map(row => row.id))
+        let skip = Math.max(0, remoteInput.offset - extra.length)
+        let cursor = 0
+        const collected: any[] = []
+        // Keep the repository's exclusion limit for pending writes. Additional newer rows may span several pages.
+        if (!hide.size) return orders.listOrders({ ...remoteInput, tenant_id: session.tenant_id })
+        while (collected.length < remaining) {
+          const batch = orders.listOrders({ ...remoteInput, offset: cursor, limit: 200, tenant_id: session.tenant_id })
+          for (const row of batch) {
+            if (hide.has(row.id)) continue
+            if (skip > 0) { skip--; continue }
+            collected.push(row)
+            if (collected.length === remaining) break
+          }
+          if (batch.length < 200) break
+          cursor += batch.length
+        }
+        return [...first, ...collected]
+      })
       if (copy && Array.isArray(copyRows)) {
-        const message = `Копія з головного ПК станом на ${copyMoment(copy.at)}. ${COPY_NOTE}`
-        return [...pageLocal, ...copyRows.map(row => ({ ...row, lan_sync: { state: 'cached', message, cached_at: copy.at } }))]
+        return [...pageLocal, ...copyRows.map(row => {
+          const at = row.updated_at > copy.at ? row.updated_at : copy.at
+          const message = `Копія з головного ПК станом на ${copyMoment(at)}. ${COPY_NOTE}`
+          return { ...row, lan_sync: { state: 'cached', message, cached_at: at } }
+        })]
       }
-      const cachedRows = this.load(key).cache[entry]?.value
-      if ((!Array.isArray(cachedRows) || cachedRows.length === 0) && pageLocal.length === 0) {
+      // Before the first full copy, an exact cached page can predate a receipt or a status change.
+      const cached = latest.cache[entry]?.value
+      const page = Array.isArray(cached) ? cached : []
+      const known = this.confirmedRows(latest, '', page).filter(matches)
+      // A fetched page may be the only page on disk. Do not skip its offset twice.
+      const start = page.length ? Math.min(remoteInput.offset, Math.max(0, known.length - page.length)) : remoteInput.offset
+      const available = known.slice(start, start + remoteInput.limit)
+      if (available.length) return [...pageLocal, ...available.map(row => ({ ...row, lan_sync: {
+        state: 'cached', history_incomplete: true, cached_at: row.updated_at,
+        message: 'Показано лише відомі на цьому ПК замовлення. Повну історію не завантажено.',
+      } }))]
+      if (!pageLocal.length) {
         throw new Error('Немає зв’язку з головним ПК і збереженої історії за цим запитом. Відсутність замовлень не підтверджена.')
       }
-      if (!Array.isArray(cachedRows) || cachedRows.length === 0) {
-        return pageLocal.map(row => ({ ...row, lan_sync: { ...row.lan_sync, history_incomplete: true,
-          message: row.lan_sync.message + ' Історію головного ПК не завантажено; показано лише локальні замовлення.' } }))
-      }
-      rows = cachedRows
-      stale = true
+      return pageLocal.map(row => ({ ...row, lan_sync: { ...row.lan_sync, history_incomplete: true,
+        message: row.lan_sync.message + ' Історію головного ПК не завантажено. Показано лише локальні замовлення.' } }))
     }
-    return [...pageLocal, ...rows.map(row => stale ? { ...row, lan_sync: { state: 'cached', message: 'Збережена копія. Головний ПК недоступний.' } } : row)]
+    return [...pageLocal, ...rows]
   }
 }

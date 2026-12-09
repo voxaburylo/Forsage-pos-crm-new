@@ -1,7 +1,7 @@
 import { PrintService } from '@/lib/printService'
 import { formatDate } from '@/lib/utils'
 import type { CustomerOrder } from './orderApi'
-import { orderDiscount, orderPaidAmount } from './orderMoney'
+import { orderDiscount, orderPaidAmount, orderLineAmounts } from './orderMoney'
 
 // ─────────────────────────────────────────────────────────────
 // Реквізити продавця (зберігаються локально на пристрої).
@@ -154,8 +154,9 @@ function itemsTable(order: CustomerOrder): { html: string; total: number } {
   const rows = payableItems(order)
     .map((item, i) => {
       const unit = item.sell_price / 100
-      const sum = unit * item.qty
-      total += sum
+      const { goods, deposit, total: amount } = orderLineAmounts(item.sell_price, item.qty, item.core_deposit_amount)
+      const sum = goods / 100
+      total += amount / 100
       return `
         <tr>
           <td class="c">${i + 1}</td>
@@ -164,7 +165,7 @@ function itemsTable(order: CustomerOrder): { html: string; total: number } {
           <td class="c">шт</td>
           <td class="r">${money(unit)}</td>
           <td class="r">${money(sum)}</td>
-        </tr>`
+        </tr>${deposit > 0 ? `<tr><td></td><td>Застава за ${esc(item.name)}</td><td class="c">${item.qty}</td><td class="c">шт</td><td class="r">${money((item.core_deposit_amount ?? 0) / 100)}</td><td class="r">${money(deposit / 100)}</td></tr>` : ''}`
     })
     .join('')
   return { html: rows, total }
@@ -307,7 +308,8 @@ export function orderFormHtml(order: CustomerOrder, seller: SellerRequisites, th
   const lines = order.items.filter((i) => !(i as { is_draft_note?: boolean }).is_draft_note && i.item_status !== 'canceled')
   let total = 0
   const rows = lines.map((item, index) => {
-    const sum = (item.sell_price / 100) * item.qty
+    const { deposit, total: amount } = orderLineAmounts(item.sell_price, item.qty, item.core_deposit_amount)
+    const sum = amount / 100
     // 07.12.2026: повернута позиція лишається в бланку (зі станом), але до сплати не входить.
     if (item.item_status !== 'returned') total += sum
     return `
@@ -317,7 +319,7 @@ export function orderFormHtml(order: CustomerOrder, seller: SellerRequisites, th
         <td><div class="strong">${esc(item.name)}</div>${item.sku ? `<div class="muted">${esc(item.sku)}</div>` : ''}</td>
         <td class="c">${item.qty}</td>
         <td class="r">${money(item.sell_price / 100)}</td>
-        <td class="r strong">${money(sum)}</td>
+        <td class="r strong">${money(sum)}${deposit ? `<div class="muted">у т. ч. застава ${money(deposit / 100)}</div>` : ''}</td>
         <td>${esc(orderItemStateText(item))}</td>
       </tr>`
   }).join('')

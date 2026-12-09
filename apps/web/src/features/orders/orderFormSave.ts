@@ -17,7 +17,12 @@ export async function saveOrderForm(writer: OrderWriter, payload: CreateOrderPay
   // Сервер це поле не приймає й не зберігає — там, як і раніше, оформлює окремий крок нижче.
   const registerAtOnce = !options.id && options.activate && !payload.initial_status
   let result
-  if (options.id) result = await writer.update(options.id, { ...payload, expected_updated_at: options.version })
+  if (options.id) {
+    const edit = { ...payload, expected_updated_at: options.version }
+    result = options.activate
+      ? await writer.update(options.id, edit, { registerOnDelivery: true })
+      : await writer.update(options.id, edit)
+  }
   else if (!registerAtOnce) result = await writer.create(payload)
   else {
     try { result = await writer.create({ ...payload, initial_status: 'new' }) }

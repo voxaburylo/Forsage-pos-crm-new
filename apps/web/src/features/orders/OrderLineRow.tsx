@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { ChevronDown, Trash2, X } from 'lucide-react'
 import type { Product } from '@/types/product'
+import { orderLineAmounts } from './orderMoney'
 import { formatMoney } from '@/lib/utils'
 import { OrderLineAnalogPicker } from './OrderLineAnalogPicker'
 import { OrderLinePriceWarning } from './OrderLinePriceWarning'
@@ -21,6 +22,7 @@ import type { ItemStatus } from './orderApi'
  */
 export interface OrderLine {
   local_key?: string
+  core_deposit_amount?: number
   id?: string
   name: string
   sku: string
@@ -95,7 +97,7 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
   const locked = !!row.item_status && row.item_status !== 'pending'
   const service = row.item_type === 'service'
   const shortage = !backorder && !service && row.stock !== undefined && orderNumber(row.qty) > row.stock
-  const sum = Math.round(orderNumber(row.sell_price) * 100) * (orderNumber(row.qty) || 0)
+  const { total: sum, deposit } = orderLineAmounts(Math.round(orderNumber(row.sell_price) * 100), orderNumber(row.qty) || 0, row.core_deposit_amount)
   // 07.12.2026 (перевірка власника): скасована чи повернута позиція в «Разом» не входить, але виглядала як звичайна —
   // зі своєю сумою й «Під замовлення». Тепер вона сіра, з позначкою, а сума закреслена.
   const outOfTotal = row.item_status === 'canceled' || row.item_status === 'returned'
@@ -187,6 +189,7 @@ export function OrderLineRow({ row, index, suppliers, markupOptions, onPatch, on
         <p className="pb-1.5 text-right text-sm text-gray-700 lg:order-5 lg:w-24" data-order-line-sum>
           <span className={caption + ' text-right'}>Сума</span>
           <span className={outOfTotal ? 'font-semibold text-gray-400 line-through' : 'font-semibold'}>{formatMoney(sum)}</span>
+          {deposit > 0 && !outOfTotal && <small className="block text-amber-700">у т. ч. застава {formatMoney(deposit)}</small>}
         </p>
         <button type="button" onClick={() => setMore(!more)} aria-expanded={more} className="mb-1 flex items-center gap-0.5 rounded px-1 py-1 text-xs font-medium text-blue-700 lg:hidden" data-order-line-more>
           {more ? 'менше' : 'ще'}<ChevronDown size={14} className={more ? 'rotate-180' : ''} />

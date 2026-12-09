@@ -33,7 +33,7 @@ import { searchTableStatus } from './useSupplierAnswers'
 import { supplierOfferFields, type AvailabilityOurs } from './orderAvailabilityModel'
 import { useStaffRights } from '@/lib/staffRights'
 import { readOrderItemPhotos } from './orderItemPhotos'
-import { availableStock, orderNumber, validateOrderRows, replaceOrderProduct } from './orderUx'
+import { availableStock, combinedOrderQty, orderNumber, validateOrderRows, replaceOrderProduct } from './orderUx'
 import { useOrderProductSearch } from './useOrderProductSearch'
 import { OrderProductSearch } from './OrderProductSearch'
 import { useCustomerCardScan } from './useCustomerCardScan'
@@ -88,7 +88,7 @@ function getRecentItems(key: string): string[] {
 
 import { formatMoney } from '@/lib/utils'
 import type { Customer, CustomerVehicle } from '@/types/customer'
-import { orderDiscount, orderPaidAmount } from './orderMoney'
+import { orderDiscount, orderPaidAmount, orderLineAmounts } from './orderMoney'
 
 // ─── Helpers ───
 const VIN_WMI: Record<string, string> = {
@@ -236,7 +236,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     if (!row.name.trim() || row.item_status === 'canceled' || row.item_status === 'returned') return sum
     const price = orderNumber(row.sell_price) || 0
     const qty = orderNumber(row.qty) || 0
-    return sum + Math.round(Math.round(price * 100) * qty)
+    return sum + orderLineAmounts(Math.round(price * 100), qty, row.core_deposit_amount).total
   }, 0), [items])
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [suppliersReady, setSuppliersReady] = useState(false)
@@ -453,6 +453,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             sku: item.sku ?? '',
             qty: item.qty.toString(),
             sell_price: (item.sell_price / 100).toString(),
+            core_deposit_amount: item.core_deposit_amount,
             supplier_id: item.supplier_id ?? '',
             expected_date: item.expected_date ? item.expected_date.split('T')[0] : '',
             product_id: item.product_id ?? null,
@@ -853,7 +854,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       const existingIndex = base.findIndex((row) => row.product_id === p.id)
       if (existingIndex >= 0) {
         return base.map((row, index) => index === existingIndex
-          ? { ...row, qty: String((orderNumber(row.qty) || 0) + 1) }
+          ? { ...row, qty: combinedOrderQty(row.qty, '1') }
           : row)
       }
       return [...base, {
@@ -866,6 +867,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         sell_price: kopecksToHryvnia(p.retail_price),
         buy_price: p.purchase_price ? kopecksToHryvnia(p.purchase_price) : '0',
         product_id: p.id,
+        core_deposit_amount: p.requires_core_return ? p.core_deposit_amount : undefined,
         stock,
         source_type: stock > 0 || p.is_service ? 'warehouse' : 'supplier',
         item_type: p.is_service ? 'service' : 'product',
@@ -900,7 +902,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
   // Копіювання списку для месенджера (підтвердження клієнту)
   // 05.12.2026 (пакет 170): текст для Вайбера — orderViberText.ts (без артикулів і хвоста постачальника).
-  const formViberText = () => formOrderViberText({ items, selectedVehicle, loadedVehicleInfo, fullyPaid: totalPaid >= totalKop && totalKop > 0,
+  const formViberText = () => formOrderViberText({ items, selectedVehicle, loadedVehicleInfo, fullyPaid: totalPaid >= totalKop - discountKop && totalKop > 0, discountKop,
     suppliers: suppliers.map(supplier => supplier.name) })
 
   // Складаємо CustomerOrder-подібний об'єкт із поточного стану форми для документів,
@@ -917,6 +919,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       vehicle_info: veh,
       created_at: new Date().toISOString(),
       total_amount: totalKop,
+      discount_amount: discountKop,
       total_paid: totalPaid,
       prepayment: totalPaid,
       comment: comment.trim() || null,
@@ -926,6 +929,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         sku: r.sku.trim() || null,
         qty: orderNumber(r.qty) || 0,
         sell_price: Math.round(orderNumber(r.sell_price) * 100),
+        core_deposit_amount: r.core_deposit_amount,
         buy_price: 0,
         product_id: r.product_id ?? null,
         supplier_id: r.supplier_id || null,
@@ -1245,6 +1249,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       sku: item.sku ?? '',
       qty: String(item.qty || 1),
       sell_price: item.sell_price ? kopecksToHryvnia(item.sell_price) : '0',
+      core_deposit_amount: item.core_deposit_amount,
       buy_price: item.buy_price ? kopecksToHryvnia(item.buy_price) : '0',
       product_id: item.product_id ?? null,
       supplier_id: item.supplier_id ?? '',

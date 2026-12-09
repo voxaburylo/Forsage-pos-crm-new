@@ -7,7 +7,7 @@ import { syncOrderReserves } from './orders/orderReserves'
 import { listSupplierOrderLines, type SupplierOrderLine } from './orders/supplierOrderLines'
 import { hasInitialStatus, initialOrderStatus, isNotebookInitialStatus, REGISTERED_INITIAL_STATUS } from './orders/orderInitialStatus'
 import { itemReadyToHandOver, orderStatusAfterSave, orderStatusFromItems, type ReadinessItem } from './orders/orderItemReadiness'
-import { ORDER_VEHICLE_SEARCH_SQL } from './orders/orderListSearch'
+import { ORDER_VEHICLE_SEARCH_SQL, orderPhoneNeedle } from './orders/orderListSearch'
 import { assertHandOverNotBelowCost } from './orders/orderHandOverCost'
 import { nextOrderNumber } from './orders/orderNumber'
 import { LocalStaffRepository } from './staffRepository'
@@ -110,11 +110,13 @@ export class LocalOrderRepository {
 
     if (raw) {
       const q = raw
+      const phone = orderPhoneNeedle(q)
       searchSql = ` AND (
         instr(CAST(o.order_number AS TEXT), ?) > 0
         OR instr(forsage_lower(o.kp_number), forsage_lower(?)) > 0
         OR instr(forsage_lower(o.comment), forsage_lower(?)) > 0
         OR instr(COALESCE(c.phone, ''), ?) > 0
+        ${phone ? 'OR instr(forsage_phone(c.phone), ?) > 0' : ''}
         OR instr(forsage_lower(c.full_name), forsage_lower(?)) > 0
         OR instr(forsage_lower(c.card_barcode), forsage_lower(?)) > 0
         OR EXISTS (
@@ -124,7 +126,7 @@ export class LocalOrderRepository {
         )
         OR ${ORDER_VEHICLE_SEARCH_SQL}
       )`
-      params.push(q, q, q, q, q, q, q, q, q)
+      params.push(q, q, q, q, ...(phone ? [phone] : []), q, q, q, q, q)
     }
     params.push(limit, offset)
     const rows = this.db.prepare(`
@@ -204,14 +206,18 @@ export class LocalOrderRepository {
         if (item.product_id && !this.db.prepare('SELECT id FROM products WHERE id=? AND tenant_id=? AND deleted_at IS NULL').get(item.product_id, tenantId)) throw new Error('Товар замовлення не знайдений на головному ПК')
       }
       if (body.customer_id && !this.db.prepare('SELECT id FROM customers WHERE id=? AND tenant_id=? AND deleted_at IS NULL').get(body.customer_id, tenantId)) throw new Error('Клієнт замовлення не знайдений на головному ПК')
-      const result = this.saveOrder({
+      let result = this.saveOrder({
         tenant_id: tenantId, manager_id: session.id,
-        customer_id: body.customer_id, vehicle_info: body.vehicle_info,
+        customer_id: body.customer_id, chat_id: body.chat_id, vehicle_info: body.vehicle_info,
         comment: body.comment, source: body.source, items: body.items,
         expected_updated_at: envelope.expected_updated_at,
         // 28.11.2026: «Оформити замовлення» без зв'язку — створюємо оформленим (з бронню); лише нове й лише 'new'.
         ...(!envelope.order_id && body.initial_status === REGISTERED_INITIAL_STATUS ? { initial_status: REGISTERED_INITIAL_STATUS } : {}),
       }, envelope.order_id || undefined)
+      // The receipt must cover both the edited draft and registration. Replaying it cannot reserve twice.
+      if (envelope.order_id && body.register_on_delivery === true && ['lead', 'quoted'].includes(result.status)) {
+        result = this.updateOrderStatusInTransaction(result.id, 'new', tenantId)
+      }
       this.db.prepare('INSERT INTO app_meta(key,value_json,updated_at) VALUES(?,?,?)')
         .run(key, JSON.stringify({ fingerprint, result }), nowIso())
       return result

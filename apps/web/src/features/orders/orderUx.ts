@@ -27,7 +27,7 @@ export function replaceOrderProduct<T extends { qty: string; sell_price: string;
   if (row.product_id === product.id) return row
   const stock = availableStock(product)
   return {
-    ...row, product_id: product.id, name: product.name, sku: product.sku ?? '', stock,
+    ...row, product_id: product.id, core_deposit_amount: product.requires_core_return ? product.core_deposit_amount : undefined, name: product.name, sku: product.sku ?? '', stock,
     buy_price: kopecksToHryvnia(product.purchase_price ?? 0), supplier_id: '', expected_date: '',
     item_status: 'pending' as const,
     source_type: stock >= orderNumber(row.qty) || product.is_service ? 'warehouse' as const : 'supplier' as const,
@@ -39,13 +39,21 @@ export function orderNumber(value: string): number {
   return Number(value.trim().replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'))
 }
 
+export function combinedOrderQty(left: string, right: string): string {
+  const qty = (orderNumber(left) || 0) + (orderNumber(right) || 0)
+  const milli = Math.round(qty * 1000)
+  return String(Math.abs(qty * 1000 - milli) < 0.000001 ? milli / 1000 : qty)
+}
+
 export function validateOrderRows(rows: Array<{ name: string; qty: string; sell_price: string; buy_price?: string; stock?: number; source_type?: string; item_type?: string }>): string | null {
   for (const [index, row] of rows.entries()) {
     const prefix = `Рядок ${index + 1} «${row.name.trim()}»:`
     const qty = orderNumber(row.qty)
-    if (!row.qty.trim() || !Number.isFinite(qty) || qty <= 0) return `${prefix} вкажіть кількість більше нуля`
+    if (!/^(?:\d+|\d{1,3}(?:[\s\u00a0\u202f]\d{3})+)(?:[.,]\d{1,3})?$/.test(row.qty.trim()) || !Number.isFinite(qty) || qty <= 0) return `${prefix} вкажіть кількість більше нуля, до трьох знаків після коми`
     for (const [label, value] of [['продажу', row.sell_price], ['закупки', row.buy_price ?? '0']]) {
-      if (!value.trim() || !Number.isFinite(orderNumber(value)) || orderNumber(value) < 0) return `${prefix} перевірте ціну ${label}`
+      if (!/^(?:\d+|\d{1,3}(?:[\s\u00a0\u202f]\d{3})+)(?:[.,]\d{1,2})?$/.test(value.trim()) || !Number.isFinite(orderNumber(value))) {
+        return `${prefix} перевірте ціну ${label}, до двох знаків після коми`
+      }
     }
     if (row.source_type === 'warehouse' && row.item_type !== 'service' && row.stock !== undefined && qty > row.stock) {
       return `${prefix} доступно ${row.stock}, потрібно ${qty}. Зменшіть кількість або виберіть «Під замовлення».`

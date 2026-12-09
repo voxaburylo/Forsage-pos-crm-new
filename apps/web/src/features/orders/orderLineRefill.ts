@@ -3,7 +3,7 @@ import { mentionsArticle } from './orderArticleLookup'
 import { analogCardPatch, analogOfferPatch } from './orderLineAnalogs'
 import { cardLineSku } from './orderLineArticle'
 import type { SupplierOfferPick } from './SupplierOfferSuggestions'
-import { orderNumber } from './orderUx'
+import { combinedOrderQty, orderNumber } from './orderUx'
 
 /**
  * Повторна вставка артикулу в рядок замовлення (05.12.2026, пакет 167; власник: «забив артикул — підтягнувся товар,
@@ -52,7 +52,7 @@ export function refillQuery(row: RefillRow, field: RefillField, changed: boolean
 /** Рядок очищено хрестиком: товару в ньому більше немає, кількість лишається. Назву можна ввести вручну або вписати номер. */
 export function clearedLinePatch() {
   return {
-    name: '', sku: '', product_id: null, stock: undefined, supplier_id: '', expected_date: '', buy_price: '0', sell_price: '0',
+    name: '', sku: '', product_id: null, core_deposit_amount: undefined, stock: undefined, supplier_id: '', expected_date: '', buy_price: '0', sell_price: '0',
     sell_auto: false, source_type: 'supplier' as const, item_type: 'product' as const, photo_data_url: '', name_manual: true,
   }
 }
@@ -76,7 +76,7 @@ export function linesWithRefillCard<T extends { qty: string; product_id?: string
   const row = rows[index]
   if (!row) return [...rows]
   const twin = rows.findIndex((item, at) => at !== index && item.product_id === product.id)
-  if (twin >= 0) return rows.filter((_, at) => at !== index).map(item => item.product_id === product.id ? { ...item, qty: String((orderNumber(item.qty) || 0) + (orderNumber(row.qty) || 0)) } : item)
+  if (twin >= 0) return rows.filter((_, at) => at !== index).map(item => item.product_id === product.id ? { ...item, qty: combinedOrderQty(item.qty, row.qty) } : item)
   // Артикул рядка — номер виробника, який шукали (у картки часто внутрішній код): orderLineArticle.ts.
   return rows.map((item, at) => at === index ? { ...item, ...analogCardPatch(product, '', item.qty), sku: cardLineSku(product, query) } : item)
 }

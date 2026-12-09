@@ -11,6 +11,13 @@ export interface MoneyOrder { status?: string; total_amount: number; discount_am
 
 const kop = (value: unknown) => Math.max(0, Math.round(Number(value) || 0))
 
+/** Каса окремо округлює суму товару та заставу за всю кількість до копійок. */
+export function orderLineAmounts(unitKop: number, qty: number, coreKop?: number | null) {
+  const goods = Math.round(unitKop * qty)
+  const deposit = Math.round(kop(coreKop) * qty)
+  return { goods, deposit, total: goods + deposit }
+}
+
 /** Знижка на все замовлення, копійки. */
 export function orderDiscount(order: MoneyOrder): number {
   return Math.min(kop(order.discount_amount), kop(order.total_amount))

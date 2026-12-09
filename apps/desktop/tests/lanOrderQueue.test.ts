@@ -66,6 +66,66 @@ describe('manager order-only offline workspace', () => {
       invoke: remote, testConnection: async () => ({}) } as unknown as LocalNetworkCoordinator, queue, roots[0])
   }
 
+  it('keeps a later confirmation visible beside a nonempty cached page before the first full copy', async () => {
+    connected = true
+    const first = await queue.save('hub-A', session, payload())
+    expect(await queue.list('hub-A', session)).toHaveLength(1)
+    const second = await queue.save('hub-A', session, payload())
+    connected = false
+    const rows = await queue.list('hub-A', session)
+    expect(rows.map(row => row.id).sort()).toEqual([first.id, second.id].sort())
+    expect(rows.every(row => row.lan_sync.history_incomplete)).toBe(true)
+  })
+
+  it('retains an isolated cached page without applying its offset twice', async () => {
+    for (let n = 0; n < 4; n++) orders.saveOrder({ ...payload(), manager_id: session.id })
+    connected = true
+    const query = { offset: 2, limit: 2 }
+    const page = await queue.list('hub-A', session, query)
+    expect(page).toHaveLength(2)
+    connected = false
+    const rows = await queue.list('hub-A', session, query)
+    expect(rows.map(row => row.id).sort()).toEqual(page.map(row => row.id).sort())
+  })
+
+  it('takes a disconnected customer and order through a lost response, payment and handover exactly once', async () => {
+    const pc = manager()
+    try {
+      connected = true
+      await pc.refresh(session)
+      connected = false
+      const card = await pc.invoke('desktop:pos:save-customer', [{ phone: '0501112255', full_name: 'QA',
+        vehicle: { brand: 'Skoda', model: 'Octavia' } }], session) as any
+      await pc.invoke('desktop:orders:save', [{ ...registered(productId), customer_id: card.data.id }], session)
+      expect(count(hub, 'customer_orders')).toBe(0)
+      expect(count(hub, 'stock_reserves')).toBe(0)
+      connected = true
+      loseReply = true
+      await pc.flush(session)
+      await pc.flush(session)
+      await pc.flush(session)
+      expect(pc.status(session).pending).toBe(0)
+      expect(count(hub, 'customers')).toBe(1)
+      expect(count(hub, 'customer_orders')).toBe(1)
+      const confirmed = orders.listOrders()[0]
+      expect(confirmed).toMatchObject({ status: 'ready', total_amount: 30000 })
+      expect(confirmed.customer_id).toBeTruthy()
+      const shiftId = randomUUID(), now = new Date().toISOString()
+      hub.prepare("INSERT INTO shifts (id,tenant_id,cashier_id,status,opening_cash,opened_at,created_at,updated_at) VALUES(?,?,?,'open',0,?,?,?)")
+        .run(shiftId, DEFAULT_TENANT_ID, session.id, now, now, now)
+      const actor = { user_id: session.id, shift_id: shiftId }
+      const pay = { ...actor, payment_id: randomUUID(), amount: confirmed.total_amount, method: 'cash' as const }
+      orders.addPayment(confirmed.id, pay)
+      orders.addPayment(confirmed.id, pay)
+      const issued = orders.completeOrder(confirmed.id, actor)
+      expect(orders.completeOrder(confirmed.id, actor).data.sale_id).toBe(issued.data.sale_id)
+      expect(count(hub, 'order_payments')).toBe(1)
+      expect(count(hub, 'sales')).toBe(1)
+      expect(hub.prepare('SELECT qty_on_hand FROM products WHERE id=?').get(productId)).toEqual({ qty_on_hand: 8 })
+      expect(hub.prepare('SELECT COUNT(*) AS n FROM stock_reserves WHERE released_at IS NULL').get()).toEqual({ n: 0 })
+    } finally { await pc.close() }
+  })
+
   it('keeps a copied order linked to B across offline reopen, fresh session and second save', async () => {
     const pos = new LocalPosRepository(hub)
     const a = pos.saveCustomer({ phone: '0501112244', full_name: 'First' }).data
@@ -186,6 +246,112 @@ describe('manager order-only offline workspace', () => {
       expect(count(hub, 'customer_orders')).toBe(0)
       expect(count(hub, 'customers')).toBe(1)
       expect(count(hub, 'stock_reserves')).toBe(0)
+    } finally { await pc.close() }
+  })
+
+  it('preserves the originating chat when a manager reconnects', async () => {
+    const pc = manager()
+    try {
+      const chat_id = randomUUID()
+      await pc.invoke('desktop:orders:save', [{ ...payload(), source: 'messenger', chat_id }], session)
+      connected = true
+      await pc.flush(session)
+      expect(orders.listOrders({ chat_id })).toHaveLength(1)
+      expect(orders.listOrders({ chat_id: randomUUID() })).toHaveLength(0)
+    } finally { await pc.close() }
+  })
+
+  it('keeps confirmed orders visible when the connection drops before the next copy, including paging and status changes', async () => {
+    const pc = manager()
+    try {
+      const prior = orders.saveOrder({ ...payload(), comment: 'before' })
+      connected = true
+      await pc.refresh(session)
+      connected = false
+      const base = await pc.invoke('desktop:orders:get', [prior.id], session) as any
+      await pc.invoke('desktop:orders:save', [{ ...payload(), comment: 'after', expected_updated_at: base.updated_at }, base.id], session)
+      for (let i = 0; i < 3; i++) await pc.invoke('desktop:orders:save', [{ ...registered(productId), comment: 'new-' + i }], session)
+      connected = true
+      await pc.flush(session)
+      expect(pc.status(session).pending).toBe(0)
+      connected = false
+      const list = (filter: any) => pc.invoke('desktop:orders:list', [filter], session) as Promise<any[]>
+      expect(await list({ search: 'before' })).toHaveLength(0)
+      expect((await list({ search: 'after' }))[0].id).toBe(prior.id)
+      const paged = [...await list({ limit: 2 }), ...await list({ limit: 2, offset: 2 })]
+      expect(new Set(paged.map(row => row.id)).size).toBe(4)
+      expect(paged.map(row => row.id)).toEqual(orders.listOrders().map(row => row.id))
+      expect(paged.every(row => row.lan_sync.state === 'cached')).toBe(true)
+      expect(await list({ status: 'lead' })).toHaveLength(1)
+      expect(await list({ search: 'new-' })).toHaveLength(3)
+    } finally { await pc.close() }
+  })
+
+  it('recovers the last confirmed order by id and search even before the first full copy', async () => {
+    connected = true
+    const order = await queue.save('hub-A', session, { ...payload(), comment: 'check-no-copy' })
+    connected = false
+    const rows = await queue.list('hub-A', session, { search: 'check-no-copy' })
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ id: order.id, lan_sync: { state: 'cached', history_incomplete: true } })
+    expect((await queue.get('hub-A', session, order.id)).id).toBe(order.id)
+  })
+
+  it('matches pasted Ukrainian phones before and after transfer without matching digits in a part name as phone', async () => {
+    const pc = manager()
+    try {
+      connected = true
+      await pc.refresh(session)
+      connected = false
+      const card = await pc.invoke('desktop:pos:save-customer', [{ full_name: 'QA', phone: '+38 (050) 222-33-55' }], session) as any
+      await pc.invoke('desktop:orders:save', [{ ...payload(), customer_id: card.data.id }], session)
+      for (const online of [false, true]) {
+        connected = online
+        if (online) await pc.flush(session)
+        for (const search of ['0502223355', '+38 050 222 33 55', '222-33-55']) {
+          expect(await pc.invoke('desktop:orders:list', [{ search }], session)).toHaveLength(1)
+        }
+        expect(await pc.invoke('desktop:orders:list', [{ search: 'part-2223355' }], session)).toHaveLength(0)
+      }
+    } finally { await pc.close() }
+  })
+
+  it('rejects a duplicate line id before it blocks the offline queue', () => {
+    const row = { ...payload().items[0], id: randomUUID() }
+    expect(() => queue.enqueue('hub-A', session, { ...payload(), items: [row, row] })).toThrow(/повторюється/)
+    expect(queue.hasPending()).toBe(false)
+  })
+
+  it('registers a previously saved draft only after the hub confirms the explicit action, exactly once after a lost response', async () => {
+    const pc = manager()
+    try {
+      const initial = await pc.invoke('desktop:orders:save', [payload(productId)], session) as any
+      await pc.invoke('desktop:orders:save', [{ ...payload(productId), expected_updated_at: initial.updated_at, register_on_delivery: true }, initial.id], session)
+      expect(count(hub, 'stock_reserves')).toBe(0)
+      connected = true
+      loseReply = true
+      await pc.flush(session)
+      await pc.flush(session)
+      await pc.flush(session)
+      expect(orders.listOrders().map(row => row.status)).toEqual(['ready'])
+      expect(count(hub, 'stock_reserves')).toBe(1)
+      expect(pc.status(session).pending).toBe(0)
+    } finally { await pc.close() }
+  })
+
+  it('uses the copied warehouse deposit when the manager form only sends the product id', async () => {
+    const pc = manager()
+    try {
+      hub.prepare('UPDATE products SET requires_core_return=1,core_deposit_amount=5000 WHERE id=?').run(productId)
+      connected = true
+      await pc.refresh(session)
+      connected = false
+      const first = await pc.invoke('desktop:orders:save', [payload(productId)], session) as any
+      expect(first.total_amount).toBe(40000)
+      expect(first.items[0].core_deposit_amount).toBe(5000)
+      connected = true
+      await pc.flush(session)
+      expect(orders.listOrders()[0].total_amount).toBe(first.total_amount)
     } finally { await pc.close() }
   })
 

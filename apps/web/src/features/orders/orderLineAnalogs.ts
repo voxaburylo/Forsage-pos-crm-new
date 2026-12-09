@@ -6,7 +6,7 @@ import { buildAvailability, codeKey, supplierOfferFields } from './orderAvailabi
 import { bestWarehouse, compareOffers } from './orderSupplierRank'
 import { supplierNumberOfLine } from './orderLineArticle'
 import { isInternalSku, lineSku } from './orderSearchRows'
-import { availableStock, orderNumber } from './orderUx'
+import { availableStock, combinedOrderQty, orderNumber } from './orderUx'
 
 /**
  * Аналоги в рядку замовлення (05.12.2026, слово власника: «якщо хочу змінити — натискаю стрілочку зліва на початку
@@ -103,7 +103,7 @@ export function analogPick(analog: LineAnalog): LineAnalogPick {
 }
 
 /** Поля рядка, спільні для будь-якого вибору: назву більше не вважаємо введеною вручну, стару мініатюру прибираємо. */
-const fresh = { item_type: 'product' as const, item_status: 'pending' as const, sell_auto: false, name_manual: false, photo_data_url: '' }
+const fresh = { core_deposit_amount: undefined, item_type: 'product' as const, item_status: 'pending' as const, sell_auto: false, name_manual: false, photo_data_url: '' }
 
 /**
  * Рядок став нашою карткою-аналогом. Артикул рядка — номер виробника аналога: у картці часто внутрішній код, а за
@@ -112,7 +112,7 @@ const fresh = { item_type: 'product' as const, item_status: 'pending' as const, 
 export function analogCardPatch(product: Product, code: string, qty: string) {
   const stock = availableStock(product)
   return {
-    ...fresh, product_id: product.id, name: product.name, sku: isInternalSku(product.sku) && code ? code : lineSku(product.sku), stock,
+    ...fresh, product_id: product.id, core_deposit_amount: product.requires_core_return ? product.core_deposit_amount : undefined, name: product.name, sku: isInternalSku(product.sku) && code ? code : lineSku(product.sku), stock,
     source_type: stock >= (orderNumber(qty) || 0) && stock > 0 ? 'warehouse' as const : 'supplier' as const, supplier_id: '', expected_date: '',
     sell_price: kopecksToHryvnia(product.retail_price), buy_price: product.purchase_price ? kopecksToHryvnia(product.purchase_price) : '0',
   }
@@ -142,7 +142,7 @@ export function linesWithAnalogCard<T extends { qty: string; product_id?: string
   if (!row) return [...rows]
   if (row.product_id === product.id) return [...rows]
   const twin = rows.findIndex((item, at) => at !== index && item.product_id === product.id)
-  if (twin >= 0) return rows.filter((_, at) => at !== index).map(item => item.product_id === product.id ? { ...item, qty: String((orderNumber(item.qty) || 0) + (orderNumber(row.qty) || 0)) } : item)
+  if (twin >= 0) return rows.filter((_, at) => at !== index).map(item => item.product_id === product.id ? { ...item, qty: combinedOrderQty(item.qty, row.qty) } : item)
   return rows.map((item, at) => at === index ? { ...item, ...analogCardPatch(product, code, item.qty) } : item)
 }
 
