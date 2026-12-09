@@ -1,0 +1,295 @@
+import path from 'node:path'
+import { PriceCopyStore } from '../supplierCopy/priceCopyStore'
+import { searchCopy, PURCHASE_ROLES, type CopyOffer } from '../supplierCopy/priceCopySearch'
+import { articleQuery } from '../supplierCopy/articleQuery'
+import { numberCode, type DirectOffer } from './autotechnics'
+import { type DirectProvider, type SupplierAccessStore } from './accessStore'
+import { supplierRetail, type SupplierRetailSettings } from './retail'
+import { downloadPrice, readPage } from './feeds'
+import { elitList, elitOffers } from './elit'
+import { namesConflict } from './partKind'
+import { crossRows, type OfferRow, type OfferCross } from './feedRows'
+import { OMEGA_BASE } from './verify'
+
+type Provider = DirectProvider
+const names: Record<Provider, string> = { autotechnics: 'Автотехнікс', omega: 'Омега', gpl: 'GPL', elit: 'Еліт' }
+interface State { message: string; error?: boolean }
+interface Options {
+  root: () => string | null
+  card?: (needle: string) => { name: string; numbers: { number: string; brand: string | null }[]; item: { id: string; sku: string; name: string; qty_on_hand: number; retail_price: number } } | null
+  access: () => SupplierAccessStore | null
+  copy: () => PriceCopyStore | null
+  retail: () => SupplierRetailSettings | null
+  canRun: () => boolean
+  fetchImpl?: typeof fetch
+}
+type Job = { page: number; pass: number; seen: number; written: number; total: number }
+type Cross = OfferCross & { sourceName: string }
+type Feed = { store: PriceCopyStore; job: Job | null; session: { token?: string }; next: number; state: State; running: boolean }
+
+/** Each verified account has its own local index. A cloud refresh cannot erase these prices. */
+export class DirectCatalog {
+  private stores = new Map<Provider, Feed>()
+  private timer?: ReturnType<typeof setInterval>
+  private recent = new Map<string, number>()
+  private stopped = false
+  private loaded = false
+  private get fetch() { return this.options.fetchImpl ?? fetch }
+  constructor(private options: Options) {}
+
+  start() {
+    try { this.refresh() } catch { /* retry when the database is ready */ }
+    this.timer = setInterval(() => this.tick(), 5_000)
+    this.timer.unref()
+  }
+  refresh() {
+    if (this.stopped || !this.options.canRun() || !this.options.root()) return
+    const access = this.options.access()
+    if (!access) return
+    this.loaded = false
+    for (const status of access.status()) {
+      const key = status.provider
+      if (!status.saved || !status.saved_at || this.stores.has(key)) continue
+      const root = path.join(this.options.root()!, 'cache', 'direct', key, String(Date.parse(status.saved_at)))
+      const store = PriceCopyStore.open(root)
+      const base = this.options.copy()
+      const conn = base?.connections().find(c => c.provider === key)
+      store.saveHead([{ id: key, name: conn?.name ?? names[key], provider: key, supplier_id: conn?.supplier_id ?? null, total: 0 }],
+        (base?.warehouses() ?? []).filter(w => w.connection_id === conn?.id)
+          .map(w => ({ c: key, w: w.code, n: w.name, city: w.city, d: w.days_to_ship, a: w.is_active })), 1)
+      const at = Date.parse(store.fullAt() ?? '') || 0
+      let job: Job | null = null
+      try { job = JSON.parse(store.meta('direct-job') ?? 'null') } catch { /* start a fresh pass */ }
+      this.stores.set(key, { store, session: {}, job, next: job ? 0 : at + 86_400_000, running: false,
+        state: { message: key === 'elit' ? 'Пошук за артикулом підключено' : at ? 'Прайс оновлено ' + new Date(at).toLocaleString('uk-UA') : 'Вхід перевірено. Очікуємо прайс.' } })
+    }
+    this.loaded = true
+  }
+  changed(key: Provider) {
+    this.loaded = false
+    this.stores.get(key)?.store.close()
+    this.stores.delete(key)
+    this.recent.clear()
+    try { this.refresh() } catch { /* Retry when the database is ready. */ }
+  }
+  close() {
+    this.stopped = true
+    clearInterval(this.timer)
+    for (const feed of this.stores.values()) feed.store.close()
+    this.stores.clear()
+  }
+  enabled() { return this.stores.size > 0 }
+  has(key: Provider) { return this.stores.has(key) }
+  status() { return Object.fromEntries([...this.stores].map(([key, feed]) => [key, feed.state])) }
+  private current(key: Provider, feed: Feed) { return this.stores.get(key) === feed && this.options.canRun() && !this.stopped }
+
+  private write(key: Provider, feed: Feed, rows: Array<DirectOffer & Partial<OfferRow>>, pass: number) {
+    const retail = supplierRetail(this.options.retail())
+    feed.store.applyRows(rows.map(r => ({
+      c: key, e: r.external_id, n: r.number, k: r.number_code, b: r.brand, t: r.name,
+      bc: r.barcode ?? null, i: r.image_url ?? null, p: r.purchase_price, r: retail(r.purchase_price), s: r.stock, q: r.total_qty, pid: null,
+    })), pass, true)
+    feed.store.setMeta('direct-at', new Date().toISOString())
+  }
+
+  private tick() {
+    if (this.stopped || !this.options.canRun()) return
+    if (!this.loaded) try { this.refresh() } catch { /* keep other feeds working */ }
+    for (const [key, feed] of this.stores) {
+      if (key !== 'elit' && !feed.running && Date.now() >= feed.next) void this.step(key)
+    }
+  }
+
+  async step(key: Exclude<Provider, 'elit'>) {
+    const feed = this.stores.get(key)
+    if (!feed || feed.running || !this.current(key, feed)) return
+    feed.running = true
+    try {
+      const access = this.options.access()?.get(key)
+      if (!access) return
+      const store = feed.store
+      const job = feed.job ?? { page: 1, pass: Date.now(), seen: 0, written: 0, total: 0 }
+      if (key === 'autotechnics') {
+        if (!('login' in access)) return
+        feed.state = { message: 'Завантажуємо прайс Автотехнікса…' }
+        job.written = await downloadPrice(access, rows => {
+          if (!this.current(key, feed)) throw new Error('Змінено вхід')
+          this.write(key, feed, rows, job.pass)
+          feed.state = { message: 'Завантажуємо прайс · ' + (job.seen += rows.length) + ' позицій' }
+        }, () => this.current(key, feed), this.fetch)
+      } else {
+        const page = await readPage(key, access, job.page, feed.session, this.fetch)
+        if (!this.current(key, feed)) return
+        this.write(key, feed, page.rows, job.pass)
+        job.seen += page.size
+        job.total = page.total
+        job.written += page.rows.length
+        if (!page.last) {
+          job.page++
+          feed.job = job
+          store.setMeta('direct-job', JSON.stringify(job))
+          feed.state = { message: 'Отримано ' + job.seen + ' із ' + page.total + ' рядків' }
+          feed.next = Date.now() + 16_000
+          return
+        }
+        if (job.seen < job.total) {
+          feed.job = null
+          store.setMeta('direct-job', 'null')
+          throw new Error('Неповний прайс')
+        }
+      }
+      if (!this.current(key, feed)) return
+      feed.job = null
+      store.setMeta('direct-job', 'null')
+      const baseline = store.fullAt() ? store.count() : this.options.copy()?.connections().find(c => c.provider === key)?.total ?? 0
+      const unique = store.countSince(job.pass)
+      if (!job.written || unique < Math.max(baseline, job.written) * 0.8) throw new Error('Неповний прайс')
+      store.finishFull(key, job.pass, new Date().toISOString())
+      feed.state = { message: 'Прайс оновлено · ' + store.count() + ' позицій · ' + new Date().toLocaleString('uk-UA') }
+      feed.next = Date.now() + 86_400_000
+    } catch {
+      feed.state = { message: 'Не завершено завантаження. Збережені позиції доступні. Наступна спроба через 15 хв.', error: true }
+      feed.next = Date.now() + 900_000
+    } finally { feed.running = false }
+  }
+
+  local(query: string, role: string, original: CopyOffer[]): CopyOffer[] {
+    const keyOf = (row: CopyOffer) => row.supplier + '|' + row.external_id
+    const found = new Map(original.map(row => [keyOf(row), row]))
+    for (const [provider, feed] of this.stores) {
+      const at = feed.store.meta('direct-at') ?? feed.store.fullAt()
+      if (!at) continue
+      const fresh = searchCopy(feed.store, query, PURCHASE_ROLES.includes(role), at)
+      for (const row of fresh) {
+        const prior = found.get(keyOf(row))
+        found.set(keyOf(row), { ...row, product_id: prior?.product_id ?? null, image_url: row.image_url ?? prior?.image_url ?? null })
+      }
+      if (feed.store.fullAt() && provider !== 'elit') {
+        for (const old of original) if (old.supplier === (fresh[0]?.supplier ?? names[provider]) && !fresh.some(row => keyOf(row) === keyOf(old))) {
+          if (!feed.store.hasOffer(provider, old.external_id)) found.delete(keyOf(old))
+        }
+      }
+    }
+    const keys = articleQuery(query).needles
+    return [...found.values()].sort((a, b) => Number(keys.includes(numberCode(b.number))) - Number(keys.includes(numberCode(a.number))) ||
+      Number(b.total_qty > 0) - Number(a.total_qty > 0)).slice(0, 30)
+  }
+
+  barcode(value: string) {
+    const barcode = value.replace(/[\s-]/g, '')
+    if (!/^\d{8,14}$/.test(barcode)) return null
+    const sources = [this.options.copy(), ...[...this.stores.values()].map(f => f.store)]
+    const rows = sources.flatMap(s => s?.barcodeMatches(barcode) ?? [])
+    const articles = [...new Map(rows.map(({ product_id, ...r }) => [r.supplier + '|' + r.number_code + '|' + r.brand, r])).values()]
+    return rows.length ? { barcode, articles, product_ids: [...new Set(rows.map(r => r.product_id).filter(Boolean))] } : null
+  }
+  remember(needle: string, offers: DirectOffer[]) {
+    const feed = this.stores.get('autotechnics')
+    if (!feed || !this.current('autotechnics', feed) || !offers.length) return
+    this.write('autotechnics', feed, offers, Date.now())
+    const sources = offers.filter(row => row.number_code === needle)
+    if (sources.some(row => namesConflict(sources[0].name, row.name))) return
+    const crosses: Cross[] = []
+    for (const source of sources) {
+      for (const row of offers) {
+        if (row.number_code === needle || namesConflict(source.name, row.name)) continue
+        crosses.push({ code: row.number, code_key: row.number_code, brand: row.brand ?? '', sourceName: source.name,
+          replacement_type: 'аналог (Автотехнікс)' })
+      }
+    }
+    if (!sources.length && needle.length >= 5 && /\d/.test(needle)) {
+      for (const row of offers) {
+        if (namesConflict(offers[0].name, row.name)) continue
+        crosses.push({ code: row.number, code_key: row.number_code, brand: row.brand ?? '', sourceName: row.name,
+          replacement_type: 'за запитом (Автотехнікс)' })
+      }
+    }
+    if (sources.length || crosses.length) feed.store.setMeta('cross:' + needle, JSON.stringify(crosses.slice(0, 300)))
+  }
+
+  async elit(query: string, role: string, timeout: number): Promise<CopyOffer[]> {
+    const feed = this.stores.get('elit')
+    const access = feed && this.options.access()?.get('elit')
+    const { needles, brands } = articleQuery(query)
+    const key = (brands.length && needles.length > 1 ? needles[1] : needles[0])
+    if (!feed || !access || !('login' in access) || !key || !this.current('elit', feed)) return []
+    if (timeout < 1000 || (this.recent.get('elit-error') ?? 0) > Date.now() - 60_000) return []
+    if ((this.recent.get('elit:' + key) ?? 0) > Date.now() - 600_000) return []
+    if (this.recent.size > 500) for (const [id, time] of this.recent) if (time < Date.now() - 600_000) this.recent.delete(id)
+    this.recent.set('elit:' + key, Date.now())
+    try {
+      const answer = await elitList(access, [...new Set([query.trim(), key])], this.fetch, Math.max(1000, timeout))
+      if (!this.current('elit', feed)) return []
+      const parsed = elitOffers(answer)
+      if (parsed.foreign && !parsed.offers.length) throw new Error('Валюта')
+      if (parsed.offers.length) this.write('elit', feed, parsed.offers, Date.now())
+      feed.state = { message: 'Еліт відповів · знайдено ' + parsed.offers.length + ' · ' + new Date().toLocaleString('uk-UA') }
+      const ids = new Set(parsed.offers.map(row => row.external_id))
+      return searchCopy(feed.store, query, PURCHASE_ROLES.includes(role), new Date().toISOString())
+        .filter(row => ids.has(row.external_id)).map(row => ({ ...row, live: true }))
+    } catch {
+      feed.state = { message: 'Еліт не віддав ціни в гривнях. Використовуємо локальні дані.', error: true }
+      if (!this.current('elit', feed)) return []
+      this.recent.set('elit-error', Date.now())
+      this.recent.delete('elit:' + key)
+      return []
+    }
+  }
+
+  private async omega(needle: string, rows: CopyOffer[]) {
+    const feed = this.stores.get('omega')
+    const access = feed && this.options.access()?.get('omega')
+    if (!feed || !access || !('key' in access)) return
+    const matches = rows.filter(r => numberCode(r.number) === needle && r.supplier === names.omega && /^-?\d{1,15}$/.test(r.external_id))
+    if (matches.length !== 1) return
+    const source = matches[0]
+    const now = Date.now()
+    if (Number(feed.store.meta('checked:' + needle)) > now - 86400_000 || (this.recent.get('omega') ?? 0) > now - 40_000) return
+    this.recent.set('omega', now)
+    try {
+      const response = await this.fetch(OMEGA_BASE + '/product/getAllCrosses', {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(3000), headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ Key: access.key, ProductId: Number(source.external_id) }),
+      })
+      if (!response.ok) return
+      const body = await response.json() as { Success?: boolean; Data?: unknown }
+      if (!Array.isArray(body.Data) || body.Success === false || !this.current('omega', feed)) return
+      const list = crossRows(body.Data).map(c => ({ ...c, sourceName: source.name, replacement_type: c.replacement_type ? 'Омега · ' + c.replacement_type : 'Омега' }))
+      feed.store.setMeta('cross:' + needle, JSON.stringify(list))
+      feed.store.setMeta('checked:' + needle, String(now))
+    } catch { /* Keep previously verified crosses while offline. */ }
+  }
+
+  async crosses(query: string, role: string, read: (q: string, role: string) => CopyOffer[]) {
+    const { needles, brands } = articleQuery(query)
+    const needle = (brands.length && needles.length > 1 ? needles[1] : needles[0]) ?? numberCode(query)
+    if (needle.length < 3) return null
+    const original = read(query, role)
+    await this.omega(needle, original)
+    const card = this.options.card?.(needle)
+    const rows: Cross[] = (card?.numbers ?? []).map(n => ({ code: n.number, code_key: numberCode(n.number), brand: n.brand ?? '',
+      replacement_type: 'З картки товару', sourceName: card!.name }))
+    for (const feed of this.stores.values()) {
+      const value = feed.store.meta('cross:' + needle)
+      if (value) try { rows.unshift(...JSON.parse(value) as Cross[]) } catch { /* a broken entry cannot hide the rest */ }
+    }
+    const seen = new Set<string>()
+    const crosses = []
+    for (const row of rows) {
+      const id = row.code_key + '|' + numberCode(row.brand)
+      if (seen.has(id) || row.code_key === needle || row.code_key.length < 3 || (card && namesConflict(card.name, row.sourceName))) continue
+      seen.add(id)
+      const exact = read(row.code, role).filter(o => numberCode(o.number) === row.code_key)
+      const supplier = exact.filter(o => o.total_qty > 0 && !namesConflict(row.sourceName, o.name) &&
+        (!row.brand || !o.brand || numberCode(o.brand) === numberCode(row.brand)))
+      const ours = this.options.card?.(row.code_key)
+      if (!supplier.length && exact.length && exact.every(o => namesConflict(row.sourceName, o.name))) continue
+      const local = ours && !namesConflict(row.sourceName, ours.name) ? [ours.item] : []
+      crosses.push({ code: row.code, brand: row.brand, replacement_type: row.replacement_type, ours: local, supplier })
+      if (crosses.length >= 150) break
+    }
+    crosses.sort((a, b) => Number(b.ours.some(p => p.qty_on_hand > 0)) - Number(a.ours.some(p => p.qty_on_hand > 0)) ||
+      Number(b.supplier.length > 0) - Number(a.supplier.length > 0))
+    return { query, crosses, pending: !crosses.length && !this.enabled() }
+  }
+}

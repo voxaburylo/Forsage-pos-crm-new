@@ -37,6 +37,6 @@ export function searchCopy(store: Pick<PriceCopyStore, 'byNumber' | 'warehouses'
     const stock = namedStock(row.stock, code => byKey.get(row.connection_id + '|' + code))
     return { supplier: row.supplier, supplier_id: row.supplier_id, external_id: row.external_id, number: row.number, brand: row.brand, name: row.name, image_url: row.image_url,
       retail_price: row.retail_price, ...(withPurchase ? { purchase_price: row.purchase_price } : {}),
-      total_qty: row.total_qty, product_id: row.product_id, stock, updated_at: copiedAt, description: null, category_name: null }
+      total_qty: row.total_qty, product_id: row.product_id, stock, updated_at: row.recorded_at ?? copiedAt, description: null, category_name: null }
   })
 }

@@ -19,7 +19,7 @@ export function readSupplierSearch(answer: unknown): SupplierSearchAnswer {
   const copyAt = typeof body.copy.at === 'string' && !Number.isNaN(Date.parse(body.copy.at)) ? body.copy.at : ''
   // Позначка їде з кожним товаром: рядок замовлення й підказки знають, що це не свіжа відповідь.
   // 07.12.2026 (пакет 181): товар, який головний ПК щойно спитав у постачальника сам (live), — свіжий, без позначки.
-  return { offers: offers.map(offer => offer.live ? offer : ({ ...offer, copy_at: copyAt })), copyAt }
+  return { offers: offers.map(offer => offer.live ? offer : ({ ...offer, copy_at: offer.updated_at && Number.isFinite(Date.parse(offer.updated_at)) ? offer.updated_at : copyAt })), copyAt }
 }
 
 export async function searchSupplierOffers(query: string): Promise<SupplierSearchAnswer> {
@@ -43,7 +43,7 @@ export function copyLabel(at: string): string {
 
 /** Повне пояснення для таблиці пошуку. */
 export function copyNote(at: string): string {
-  return `Немає звʼязку з сервером — це ${copyLabel(at)}: ціни й залишки на той час, аналоги за кросами недоступні.`
+  return `Локальні прайси · ${copyLabel(at)}. Звірте ціни й залишки перед замовленням.`
 }
 
 /** Позначка копії серед товарів (усі вони з однієї відповіді); null — відповідь свіжа. */
@@ -54,5 +54,5 @@ export function offersCopyAt(offers: readonly SupplierOffer[]): string | null {
 
 /** Хвостик до повідомлення про підставлений товар; порожньо — відповідь свіжа. */
 export function copySuffix(offer: SupplierOffer): string {
-  return typeof offer.copy_at === 'string' ? ` (немає звʼязку з сервером — ${copyLabel(offer.copy_at)})` : ''
+  return typeof offer.copy_at === 'string' ? ` (${copyLabel(offer.copy_at)})` : ''
 }

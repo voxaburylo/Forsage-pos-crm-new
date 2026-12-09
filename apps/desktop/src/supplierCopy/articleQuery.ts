@@ -19,6 +19,10 @@ export function articleQuery(query: string): ArticleQuery {
   const lastTwo = words.length > 2 ? key(words.slice(-2).join('')) : ''
   const candidates = [key(words.join('')), withDigit.join(''), lastTwo, [...withDigit].sort((a, b) => b.length - a.length)[0] ?? '']
   const needles = [...new Set(candidates.filter(needle => needle.length >= 3 && /\d/.test(needle)))].slice(0, 4)
+  // Деякі артикули складаються лише з латиниці (ASCD-ESC, OIL SEAL). Не передаємо довільні фрази.
+  if (!needles.length && /^[a-zA-Z]+(?:[-./ ][a-zA-Z]+){0,3}$/.test(query.trim()) && candidates[0].length >= 3 && candidates[0].length <= 32) {
+    return { needles: [candidates[0]], brands: [] }
+  }
   const brands = [...new Set(words.filter(word => !/\d/.test(word)).map(key).filter(word => word.length >= 2))]
   return { needles, brands }
 }

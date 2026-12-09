@@ -43,11 +43,10 @@ async function adFetch<T>(path: string, body: unknown, token: string | null, fet
       headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) })
   } catch { throw new SupplierError('Автотехнікс не відповів (немає інтернету чи він зайнятий)', 502) }
   const json = await response.json().then(value => value as { data?: T; errors?: Array<{ title?: unknown; detail?: unknown }> }, () => null)
-  const reason = json?.errors?.map(error => String(error?.detail || error?.title || '')).filter(Boolean).join('; ').slice(0, 200)
   if (response.status === 401) throw new SupplierError(token ? 'Автотехнікс не прийняв вхід (термін дії минув)' : 'Автотехнікс не прийняв логін або пароль', token ? 401 : 422)
-  if (response.status === 423) throw new SupplierError('Автотехнікс заблокував користувача' + (reason ? ': ' + reason : ''), 422)
+  if (response.status === 423) throw new SupplierError('Автотехнікс заблокував користувача', 422)
   if (response.status === 429) throw new SupplierError('Автотехнікс просить зачекати (забагато запитів)', 429)
-  if (!response.ok || !json) throw new SupplierError('Автотехнікс відмовив: ' + (reason || 'код ' + response.status), 502)
+  if (!response.ok || !json) throw new SupplierError('Автотехнікс відмовив: ' + 'код ' + response.status, 502)
   return json
 }
 

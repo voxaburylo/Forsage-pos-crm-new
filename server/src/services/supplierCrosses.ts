@@ -195,7 +195,8 @@ export async function linkedOfferCrossNumbers(tenantId: string, since: string | 
         WHERE o.tenant_id = $1 AND o.product_id IS NOT NULL AND (o.crosses_checked_at IS NOT NULL OR o.details_checked_at IS NOT NULL)
           AND GREATEST(COALESCE(o.crosses_checked_at, 'epoch'::timestamptz), COALESCE(o.details_checked_at, 'epoch'::timestamptz)) > COALESCE($2::timestamptz, 'epoch'::timestamptz)
         ORDER BY found_at LIMIT 100)
-     SELECT r.product_id, r.found_at, r.offer_name, (SELECT p.name FROM products p WHERE p.id = r.product_id) AS card_name,
+     SELECT r.product_id, r.found_at, r.offer_name,
+            (SELECT sc.provider FROM supplier_api_connections sc WHERE sc.id = r.connection_id AND sc.tenant_id = $1) AS provider, (SELECT p.name FROM products p WHERE p.id = r.product_id) AS card_name,
             COALESCE((SELECT json_agg(json_build_object('code', x.code, 'brand', NULLIF(x.brand, ''))) FROM supplier_offer_crosses x
                        WHERE x.connection_id = r.connection_id AND x.external_id = r.external_id), '[]'::json) AS crosses,
             COALESCE((SELECT json_agg(DISTINCT e.code) FROM supplier_offer_oe e
@@ -212,6 +213,6 @@ export async function linkedOfferCrossNumbers(tenantId: string, since: string | 
       if (key.length < 3 || seen.has(key)) return false
       seen.add(key); return true
     }).slice(0, CARD_CROSSES_MAX)
-    return { program_product_id: String(row.product_id), numbers, found_at: new Date(row.found_at).toISOString() }
+    return { program_product_id: String(row.product_id), ...(row.provider ? { provider: String(row.provider) } : {}), numbers, found_at: new Date(row.found_at).toISOString() }
   })
 }

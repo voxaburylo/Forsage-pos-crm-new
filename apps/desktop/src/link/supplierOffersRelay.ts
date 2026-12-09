@@ -54,6 +54,8 @@ export interface SupplierOffersRelayDeps {
   link: () => { available: () => boolean; assistant: (input: { method: string; path: string; role: string; staffId?: string }) => Promise<RelayAnswer> }
   copy?: () => SupplierPriceCopyReader | null
   direct?: () => SupplierDirectReader | null
+  preferLocal?: () => boolean
+  localLookup?: (kind: string, query: string, role: string) => Promise<unknown>
   now?: () => number
   setTimer?: (run: () => void, ms: number) => unknown
   clearTimer?: (handle: unknown) => void
@@ -90,14 +92,24 @@ export function registerSupplierOffersRelay(deps: SupplierOffersRelayDeps): void
     const live = () => deps.link().assistant({ method: 'GET', path, role: session.role, staffId: session.id })
     const request = input as { kind: string; q: string }
     const startedAt = now()
-    // Без інтернету з копії відповідає лише пошук за номером; кроси, опис і штрихкод — як були (потрібен сервер).
+    // Картки, кроси та штрихкоди можна отримати з локальних прайсів.
     // 07.12.2026 (пакет 181): до копії додається живий пошук самого головного ПК (Автотехнікс його доступом) — у межах
     // часу, що лишився від 9 с (сервер міг уже з'їсти 6 с, поки мовчав).
     const fromCopy = async (): Promise<RelayAnswer | null> => {
-      if (request.kind !== 'search') return null
+      if (request.kind !== 'search') {
+        if (!deps.localLookup || !['by-barcode', 'crosses'].includes(request.kind)) return null
+        const data = await deps.localLookup(request.kind, request.q.trim(), session.role).catch(() => null)
+        return data ? { status: 200, content_type: 'application/json', text: JSON.stringify({ data }) } : null
+      }
       const found = deps.copy?.()?.search(request.q.trim(), session.role) ?? null
       const budget = Math.min(DIRECT_BUDGET_MS, ANSWER_BUDGET_MS - (now() - startedAt))
-      const fresh = await (deps.direct?.()?.search(request.q.trim(), session.role, budget) ?? Promise.resolve(null)).catch(() => null)
+      const search = (deps.direct?.()?.search(request.q.trim(), session.role, budget) ?? Promise.resolve(null)).catch(() => null)
+      // Give direct APIs a short head start. A late response still updates the local catalogue.
+      let timeout: ReturnType<typeof setTimeout> | undefined
+      const fresh = deps.preferLocal?.() && found?.offers.length
+        ? await Promise.race([search, new Promise<null>(resolve => { timeout = setTimeout(() => resolve(null), 950) })])
+        : await search
+      clearTimeout(timeout)
       if (!found && !fresh) return null
       const offers = fresh ? mergeLiveOffers(found?.offers ?? [], fresh) : found!.offers
       return { status: 200, content_type: 'application/json', text: JSON.stringify({ data: offers, copy: { at: found?.at ?? null } }) }
@@ -105,8 +117,13 @@ export function registerSupplierOffersRelay(deps: SupplierOffersRelayDeps): void
     // 07.12.2026 (перевірка на копії каси на прохання власника «чи приходять артикули від усіх постачальників»): без ключа
     // зв'язку з сервером (ще не виданий або сервер його відхилив) копію прайсів раніше не питали зовсім — бланк писав
     // «Постачальників зараз не видно», хоча копія лежала на диску. Сервер цим шляхом не спитати, але копія й живий пошук є.
+    if (deps.preferLocal?.() && request.kind !== 'details') {
+      const result = await fromCopy()
+      if (result) return result
+    }
     if (!deps.link().available()) return fromCopy()
-    if (request.kind !== 'search' || (!deps.copy?.() && !deps.direct?.())) return live()
+    if (request.kind === 'search' ? (!deps.copy?.() && !deps.direct?.()) :
+        (!deps.localLookup || !['by-barcode', 'crosses'].includes(request.kind))) return live()
     if (now() < offlineUntil) { const copied = await fromCopy(); if (copied) return copied }
     let timer: unknown = null
     const budget = new Promise<typeof TIMED_OUT>(resolve => { timer = (deps.setTimer ?? ((run, ms) => setTimeout(run, ms)))(() => resolve(TIMED_OUT), LIVE_BUDGET_MS) })

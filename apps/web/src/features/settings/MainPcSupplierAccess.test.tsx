@@ -10,6 +10,7 @@ const answer = (over: Partial<SupplierAccessAnswer> = {}): SupplierAccessAnswer 
     { provider: 'autotechnics', saved: true, hint: 'sho…', saved_at: '2026-12-07T16:00:00.000Z' },
     { provider: 'omega', saved: false, hint: null, saved_at: null },
     { provider: 'gpl', saved: false, hint: null, saved_at: null },
+    { provider: 'elit', saved: false, hint: null, saved_at: null },
   ],
   live: { last_ok_at: null, last_error: 'Автотехнікс не прийняв логін або пароль', last_error_at: '2026-12-07T16:05:00.000Z' },
   ...over,
@@ -21,10 +22,10 @@ const bridge = { supplierAccess: { status: async () => answer(), save: async () 
 describe('supplier access on the main PC', () => {
   afterEach(() => { Object.defineProperty(globalThis, 'window', { configurable: true, value: previousWindow }) })
 
-  it('on the main PC: three suppliers, what is saved (only a hint) and the last live error', () => {
+  it('on the main PC: four suppliers, what is saved (only a hint) and the last live error', () => {
     withBridge(bridge)
     const html = renderToStaticMarkup(<MainPcSupplierAccess initialState={answer()} />)
-    for (const name of ['Автотехнікс', 'Омега', 'GPL']) expect(html).toContain(name)
+    for (const name of ['Автотехнікс', 'Омега', 'GPL', 'Еліт', 'прямий вхід без Vercel']) expect(html).toContain(name)
     expect(html).toContain('Збережено (sho…)')
     expect(html).toContain('Не збережено')
     expect(html).toContain('Автотехнікс не прийняв логін або пароль')

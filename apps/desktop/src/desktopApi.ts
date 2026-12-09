@@ -23,7 +23,7 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
     // 07.12.2026 (пакет 181): доступи постачальників на головному ПК — без сервера на Vercel (лише власник, лише цей ПК).
     supplierAccess: {
       status: () => ipcRenderer.invoke('desktop:supplier-access:status'),
-      save: (input: { provider: 'autotechnics' | 'omega' | 'gpl'; key?: string; login?: string; password?: string }) => ipcRenderer.invoke('desktop:supplier-access:save', input),
+      save: (input: { provider: 'autotechnics' | 'omega' | 'gpl' | 'elit'; key?: string; login?: string; password?: string }) => ipcRenderer.invoke('desktop:supplier-access:save', input),
       remove: (input: { provider: 'autotechnics' | 'omega' | 'gpl' }) => ipcRenderer.invoke('desktop:supplier-access:remove', input),
     },
     auth: {

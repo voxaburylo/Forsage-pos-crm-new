@@ -17,6 +17,7 @@ export interface SupplierAccessAnswer {
   protected_storage: boolean
   providers: AccessStatus[]
   /** Живий пошук Автотехнікса з цього ПК: коли востаннє вдався і остання помилка. */
+  feeds?: Record<string, { message: string; error?: boolean }>
   live: DirectSearchState
 }
 
@@ -26,6 +27,7 @@ export interface SupplierAccessChannelDeps {
   isMainTill: () => boolean
   store: () => SupplierAccessStore | null
   verify: (provider: DirectProvider, access: ProviderAccess) => Promise<void>
+  feeds?: () => SupplierAccessAnswer['feeds']
   live: () => DirectSearchState
   /** Доступ змінився — живий пошук забуває старий вхід і збережені відповіді. */
   changed: (provider: DirectProvider) => void
@@ -45,7 +47,7 @@ export function registerSupplierAccessChannels(deps: SupplierAccessChannelDeps):
   }
   const answer = (): SupplierAccessAnswer => {
     const store = deps.isMainTill() ? deps.store() : null
-    return { main_till: deps.isMainTill(), protected_storage: store?.available() ?? false, providers: store?.status() ?? [], live: deps.live() }
+    return { main_till: deps.isMainTill(), protected_storage: store?.available() ?? false, providers: store?.status() ?? [], live: deps.live(), ...(store && deps.feeds ? { feeds: deps.feeds() } : {}) }
   }
   const requireStore = () => {
     if (!deps.isMainTill()) throw new Error('Доступи постачальників зберігаються лише на головному ПК')
@@ -62,6 +64,8 @@ export function registerSupplierAccessChannels(deps: SupplierAccessChannelDeps):
     if (!store.available()) throw new Error('Захищене сховище Windows недоступне — доступи не збережено')
     // Спершу постачальник має прийняти доступ: хибний пароль не зберігаємо.
     await deps.verify(provider, access)
+    owner()
+    if (requireStore() !== store) throw new Error('Змінився режим роботи. Перевірте вхід повторно.')
     store.save(provider, access)
     deps.changed(provider)
     deps.onEvent?.('supplier-access-saved', { provider })

@@ -48,7 +48,7 @@ async function call(input: { method: string; path: string; body?: string }): Pro
   const offers = supplierOffersRequest(input.method, input.path)
   const relay = bridge?.supplierOffers?.get
   // Пошук за номером — одразу вузькою командою головного ПК: лише вона вміє відповісти з копії прайсів.
-  const relayFirst = offers?.kind === 'search' && !!relay
+  const relayFirst = !!offers && ['search', 'crosses', 'by-barcode'].includes(offers.kind) && !!relay
   if (relayFirst) { try { const fromRelay = await relay(offers); if (fromRelay) return fromRelay } catch { /* нижче — ключем ПК */ } }
   const send = bridge?.link?.assistant
   let answer: Answer | null = null

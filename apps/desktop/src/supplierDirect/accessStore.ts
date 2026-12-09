@@ -13,7 +13,7 @@ import path from 'node:path'
  * хмарну копію. Назовні (екран, ПК менеджера, веб) — лише ознака «збережено» й скорочений логін, ніколи пароль чи ключ.
  */
 export const SUPPLIER_ACCESS_FILE = path.join('keys', 'supplier-access.bin')
-export const DIRECT_PROVIDERS = ['autotechnics', 'omega', 'gpl'] as const
+export const DIRECT_PROVIDERS = ['autotechnics', 'omega', 'gpl', 'elit'] as const
 export type DirectProvider = typeof DIRECT_PROVIDERS[number]
 
 export type ProviderAccess = { login: string; password: string } | { key: string }

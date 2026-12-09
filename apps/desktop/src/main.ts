@@ -2101,6 +2101,7 @@ app.whenReady().then(async () => {
     // 04.12.2026: фото постачальників — на диск головного ПК, лише з нашого сховища (supplierCopy/photoMirror.ts).
     photoHost: () => new URL(requireTrustedAuthConfig().supabaseUrl).hostname,
     // 07.12.2026 (пакет 181): доступи постачальників на головному ПК і ціна живих рядків за сіткою каси (supplierDirect/).
+    card: code => requireLocalCatalog().supplierCard(code),
     safeStorage, retailSettings: () => readRetailSettings(requireLocalDatabase()) })
   // Вікно програми просить передати зміни зараз. null — ключа ПК ще немає: тоді вікно надсилає по-старому, своєю сесією.
   handleDesktopIpc('desktop:link:configure-cloud', async () => {

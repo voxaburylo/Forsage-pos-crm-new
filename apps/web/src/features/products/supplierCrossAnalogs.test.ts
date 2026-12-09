@@ -8,7 +8,7 @@ describe('supplier cross analogs on screen', () => {
     const cross = (ours: number[], supplier: number) => ({ code: 'X', brand: '', replacement_type: null,
       ours: ours.map(qty => ({ id: 'p', name: 'n', sku: 's', qty_on_hand: qty, retail_price: 1 })),
       supplier: Array.from({ length: supplier }, (_, i) => ({ external_id: String(i), number: 'X', brand: null, name: 'n', image_url: null, retail_price: 1, total_qty: 1 })) })
-    expect(crossSummary({ query: 'Q', pending: false, crosses: [cross([2], 0), cross([], 1), cross([0], 0)] })).toBe('кросів 3 · у нас є 1 · в Омеги є 1')
+    expect(crossSummary({ query: 'Q', pending: false, crosses: [cross([2], 0), cross([], 1), cross([0], 0)] })).toBe('кросів 3 · у нас є 1 · у постачальників є 1')
   })
   it('is shown in the product card and in the analogs window of the list', () => {
     const stock = readFileSync(new URL('./StockAnalogs.tsx', import.meta.url), 'utf8')

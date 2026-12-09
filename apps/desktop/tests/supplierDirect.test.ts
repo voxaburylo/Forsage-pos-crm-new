@@ -38,6 +38,7 @@ describe('supplier access lives only on the main PC, encrypted', () => {
       { provider: 'autotechnics', saved: true, hint: 'sho…', saved_at: '2026-12-07T16:00:00.000Z' },
       { provider: 'omega', saved: true, hint: '…5678', saved_at: '2026-12-07T16:00:00.000Z' },
       { provider: 'gpl', saved: false, hint: null, saved_at: null },
+      { provider: 'elit', saved: false, hint: null, saved_at: null },
     ])
     expect(JSON.stringify(status)).not.toContain('secret')
     store.remove('autotechnics'); store.remove('omega')

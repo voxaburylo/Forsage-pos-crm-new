@@ -1,3 +1,4 @@
+import { elitList } from './elit'
 import { autotechnicsLogin, SupplierError, type FetchImpl } from './autotechnics'
 import type { DirectProvider, ProviderAccess } from './accessStore'
 
@@ -9,7 +10,7 @@ import type { DirectProvider, ProviderAccess } from './accessStore'
 export const OMEGA_BASE = 'https://public.omega.page/public/api/v1.0'
 export const GPL_BASE = 'https://back.online.gpl.ua'
 
-async function gplLogin(access: { login: string; password: string }, fetchImpl: FetchImpl): Promise<void> {
+export async function gplLogin(access: { login: string; password: string }, fetchImpl: FetchImpl): Promise<string> {
   let response: Response
   try {
     response = await fetchImpl(GPL_BASE + '/api/v2/auth/login', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20_000),
@@ -18,8 +19,9 @@ async function gplLogin(access: { login: string; password: string }, fetchImpl: 
   const json = await response.json().then(value => value as { success?: boolean; message?: unknown; data?: { token?: unknown } }, () => null)
   if (response.status === 401 || response.status === 403) throw new SupplierError('GPL не прийняв логін або пароль', 422)
   if (response.status === 429) throw new SupplierError('GPL просить зачекати (забагато запитів)', 429)
-  if (!response.ok || !json || json.success === false) throw new SupplierError('GPL відмовив: ' + String(json?.message ?? 'код ' + response.status).slice(0, 200), 502)
+  if (!response.ok || !json || json.success === false) throw new SupplierError('GPL відхилив запит (код ' + response.status + ')', 502)
   if (typeof json.data?.token !== 'string' || !json.data.token) throw new SupplierError('GPL не видав доступ', 422)
+  return json.data.token
 }
 
 async function omegaAccount(key: string, fetchImpl: FetchImpl): Promise<void> {
@@ -30,7 +32,7 @@ async function omegaAccount(key: string, fetchImpl: FetchImpl): Promise<void> {
   } catch { throw new SupplierError('Омега не відповіла (немає інтернету чи вона зайнята)', 502) }
   const json = await response.json().then(value => value as { Success?: boolean; Errors?: Array<{ Description?: string; Error?: string }> }, () => null)
   if (!response.ok || !json) throw new SupplierError(`Омега відповіла з помилкою (код ${response.status}). Перевірте ключ.`, 502)
-  if (json.Success === false) throw new SupplierError('Омега відмовила: ' + (json.Errors?.map(error => error.Description || error.Error).filter(Boolean).join('; ').slice(0, 200) || 'невідома причина'), 422)
+  if (json.Success !== true && !(json.Success === undefined && (json as { Data?: unknown }).Data)) throw new SupplierError('Омега не підтвердила доступ. Перевірте ключ і підписку.', 422)
 }
 
 export async function verifyAccess(provider: DirectProvider, access: ProviderAccess, fetchImpl: FetchImpl = fetch): Promise<void> {
@@ -39,6 +41,7 @@ export async function verifyAccess(provider: DirectProvider, access: ProviderAcc
     return omegaAccount(access.key, fetchImpl)
   }
   if (!('login' in access)) throw new Error('Потрібні логін і пароль')
-  if (provider === 'gpl') return gplLogin(access, fetchImpl)
+  if (provider === 'gpl') { await gplLogin(access, fetchImpl); return }
+  if (provider === 'elit') { await elitList(access, [], fetchImpl, 20_000); return }
   await autotechnicsLogin(access, fetchImpl)
 }

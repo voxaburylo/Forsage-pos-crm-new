@@ -553,10 +553,11 @@ export interface TillLinkStatus {
 }
 
 /** 07.12.2026 (пакет 181): доступи постачальників, якими головний ПК ходить до них сам (без сервера). */
-export type SupplierAccessProvider = 'autotechnics' | 'omega' | 'gpl'
+export type SupplierAccessProvider = 'autotechnics' | 'omega' | 'gpl' | 'elit'
 export interface SupplierAccessAnswer {
   main_till: boolean
   protected_storage: boolean
+  feeds?: Record<string, { message: string; error?: boolean }>
   providers: Array<{ provider: SupplierAccessProvider; saved: boolean; hint: string | null; saved_at: string | null }>
   live: { last_ok_at: string | null; last_error: string | null; last_error_at: string | null }
 }

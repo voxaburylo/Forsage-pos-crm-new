@@ -11,8 +11,7 @@ import { supplierRetail, type SupplierRetailSettings } from './retail'
  *
  * Бланк замовлення питає номер → головний ПК сам питає Автотехнікс (його логіном, збереженим на цьому ПК), рахує ціну
  * продажу за сіткою каси й віддає разом із копією прайсів (Омега, GPL — з копії). Сервер робив те саме, але через Vercel.
- * Нічого не записується ні в базу каси, ні в копію: свіжа відповідь живе в памʼяті 10 хвилин (той самий номер не
- * питаємо частіше — як і сервер), щоб менеджер, гортаючи бланк, не смикав постачальника.
+ * Кеш пошуку живе 10 хвилин. DirectCatalog зберігає пропозиції та аналоги на цьому ПК.
  * Біда (немає інтернету, хибний пароль, Автотехнікс мовчить) пошук не ламає: тоді відповідає лише копія.
  */
 export const LIVE_REPEAT_MS = 10 * 60_000
@@ -24,12 +23,14 @@ export interface DirectSearchDeps {
   retailSettings: () => SupplierRetailSettings | null
   fetchImpl?: FetchImpl
   now?: () => number
+  onOffers?: (needle: string, offers: DirectOffer[]) => void
   onEvent?: (event: string, details: Record<string, unknown>) => void
 }
 
 export interface DirectSearchState { last_ok_at: string | null; last_error: string | null; last_error_at: string | null }
 
 export class DirectSupplierSearch {
+  private generation = 0
   private token: { login: string; token: string; until: number } | null = null
   private recent = new Map<string, { at: number; offers: DirectOffer[] }>()
   private state: DirectSearchState = { last_ok_at: null, last_error: null, last_error_at: null }
@@ -41,7 +42,12 @@ export class DirectSupplierSearch {
   status(): DirectSearchState { return { ...this.state } }
 
   /** Забути вхід і збережені відповіді (новий логін чи пароль). */
-  reset(): void { this.token = null; this.recent.clear() }
+  reset(): void {
+    this.generation++
+    this.token = null
+    this.recent.clear()
+    this.state = { last_ok_at: null, last_error: null, last_error_at: null }
+  }
 
   /** null — живого пошуку не було (немає доступу, номера чи часу); [] — Автотехнікс відповів, що нічого немає. */
   async search(query: string, role: string, timeoutMs: number): Promise<CopyOffer[] | null> {
@@ -52,6 +58,7 @@ export class DirectSupplierSearch {
     const { needles: all, brands } = articleQuery(query)
     const needles = (brands.length ? all.slice(1) : all).slice(0, 2)
     if (!needles.length || timeoutMs < 1_000) return null
+    const generation = this.generation
     const deadline = this.now() + timeoutMs
     let found: DirectOffer[] | null = null
     try {
@@ -61,13 +68,17 @@ export class DirectSupplierSearch {
         // Другий варіант номера — лише якщо лишилось хоч 2 с.
         if (found !== null && deadline - this.now() < 2_000) break
         const items = await this.withToken(access, deadline, token => autotechnicsSearch(token, needle, this.deps.fetchImpl ?? fetch, Math.max(1_000, deadline - this.now())))
+        if (generation !== this.generation) return null
         const offers = items.map(autotechnicsOffer).filter((offer): offer is DirectOffer => Boolean(offer))
+        this.deps.onOffers?.(needle, offers)
         this.recent.set(needle, { at: this.now(), offers })
         found = offers
         if (offers.length) break
       }
+      this.state.last_error = this.state.last_error_at = null
       this.state.last_ok_at = new Date(this.now()).toISOString()
     } catch (error) {
+      if (generation !== this.generation) return null
       const message = error instanceof Error ? error.message : String(error)
       this.state.last_error = message.slice(0, 300)
       this.state.last_error_at = new Date(this.now()).toISOString()
@@ -79,9 +90,11 @@ export class DirectSupplierSearch {
   }
 
   private async withToken<T>(access: { login: string; password: string }, deadline: number, run: (token: string) => Promise<T>): Promise<T> {
+    const generation = this.generation
     const fetchImpl = this.deps.fetchImpl ?? fetch
     const fresh = async () => {
       const token = await autotechnicsLogin(access, fetchImpl, Math.max(1_000, deadline - this.now()))
+      if (generation !== this.generation) throw new Error('Змінено вхід')
       this.token = { login: access.login, token, until: tokenExpiresAt(token, this.now()) }
       return token
     }

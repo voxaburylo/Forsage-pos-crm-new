@@ -781,6 +781,27 @@ export class LocalCatalogRepository {
     return row ? (this.attachAvailability([row], tenantId)[0] ?? null) : null
   }
 
+  private supplierSkuIndex?: { expires: number; tenantId: string; ids: Map<string, string | null> }
+
+  /** Reuse the SKU index across all analogues. Reject ambiguous and changed cards. */
+  supplierCard(code: string, tenantId = DEFAULT_TENANT_ID) {
+    if (!this.supplierSkuIndex || this.supplierSkuIndex.tenantId !== tenantId || this.supplierSkuIndex.expires < Date.now()) {
+      const ids = new Map<string, string | null>()
+      const rows = this.db.prepare('SELECT sku,id FROM products WHERE tenant_id=? AND is_active=1 AND deleted_at IS NULL AND sku IS NOT NULL')
+        .all(tenantId) as Array<{ id: string; sku: string }>
+      for (const row of rows) {
+        const key = normalizeCatalogCode(row.sku)
+        ids.set(key, ids.has(key) ? null : row.id)
+      }
+      this.supplierSkuIndex = { ids, expires: Date.now() + 10_000, tenantId }
+    }
+    const id = this.supplierSkuIndex.ids.get(code)
+    const p = id && this.findById(id, tenantId)
+    if (!p || !p.is_active || normalizeCatalogCode(p.sku) !== code) return null
+    return { name: p.name, numbers: this.listCrossNumbers(p.id, tenantId).filter(row => row.source !== 'Старий артикул програми'),
+      item: { id: p.id, sku: p.sku ?? '', name: p.name, qty_on_hand: Number(p.qty_on_hand), retail_price: Number(p.retail_price) } }
+  }
+
   findBySku(sku: string, tenantId = DEFAULT_TENANT_ID): LocalProduct | null {
     const active = this.findStoredProductBySku(sku, tenantId, false)
     if (active) return this.attachAvailability([active as LocalProduct], tenantId)[0] ?? null
