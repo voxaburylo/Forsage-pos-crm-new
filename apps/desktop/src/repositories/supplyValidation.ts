@@ -61,10 +61,15 @@ export function checkedAiSupplyPrice(value: unknown): number {
   if (typeof normalized !== 'string' && typeof normalized !== 'number') throw new Error('Перевірте закупівельну ціну')
   const amount = Number(normalized)
   if (!Number.isFinite(amount) || amount < 0 || Math.round(amount * 100) > MAX_SUPPLY_MONEY) throw new Error('Перевірте закупівельну ціну')
-  return Math.round(amount * 100)
+  return checkedUnitPrice(Math.round(amount * 100), 'Ціна закупівлі')
 }
 
 export const MAX_SUPPLY_MONEY = 2_147_483_647
+export function checkedUnitPrice(value: number, label: string): number {
+  const amount = checkedSupplyMoney(value, label)
+  if (amount >= 1_000_000_000) throw new Error(label + ' надто велика. Перевірте, чи не ввели штрихкод замість ціни за одиницю.')
+  return amount
+}
 export function checkedSupplyMoney(value: number, label: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${label}: вкажіть коректне число`)
   if (value < 0) throw new Error(`${label} не може бути від’ємною`)
@@ -75,7 +80,7 @@ export function checkedSupplyMoney(value: number, label: string): number {
 export function normalizeSupplyItem<T extends { qty: number; purchase_price: number; total?: number }>(item: T): T & { total: number } {
   const qty = stockQuantity(item.qty, 'Кількість у накладній має бути коректним числом до 3 знаків після коми')
   if (qty <= 0) throw new Error('Кількість у накладній має бути коректним числом більше нуля')
-  const purchasePrice = checkedSupplyMoney(item.purchase_price, 'Ціна закупівлі')
+  const purchasePrice = checkedUnitPrice(item.purchase_price, 'Ціна закупівлі')
   const total = checkedSupplyMoney(qty * purchasePrice, 'Сума позиції')
   if (item.total !== undefined && checkedSupplyMoney(item.total, 'Сума позиції') !== total)
     throw new Error('Сума позиції не відповідає кількості та ціні. Перевірте рядок накладної.')

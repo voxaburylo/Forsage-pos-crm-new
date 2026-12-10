@@ -6,7 +6,7 @@ import { LocalSupplyRepository } from './supplyRepository'
 import { assertDocumentRevision, requireDocumentRevision } from './documentRevision'
 import { idempotentMutation } from './idempotentMutation'
 import { captureSupplyWriteState } from './supplyWriteSafety'
-import { checkedSupplyMoney, normalizeSupplyItem, checkedAiSupplyUnit } from './supplyValidation'
+import { checkedSupplyMoney, checkedUnitPrice, normalizeSupplyItem, checkedAiSupplyUnit } from './supplyValidation'
 import { AiInvoiceMatcher, invoiceBrand, rememberConfirmedSku, rememberInvoiceProductName, rememberUnitEquivalence } from './aiInvoiceIdentity'
 import { receivingLineReason } from '../diagnostics/receivingReasons'
 import { linkedRowRenameMessage, linkedRowRenamesCard } from './receivingRenameGuard'
@@ -26,6 +26,7 @@ export interface ReceivingLine {
   ai_category_name?: string
 }
 export interface ReceivingCommitInput {
+  repeat_confirmation?: string
   operation_id: string; invoice_id: string; expected_revision?: string
   tenant_id?: string; user_id?: string | null; supplier_id: string
   invoice_number?: string | null; notes?: string | null; items: ReceivingLine[]
@@ -126,7 +127,9 @@ export function commitReceiving(db: LocalDatabase, input: ReceivingCommitInput):
   if (!input || !clean(input.operation_id) || !clean(input.invoice_id)) throw new Error('Відсутній ідентифікатор приймання')
   const tenant = input.tenant_id ?? DEFAULT_TENANT_ID
   const supply = new LocalSupplyRepository(db)
-  const result = idempotentMutation(db, 'receiving:' + tenant, input.operation_id, input, () => {
+  // The confirmation is transient. A lost reply must still replay the original operation.
+  const { repeat_confirmation, ...payload } = input
+  const result = idempotentMutation(db, 'receiving:' + tenant, input.operation_id, payload, () => {
     if (!Array.isArray(input.items) || !input.items.length || input.items.length > 5000) throw new Error('Перевірте кількість рядків накладної (1–5000)')
     if (!Array.isArray(input.payments) || input.payments.length > 2) throw new Error('Некоректний поділ оплати')
     if (!db.prepare('SELECT id FROM suppliers WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL AND is_active = 1').get(input.supplier_id, tenant))
@@ -167,7 +170,7 @@ export function commitReceiving(db: LocalDatabase, input: ReceivingCommitInput):
       }
       if (!clean(line.client_key) || keys.has(line.client_key)) lineFailure(i, 'Некоректний ідентифікатор рядка')
       keys.add(line.client_key)
-      try { normalizeSupplyItem({ id: line.client_key, product_id: line.product_id || 'new', qty: line.qty, purchase_price: line.purchase_price, total: line.total }); checkedSupplyMoney(line.retail_price, 'Ціна продажу') }
+      try { normalizeSupplyItem({ id: line.client_key, product_id: line.product_id || 'new', qty: line.qty, purchase_price: line.purchase_price, total: line.total }); checkedUnitPrice(line.retail_price, 'Ціна продажу') }
       catch (error) { lineFailure(i, (error as Error).message) }
       if (!clean(line.product_name)) lineFailure(i, 'Вкажіть назву товару')
       if (nullable(line.category_id) && !db.prepare('SELECT id FROM categories WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL').get(line.category_id!, tenant))
@@ -326,7 +329,7 @@ export function commitReceiving(db: LocalDatabase, input: ReceivingCommitInput):
       : supply.createInvoice({ ...body, id: input.invoice_id, paid_amount: 0 }))
     for (const payment of input.payments) invoice = atStep('payment', () => supply.payInvoice(invoice.id, { ...payment, tenant_id: tenant,
       user_id: input.user_id, payment_id: randomUUID(), expected_revision: invoice.edit_revision }))
-    atStep('posting', () => supply.postInvoice(invoice.id, { tenant_id: tenant, user_id: input.user_id, expected_revision: invoice.edit_revision }))
+    atStep('posting', () => supply.postInvoice(invoice.id, { tenant_id: tenant, user_id: input.user_id, expected_revision: invoice.edit_revision, repeat_confirmation }, payload))
     return { id: invoice.id as string }
   }, result => captureSupplyWriteState(db, result.id, tenant))
   return supply.getInvoice(result.id, tenant)

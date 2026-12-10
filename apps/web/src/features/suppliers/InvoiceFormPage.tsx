@@ -1,4 +1,5 @@
 import { automaticInvoicePrice, hasManualPrice, manualInvoicePrice, manualPriceProblem } from './invoiceManualPrice'
+import { invoicePriceProblem, unsafeUnitPrice } from './receivingReview'
 import { announceInvoiceArrival } from '@/features/orders/OrderArrivalModal'
 import { RowPhotoCell } from './RowPhotoCell'
 import { InvoiceRowCard } from './InvoiceRowCard'
@@ -372,7 +373,7 @@ export default function InvoiceFormPage() {
     if (field === 'purchase_price') {
       const draftValue = moneyDrafts[key]
       const purchaseForRecalc = draftValue !== undefined ? parseMoneyToKopecks(draftValue) : itemsRef.current[index]?.purchase_price
-      if (purchaseForRecalc !== moneyOriginalRef.current[key]) void recalcRetail(index, false, purchaseForRecalc)
+      if (purchaseForRecalc !== moneyOriginalRef.current[key] && !unsafeUnitPrice(purchaseForRecalc)) void recalcRetail(index, false, purchaseForRecalc)
       delete moneyOriginalRef.current[key]
     }
   }
@@ -792,7 +793,7 @@ export default function InvoiceFormPage() {
       const item = itemsRef.current[idx]
       if (!item || (hasManualPrice(item) && !(isSingle && forceUseGrid))) return []
       const purchase = purchaseOverride !== undefined && isSingle ? purchaseOverride : item.purchase_price
-      if (!Number.isSafeInteger(purchase) || purchase <= 0) return []
+      if (!Number.isSafeInteger(purchase) || purchase <= 0 || unsafeUnitPrice(purchase)) return []
       return [priceGuardRef.current.begin({ ...item, purchase_price: purchase })]
     })
     if (!requests.length) {
@@ -1279,6 +1280,10 @@ export default function InvoiceFormPage() {
     }
     // Проведення без націнки ставить у картку нуль або ціну закупки: каса й
     // цінники потім беруть саме її. Питаємо до запису, а не після.
+    for (const item of submittedItems) {
+      const problem = invoicePriceProblem(item)
+      if (problem) { raiseInvoiceLineProblem(item.client_key, problem.message, item, problem.field); return }
+    }
     const jumps = submittedItems.map(item => ({ item, jump: invoicePurchaseJump(item) })).filter(row => row.jump)
     if (jumps.length > 0) {
       const lines = jumps.slice(0, 6).map(({ item, jump }) => `• ${item.product_name || item.sku}: закупка ${(jump!.before / 100).toFixed(2)} → ${(jump!.after / 100).toFixed(2)} грн`).join('\n')

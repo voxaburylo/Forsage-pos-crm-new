@@ -57,7 +57,8 @@ describe('atomic receiving on isolated SQLite', () => {
     commitReceiving(db, body([{ ...item, unit: 'шт', ai_review: { source: { name: item.product_name, unit: 'упак' }, choice: id } }]))
     expect(new AiInvoiceMatcher(db, tenant).previewRows([row('упак')])[0].validation_errors?.join(' ')).toContain('одиниця')
     // Власник раз натиснув «Рахувати в одиницях картки»: рядок проведено в «шт».
-    commitReceiving(db, body([{ ...item, unit: 'шт', ai_review: { source: { name: item.product_name, unit: 'пар' }, choice: id } }]))
+    const nextDelivery = body([{ ...item, unit: 'шт', ai_review: { source: { name: item.product_name, unit: 'пар' }, choice: id } }])
+    commitReceiving(db, { ...nextDelivery, repeat_confirmation: reviewToken(nextDelivery) })
     const next = new AiInvoiceMatcher(db, tenant).previewRows([row('пар'), row('пари')])
     expect(next.map(review => review.validation_errors)).toEqual([[], []])
     expect(next.map(review => review.unit_as_card)).toEqual(['шт', 'шт'])
@@ -90,6 +91,59 @@ describe('atomic receiving on isolated SQLite', () => {
     expect(product).toMatchObject({ qty_on_hand: 1, unit: 'шт', barcode: null })
     expect(product.brand_id).toBeTruthy(); expect(product.category_id).toBeTruthy()
     const after = snapshot(); expect(commitReceiving(db, input).id).toBe(saved.id); expect(snapshot()).toEqual(after)
+  })
+  function reviewToken(input: ReceivingCommitInput) {
+    const before = snapshot()
+    let message = ''
+    try { commitReceiving(db, input) } catch (error) { message = (error as Error).message }
+    expect(snapshot()).toEqual(before)
+    expect(message).toMatch(/RECEIVING_REPEAT:[a-f0-9]{64}:/)
+    return message.split(':')[1]
+  }
+  it('rolls back a repeated delivery including its payment, binds review to contents and replays after confirmation', () => {
+    const item = linked()
+    const first = { ...body([item]), invoice_number: '000800' }
+    commitReceiving(db, first)
+    const second = { ...body([item]), invoice_number: '0800' }
+    second.payments.push({ amount: 10000, payment_method: 'cash', fund_source: 'owner_funds' })
+    const token = reviewToken(second)
+    const changed = { ...second, items: [{...item, qty: 90}], repeat_confirmation: token }
+    expect(reviewToken(changed)).not.toBe(token)
+    const accepted = commitReceiving(db, { ...second, repeat_confirmation: token })
+    const after = snapshot()
+    expect(commitReceiving(db, second).id).toBe(accepted.id)
+    expect(snapshot()).toEqual(after)
+    expect(catalog.findById(item.product_id!)?.qty_on_hand).toBe(199)
+    expect(after.supplier_payments).toHaveLength(1)
+  })
+  it('compares unnumbered lines even after a price correction and permits other suppliers', () => {
+    const item = linked()
+    commitReceiving(db, body([item]))
+    const changed = body([{ ...item, purchase_price: 970 }])
+    reviewToken(changed)
+    const other = supply.saveSupplier({ name: 'Інший постачальник' })
+    expect(commitReceiving(db, { ...changed, supplier_id: other.id }).status).toBe('posted')
+  })
+  it('rejects eight-digit unit prices but allows a large multi-unit total', () => {
+    for (const field of ['purchase_price','retail_price']) {
+      const before = snapshot()
+      expect(() => commitReceiving(db, body([line({ qty: 1, [field]: 1234567000 })]))).toThrow('штрихкод')
+      expect(snapshot()).toEqual(before)
+    }
+    expect(commitReceiving(db, body([line({ qty: 100, purchase_price: 12000000, retail_price: 15000000 })])).total).toBe(1200000000)
+  })
+  it('computes debt per supplier independently of the first invoice', () => {
+    const item = linked()
+    for (const reversed of [false,true]) {
+      const other = supply.saveSupplier({name:'Перевірка ' + reversed})
+      const unpaid = { ...body([{...item, qty:2}]), supplier_id: other.id }
+      const paid = { ...body([{...item, qty:1}]), supplier_id: other.id }
+      paid.payments.push({amount:1000,payment_method:'cash',fund_source:'owner_funds'})
+      for (const doc of reversed ? [unpaid, paid] : [paid, unpaid]) commitReceiving(db, doc)
+    }
+    const report = supply.getSupplierDebts()
+    expect(report.total_debt).toBe(4000)
+    expect(report.suppliers.map((r: {balance: number}) => r.balance)).toEqual([2000,2000])
   })
   it('creates products, posts 98 and split payments once, including after restart', () => {
     const pos = new LocalPosRepository(db), cashier = randomUUID()
