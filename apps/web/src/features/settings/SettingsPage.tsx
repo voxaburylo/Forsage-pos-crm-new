@@ -6,6 +6,7 @@ import type { ShopSettings, QuickItemConfig, QuickChildItem } from '@/features/a
 import { aiApi, AI_MODEL_LABELS } from '@/features/ai/aiApi'
 import type { AiStatus, AiModel } from '@/features/ai/aiApi'
 import { AiRulesCard } from '@/features/ai/AiRulesCard'
+import { AiProviderSettings } from '@/features/ai/AiProviderSettings'
 import { retailFromLocalGrid } from '@/features/suppliers/invoiceFormModel'
 import { QuickCategoryPicker } from './QuickCategoryPicker'
 import { DEFAULT_QUICK_ITEMS } from '@/features/pos/FavoritesPanel'
@@ -1146,7 +1147,7 @@ export default function SettingsPage() {
         </Card>
         </SettingsSection>
 
-        <SettingsSection tab="ai" title="ШІ-помічник Claude ключ Anthropic правила помічника пам'ять"
+        <SettingsSection tab="ai" title="ШІ-помічник Claude DeepSeek ключ Anthropic правила помічника пам'ять"
           hint="Ключ і правила ШІ-помічника: розбір накладних, пошук крос-номерів, відповіді по товару.">
         {/* ========== Помічник АІ (Claude) ========== */}
         {/* Окремо від форми магазину: ключ шифрується й зберігається через власний ендпойнт. */}
@@ -1156,7 +1157,7 @@ export default function SettingsPage() {
           <div className="flex items-center justify-between pb-3 border-b border-gray-100">
             <div className="flex items-center gap-2">
               <Sparkles size={18} className="text-purple-500" />
-              <h3 className="text-sm font-semibold text-gray-800">ШІ-помічник (Claude Sonnet)</h3>
+              <h3 className="text-sm font-semibold text-gray-800">ШІ-помічник</h3>
             </div>
             {aiStatus?.has_key && (
               <span className="text-[11px] px-2 py-0.5 rounded-full bg-green-50 text-green-600 font-semibold">
@@ -1215,6 +1216,8 @@ export default function SettingsPage() {
               Перевірити звʼязок
             </Button>
           </div>
+          {/* 10.12.2026: DeepSeek V4 Pro — хто відповідає в чаті, ключ і перевірка (AiProviderSettings.tsx). */}
+          <AiProviderSettings status={aiStatus} onStatus={setAiStatus} canEdit={currentRole === 'owner' || currentRole === 'admin'} />
           <AiRulesCard canEdit={currentRole === 'owner' || currentRole === 'admin'} />
         </Card>
         )}

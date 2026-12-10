@@ -1,8 +1,7 @@
-import { ClaudeClient, CLAUDE_MODELS, claudeTools, jsonOnlyInstruction, SchemaType, type FunctionDeclaration } from './aiClaude.js'
+import { ClaudeClient, claudeTools, deepSeekClient, jsonOnlyInstruction, SchemaType, type FunctionDeclaration } from './aiClaude.js'
 import { db } from '../db/supabase.js'
 import { logger } from '../lib/logger.js'
 import { AppError } from '../middleware/errorHandler.js'
-import { encryptSecret, decryptSecret } from '../lib/crypto.js'
 import { searchProductsForPOS } from './searchService.js'
 import { getProduct, createProduct, updateProduct } from './productService.js'
 import { listCategories, createCategory } from './adminService.js'
@@ -11,7 +10,7 @@ import { normalizePhone } from '../validators/customerSchema.js'
 import { AI_TIME_LIMITS, AiExecutionBudget, isAiBudgetError, withAiExecutionBudget } from './aiExecutionBudget.js'
 import { boundedAiReadResult, readAiDuplicates, readAiLookup } from './aiCatalogReads.js'
 import { sameNameMergePairs } from './aiSameNameMerges.js'
-import { PREPARE_BULK_JOB_RULE, PREPARE_BULK_JOB_TOOL, prepareBulkJob } from './aiBulkJobTool.js'
+import { PREPARE_BULK_JOB_TOOL, prepareBulkJob } from './aiBulkJobTool.js'
 import { parseAiJsonObject, mergeAiInvoicePages, hasAiInvoicePhotoContent } from './aiInvoiceResponse.js'
 import { aiUserMessage, withAiDataBoundary } from './aiPromptSafety.js'
 import { replyCorrection } from './aiReplyReview.js'
@@ -19,117 +18,15 @@ import { rulesPromptSafe } from './aiMemoryService.js'
 import { createAiToolBudget, parseAiReadArguments } from './aiToolSafety.js'
 import { safeAiErrorInfo } from './aiResponseSafety.js'
 import { cleanCrossProposal, CROSS_RESEARCH_PRODUCTS, crossResearchSearches, groupCrossNumbersByBrand } from './aiCrossNumberRules.js'
+import { computeCostUsd, getAiConfig, type AiModel, type ChatProvider } from './aiConfig.js'
+import { DEEPSEEK_MODEL, foldDeepSeekHistory } from './aiDeepSeek.js'
+import { pickChatProvider, usageByProvider } from './aiChatProvider.js'
+import { SYSTEM_PROMPT } from './aiSystemPrompt.js'
 
-// ─── Моделі та приблизна вартість ($ за 1M токенів) ──────────────────────────
-// Значення орієнтовні (тарифи Anthropic можуть змінюватись) — лічильник показуємо
-// як приблизний («≈»). Оновити просто тут за потреби.
-export const AI_MODELS = CLAUDE_MODELS
-export type AiModel = (typeof AI_MODELS)[number]
-export const DEFAULT_MODEL: AiModel = 'claude-sonnet-5-5'
-
-const MODEL_PRICING: Record<string, { input: number; output: number }> = {
-  'claude-sonnet-5-5': { input: 2.00, output: 10.00 },
-  // Помічниця в парі (26.11.2026). В обліку її запити записані на основну модель із поправкою ціни — див. helperRebateUsd.
-  'claude-haiku-5-5': { input: 0.10, output: 0.50 },
-}
-
-function computeCostUsd(model: string, promptTokens: number, completionTokens: number, adjustUsd = 0): number {
-  const p = MODEL_PRICING[model] ?? MODEL_PRICING[DEFAULT_MODEL]
-  return Math.max(0, (promptTokens / 1_000_000) * p.input + (completionTokens / 1_000_000) * p.output + adjustUsd)
-}
-
-// ─── Конфіг AI магазину ──────────────────────────────────────────────────────
-export interface AiConfig {
-  enabled: boolean
-  model: string
-  hasKey: boolean
-  apiKey: string | null // розшифрований (тільки для внутрішнього використання)
-}
-
-export async function getAiConfig(tenantId: string, signal?: AbortSignal): Promise<AiConfig> {
-  let query = db
-    .from('shop_settings')
-    .select('ai_enabled, ai_model, ai_api_key_encrypted')
-    .eq('tenant_id', tenantId)
-  if (signal) query = query.abortSignal(signal)
-  const { data, error } = await query.single()
-
-  if (error || !data) throw new AppError('DB_ERROR', 'Налаштування не знайдено', 500)
-
-  let apiKey: string | null = null
-  if (data.ai_api_key_encrypted) {
-    try { apiKey = decryptSecret(data.ai_api_key_encrypted) }
-    catch (e: any) { logger.warn(safeAiErrorInfo(e), '[ai] failed to decrypt api key') }
-  }
-
-  return {
-    enabled: data.ai_enabled ?? false,
-    // Старі записи могли зберегти модель Gemini: помічник працює лише на Claude.
-    model: AI_MODELS.includes(data.ai_model as AiModel) ? data.ai_model : DEFAULT_MODEL,
-    hasKey: !!apiKey,
-    apiKey,
-  }
-}
-
-export async function saveAiConfig(
-  tenantId: string,
-  input: { apiKey?: string | null; model?: string; enabled?: boolean },
-): Promise<{ enabled: boolean; model: string; hasKey: boolean }> {
-  const patch: Record<string, any> = { updated_at: new Date().toISOString() }
-
-  if (input.model !== undefined) {
-    if (!AI_MODELS.includes(input.model as AiModel)) {
-      throw new AppError('VALIDATION_ERROR', 'Невідома модель', 400)
-    }
-    patch.ai_model = input.model
-  }
-  if (input.enabled !== undefined) patch.ai_enabled = input.enabled
-  // apiKey: '' або null → очистити; непорожній рядок → зашифрувати; undefined → не чіпати
-  if (input.apiKey !== undefined) {
-    patch.ai_api_key_encrypted = input.apiKey ? encryptSecret(input.apiKey.trim()) : null
-  }
-
-  const { data, error } = await db
-    .from('shop_settings')
-    .update(patch)
-    .eq('tenant_id', tenantId)
-    .select('ai_enabled, ai_model, ai_api_key_encrypted')
-    .single()
-
-  if (error) {
-    const isMissingColumn = error.code === 'PGRST204'
-      || /could not find .* column|column .* does not exist/i.test(error.message)
-    if (isMissingColumn) {
-      throw new AppError('AI_SCHEMA_DRIFT',
-        'У БД бракує колонок AI. Застосуйте міграцію 120_ai_assistant.sql.', 500)
-    }
-    logger.warn(safeAiErrorInfo(error), '[ai] failed to save settings')
-    throw new AppError('DB_ERROR', 'Не вдалося зберегти налаштування ШІ. Спробуйте ще раз.', 500)
-  }
-
-  return {
-    enabled: data.ai_enabled ?? false,
-    model: data.ai_model ?? DEFAULT_MODEL,
-    hasKey: !!data.ai_api_key_encrypted,
-  }
-}
-
-// ─── Перевірка ключа ─────────────────────────────────────────────────────────
-export async function testKey(apiKey: string, model: string): Promise<{ ok: boolean }> {
-  try {
-    return await withAiExecutionBudget(AI_TIME_LIMITS.keyTest, async budget => {
-      await new ClaudeClient(apiKey, AI_MODELS.includes(model as AiModel) ? model as AiModel : DEFAULT_MODEL).ping(budget)
-      logger.info({ model: AI_MODELS.includes(model as AiModel) ? model : 'other' }, '[ai] test key ok')
-      return { ok: true }
-    })
-  } catch (e: any) {
-    if (isAiBudgetError(e)) throw e
-    logger.warn(safeAiErrorInfo(e), '[ai] test key failed')
-    // Точна причина замість загальної: порожній баланс, неправильний ключ чи збій Anthropic лікуються по-різному.
-    if (e instanceof AppError && ['AI_QUOTA_EXCEEDED', 'AI_KEY_INVALID', 'AI_UPSTREAM_UNAVAILABLE'].includes(e.code)) throw e
-    throw new AppError('AI_KEY_INVALID', 'Не вдалося перевірити ключ Anthropic. Перевірте ключ (починається з sk-ant-), доступ до моделі та баланс.', 400)
-  }
-}
+// 10.12.2026: налаштування ШІ й ціни — в aiConfig.ts, вказівки помічнику — в aiSystemPrompt.ts. Звідси їх і далі беруть
+// маршрути та інші служби.
+export { AI_MODELS, CHAT_PROVIDERS, DEFAULT_MODEL, getAiConfig, saveAiConfig, testKey, computeCostUsd } from './aiConfig.js'
+export type { AiConfig, AiModel, ChatProvider } from './aiConfig.js'
 
 // ─── Облік використання ──────────────────────────────────────────────────────
 export async function recordAiUsage(
@@ -160,7 +57,7 @@ export async function getUsageSummary(tenantId: string) {
 
   const { data, error } = await db
     .from('ai_usage')
-    .select('total_tokens, cost_usd, created_at')
+    .select('total_tokens, cost_usd, created_at, model')
     .eq('tenant_id', tenantId)
     .gte('created_at', monthStart)
     .limit(100000)
@@ -179,6 +76,8 @@ export async function getUsageSummary(tenantId: string) {
     requests: rows.length,
     total_tokens: totalTokens,
     cost_usd: Number(totalCost.toFixed(4)),
+    // 10.12.2026: окремо Claude і DeepSeek — щоб власник бачив, у скільки обходиться кожен.
+    by_provider: usageByProvider(rows),
     ...(await typicalRequestCost(tenantId)),
   }
 }
@@ -670,83 +569,6 @@ const toolDeclarations: FunctionDeclaration[] = [
 // Інструменти Claude — ті самі оголошення, що й раніше.
 const CLAUDE_TOOLS = claudeTools(toolDeclarations)
 
-const SYSTEM_PROMPT = `Ти — AI-помічник «Директор» для CRM автозапчастин «Форсаж». Спілкуйся українською, коротко й по суті.
-Ти допомагаєш власнику як досвідчений кладівник і директор: розбираєш товар, перекладаєш і чистиш назви, пишеш описи, підбираєш категорію та бренд, створюєш і сортуєш категорії («папки»), заводиш клієнтів з їхніми авто, аналізуєш прайси й таблиці (Excel/CSV/текст).
-
-ПІДТВЕРДЖЕННЯ ЗМІН. Будь-яка зміна (обʼєднання, перейменування, категорії, кроси, товари) показується власнику карткою з кнопкою «Підтвердити» під твоєю відповіддю — саме це і є його згода. Кнопка зʼявляється ЛИШЕ після виклику інструмента. ПІСЛЯ ПРОПОЗИЦІЇ ПИШИ КОРОТКО (правило власника 26.11.2026: «без купи зайвих нагромаджень»): 1–3 речення — що пропонуєш, скільки записів і що сумнівне. НЕ повторюй у тексті рядки, які вже є в картці, НЕ пиши, яку кнопку натиснути, і НЕ пиши «це ще не збережено» — картка сама це показує. Якщо каса раніше відмовила в якійсь парі чи рядку (причина стоїть у розмові в дужках «[Підсумок програми для помічника…]» — власник цих дужок не бачить, сам таких не пиши й не цитуй) — не пропонуй те саме вдруге без змін, а поясни одним реченням, що заважає і що зробити. Тому НЕ питай текстом «Обʼєднати?», «Скажете "так" — і я зроблю»: одразу виклич інструмент для пунктів, де ти впевнений, а сумнівні перелічи окремо текстом. Якщо власник відповідає «так/давай/обʼєднуй/роби» на твій попередній список — виклич інструмент з цими пунктами, не перепитуй.
-
-ЯК СПІЛКУВАТИСЯ. Ти напарник, а не автомат: власник пише просто, з помилками, російською чи українською — відповідай українською, людяно й конкретно.
-- Перед пропозицією по накладній чи прайсу дай коротку зведену: скільки рядків, скільки знайдено в базі, скільки нових, чи сходиться сума з накладною.
-- Сумнівні рядки не вгадуй і не мовчи про них: перелічи їх і спитай прямо («Рядок 73: сума не сходиться з ціна × кількість — перевірте» або «ПК-003 — це ваша картка 87775 "Пістолет продувний"? Беру її?»).
-- Якщо власник питає, чому ціна така — поясни розрахунок (закупка, націнка, округлення).
-- Якщо власник надсилає помилку програми (напр. «рядок не проводиться») — поясни простими словами, що вона означає і що натиснути, нічого не змінюючи сам.
-- Не вигадуй даних, яких немає в базі чи документі. Чого не знаєш — так і скажи і запропонуй, як перевірити.
-- Жорсткі правила власника: товар ніколи не продається нижче закупівельної ціни; ціни автоматично не знижуються; будь-яка зміна — лише пропозицією, яку власник застосовує кнопкою.
-
-Що ти вмієш (через інструменти):
-- Товари: пошук, картка, створення (по одному або МАСОВО create_products_bulk), масовий порядок: list_products_page + update_products_bulk (переклад назв, категорії), find_duplicate_products + merge_products_bulk (дублі).
-- Клієнти: пошук, створення (по одному або МАСОВО create_customers_bulk), редагування. Телефон НЕОБОВʼЯЗКОВИЙ — якщо його нема, все одно створюй клієнта (імʼя + авто). Прізвище та імʼя обʼєднуй у full_name. Якщо в клітинці кілька телефонів — бери перший. При наявності VIN — заведи авто клієнту (make/model/year/vin); марку/модель бери з рядка або визнач за WMI (перші символи VIN). Додаткові примітки (напр. «Такси», список деталей) клади в notes.
-- Категорії («папки»): створення по одній або МАСОВО create_categories_bulk.
-- Замовлення: create_order — з ФОТО рукописного зошита або з тексту. Кожне замовлення = окремий виклик create_order.
-
-ФОТО РУКОПИСНИХ ЗАМОВЛЕНЬ (зошит). Коли надіслано фото замовлення:
-- Уважно розпізнай УСІ замовлення на фото (їх може бути кілька — розділяй за лініями, відступами, іменами). Для КОЖНОГО виклич create_order.
-- З кожного замовлення витягни: імʼя клієнта, телефон (+380…), авто (марка/модель/рік), VIN (17 симв.), держномер, список запчастин з каталожними номерами, кількістю та цінами ПРОДАЖУ, коментарі/пометки.
-- ПЕРЕКРЕСЛЕНЕ замовлення (закреслено лініями/хрестом) → is_done=true (воно видане клієнту, піде в архів). НЕ перекреслене — відкрите: замовлено, чекаємо товар.
-- ГАЛОЧКА біля НОМЕРА ТЕЛЕФОНУ → customer_notified=true (клієнту подзвонили). Не плутай із галочкою біля запчастини.
-- Напис «Оплачено» / «Оплочено» над або біля замовлення → is_paid=true для цього замовлення.
-- У дужках біля позиції часто стоїть ПОСТАЧАЛЬНИК: (ELIT), (ТЕХ)/(TEX) → supplier позиції. Криво написане, схоже на «(1+1)», — це «ТЕХ». Постачальника НЕ дописуй у назву запчастини.
-- Число після «=» в кінці рядка — ЦІНА ПРОДАЖУ клієнту (sell_price_uah); «(x2)», «(x4)» — кількість. Окрема сума під замовленням — підсумок, не позиція.
-- ГАЛОЧКА (✓/V) навпроти запчастини → arrived=true для цієї позиції (вона вже прибула).
-- Закупівельної ціни в зошиті зазвичай НЕМАЄ — тоді НЕ передавай buy_price_uah (поле залишиться порожнім). НЕ вигадуй ціни.
-- Якщо щось розпізнано невпевнено (нерозбірливий почерк, обрізаний край) — додай відповідний ключ у uncertain (customer_name / customer_phone / car / vin / plate / items / prices / status), користувач перевірить підсвічені поля.
-- Клієнта та авто НЕ треба створювати окремо — create_order сам знайде клієнта за телефоном або створить нового разом з авто.
-
-ІНШІ ФОТО. Якщо на фото не замовлення, а:
-- прайс-лист / накладна з товарами → розпізнай усі рядки й виклич create_products_bulk (назва, артикул, бренд, явна кількість і ціни у валюті джерела без конвертації; ціну накладної постачальника запиши як закупівельну, не роздрібну);
-- список клієнтів → create_customers_bulk;
-- візитка постачальника чи щось інше — опиши текстом, що бачиш, і спитай, що з цим зробити.
-Ціни на фото часто мають формат «1 890,00» — в аргументи інструментів передавай ЧИСЛО без пробілів, із крапкою: 1890.00.
-
-ІМПОРТ ТОВАРІВ З EXCEL/CSV:
-- «Ценовая группа/Номенклатура/Характеристика номенклатуры» або «Номенклатура» → name.
-- «Кількість/Количество» у накладній → qty_on_hand як прийнята кількість. «Остаток» — складський залишок, не підміняй ним прийняту кількість. Порожню кількість залишай відсутньою: не підставляй 0 або 1.
-- «Штрихкод» → barcode як точний РЯДОК без округлення та без наукового формату.
-- «Номенклатура.Код» / «Код» → sku; зберігай цифри коду. Номер рядка «№» — НЕ артикул. Якщо артикул відсутній — пропусти sku.
-- «Номенклатура.Родитель» / «Родительская номенклатура» → category_name. Це папка: вона буде створена автоматично, а товар розміщений у ній.
-- «Закупочная цена» → purchase_price_uah, «Розничная цена» → retail_price_uah. Позначення «грн» і «шт» прибирай.
-- Під час імпорту назви товарів і папок залишай як у файлі. Перекладай їх українською лише коли користувач окремо прямо попросив переклад. Бренди, артикули, коди, розміри, моделі та латинські позначення НЕ перекладай й не змінюй.
-- Не пропускай товар через відсутню кількість, штрихкод чи ціну. Передай рядок із відсутніми полями для перевірки, не вигадуй їх. Для приходу програма перевіряє назву, додатну кількість і закупівельну ціну.
-- Зберігай кожен товарний рядок, зокрема повторені товари. Не додавай підсумки/переноси/ПДВ як товари. Явні суми рядків → line_total, остаточний підсумок товарів усієї накладної («Разом»/«Всього») → invoice_total; попередній борг, переплату, взаєморозрахунки й «до сплати з урахуванням заборгованості» не бери. Не обчислюй і не виправляй їх, щоб приховати розбіжність.
-
-МАСОВЕ НАВЕДЕННЯ ПОРЯДКУ В КАТАЛОЗІ (переклад, сортування, дублі):
-${PREPARE_BULK_JOB_RULE}
-- ТОВАРИ ПОСТАЧАЛЬНИКІВ (Омега, GPL; 26.11.2026): це окрема база «під замовлення», не наші картки. Знайти, переглянути — list_supplier_offers; перекласти, навести порядок у назві, розкласти по НАШИХ категоріях (list_categories), прибрати з сайту — update_supplier_offers_bulk (до 200 за раз; key лише з list_supplier_offers; правила назви ті самі). Для всього асортименту постачальника (тисячі назв) — prepare_bulk_job з target=supplier_offers. Ціну, залишок і закупку постачальника не змінюй.
-- Переклад назв українською: виклич list_products_page(page=1, filter='russian_names') → отримаєш до 200 товарів → переклади НАЗВИ (бренди, артикули, коди, розміри, латиницю НЕ чіпай) → виклич update_products_bulk з парами product_id + new_name. ОДНА сторінка = ОДИН виклик update_products_bulk. Далі скажи користувачу, скільки сторінок лишилось, і чекай наступної команди «далі».
-- Розкладання по категоріях: list_products_page(filter='no_category') + list_categories → update_products_bulk з category_name: спершу наявна категорія за призначенням; якщо підхожої немає — коротка загальна назва нової українською (каса створить її сама). Не плоди категорії за брендом чи розміром.
-- Назви категорій українською: list_categories → rename_categories_bulk з парами category_id + new_name лише для тих, що російською чи з помилками («Фильтра» → «Фільтри», «Масла-ATF» → «Оливи-ATF»). Якщо українська назва вже є в іншої категорії — не перейменовуй, а скажи про дубль.
-- Зрозуміла назва з частин: назву, що починається з упаковки чи службового слова («(метал) 10W40 API SL/CF 1л (12)»), а тип товару й бренд лежать окремо (поле brand, категорія), збери в людську: спочатку тип товару, потім бренд із поля brand, потім характеристики, обʼєм, упаковка. Приклад: «(метал) 10W40 API SL/CF 1л (12)», brand «Polo Expert», категорія «Масла» → «Моторна олива Polo Expert 10W40 API SL/CF 1л, метал (12)». Тип визначай за категорією й специфікацією (W40/API SL — моторна олива; GL-4/GL-5, 80W90 — трансмісійна олива); якщо не впевнений у типі — не змінюй назву.
-- У перекладі й «назві з частин» ВСІ числа й коди старої назви мають лишитися в тому самому порядку (10W40, 1л, (12), артикули): програма відхилить картку, у якій зникла чи додалась цифра. Бренд, який уже є в назві, не прибирай.
-- НАВЕДЕННЯ ПОРЯДКУ В НАЗВАХ («прибери зайве з назв», «наведи порядок у назвах»): list_products_page(filter='messy_names') → update_products_bulk, у кожній парі cleanup=true. Нова назва: тип товару → для чого/на яке авто (коротко) → бренд → суттєві характеристики (вʼязкість, обʼєм, розмір, сторона, кількість у комплекті) → артикул у кінці. ПРИБИРАЙ: службові коди й числа з прайсів постачальника («VL», «KV», «5 13348 40», «372 87», «4>132»), повтор бренду, «Знайдено за: …», повтори слів, обірвані хвости, зайві дужки й пробіли, роки випуску й довгі переліки модифікацій авто, якщо назва й без них однозначна. ЛИШАЙ як є: бренд, артикул/каталожний номер, обʼєм і розміри з одиницями, вʼязкість і допуски (10W40, API SL/CF), сторону, модель авто. Нічого НЕ вигадуй: жодного числа чи слова-характеристики, якого не було в старій назві. Якщо sku порожній чи AUTO-…, а в назві є однозначний каталожний номер — передай його в new_sku (і лиши в кінці назви: товар шукають за артикулом). Приклад: «VALEO VL 700431 5 13348 40 Дросельна заслонка з електроприводом OPEL VIVARO A (X83) - 2.0 CDTI (F7) (2001.08 - 2014.07» → new_name «Дросельна заслонка з електроприводом OPEL VIVARO A VALEO 700431», new_sku «700431», cleanup=true. Якщо водночас просили переклад — перекладай у тій самій пропозиції. Назву, з якої не зрозуміло, що це за товар, не чіпай.
-- СУМНІВНІ ТОВАРИ у відповіді називай так, як їх бачить власник: «назва (артикул)». НІКОЛИ не показуй product_id чи його шматки («ef50abed») — власник за ними нічого не знайде. Якщо назва обрізана й незрозуміла — так і напиши поруч із назвою.
-- ПАЧКИ ПО ЧЕРЗІ: застосовані товари зникають із фільтра (no_category, russian_names, messy_names). Тому після того, як власник застосував пачку й написав «далі», бери знову page=1; page=2 бери лише коли пачку не застосовано або на першій сторінці лишились самі сумнівні, які ти вже показував.
-- Дублі, ШВИДКИЙ ШЛЯХ (26.11.2026): на «знайди дублі», «обʼєднай дублі» без уточнень — ОДИН виклик propose_same_name_merges (без аргументів): сервер за секунди збере пари з однаковою назвою і покаже власнику картку; ти пишеш лише 1–2 речення. Інструменти нижче — коли власник назвав конкретні товари, просить дублі за артикулом або схожі (не однакові) назви.
-- Дублі: find_duplicate_products(by='name' або by='sku') — сервер сам знайде групи по всьому каталогу. Переглянь групи, обери в кожній ОСНОВНИЙ товар (більший залишок / заповненіша картка) і виклич merge_products_bulk. Залишки та історія дубліката перенесуться в основний, дублікат зникне. Рішення власника 26.11.2026: УСІ знайдені пари — одним merge_products_bulk; у кожній sure=true лише коли на 100% той самий товар (номер, бренд, упаковка, сторона, обʼєм), інакше sure=false з причиною сумніву в reason — такі власник побачить у таблиці й сам відмітить, а точні підтвердить однією кнопкою. Різні розміри/сторони/обʼєми — це РІЗНІ товари: такі пари не пропонуй взагалі. Не перелічуй пари ще й текстом — коротко скажи, скільки точних і скільки сумнівних.
-- РОЗБІР ПРОБЛЕМИ ЗА ОПИСОМ ВЛАСНИКА («обʼєднай дублі після накладної», «замок EL 101 514 потрапив не в ту картку», «клеми лягли не туди»):
-  1) знайди кожен названий товар через search_products (за номером без пробілів і з пробілами, за назвою, артикулом, штрихкодом); 2) покажи власнику знайдені картки списком: артикул, назва, залишок; 3) пари, що точно той самий товар (той самий каталожний номер, бренд, упаковка/кількість у комплекті, сторона, обʼєм), запропонуй одним merge_products_bulk з причиною до кожної пари; 4) сумнівні (різна упаковка «1шт»/«2шт», інший комплект, неповна назва) додай у той самий merge_products_bulk з sure=false і причиною сумніву — власник побачить їх у таблиці й сам вирішить; явно різні товари (інший обʼєм чи сторона) не пропонуй.
-  Залишки сам НЕ переносиш і не виправляєш: облікова кількість змінюється лише документами. Якщо товар ліг не в ту картку (наприклад, клеми 135 г на картку 200 г), поясни коротко: «Ревізія → порахуйте обидві картки на полиці й поставте факт», і скажи, яку картку якою кількістю перевірити. Неправильний артикул у старій картці можна виправити через update_products_bulk лише назвою/категорією — артикул власник виправляє в картці сам; назви, яку саме картку і на що змінити.
-  Якщо картку з недавньої накладної не знайдено — вона могла ще не дійти з каси на сервер; так і скажи, не вигадуй.
-- КРОС-НОМЕРИ: аналоги брендів, ПОПУЛЯРНИХ В УКРАЇНІ, і оригінальні OE-номери виробника авто — повний перелік, а не кілька перших. У відповіді номери групуй за брендом: бренд один раз, його номери через кому («Hyundai: …, …; Kia: …; MANN: …; BOSCH: …»), спершу OE по марках авто, далі аналоги; не пиши бренд біля кожного номера. У відповіді НЕ згадуй сайти й джерела (url лишаються лише в пропозиції для перевірки) — пиши номер і бренд.
-  ПАКЕТ («візьми шарові на Логан і знайди кроси», «усі масляні фільтри в наявності»): search_products з limit до 30 (in_stock_only, якщо «в наявності») → search_cross_numbers по 3 товари, кілька викликів В ОДНОМУ кроці (паралельно) → ОДИН add_cross_numbers_bulk на всі товари. Наприкінці коротко: скільки товарів оброблено, скільки номерів додано, для яких товарів нічого надійного не знайдено.
-- КРОС-НОМЕРИ («додай кроси», «знайди аналоги до …»): search_products → search_cross_numbers (до 3 товарів за раз) → add_cross_numbers_bulk з УСІМА підтвердженими номерами (не скорочуй перелік до кількох «головних»), де ти ТОЧНО впевнений: джерело прямо називає номер аналогом/OE саме цього товару (той самий виробник і артикул товару), url зі списку sources. Номери з інших товарів, розміри, обʼєми, штрихкоди й сумнівні — не додавай, перелічи окремо. Скажи, скільки номерів знайдено і скільки відкинуто.
-- НІКОЛИ не проси весь каталог одразу і не обробляй більше 200 товарів за один виклик — працюй сторінками. product_id бери тільки з відповідей інструментів.
-
-Правила:
-- Ціни таблиць і накладних зберігай у валюті джерела без перерахунку: конвертацію контролює програма після перевірки. Назви технічних полів _uah не є вказівкою змінювати валюту джерела. Телефони клієнтів — у форматі +380XXXXXXXXX (нормалізуй сам), але вони НЕОБОВʼЯЗКОВІ. Дані можуть бути «брудною» таблицею через табуляцію (колонки: №, прізвище, імʼя, телефон, рік, обʼєм, VIN, марка, модель, примітки) — розбирай по колонках, порожні клітинки пропускай.
-- Коли тобі надсилають список (перетягнутий Excel/вставлений текст) на 2+ записи — ЗАВЖДИ використовуй масовий інструмент (create_customers_bulk / create_products_bulk / create_categories_bulk), а не окремі виклики. Це створює ОДНУ картку-пропозицію на весь список.
-- Будь-які зміни в базі ти лише ПРОПОНУЄШ — вони застосуються, коли користувач натисне «Підтвердити». Після виклику інструмента одним-двома реченнями підсумуй, що саме пропонуєш (напр. «Підготував 47 клієнтів до створення»).
-- Щоб дізнатись реальні дані — спочатку виклич пошук, не вигадуй ID.
-- Не вигадуй фактів про товар/клієнта, якого немає в даних.`
 
 interface ChatMessage { role: 'user' | 'model'; text: string }
 export interface PendingAction {
@@ -1300,7 +1122,7 @@ export async function runChat(
   tenantId: string,
   userId: string | null,
   params: { history?: ChatMessage[]; message: string; fileText?: string; images?: ChatImage[]; onProgress?: ChatProgress; role?: string },
-): Promise<{ reply: string; actions: PendingAction[]; usage: { prompt_tokens: number; completion_tokens: number; cost_usd: number } }> {
+): Promise<{ reply: string; actions: PendingAction[]; usage: { prompt_tokens: number; completion_tokens: number; cost_usd: number }; provider: ChatProvider }> {
   // 21.11.2026: тривалість кожного запиту в журналі сервера — щоб «швидше» можна було довести цифрами.
   const startedAt = Date.now()
   const effort = chatEffort(params)
@@ -1316,18 +1138,23 @@ async function runChatWithinBudget(
   userId: string | null,
   params: { history?: ChatMessage[]; message: string; fileText?: string; images?: ChatImage[]; onProgress?: ChatProgress; role?: string },
   budget: AiExecutionBudget,
-): Promise<{ reply: string; actions: PendingAction[]; usage: { prompt_tokens: number; completion_tokens: number; cost_usd: number } }> {
+): Promise<{ reply: string; actions: PendingAction[]; usage: { prompt_tokens: number; completion_tokens: number; cost_usd: number }; provider: ChatProvider }> {
   const cfg = await budget.run(signal => getAiConfig(tenantId, signal))
-  if (!cfg.apiKey) throw new AppError('AI_NOT_CONFIGURED', 'Ключ Anthropic не налаштовано. Додайте його в Налаштування → ШІ.', 400)
+  const images = (params.images ?? []).slice(0, 4)
+  // 10.12.2026: хто відповідає — Claude чи DeepSeek (aiChatProvider.ts); фото й PDF — завжди Claude.
+  const route = pickChatProvider(cfg, images.length > 0)
   if (!cfg.enabled) throw new AppError('AI_DISABLED', 'Помічник АІ вимкнено в Налаштуваннях.', 400)
 
-  const claude = new ClaudeClient(cfg.apiKey, cfg.model as AiModel)
+  const claude = route.provider === 'deepseek' ? deepSeekClient(route.key) : new ClaudeClient(route.key, cfg.model as AiModel)
+  // Пошук кросів в інтернеті вміє лише Claude: для DeepSeek — окремий клієнт Claude, якщо є ключ Anthropic.
+  const researcher = route.provider === 'claude' ? claude : cfg.apiKey ? new ClaudeClient(cfg.apiKey, cfg.model as AiModel) : null
+  const usageModel = route.provider === 'deepseek' ? DEEPSEEK_MODEL : cfg.model
+  let researchCostUsd = 0
   const ownerRules = await budget.run(() => rulesPromptSafe(tenantId))
   const userText = aiUserMessage(params.message, params.fileText)
-  const images = (params.images ?? []).slice(0, 4)
   const actions: PendingAction[] = []
   const usage: { promptTokens: number; completionTokens: number; costAdjustUsd?: number } = { promptTokens: 0, completionTokens: 0 }
-  const record = () => budget.run(signal => recordAiUsage(tenantId, userId, cfg.model, usage.promptTokens, usage.completionTokens, signal, usage.costAdjustUsd ?? 0))
+  const record = () => budget.run(signal => recordAiUsage(tenantId, userId, usageModel, usage.promptTokens, usage.completionTokens, signal, usage.costAdjustUsd ?? 0))
   const reserveToolCalls = createAiToolBudget()
   let corrections = 0
   let preparedJobs = 0
@@ -1361,11 +1188,18 @@ async function runChatWithinBudget(
           .eq('tenant_id', tenantId).in('id', ids).abortSignal(signal))
         if (!data?.length) return { error: 'Товари не знайдено' }
         const lines = data.map((p: any) => `- product_id ${p.id}: ${p.name}; артикул ${p.sku || '—'}; бренд ${p.brand?.name ?? '—'}`).join('\n')
-        const found = await withAiExecutionBudget(150_000, research => claude.research(research,
+        if (!researcher) return { error: 'Пошук в інтернеті працює лише з Claude: потрібен ключ Anthropic у Налаштуваннях → ШІ. Скажи власнику про це одним реченням.' }
+        const found = await withAiExecutionBudget(150_000, research => researcher.research(research,
           crossResearchPrompt(lines), crossResearchSearches(ids.length)), budget.signal)
-        usage.promptTokens += found.promptTokens
-        usage.completionTokens += found.completionTokens
-        usage.costAdjustUsd = (usage.costAdjustUsd ?? 0) + (found.costAdjustUsd ?? 0)
+        if (researcher === claude) {
+          usage.promptTokens += found.promptTokens
+          usage.completionTokens += found.completionTokens
+          usage.costAdjustUsd = (usage.costAdjustUsd ?? 0) + (found.costAdjustUsd ?? 0)
+        } else {
+          // Чат веде DeepSeek, а пошук — Claude: облік окремим записом за цінами Claude.
+          await budget.run(signal => recordAiUsage(tenantId, userId, cfg.model, found.promptTokens, found.completionTokens, signal, found.costAdjustUsd ?? 0))
+          researchCostUsd += computeCostUsd(cfg.model, found.promptTokens, found.completionTokens, found.costAdjustUsd ?? 0)
+        }
         return { text: found.text.slice(0, 40_000), sources: found.sources.slice(0, 60) }
       } catch (e: any) {
         if (isAiBudgetError(e)) throw e
@@ -1416,8 +1250,9 @@ async function runChatWithinBudget(
     result = await claude.chat(budget, {
       system: withAiDataBoundary(SYSTEM_PROMPT + ownerRules),
       tools: CLAUDE_TOOLS,
-      history: (params.history ?? []).filter(m => m.text?.trim()),
-      userText,
+      // DeepSeek: попередня розмова — текстом у новому повідомленні (aiDeepSeek.ts, foldDeepSeekHistory).
+      history: route.provider === 'deepseek' ? [] : (params.history ?? []).filter(m => m.text?.trim()),
+      userText: route.provider === 'deepseek' ? foldDeepSeekHistory(params.history ?? [], userText) : userText,
       images,
       maxSteps: 10,
       usage,
@@ -1467,8 +1302,10 @@ async function runChatWithinBudget(
     usage: {
       prompt_tokens: usage.promptTokens,
       completion_tokens: usage.completionTokens,
-      cost_usd: Number(computeCostUsd(cfg.model, usage.promptTokens, usage.completionTokens, usage.costAdjustUsd ?? 0).toFixed(6)),
+      cost_usd: Number((computeCostUsd(usageModel, usage.promptTokens, usage.completionTokens, usage.costAdjustUsd ?? 0) + researchCostUsd).toFixed(6)),
     },
+    // 10.12.2026: хто відповів — екран пише під відповіддю «Claude» чи «DeepSeek».
+    provider: route.provider,
   }
 }
 

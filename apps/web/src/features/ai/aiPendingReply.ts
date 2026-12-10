@@ -6,7 +6,7 @@
  */
 export type PendingAiReply = { id: string; message: string; started_at: number }
 export type StoredAiReply = {
-  data?: { reply: string; actions: unknown[]; usage?: { cost_usd?: number } }
+  data?: { reply: string; actions: unknown[]; usage?: { cost_usd?: number }; provider?: 'claude' | 'deepseek' }
   error?: { code?: string; message?: string; status?: number }
 }
 

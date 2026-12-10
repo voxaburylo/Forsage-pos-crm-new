@@ -11,6 +11,10 @@ export const AI_MODEL_LABELS: Record<AiModel, string> = {
   'claude-sonnet-5-5': 'Claude Sonnet 5.5',
 }
 
+// 10.12.2026: хто відповідає в чаті (Claude / DeepSeek) — у aiProviders.ts.
+import type { AiChatProvider } from './aiProviders'
+export type { AiChatProvider } from './aiProviders'
+
 export interface AiUsage {
   month: string
   requests: number
@@ -20,12 +24,17 @@ export interface AiUsage {
   typical_usd?: number
   heavy_usd?: number
   sample?: number
+  /** 10.12.2026: витрати місяця окремо — Claude і DeepSeek. */
+  by_provider?: { claude: number; deepseek: number }
 }
 
 export interface AiStatus {
   enabled: boolean
   model: AiModel
   has_key: boolean
+  /** 10.12.2026: хто відповідає в чаті; чи збережено ключ DeepSeek (сам ключ не приходить). */
+  chat_provider?: AiChatProvider
+  has_deepseek_key?: boolean
   usage: AiUsage
 }
 
@@ -70,6 +79,8 @@ export interface AiChatResponse {
   reply: string
   actions: AiPendingAction[]
   usage: { prompt_tokens: number; completion_tokens: number; cost_usd: number }
+  /** 10.12.2026: хто відповів (старий сервер поля не має — тоді Claude). */
+  provider?: AiChatProvider
 }
 
 export interface AiRule { id: string; text: string; created_at: string; created_by: string | null }
@@ -90,10 +101,10 @@ export const aiApi = {
   addRule: (text: string) => api.post<{ data: AiRule[] }>('/api/v1/ai/memory', { text }),
   deleteRule: (id: string) => api.delete<{ data: AiRule[] }>('/api/v1/ai/memory/' + encodeURIComponent(id)),
 
-  saveConfig: (body: { api_key?: string | null; model?: AiModel; enabled?: boolean }) =>
-    api.post<{ data: { enabled: boolean; model: AiModel; has_key: boolean } }>('/api/v1/ai/config', body),
+  saveConfig: (body: { api_key?: string | null; model?: AiModel; enabled?: boolean; deepseek_api_key?: string | null; chat_provider?: AiChatProvider }) =>
+    api.post<{ data: { enabled: boolean; model: AiModel; has_key: boolean; chat_provider?: AiChatProvider; has_deepseek_key?: boolean } }>('/api/v1/ai/config', body),
 
-  test: (body?: { api_key?: string; model?: AiModel }) =>
+  test: (body?: { api_key?: string; model?: AiModel; provider?: AiChatProvider }) =>
     api.post<{ data: { ok: boolean } }>('/api/v1/ai/test', body ?? {}),
 
   /** Готова відповідь помічника за номером запиту (якщо зʼєднання обірвалось); null — ще немає. */

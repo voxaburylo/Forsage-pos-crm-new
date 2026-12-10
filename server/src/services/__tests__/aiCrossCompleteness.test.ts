@@ -24,7 +24,7 @@ describe('cross numbers are written brand by brand', () => {
   })
 
   it('the proposal shown to the owner uses this form, not «number (brand)» for every number', () => {
-    const service = readFileSync(new URL('../aiService.ts', import.meta.url), 'utf8')
+    const service = readFileSync(new URL('../aiService.ts', import.meta.url), 'utf8') + readFileSync(new URL('../aiSystemPrompt.ts', import.meta.url), 'utf8')
     expect(service).toContain("'Крос-номери': groupCrossNumbersByBrand(item.numbers),")
     expect(service).not.toContain('`${n.number} (${n.brand})`')
     expect(service).toContain('не пиши бренд біля кожного номера')
