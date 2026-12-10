@@ -22,6 +22,18 @@ const offer = (over: Partial<SupplierOffer> = {}): SupplierOffer => ({ supplier:
   stock: [{ warehouse: 'Харків 1', city: 'Харків', qty: 0, days_to_ship: 1 }, { warehouse: 'Київ 6', city: 'Київ', qty: 5, days_to_ship: 2 }], ...over })
 
 describe('an article typed or pasted into the order form brings its name from the base', () => {
+  it('keeps every digit group through local search, pasted lists and supplier selection', async () => {
+    const short = offer({ number: '115', brand: 'BBCR', retail_price: 38500 })
+    const full = offer({ number: '115 481', brand: 'SACHS', retail_price: 296500 })
+    const partialCard = product({ sku: '115', name: 'BBCR 115', qty_on_hand: 3, cross_numbers_count: 0 })
+    for (const query of ['115 481', '115481', 'SACHS 115 481', '115 481 SACHS']) {
+      const deps = { searchOurs: async () => [partialCard], searchOffers: async () => [short, full] }
+      expect(await resolveArticle(query, deps)).toMatchObject({ kind: 'offer', pick: { offer: full } })
+      expect(await resolveArticle(query, { ...deps, searchOffers: async () => [short] })).toMatchObject({ kind: 'none' })
+    }
+    expect(bestOfferPick('SACHS 115 481', [{ ...short, number: '115481' }, full])?.offer).toBe(full)
+    expect(bestOfferPick('0 986 452 041', [offer({ number: '452041' }), offer({ number: '986' })])).toBeNull()
+  })
   it('recognises an article with the maker’s word, and never a plain name', () => {
     for (const text of ['W79', 'ман W79', 'MANN-FILTER W 79', 'CTR CBKK-10', '0 986 452 041', 'фільтр ман W79']) expect(mentionsArticle(text), text).toBe(true)
     for (const text of ['фільтр масляний', 'Колодки гальмівні передні', '', 'w7', 'масло моторне для двигуна 5w40 синтетика повна']) expect(mentionsArticle(text), text).toBe(false)

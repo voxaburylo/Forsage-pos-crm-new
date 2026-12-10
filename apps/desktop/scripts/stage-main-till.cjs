@@ -55,6 +55,8 @@ for (const required of ['Forsage.exe', path.join('resources', 'app.asar')]) {
   if (!fs.existsSync(path.join(unpacked, required))) { console.error('Неповна тека win-unpacked: ' + required); process.exit(1) }
 }
 
+require('./check-release-data.cjs').checkReleaseData(unpacked)
+
 // Повна репетиція самого оновлення справжньою програмою в тимчасовій теці (main-till-update-rehearsal.cjs).
 const selfUpdate = require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, 'main-till-update-rehearsal.cjs')], { encoding: 'utf8', timeout: 240_000 })
 console.log('update-rehearsal', selfUpdate.status === 0 ? 'passed' : 'failed', String(selfUpdate.stdout ?? '').trim().split(/\r?\n/).pop() ?? '')

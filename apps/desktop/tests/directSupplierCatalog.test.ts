@@ -25,11 +25,18 @@ function setup() {
     encryptString: value => Buffer.from(value), decryptString: data => data.toString() }, 'win32')
   for (const provider of ['autotechnics', 'gpl', 'elit'] as const) access.save(provider, credentials)
   access.save('omega', { key: 'fixture' })
-  const state = { count: 1, offline: false, truncated: false, page: 0, currency: 'UAH' }
+  const state = { count: 1, offline: false, truncated: false, page: 0, currency: 'UAH', elitCalls: 0, requireInternal: false, refused: false }
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = String(input)
     if (state.offline) throw new Error('offline')
-    if (url.includes('econnector.elit.cz')) return new Response(elit.replace('UAH', state.currency))
+    if (url.includes('econnector.elit.cz')) {
+      state.elitCalls++
+      const body = String(init?.body)
+      if (state.refused) return new Response(elit.replace('AccessGranted', 'UserNotAllowed'))
+      if (state.requireInternal && body.includes('<b:getItem>')) return new Response('<Envelope><return><internalNo>12</internalNo></return></Envelope>')
+      if (state.requireInternal && !body.includes('<itemNo>12</itemNo>')) return new Response('<Envelope><return><LoginStatus>AccessGranted</LoginStatus></return></Envelope>')
+      return new Response(elit.replace('UAH', state.currency))
+    }
     if (url.endsWith('/profile/account')) return Response.json({ Success: true })
     if (url.endsWith('/pricelist/paged')) {
       state.page = JSON.parse(String(init?.body)).From
@@ -126,6 +133,72 @@ it('verifies the four direct account contracts and rejects an unconfirmed ELIT r
   for (const provider of ['autotechnics', 'omega', 'gpl', 'elit'] as const) await verifyAccess(provider, access.get(provider)!, fetchImpl)
   await expect(verifyAccess('elit', credentials, async () => new Response('<return/>'))).rejects.toThrow()
 })
+it('asks ELIT for a known Omega analogue on the first lookup and keeps it offline without leaking costs', async () => {
+  const { open, state } = setup()
+  const catalog = open()
+  await catalog.step('omega')
+  const find = (c: DirectCatalog) => c.crosses('ASCD-ESC', 'cashier', (q, role) => c.local(q, role, []))
+  const answer = await find(catalog)
+  expect(answer?.crosses[0].supplier).toMatchObject([{ supplier: 'Еліт', number: 'W79', total_qty: 7 }])
+  expect(JSON.stringify(answer)).not.toContain('purchase_price')
+  await find(catalog)
+  expect(state.elitCalls).toBe(1)
+  catalog.close()
+  state.offline = true
+  const offline = open()
+  expect((await find(offline))?.crosses).toEqual(answer?.crosses)
+  expect(offline.status().elit.message).toContain('не відповів')
+  expect(offline.status().elit.message).not.toContain('гривнях')
+})
+
+it('uses getItem for an empty single lookup and retries the returned internal number', async () => {
+  const { open, state } = setup()
+  state.requireInternal = true
+  const catalog = open()
+  expect((await catalog.elit('W79', 'manager', 3500))[0]).toMatchObject({ supplier: 'Еліт', total_qty: 7 })
+  expect(state.elitCalls).toBe(3)
+})
+
+it('uses the original ELIT article when the short response has no price and saves the result offline', async () => {
+  const { root, access, open } = setup()
+  const base = PriceCopyStore.open(path.join(root, 'shared'))
+  cleanups.push(() => base.close())
+  base.saveHead([{ id: 'cloud', supplier_id: 's', name: 'Еліт', provider: 'elit', total: 1 }], [], 10)
+  base.applyRows([{ c: 'cloud', e: '12', n: '317 428', k: '317428', b: 'SACHS', t: 'Амортизатор', bc: null,
+    i: null, p: 100, r: 150, s: [], q: 0, pid: null }], 1)
+  const calls: string[] = []
+  const catalog = new DirectCatalog({ root: () => root, access: () => access, copy: () => base, retail: () => null,
+    canRun: () => true, fetchImpl: async (_, init) => {
+      const body = String(init?.body)
+      calls.push(body)
+      if (body.includes('<b:getItem>')) return new Response('<Envelope><return><internalNo>12</internalNo></return></Envelope>')
+      const answer = elit.replace('W79', '317 428').replace('MANN', 'SACHS').replace('Фільтр', 'Амортизатор')
+      return new Response(body.includes('<itemNo>12</itemNo>') ? answer : answer.replace(/<ItemsInfo>.*<\/ItemsInfo>/, ''))
+    } })
+  cleanups.push(() => catalog.close())
+  catalog.refresh()
+  expect((await catalog.elit('317428', 'manager', 3500))[0]).toMatchObject({ number: '317 428', total_qty: 7 })
+  expect(calls[1]).toContain('<activeItemNo>317 428</activeItemNo>')
+  catalog.close()
+  const restored = open(() => base)
+  expect(restored.local('317 428', 'cashier', [])).toMatchObject([{ number: '317 428', total_qty: 7 }])
+  expect(restored.local('317428', 'cashier', [])[0]).not.toHaveProperty('purchase_price')
+})
+
+it('does not run getItem per cross or confuse a refused eConnector login with a currency error', async () => {
+  const { open, state } = setup()
+  state.requireInternal = true
+  const catalog = open()
+  await catalog.step('omega')
+  await catalog.crosses('ASCD-ESC', 'owner', (q, role) => catalog.local(q, role, []))
+  expect(state.elitCalls).toBe(1)
+  state.requireInternal = false
+  state.refused = true
+  expect(await catalog.elit('W79', 'manager', 3000)).toEqual([])
+  expect(catalog.status().elit.message).toContain('eConnector')
+  expect(catalog.status().elit.error).toBe(true)
+})
+
 it('loads three price lists, stores ELIT in UAH, preserves roles, barcode and Omega crosses offline after restart', async () => {
   const { open, state } = setup()
   const catalog = open()

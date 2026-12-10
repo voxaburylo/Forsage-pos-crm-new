@@ -62,14 +62,19 @@ interface InventoryScanInput {
 export class LocalInventoryRepository {
   constructor(private readonly db: LocalDatabase) {}
 
-  private rememberCountBaseline(sessionId: string, productId: string, tenantId: string): void {
+  private rememberCountBaseline(sessionId: string, productId: string, tenantId: string, previous?: number): number {
     const product = this.findProductById(productId, tenantId)
     if (!product) throw new Error('Товар не знайдено')
     const movement = this.db.prepare('SELECT COALESCE(MAX(rowid), 0) id FROM inventory_movements').get() as { id: number }
+    const qty = num(product.qty_on_hand)
+    // Preserve the original shelf snapshot separately from the latest explicit recount.
     this.db.prepare(`INSERT INTO app_meta(key, value_json, updated_at) VALUES (?, ?, ?)
-      ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`)
+      ON CONFLICT(key) DO UPDATE SET value_json = json_set(excluded.value_json, '$.initial',
+        COALESCE(json_extract(app_meta.value_json, '$.initial'), json_extract(excluded.value_json, '$.initial'))),
+        updated_at = excluded.updated_at`)
       .run(`inventory-baseline:${tenantId}:${sessionId}:${productId}`,
-        JSON.stringify({ qty: num(product.qty_on_hand), movement: movement.id }), nowIso())
+        JSON.stringify({ qty, initial: previous ?? qty, movement: movement.id }), nowIso())
+    return qty
   }
 
   private assertCountStillCurrent(sessionId: string, item: any, tenantId: string, currentQty: number): void {
@@ -81,7 +86,8 @@ export class LocalInventoryRepository {
         .get(tenantId, item.product_id, baseline.movement)
       : this.db.prepare('SELECT 1 FROM inventory_movements WHERE tenant_id = ? AND product_id = ? AND created_at >= ? LIMIT 1')
         .get(tenantId, item.product_id, item.created_at)
-    if (changed || currentQty !== num(baseline?.qty ?? item.expected_stock)) {
+    // A legacy draft can have a recent checkpoint but still show an older quantity.
+    if (changed || currentQty !== num(item.expected_stock) || (baseline && currentQty !== num(baseline.qty))) {
       throw new Error(`Після підрахунку товару «${item.product?.name ?? item.product_id}» були складські зміни. Перерахуйте товар і введіть фактичну кількість знову. Ревізію не проведено.`)
     }
   }
@@ -274,6 +280,7 @@ export class LocalInventoryRepository {
           price_checked, observed_retail_price, last_counted_by, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(session_id, product_id) DO UPDATE SET
+          expected_stock = CASE WHEN inventory_items.was_counted = 1 THEN inventory_items.expected_stock ELSE excluded.expected_stock END,
           counted_stock = excluded.counted_stock,
           was_counted = excluded.was_counted,
           price_checked = excluded.price_checked,
@@ -359,6 +366,7 @@ export class LocalInventoryRepository {
           price_checked, observed_retail_price, last_counted_by, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, 1, 0, NULL, ?, ?, ?)
         ON CONFLICT(session_id, product_id) DO UPDATE SET
+          expected_stock = CASE WHEN inventory_items.was_counted = 1 THEN inventory_items.expected_stock ELSE excluded.expected_stock END,
           counted_stock = excluded.counted_stock,
           was_counted = 1,
           last_counted_by = excluded.last_counted_by,
@@ -401,14 +409,13 @@ export class LocalInventoryRepository {
     assertDocumentRevision(current.edit_revision, input.expected_revision, 'Позиція ревізії')
     if (qty < 0) throw new Error('Некоректна кількість')
     const timestamp = nowIso()
+    const expected = this.rememberCountBaseline(sessionId, current.product_id, tenantId, current.expected_stock)
     const result = this.db.prepare(`
       UPDATE inventory_items
-      SET counted_stock = ?, was_counted = 1, updated_at = ?, deleted_at = NULL
+      SET expected_stock = ?, counted_stock = ?, was_counted = 1, updated_at = ?, deleted_at = NULL
       WHERE id = ? AND session_id = ? AND tenant_id = ? AND deleted_at IS NULL
-    `).run(qty, timestamp, itemId, sessionId, tenantId)
+    `).run(expected, qty, timestamp, itemId, sessionId, tenantId)
     if (Number(result.changes) !== 1) throw new Error('Рядок ревізії не знайдено')
-    const item = this.findItemById(itemId, tenantId)
-    this.rememberCountBaseline(sessionId, item.product_id, tenantId)
     this.touchSession(sessionId, tenantId, timestamp)
     return this.findItemById(itemId, tenantId)
   }

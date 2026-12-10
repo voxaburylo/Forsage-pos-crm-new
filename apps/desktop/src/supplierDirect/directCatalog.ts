@@ -2,11 +2,11 @@ import path from 'node:path'
 import { PriceCopyStore } from '../supplierCopy/priceCopyStore'
 import { formatCopyRows, searchCopy, PURCHASE_ROLES, type CopyOffer } from '../supplierCopy/priceCopySearch'
 import { articleQuery } from '../supplierCopy/articleQuery'
-import { numberCode, type DirectOffer } from './autotechnics'
+import { numberCode, SupplierError, type DirectOffer } from './autotechnics'
 import { type DirectProvider, type SupplierAccessStore } from './accessStore'
 import { supplierRetail, type SupplierRetailSettings } from './retail'
 import { downloadPrice, readPage } from './feeds'
-import { elitList, elitOffers } from './elit'
+import { ELIT_BATCH, elitByArticle, elitList, elitOffers } from './elit'
 import { namesConflict } from './partKind'
 import { crossRows, type OfferRow, type OfferCross } from './feedRows'
 import { OMEGA_BASE } from './verify'
@@ -61,7 +61,7 @@ export class DirectCatalog {
       let job: Job | null = null
       try { job = JSON.parse(store.meta('direct-job') ?? 'null') } catch { /* start a fresh pass */ }
       this.stores.set(key, { name: conn?.name ?? names[key], connectionId: conn?.id, store, session: {}, job, next: job ? 0 : at + 86_400_000, running: false,
-        state: { message: key === 'elit' ? 'Пошук за артикулом підключено' : job ? 'Отримано ' + job.seen + ' із ' + job.total + ' рядків' :
+        state: { message: key === 'elit' ? (store.count() ? 'Збережено пропозицій з прямого пошуку: ' + store.count() : 'Прямий пошук за номером · збережених відповідей ще немає') : job ? 'Отримано ' + job.seen + ' із ' + job.total + ' рядків' :
           at ? store.meta('direct-summary') ?? 'Прайс оновлено ' + new Date(at).toLocaleString('uk-UA') : 'Вхід перевірено. Очікуємо прайс.' } })
     }
     this.loaded = true
@@ -256,30 +256,60 @@ export class DirectCatalog {
 
   async elit(query: string, role: string, timeout: number): Promise<CopyOffer[]> {
     const feed = this.stores.get('elit')
-    const access = feed && this.options.access()?.get('elit')
     const { needles, brands } = articleQuery(query)
     const key = (brands.length && needles.length > 1 && !/^[a-z]{1,2}\s+\d/i.test(query.trim()) ? needles[1] : needles[0])
-    if (!feed || !access || !('login' in access) || !key || !this.current('elit', feed)) return []
-    if (timeout < 1000 || (this.recent.get('elit-error') ?? 0) > Date.now() - 60_000) return []
-    if ((this.recent.get('elit:' + key) ?? 0) > Date.now() - 600_000) return []
+    if (!feed || !key) return []
+    // eConnector can require its original spacing (e.g. «317 428») for getItem.
+    // Only use the spelling from this supplier's exact match, never a prefix.
+    let known: string | undefined
+    if (feed.connectionId) {
+      try {
+        known = this.options.copy()?.byNumber(key, 30)
+          .find(row => row.connection_id === feed.connectionId && numberCode(row.number) === key)?.number
+      } catch { /* A broken shared copy must not block direct lookup. */ }
+    }
+    const numbers = [...new Set([known ?? query.trim(), query.trim(), key])]
+    const ids = await this.askElit(feed, numbers, 'elit:' + key, timeout, true)
+    if (!ids?.size || !this.current('elit', feed)) return []
+    return searchCopy(feed.store, query, PURCHASE_ROLES.includes(role), new Date().toISOString())
+      .filter(row => ids.has(row.external_id)).map(row => ({ ...row, live: true }))
+  }
+
+  private async askElit(feed: Feed, numbers: string[], key: string, timeout: number, single: boolean) {
+    if (!this.current('elit', feed) || timeout < 500 || (this.recent.get('elit-error') ?? 0) > Date.now() - 60_000) return
+    if ((this.recent.get(key) ?? 0) > Date.now() - 600_000) return new Set<string>()
+    const access = this.options.access()?.get('elit')
+    if (!access || !('login' in access)) return
     if (this.recent.size > 500) for (const [id, time] of this.recent) if (time < Date.now() - 600_000) this.recent.delete(id)
-    this.recent.set('elit:' + key, Date.now())
+    this.recent.set(key, Date.now())
     try {
-      const answer = await elitList(access, [...new Set([query.trim(), key])], this.fetch, Math.max(1000, timeout))
-      if (!this.current('elit', feed)) return []
+      const answer = single ? await elitByArticle(access, numbers, this.fetch, timeout) : await elitList(access, numbers, this.fetch, timeout)
+      if (!this.current('elit', feed)) return
       const parsed = elitOffers(answer)
-      if (parsed.foreign && !parsed.offers.length) throw new Error('Валюта')
+      if (!single) parsed.offers = parsed.offers.filter(row => numbers.includes(row.number_code))
+      if (parsed.foreign && !parsed.offers.length) throw new SupplierError('Еліт не віддав ціни в гривнях.', 422)
       if (parsed.offers.length) this.write('elit', feed, parsed.offers, Date.now())
       feed.state = { message: 'Еліт відповів · знайдено ' + parsed.offers.length + ' · ' + new Date().toLocaleString('uk-UA') }
-      const ids = new Set(parsed.offers.map(row => row.external_id))
-      return searchCopy(feed.store, query, PURCHASE_ROLES.includes(role), new Date().toISOString())
-        .filter(row => ids.has(row.external_id)).map(row => ({ ...row, live: true }))
-    } catch {
-      feed.state = { message: 'Еліт не віддав ціни в гривнях. Використовуємо локальні дані.', error: true }
-      if (!this.current('elit', feed)) return []
+      return new Set(parsed.offers.map(row => row.external_id))
+    } catch (error) {
+      if (!this.current('elit', feed)) return
+      const message = error instanceof SupplierError ? error.message : 'Не вдалося оновити ціни Еліта.'
+      feed.state = { message: message + ' Використовуємо локальні дані.', error: true }
       this.recent.set('elit-error', Date.now())
-      this.recent.delete('elit:' + key)
-      return []
+      this.recent.delete(key)
+    }
+  }
+
+  private async elitCrosses(rows: Cross[], needle: string, name?: string) {
+    const feed = this.stores.get('elit')
+    if (!feed) return
+    const numbers = [...new Set(rows.filter(row => row.code_key !== needle && row.code_key.length >= 3 && row.code_key.length <= 80 &&
+      (!name || !namesConflict(name, row.sourceName))).map(row => row.code_key))]
+    const deadline = Date.now() + 2400
+    for (let i = 0; i < Math.min(numbers.length, 2 * ELIT_BATCH); i += ELIT_BATCH) {
+      const batch = numbers.slice(i, i + ELIT_BATCH)
+      const key = 'elit-cross:' + [...batch].sort().join('|')
+      if (!await this.askElit(feed, batch, key, deadline - Date.now(), false)) break
     }
   }
 
@@ -321,6 +351,7 @@ export class DirectCatalog {
       const value = feed.store.meta('cross:' + needle)
       if (value) try { rows.unshift(...JSON.parse(value) as Cross[]) } catch { /* a broken entry cannot hide the rest */ }
     }
+    await this.elitCrosses(rows, needle, card?.name).catch(() => undefined)
     const seen = new Set<string>()
     const crosses = []
     for (const row of rows) {

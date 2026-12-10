@@ -40,6 +40,14 @@ describe('historical inventory document copy', () => {
   })
   afterAll(() => db.close())
 
+  it('updates the review baseline when a previously open row is completed after a recount', async () => {
+    await db.query("INSERT INTO inventory_sessions(id, tenant_id, status) VALUES ($1,'shop','in_progress')", [session])
+    await db.query('INSERT INTO inventory_items(session_id, product_id, expected_stock, counted_stock) VALUES ($1,$2,10,10)', [session, product])
+    await applyInventoryCompleted('shop', 'user', operation([{ product_id: product, expected_stock: 8, counted_stock: 9 }]))
+    expect((await db.query('SELECT expected_stock, counted_stock FROM inventory_items')).rows).toEqual([{ expected_stock: '8', counted_stock: '9' }])
+    expect((await db.query('SELECT qty_on_hand FROM products')).rows).toEqual([{ qty_on_hand: '2' }])
+  })
+
   it('copies all history while leaving current stock and its timestamp untouched', async () => {
     const before = await db.query('SELECT * FROM products')
     await applyInventoryCompleted('shop', 'user', operation())

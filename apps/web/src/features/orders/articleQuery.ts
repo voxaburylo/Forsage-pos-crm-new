@@ -18,8 +18,10 @@ export function articleQuery(query: string): ArticleQuery {
   const words = String(query ?? '').trim().split(/\s+/).filter(Boolean)
   const withDigit = words.filter(word => /\d/.test(word)).map(key).filter(Boolean)
   // Літера окремо від цифр («MANN-FILTER W 79»): два останні слова разом.
-  const lastTwo = words.length > 2 ? key(words.slice(-2).join('')) : ''
-  const candidates = [key(words.join('')), withDigit.join(''), lastTwo, [...withDigit].sort((a, b) => b.length - a.length)[0] ?? '']
+  // Жоден варіант номера не може втратити частину цифр: «115 481» ≠ «115».
+  const lastTwo = words.length > 2 && !words.slice(0, -2).some(word => /\d/.test(word))
+    ? key(words.slice(-2).join('')) : ''
+  const candidates = [key(words.join('')), withDigit.join(''), lastTwo]
   const needles = [...new Set(candidates.filter(needle => needle.length >= 3 && /\d/.test(needle)))].slice(0, 4)
   // Деякі артикули складаються лише з латиниці (ASCD-ESC, OIL SEAL). Не передаємо довільні фрази.
   if (!needles.length && /^[a-zA-Z]+(?:[-./ ][a-zA-Z]+){0,3}$/.test(query.trim()) && candidates[0].length >= 3 && candidates[0].length <= 32) {

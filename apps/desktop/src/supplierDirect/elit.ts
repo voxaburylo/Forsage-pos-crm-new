@@ -5,7 +5,7 @@ import type { OfferRow } from './feedRows'
 export const ELIT_ENDPOINT = 'https://econnector.elit.cz/InterCompany-1.75.0/BuyerService'
 export const ELIT_COMPANY = 'ELIT_UA'
 export const ELIT_APP = 'Forsage'
-const ELIT_BATCH = 50
+export const ELIT_BATCH = 50
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
 export function xmlText(value: string): string {
   return value.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_, name: string) => {
@@ -84,6 +84,20 @@ export async function elitList(credentials: { login: string; password: string },
   if (!ret || login !== 'AccessGranted') throw new SupplierError('Еліт не підтвердив доступ eConnector. Перевірте обліковий запис eCAT.', 422)
   return { items: xmlBlocks(ret, 'Item'), infos: xmlBlocks(ret, 'ItemsInfo'), status, login }
 }
+/** One exact article can require a lookup by ELIT's own internal number. Never repeat this per analogue. */
+export async function elitByArticle(credentials: { login: string; password: string }, numbers: string[], fetchImpl: typeof fetch, timeout: number) {
+  const deadline = Date.now() + timeout
+  const answer = await elitList(credentials, numbers, fetchImpl, timeout)
+  // A lone Item or ItemsInfo is not a price. Retry by the internal number once.
+  const parsed = elitOffers(answer)
+  if (parsed.offers.length || parsed.foreign || deadline - Date.now() < 1600) return answer
+  const xml = await elitCall('<b:getItem><company>' + ELIT_COMPANY + '</company><login>' + xmlEscape(credentials.login) + '</login><password>'
+    + xmlEscape(credentials.password) + '</password><activeItemNo>' + xmlEscape(numbers[0]) + '</activeItemNo></b:getItem>', fetchImpl, deadline - Date.now())
+  const internal = xmlValue(xmlBlocks(xml, 'return')[0] ?? '', 'internalNo')
+  if (!internal || numbers.includes(internal) || deadline - Date.now() < 600) return answer
+  return elitList(credentials, [internal], fetchImpl, deadline - Date.now())
+}
+
 const num = (value: string) => {
   const n = Number(String(value ?? '').replace(/\s/g, '').replace(',', '.'))
   return Number.isFinite(n) ? n : 0

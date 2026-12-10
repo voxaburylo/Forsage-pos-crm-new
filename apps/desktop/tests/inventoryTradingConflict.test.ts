@@ -50,4 +50,36 @@ describe('inventory and trading between count and completion', () => {
     db.prepare('UPDATE products SET qty_on_hand = 10 WHERE id = ?').run(productId)
     expect(() => inventory.complete(sessionId)).toThrow(/перерах/i)
   })
+  it.each([8, 9, 10])('reviews and syncs the same stock delta after an explicit recount of %i', counted => {
+    sell(); sell()
+    const item = inventory.getSessionData(sessionId).items[0]
+    expect(inventory.setItemQty(sessionId, item.id, { counted_stock: counted, expected_revision: item.edit_revision }))
+      .toMatchObject({ expected_stock: 8, counted_stock: counted })
+    db.close()
+    db = new LocalDatabase(root)
+    inventory = new LocalInventoryRepository(db)
+    const review = inventory.getSessionData(sessionId)
+    expect(review.items[0].expected_stock).toBe(8)
+    inventory.complete(sessionId, { expected_revision: review.edit_revision })
+    const movements = db.prepare("SELECT qty_delta, qty_after FROM inventory_movements WHERE source_type='inventory'").all()
+    expect(movements).toEqual(counted === 8 ? [] : [{ qty_delta: counted - 8, qty_after: counted }])
+    const copy = db.prepare("SELECT payload_json FROM sync_outbox WHERE operation_type='inventory.completed'").get() as { payload_json: string }
+    expect(JSON.parse(copy.payload_json).items).toEqual([{ product_id: productId, expected_stock: 8, counted_stock: counted }])
+  })
+  it('keeps an incremental scan stale, but a removed and re-added row starts from the new stock', () => {
+    sell()
+    const { item } = inventory.scan(sessionId, { product_id: productId })
+    expect(() => inventory.complete(sessionId)).toThrow(/перерах/i)
+    inventory.removeItem(sessionId, item.id)
+    expect(inventory.scan(sessionId, { product_id: productId }).item.expected_stock).toBe(9)
+    inventory.complete(sessionId)
+  })
+  it('blocks a legacy draft whose reviewed quantity does not match the stored baseline', () => {
+    sell()
+    const item = inventory.getSessionData(sessionId).items[0]
+    inventory.setItemQty(sessionId, item.id, { counted_stock: 10 })
+    db.prepare('UPDATE inventory_items SET expected_stock = 10 WHERE id = ?').run(item.id)
+    expect(() => inventory.complete(sessionId)).toThrow(/перерах/i)
+    expect(catalog.findById(productId)?.qty_on_hand).toBe(9)
+  })
 })
