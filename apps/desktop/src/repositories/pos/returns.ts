@@ -587,7 +587,11 @@ export class LocalPosReturns extends LocalPosSales {
     const base = Number(sale.total ?? 0) - Number((this.db.prepare(`SELECT COALESCE(SUM(core_deposit_amount * qty),0) AS n FROM sale_items
       WHERE tenant_id=? AND sale_id=?`).get(tenantId, sale.id) as { n: number }).n)
     if (base <= 0) return
-    const due = Math.min(earned - taken, Math.round(earned * Math.min(refund, base) / base))
+    // The current return is already recorded in this transaction. Accumulate before rounding
+    // so that splitting a return cannot leave a kopeck of cashback or take it back early.
+    const refunded = (this.db.prepare(`SELECT COALESCE(SUM(refund_kopecks),0) AS n FROM customer_returns
+      WHERE tenant_id=? AND sale_id=? AND status='completed' AND deleted_at IS NULL`).get(tenantId, sale.id) as { n: number }).n
+    const due = Math.max(0, Math.round(earned * Math.min(refunded, base) / base) - taken)
     const customer = this.getCustomerForMoney(sale.customer_id, tenantId)
     const amount = Math.min(due, Math.max(0, Number((customer as any).bonus_balance ?? 0)))
     if (amount <= 0) return

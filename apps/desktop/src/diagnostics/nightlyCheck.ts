@@ -151,7 +151,7 @@ export function runNightlyCheck(db: LocalDatabase, options: { tenantId?: string;
   const twins = [...groups.values()].filter(group => group.cards > 1).sort((x, y) => y.qty - x.qty)
   if (twins.length) {
     findings.push({ code: 'nightly-same-name-cards', severity: 'warning', title: 'Можливі дублікати карток', count: twins.length,
-      detail: `Груп зі схожою назвою: ${twins.length}. Приклади: ` + twins.slice(0, EXAMPLES).map(row => `${row.name} (${row.cards} картки: ${row.skus.join(', ')})`).join('; ')
+      detail: `Груп зі схожою назвою: ${twins.length}. Приклади: ` + twins.slice(0, EXAMPLES).map(row => `${row.name} (${row.cards} картки) · ${row.skus.join(', ')}`).join('; ')
         + '. Точні дублі (ціни близькі, заводські штрихкоди не суперечать) програма обʼєднує сама раз на добу; тут — ті, що лишились:'
         + ' різні ціни, різні заводські коди чи товар у відкритому чеку. Перегляньте їх в «Очищенні номенклатури»:'
         + ' накладна на такий товар не проводиться, доки картку не вибрано вручну.' })
