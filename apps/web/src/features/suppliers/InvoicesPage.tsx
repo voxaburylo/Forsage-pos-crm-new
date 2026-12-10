@@ -80,8 +80,8 @@ export default function InvoicesPage() {
     {
       key: 'num', header: '№',
       render: (inv: SupplyInvoice) => (
-        <button onClick={() => openInvoice(inv)} className="text-left hover:text-yellow-600 font-mono text-sm">
-          {inv.invoice_number ?? '—'}
+        <button aria-label={inv.invoice_number || formatDate(inv.created_at) + ', ' + formatMoney(inv.total)} onClick={() => openInvoice(inv)} className="text-left hover:text-yellow-600 font-mono text-sm">
+          {inv.invoice_number || 'Без №'}<span className="block font-sans text-xs text-gray-500 md:hidden">{formatDate(inv.created_at)}</span>
         </button>
       ),
     },
@@ -139,9 +139,9 @@ export default function InvoicesPage() {
       <PhoneInvoicesNote onOpen={open} />
       <div className="mb-4">
         <input aria-label="Знайти накладні за товаром" type="search" value={searchInput} maxLength={200}
-          onChange={event => setSearchInput(event.target.value)} placeholder="Назва товару, штрихкод або артикул"
+          onChange={event => setSearchInput(event.target.value)} placeholder="№ накладної, постачальник, товар або код"
           className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm" />
-        <p className="mt-1 text-xs text-gray-500">Пошук у товарах усіх накладних, а не лише цієї сторінки.</p>
+        <p className="mt-1 text-xs text-gray-500">Пошук за номером, постачальником, назвою товару, штрихкодом або артикулом на всіх сторінках.</p>
       </div>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {['', 'draft', 'posted', 'cancelled'].map((s) => (

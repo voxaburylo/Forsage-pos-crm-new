@@ -3,6 +3,7 @@ import { isMissingInvoiceError, type InvoiceDraftRecord } from './invoiceDraftSt
 import { invoiceDraftMatchesSearch } from './invoiceListState'
 interface Filters { status?: string; supplier_id?: string; search?: string; exclude_ids?: string[]; page?: number; per_page?: number }
 interface LocalInvoices {
+  getSupplier?(id: string): Promise<{ name?: string } | null>
   listInvoices(filters: Filters): Promise<unknown>
   getInvoice(id: string): Promise<unknown>
 }
@@ -25,9 +26,21 @@ export async function listLocalInvoicesWithDrafts(local: LocalInvoices, filters:
   const virtual: SupplyInvoice[] = []
   const overlays = new Map<string, SupplyInvoice>()
   const excluded: string[] = []
+  const names = new Map<string, string>()
+  const query = filters.search?.trim().toLocaleLowerCase('uk-UA') ?? ''
+  const digits = (value: string) => value.replace(/^[ №#]+/, '').replace(/^0+(?=\d)/, '')
+  const queryNumber = digits(query)
   for (const record of records) {
     if (filters.supplier_id && record.data.supplierId !== filters.supplier_id) continue
-    const matches = invoiceDraftMatchesSearch(record.data.items, filters.search)
+    const supplierId = record.data.supplierId
+    if (query && supplierId && local.getSupplier && !names.has(supplierId)) {
+      const supplier = await local.getSupplier(supplierId).catch(() => null)
+      names.set(supplierId, supplier?.name ?? '')
+    }
+    const number = String(record.data.invoiceNumber ?? '').trim().toLocaleLowerCase('uk-UA')
+    const matches = invoiceDraftMatchesSearch(record.data.items, filters.search) || number.includes(query)
+      || (/^\d+$/.test(queryNumber) && digits(number) === queryNumber)
+      || (names.get(supplierId) ?? '').toLocaleLowerCase('uk-UA').includes(query)
     if (!record.invoiceId) { if (matches) virtual.push(draftRow(record)); continue }
     try {
       const stored = await local.getInvoice(record.invoiceId) as SupplyInvoice

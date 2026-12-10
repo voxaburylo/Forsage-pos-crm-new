@@ -1,5 +1,6 @@
 import { readInvoiceDraftRecords, removeInvoiceDrafts } from './invoiceDraftStore'
 import { listLocalInvoicesWithDrafts } from './localInvoiceList'
+import { withReceivingReview } from './receivingReview'
 import { api } from '@/lib/api'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { requestDesktopSync } from '@/features/products/productApi'
@@ -116,7 +117,8 @@ export const supplierApi = {
     if (!local?.commitReceiving) throw new Error('Для безпечного приймання оновіть локальну програму на головному ПК. Дані не записано.')
     const userId = currentUserId()
     const data = await durableLocalRequest('receiving:' + userId + ':' + body.invoice_id, body,
-      operationId => local.commitReceiving!({ ...body, operation_id: operationId, user_id: userId }))
+      operationId => withReceivingReview(repeat_confirmation =>
+        local.commitReceiving!({ ...body, operation_id: operationId, user_id: userId, repeat_confirmation })))
     requestDesktopSync()
     return { data } as { data: SupplyInvoice }
   },
@@ -196,7 +198,8 @@ export const supplierApi = {
   postInvoice: async (id: string, expectedRevision?: string) => {
     const local = localSupply()
     if (local?.postInvoice) {
-      const data = await local.postInvoice(id, { user_id: currentUserId(), expected_revision: expectedRevision })
+      const data = await withReceivingReview(repeat_confirmation =>
+        local.postInvoice(id, { user_id: currentUserId(), expected_revision: expectedRevision, repeat_confirmation }))
       requestDesktopSync()
       return { data } as { data: SupplyInvoice }
     }

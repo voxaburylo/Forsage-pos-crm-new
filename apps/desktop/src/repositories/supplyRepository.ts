@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { reviewReceiving } from './receivingReview'
 import { isDeepStrictEqual } from 'node:util'
 import { readSupplierMergeReceipt, supplierMergeReceiptKey, recordInvoiceSupplierChange, invoiceSupplierChangeCount } from './supplierMergeSafety'
 import { advanceSupplyTerminalSupplier } from './supplyTerminalState'
@@ -268,8 +269,8 @@ export class LocalSupplyRepository {
       LEFT JOIN supply_invoices i ON i.supplier_id = s.id AND i.tenant_id = s.tenant_id AND i.deleted_at IS NULL
       WHERE s.tenant_id = ? AND s.deleted_at IS NULL
       GROUP BY s.id, s.name, s.phone
-      HAVING total <> paid
-      ORDER BY (total - paid) DESC
+      HAVING SUM(CASE WHEN i.status = 'posted' THEN i.total - i.paid_amount ELSE 0 END) <> 0
+      ORDER BY SUM(CASE WHEN i.status = 'posted' THEN i.total - i.paid_amount ELSE 0 END) DESC
     `).all(tenantId) as any[]
     const suppliers = rows.map((row) => ({
       ...row,
@@ -311,31 +312,33 @@ export class LocalSupplyRepository {
       where.push('i.id NOT IN (SELECT value FROM json_each(?))')
       params.push(JSON.stringify(filters.exclude_ids))
     }
-    const tokens = (text(filters.search)?.slice(0, 200) || '').toLocaleLowerCase('uk-UA').split(/\s+/).filter(Boolean)
+    const search = (text(filters.search)?.slice(0, 200) || '').toLocaleLowerCase('uk-UA').trim()
+    const tokens = search.split(/\s+/).filter(Boolean)
+    const ranking: string[] = []
+    let rank = ''
     if (tokens.length) {
-      const productMatch = tokens.map(() => `(instr(forsage_lower(p.name), ?) > 0 OR instr(forsage_lower(p.sku), ?) > 0 OR instr(forsage_lower(p.barcode), ?) > 0)`).join(' AND ')
-      where.push(`EXISTS (
+      const productMatch = tokens.map(() => '(instr(forsage_lower(p.name), ?) > 0 OR instr(forsage_lower(p.sku), ?) > 0 OR instr(forsage_lower(p.barcode), ?) > 0)').join(' AND ')
+      const number = search.replace(/^[ №#]+/, '')
+      const numeric = /^\d+$/.test(number)
+      const digits = "ltrim(trim(i.invoice_number),' №#')"
+      const equivalent = numeric ? ` OR (${digits} NOT GLOB '*[^0-9]*' AND length(${digits})>0 AND ltrim(${digits},'0')=ltrim(?,'0'))` : ''
+      where.push(`(instr(forsage_lower(i.invoice_number), ?) > 0 OR instr(forsage_lower(s.name), ?) > 0 ${equivalent} OR EXISTS (
         SELECT 1 FROM supply_invoice_items item JOIN products p ON p.id = item.product_id AND p.tenant_id = item.tenant_id
         WHERE item.invoice_id = i.id AND item.tenant_id = i.tenant_id AND item.deleted_at IS NULL AND ${productMatch}
-      )`)
-      // Unsaved/unlinked rows live in the renderer draft store, not a SQLite
-      // draft_payload column. localInvoiceList overlays those before pagination.
-      params.push(...tokens.flatMap(token => [token, token, token]))
+      ))`)
+      params.push(search, search, ...(numeric ? [number] : []), ...tokens.flatMap(token => [token, token, token]))
+      rank = `CASE WHEN forsage_lower(trim(i.invoice_number))=? THEN 0 WHEN (0 ${equivalent}) THEN 1 ELSE 2 END, `
+      ranking.push(search, ...(numeric ? [number] : []))
     }
     const whereSql = where.join(' AND ')
-    const totalRow = this.db.prepare(`
-      SELECT count(*) AS count
-      FROM supply_invoices i
-      WHERE ${whereSql}
-    `).get(...params) as { count: number }
+    const from = 'FROM supply_invoices i LEFT JOIN suppliers s ON s.id = i.supplier_id AND s.tenant_id = i.tenant_id WHERE ' + whereSql
+    const totalRow = this.db.prepare('SELECT count(*) AS count ' + from).get(...params) as { count: number }
     const rows = this.db.prepare(`
       SELECT i.*, s.name AS supplier_name
-      FROM supply_invoices i
-      LEFT JOIN suppliers s ON s.id = i.supplier_id AND s.tenant_id = i.tenant_id
-      WHERE ${whereSql}
-      ORDER BY i.created_at DESC, i.id DESC
+      ${from}
+      ORDER BY ${rank}i.created_at DESC, i.id DESC
       LIMIT ? OFFSET ?
-    `).all(...params, perPage, offset) as any[]
+    `).all(...params, ...ranking, perPage, offset) as any[]
     return {
       data: rows.map((row) => this.mapInvoiceRow(row)),
       pagination: {
@@ -734,7 +737,7 @@ export class LocalSupplyRepository {
     return this.getInvoice(id, tenantId)
   }
 
-  postInvoice(id: string, input: { tenant_id?: string; user_id?: string | null; expected_revision?: string } = {}): any {
+  postInvoice(id: string, input: { tenant_id?: string; user_id?: string | null; expected_revision?: string; repeat_confirmation?: string } = {}, source?: unknown): any {
     const tenantId = input.tenant_id ?? DEFAULT_TENANT_ID
     const timestamp = nowIso()
     this.db.transaction(() => {
@@ -759,6 +762,7 @@ export class LocalSupplyRepository {
       const before = readSupplyWriteState(this.db, id, tenantId, productIds)
       assertCleanDraft(before, productIds)
       if (before.lines.length !== items.length) throw supplyWriteConflict()
+      reviewReceiving(this.db, tenantId, { ...invoice, total }, items, input.repeat_confirmation, source)
       const products = new Map<string, any>(before.products.map(row => [row.id, row]))
       const movements: any[] = []
       const retailSettings = readRetailSettings(this.db)

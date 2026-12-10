@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mergeEmptySupplier } from './supplierMergeSafety.js'
 import { db } from '../db/supabase.js'
 import { runTransaction } from '../db/pg.js'
+import { searchSupplyInvoices } from './supplyInvoiceSearch.js'
 import { AppError } from '../middleware/errorHandler.js'
 import { literalContainsFilter } from '../lib/postgrestLiteralSearch.js'
 import { getShiftCashBreakdown } from './shiftService.js'
@@ -153,11 +154,11 @@ export async function deleteSupplier(id: string, tenantId: string) {
 export async function listSupplyInvoices(query: SupplyInvoiceListQuery, tenantId: string) {
   const { status, supplier_id, page, per_page, search } = query
   const offset = (page - 1) * per_page
-  const tokens = (search || '').trim().split(/\s+/).filter(Boolean)
+  if (search?.trim()) return searchSupplyInvoices(query, tenantId)
 
   let q = db
     .from(INVOICE_TABLE)
-    .select('*, supplier:suppliers(id,name)' + (tokens.length ? ', matched_items:supply_invoice_items!inner(product:products!inner(id))' : ''), { count: 'exact' })
+    .select('*, supplier:suppliers(id,name)', { count: 'exact' })
     .eq('tenant_id', tenantId)
     .is('deleted_at', null)
     .order('created_at', { ascending: false })
@@ -166,15 +167,6 @@ export async function listSupplyInvoices(query: SupplyInvoiceListQuery, tenantId
 
   if (status)      q = q.eq('status', status)
   if (supplier_id) q = q.eq('supplier_id', supplier_id)
-  if (tokens.length) {
-    // Cloud invoice items are physically replaced/deleted and have no
-    // deleted_at column (unlike local SQLite items). Parent tombstones apply above.
-    q = q.eq('matched_items.tenant_id', tenantId)
-      .eq('matched_items.product.tenant_id', tenantId)
-    // Every term must match the same product. Parent invoices remain unique;
-    // filtering is applied in Postgres before exact count and pagination.
-    for (const token of tokens) q = q.or(literalContainsFilter(['name', 'sku', 'barcode'], token), { referencedTable: 'matched_items.product' })
-  }
 
   let { data, error, count } = await q
   if (error?.code === 'PGRST103') {
@@ -188,7 +180,7 @@ export async function listSupplyInvoices(query: SupplyInvoiceListQuery, tenantId
   if (error) throw new AppError('DB_ERROR', error.message, 500)
 
   return {
-    data: (data ?? []).map((row: any) => { const { matched_items: _matches, ...invoice } = row; return invoice }),
+    data: data ?? [],
     pagination: { page, per_page, total: count ?? 0, total_pages: Math.ceil((count ?? 0) / per_page) },
   }
 }

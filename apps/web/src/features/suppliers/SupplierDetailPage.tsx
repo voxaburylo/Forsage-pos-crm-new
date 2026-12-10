@@ -3,61 +3,34 @@ import { useParams } from 'react-router-dom'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
 import { Edit3, Plus } from 'lucide-react'
 import { supplierApi } from './supplierApi'
-import type { Supplier, SupplyInvoice, PaginatedInvoices } from '@/types/supplier'
+import type { Supplier } from '@/types/supplier'
+import { SupplierInvoiceHistory } from './SupplierInvoiceHistory'
 import { Layout } from '@/components/Layout'
-import { Button, Badge, Card, Table } from '@/components/ui'
+import { Button, Badge, Card } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
-import { formatMoney, formatDate } from '@/lib/utils'
-
-const STATUS_BADGE: Record<string, 'yellow' | 'green' | 'red'> = {
-  draft: 'yellow', posted: 'green', cancelled: 'red',
-}
-const STATUS_LABEL: Record<string, string> = {
-  draft: 'Чернетка', posted: 'Проведено', cancelled: 'Скасовано',
-}
 
 export default function SupplierDetailPage() {
   const { open, back } = useViewNavigation('/suppliers')
   const { id } = useParams()
   const [supplier, setSupplier]   = useState<Supplier | null>(null)
-  const [invoices, setInvoices]   = useState<PaginatedInvoices | null>(null)
   const [loading, setLoading]     = useState(true)
 
   useEffect(() => {
-    async function load() {
-      try {
-        const [supRes, invRes] = await Promise.all([
-          supplierApi.get(id!),
-          supplierApi.listInvoices({ supplier_id: id, per_page: 50 }),
-        ])
-        setSupplier(supRes.data)
-        setInvoices(invRes)
-      } catch {
+    let cancelled = false
+    setLoading(true)
+    supplierApi.get(id!).then(res => { if (!cancelled) setSupplier(res.data) })
+      .catch(() => {
+        if (cancelled) return
         toast.error('Не вдалось завантажити постачальника')
         back()
-      } finally {
-        setLoading(false)
-      }
-    }
-    load()
+      }).finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
   }, [id])
 
   if (loading || !supplier) {
     return <Layout title="Завантаження..."><div className="text-gray-400 text-sm">Завантаження...</div></Layout>
   }
 
-  const invoiceColumns = [
-    { key: 'num', header: '№', render: (inv: SupplyInvoice) => (
-      <button onClick={() => open(`/suppliers/invoices/${inv.id}`)} className="text-left hover:text-yellow-600 font-mono text-sm">
-        {inv.invoice_number ?? '—'}
-      </button>
-    )},
-    { key: 'status', header: 'Статус', render: (inv: SupplyInvoice) => (
-      <Badge color={STATUS_BADGE[inv.status] ?? 'gray'}>{STATUS_LABEL[inv.status] ?? inv.status}</Badge>
-    )},
-    { key: 'total', header: 'Сума', className: 'text-right', render: (inv: SupplyInvoice) => formatMoney(inv.total) },
-    { key: 'date', header: 'Дата', className: 'hidden md:table-cell text-sm text-gray-500', render: (inv: SupplyInvoice) => formatDate(inv.created_at) },
-  ]
 
   return (
     <Layout
@@ -102,14 +75,7 @@ export default function SupplierDetailPage() {
           Нова накладна
         </Button>
       </div>
-      <Card padding="none">
-        <Table
-          columns={invoiceColumns}
-          data={invoices?.data ?? []}
-          keyFn={(inv) => inv.id}
-          empty={<p className="text-center text-gray-400 text-sm py-4">Накладних поки немає</p>}
-        />
-      </Card>
+      <SupplierInvoiceHistory key={supplier.id} supplierId={supplier.id} open={open} />
     </Layout>
   )
 }
