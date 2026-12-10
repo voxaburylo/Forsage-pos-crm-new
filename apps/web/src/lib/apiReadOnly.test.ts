@@ -38,7 +38,12 @@ describe('web API is read-only', () => {
   it('lets the web talk to the assistant and recognise a photo, but AI actions go only through the main PC', () => {
     expect(isWebReadOnlyRequest('/api/v1/ai/supply-invoice-photo', 'POST')).toBe(false)
     expect(isWebReadOnlyRequest('/api/v1/ai/apply-action', 'POST')).toBe(true)
-    expect(isWebReadOnlyRequest('/api/v1/ai/config', 'POST')).toBe(true)
+    // 10.12.2026 (власник із телефона не міг зберегти ключ DeepSeek): налаштування ШІ — лише на сервері.
+    expect(isWebReadOnlyRequest('/api/v1/ai/config', 'POST')).toBe(false)
+    expect(isWebReadOnlyRequest('/api/v1/ai/test', 'POST')).toBe(false)
+    expect(isWebReadOnlyRequest('/api/v1/ai/config', 'PUT')).toBe(true)
+    expect(isWebReadOnlyRequest('/api/v1/ai/configx', 'POST')).toBe(true)
+    expect(isWebReadOnlyRequest('/api/v1/ai/test/x', 'POST')).toBe(true)
     // 22.11.2026 (рішення власника «веб повний через головний ПК»): розмова лише читає; правила помічника — налаштування.
     expect(isWebReadOnlyRequest('/api/v1/ai/chat', 'POST')).toBe(false)
     expect(isWebReadOnlyRequest('/api/v1/ai/memory', 'POST')).toBe(false)

@@ -25,6 +25,8 @@ const WEB_TILL_RPC_PATH = '/api/v1/till-rpc'
 // 22.11.2026: пошук фото товару й читання VIN з фото теж лише читають.
 const WEB_AI_READ_PATHS = new Set(['/api/v1/ai/chat', '/api/v1/ai/catalog-review', '/api/v1/ai/product-photos', '/api/v1/vin/ocr'])
 const WEB_AI_MEMORY_PATH = '/api/v1/ai/memory'
+/** 10.12.2026: ключі ШІ, модель, «хто відповідає» й перевірка звʼязку — лише на сервері (каса їх не має); лише власник/адмін. */
+const WEB_AI_SETTINGS_PATHS = new Set(['/api/v1/ai/config', '/api/v1/ai/test'])
 /** 22.11.2026: дані лише на сервері (у касі їх немає) — змінювати можна й з вебу. */
 // Посилання на прайс, групи клієнтів і підключення бота власника теж живуть лише на сервері.
 const SERVER_ONLY_DATA_PREFIXES = ['/api/v1/waitlist/', '/api/v1/notifications/', '/api/v1/channels', '/api/v1/chats/', '/api/v1/settings/owner-alerts',
@@ -42,6 +44,7 @@ export function isWebReadOnlyRequest(path: string, method: string | undefined): 
   if ((verb === 'POST' && path === '/api/v1/auth/set-pin') || (verb === 'PUT' && /^\/api\/v1\/admin\/users\/[0-9a-f-]{36}\/password$/.test(path))) return false
   if (SERVER_ONLY_DATA_PREFIXES.some(prefix => path === prefix || path.startsWith(prefix.endsWith('/') ? prefix : prefix + '/'))) return false
   if (verb === 'POST' && WEB_AI_READ_PATHS.has(path)) return false
+  if (verb === 'POST' && WEB_AI_SETTINGS_PATHS.has(path)) return false
   if ((verb === 'POST' && path === WEB_AI_MEMORY_PATH) || (verb === 'DELETE' && path.startsWith(WEB_AI_MEMORY_PATH + '/'))) return false
   // Вхід і відновлення сесії потрібні навіть у веб-перегляді. Решта записів
   // належать тільки локальній касі й сервер додатково їх відхиляє.

@@ -63,6 +63,12 @@ const WEB_TILL_RPC_PATH = '/api/v1/till-rpc'
 const WEB_AI_READ_PATHS = new Set(['/api/v1/ai/chat', '/api/v1/ai/catalog-review', '/api/v1/ai/product-photos', '/api/v1/vin/ocr'])
 const WEB_AI_MEMORY_PATH = '/api/v1/ai/memory'
 /**
+ * 10.12.2026 (власник із телефона: «Зберегти ключ DeepSeek» → «Через веб можна тільки дивитися»): ключі ШІ, модель,
+ * «хто відповідає в чаті» й перевірка звʼязку живуть лише на сервері (shop_settings.ai_*; каса ці поля не бере й не
+ * надсилає) — як ключі «Фото ШІ» й постачальників. Змінює лише власник/адмін (requireRole у маршруті). Тільки точні адреси.
+ */
+const WEB_AI_SETTINGS_PATHS = new Set(['/api/v1/ai/config', '/api/v1/ai/test'])
+/**
  * 03.12.2026 (власник: «у веб-версії перестали додаватись фото»): з 02.12 веб кладе фото картки через сервер
  * (POST /api/v1/product-photo), а ця перевірка його не пропускала — 403 WEB_IS_READ_ONLY. Запит лише зберігає файл
  * у сховищі й повертає https-адресу; саму картку (photo_url) змінює головний ПК, як і раніше. Тільки точна адреса.
@@ -101,6 +107,7 @@ export function isWriteAllowed(req: Pick<Request, 'method' | 'path' | 'get'>): b
   if (req.method === 'POST' && req.path === WEB_INVOICE_PHOTO_PATH) return true
   if (req.method === 'POST' && (req.path === WEB_TILL_RPC_PATH || req.path === WEB_TILL_RPC_PATH + '/')) return true
   if (req.method === 'POST' && WEB_AI_READ_PATHS.has(req.path)) return true
+  if (req.method === 'POST' && WEB_AI_SETTINGS_PATHS.has(req.path)) return true
   if (req.method === 'POST' && (req.path === WEB_PRODUCT_PHOTO_PATH || req.path === WEB_PRODUCT_PHOTO_PATH + '/')) return true
   // 22.11.2026: PIN і пароль працівника — із вебу навіть без головного ПК; касі сервер передає лише хеш.
   if (isStaffSecretChange(req.method, req.path)) return true
