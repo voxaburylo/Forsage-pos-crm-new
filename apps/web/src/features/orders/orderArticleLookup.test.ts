@@ -132,9 +132,9 @@ describe('an article typed or pasted into the order form brings its name from th
   // інформацію з каси, не з сервера»). Картки — як у базі каси (перевірено на копії): назви й артикули справжні.
   describe('Corteco seals: the card of the till is taken by its own number', () => {
     const c87823 = product({ id: 'c87823', sku: '87823', name: 'Сальник коленвала Перед 2101-07/2121 (56*40*7) Corteco12011455', qty_on_hand: 0, qty_available: 0 })
-    const elring059 = product({ id: 'e059', sku: '059.790', name: 'Сальник коленвала Перед 2101-07/2121 (56*40*7) Elring 059.790', qty_on_hand: 1, qty_available: 1 })
+    const elring059 = product({ matched_cross_number: '12011455', id: 'e059', sku: '059.790', name: 'Сальник коленвала Перед 2101-07/2121 (56*40*7) Elring 059.790', qty_on_hand: 1, qty_available: 1 })
     const c20011244 = product({ id: 'c2001', sku: '20011244B', name: 'Сальник распредвала Ланос 1.5, Лачетти, Нубира, Эванда 1.8-2.0 Corteco 20011244B', qty_on_hand: 0, qty_available: 0 })
-    const elring79025 = product({ id: 'e79025', sku: '79025', name: 'Сальник распредвала Lanos 1.5/Lacetti 1.5 (35*48*7 ) Elring 505.730', qty_on_hand: 7, qty_available: 7 })
+    const elring79025 = product({ matched_cross_number: '20011244B', id: 'e79025', sku: '79025', name: 'Сальник распредвала Lanos 1.5/Lacetti 1.5 (35*48*7 ) Elring 505.730', qty_on_hand: 7, qty_available: 7 })
     const c87514 = product({ id: 'c87514', sku: '87514', name: 'Сальник коленвала Зад 2108-2170 (80*100*10) CORTECO 12011299B', qty_on_hand: 3, qty_available: 3 })
     const never = { searchOffers: vi.fn(async () => { throw new Error('the server must not be asked') }) }
 
@@ -149,7 +149,7 @@ describe('an article typed or pasted into the order form brings its name from th
       expect(oursMessage(c87514)).toBe('З нашого складу (3 шт): ' + c87514.name)
       // Аналог називаємо лише коли своєї картки на складі немає і аналог один.
       expect(shelfAnalog('12011299B', [c87514, elring059], c87514)).toBeNull()
-      expect(shelfAnalog('20011244B', [c20011244, elring79025, elring059], c20011244)).toBeNull()
+      expect(shelfAnalog('20011244B', [c20011244, elring79025, { ...elring059, matched_cross_number: '20011244B' }], c20011244)).toBeNull()
     })
 
     it('a number glued to the maker in the card name («Corteco12011455») still finds that card', async () => {
@@ -302,7 +302,7 @@ describe('an article typed or pasted into the order form brings its name from th
 
   // 02.12.2026 (власник: «за артикулом не підтягує номенклатуру з бази за крос-номерами»).
   it('a cross number typed in a line brings our card found by that cross', async () => {
-    const mann = product({ id: 'p77282', name: 'Фільтр масляний MANN W67/1 s', sku: 'W67/1', qty_on_hand: 3, qty_available: 3 })
+    const mann = product({ matched_cross_number: '4899 14300', id: 'p77282', name: 'Фільтр масляний MANN W67/1 s', sku: 'W67/1', qty_on_hand: 3, qty_available: 3 })
     // Пошук каси знайшов картку за крос-номером 4899-14300 (у її артикулі й назві його немає) — беремо її.
     expect(crossOurs('4899-14300', [mann])?.id).toBe('p77282')
     const fill = await resolveArticle('4899-14300', { searchOurs: async () => [mann], searchOffers: async () => [offer()] })
@@ -310,7 +310,7 @@ describe('an article typed or pasted into the order form brings its name from th
     // Картка, у назві якої є сам номер, — це не крос, а збіг назви: її рахує exactOurs/пошук, crossOurs не вгадує.
     expect(crossOurs('W79', [product({ sku: 'X1', name: 'Аналог W79 s' })])).toBeNull()
     // Кілька різних карток за кросом: на складі одна — вона; на складі обидві — не вгадуємо.
-    const other = product({ id: 'p2', name: 'Фільтр BOSCH s', sku: 'F026', qty_on_hand: 0, qty_available: 0 })
+    const other = product({ matched_cross_number: '4899-14300', id: 'p2', name: 'Фільтр BOSCH s', sku: 'F026', qty_on_hand: 0, qty_available: 0 })
     expect(crossOurs('4899-14300', [mann, other])?.id).toBe('p77282')
     expect(crossOurs('4899-14300', [mann, { ...other, qty_on_hand: 2, qty_available: 2 }])).toBeNull()
     expect(crossOurs('', [mann])).toBeNull()
@@ -318,6 +318,9 @@ describe('an article typed or pasted into the order form brings its name from th
     // схожу написанням картку, а крос-номерів у неї немає зовсім. Така картка — не «знайдена за кросом».
     const wiper = product({ id: 'wiper', sku: '952215', name: "Щітка склоочисника s Atelie 952215", qty_on_hand: 3, qty_available: 3, cross_numbers_count: 0 })
     expect(crossOurs('VKMA 95676', [wiper])).toBeNull()
+    expect(crossOurs('100 667', [{ ...mann, cross_numbers_count: 2 }])).toBeNull()
+    expect(crossOurs('100 667', [{ ...mann, matched_cross_number: undefined, cross_numbers_count: 2 }])).toBeNull()
+    expect(crossOurs('100 667', [{ ...mann, matched_cross_number: '1006678' }])).toBeNull()
     expect(pickOurs('VKMA 95676', [wiper])).toBeNull()
     expect(crossOurs('4899-14300', [{ ...mann, cross_numbers_count: 4 }, wiper])?.id).toBe('p77282')
   })

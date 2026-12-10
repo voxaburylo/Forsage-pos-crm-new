@@ -60,8 +60,8 @@ function oursRow(product: Product, needle: string, article: boolean): OrderSearc
   const internal = isInternalSku(product.sku)
   const skuKey = codeKey(product.sku)
   const exact = article && !!needle && skuKey === needle
-  // Запит — номер, а в артикулі й назві картки його немає: каса знайшла її за крос-номером.
-  const byCross = article && !exact && !!needle && product.cross_numbers_count !== 0 && !skuKey.includes(needle) && !codeKey(product.name).includes(needle) && !codeKey(product.barcode).includes(needle)
+  const byCross = article && !exact && !!needle && codeKey(product.matched_cross_number) === needle &&
+    !skuKey.includes(needle) && !codeKey(product.name).includes(needle) && !codeKey(product.barcode).includes(needle)
   // Штрихкод менеджеру з підбору не потрібен (його шукає сканер) — у рядку лише внутрішній код з етикетки й полиця.
   const detail = [internal && !/^AUTO-/i.test(product.sku) ? 'код ' + product.sku : '', product.storage_bin ? 'полиця ' + product.storage_bin : ''].filter(Boolean).join(' · ')
   const price = Number(product.retail_price) || 0

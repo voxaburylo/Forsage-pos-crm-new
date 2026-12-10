@@ -1,4 +1,5 @@
 export interface Product {
+  matched_cross_number?: string
   cross_numbers_count?: number
   id: string
   sku: string

@@ -51,7 +51,7 @@ describe('one search table in the order form', () => {
 
   it('order: our cards, then the supplier goods of the number, then analogs; an analog we already show is not repeated', () => {
     const rows = buildOrderSearchRows({ query: 'W712/95',
-      local: [product('a', 'W712/95', 'Фільтр MANN W712/95 s', 0), product('wix', 'WL7168', 'Фільтр WIX WL7168', 2)],
+      local: [product('a', 'W712/95', 'Фільтр MANN W712/95 s', 0), product('wix', 'WL7168', 'Фільтр WIX WL7168', 2, { matched_cross_number: 'W712/95' })],
       direct: [offer('Омега', 'W712/95', 'MANN', 0), offer('Омега', 'W712/95', 'CHAMPION', 9)],
       crosses: { query: 'W71295', pending: false, crosses: [
         cross('WL7168', 'WIX', [{ id: 'wix', qty: 2 }], [offer('GPL', 'WL7168', 'WIX', 3)]),
@@ -70,7 +70,7 @@ describe('one search table in the order form', () => {
   })
 
   it('a card found by a cross number says so; an internal code is not shown as the manufacturer number', () => {
-    const rows = buildOrderSearchRows({ query: '0986452041', local: [product('m', 'AUTO-CF61F4D20A8142A3', 'Mobis 26300-2Y500 фільтр масляний s', 3), product('n', '89834', 'Фільтр Bosch 0986452041', 1, { storage_bin: 'А-3', barcode: '4047024' })], direct: [], crosses: null })
+    const rows = buildOrderSearchRows({ query: '0986452041', local: [product('m', 'AUTO-CF61F4D20A8142A3', 'Mobis 26300-2Y500 фільтр масляний s', 3, { matched_cross_number: '0 986 452 041' }), product('n', '89834', 'Фільтр Bosch 0986452041', 1, { storage_bin: 'А-3', barcode: '4047024' })], direct: [], crosses: null })
     expect(rows[0]).toMatchObject({ mark: 'cross', code: '', detail: '' })
     // У назві є сам номер — це не «за крос-номером».
     expect(rows[1]).toMatchObject({ mark: null, code: '', detail: 'код 89834 · полиця А-3' })

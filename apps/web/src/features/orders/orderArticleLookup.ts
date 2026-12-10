@@ -54,9 +54,8 @@ export function crossOurs(query: string, products: readonly Product[]): Product 
   const { needles } = articleQuery(query)
   if (!needles.length) return null
   const byCross = products.filter(product => {
-    // 05.12.2026 (пакет 167, перевірка у вікні: «VKMA 95676» ставав щіткою склоочисника): пошук каси нечіткий і віддає
-    // також картки, схожі лише написанням. Картка, в якої немає ЖОДНОГО крос-номера, за кросом знайтись не могла.
-    if (product.cross_numbers_count === 0) return false
+    // Наявність інших кросів чи збіг окремих слів не підтверджують запитаний номер.
+    if (!needles.includes(codeKey(product.matched_cross_number))) return false
     const sku = codeKey(product.sku), name = codeKey(product.name)
     return !needles.some(needle => needle.length >= 3 && (sku.includes(needle) || name.includes(needle)))
   })
