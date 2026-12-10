@@ -5,6 +5,7 @@ import { PageNumberInput } from '@/components/ui/PageNumberInput'
 import { toast } from '@/components/ui/Toast'
 import { formatDate, formatMoney } from '@/lib/utils'
 import { orderApi } from './orderApi'
+import { OrderListExtraCars } from './OrderListCars'
 import { isDraftOrder } from './orderQueues'
 import { orderEditPath } from './orderUx'
 import { LoadingCards } from './OrderLoadingCards'
@@ -139,6 +140,7 @@ export function DraftsGrid({ orders, loading, onLoad, offset, onPrevPage, onNext
                         )}
                       </div>
                     )}
+                    <OrderListExtraCars info={d.vehicle_info} className="px-1" />
 
                     {d.items && d.items.length > 0 && (
                       <div className="space-y-1.5">

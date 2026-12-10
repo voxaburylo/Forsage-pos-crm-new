@@ -157,8 +157,9 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
 
       {/* Рядок 2: на телефоні — кількість, продаж, сума (решта під «ще»); на ПК — усі поля в один ряд. */}
       <div className="mt-1.5 grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2 lg:ml-7 lg:flex lg:flex-wrap">
-        {/* 06.12.2026: артикул на телефоні видно одразу, не під «ще». */}
-        <label className="col-span-4 -order-2 lg:order-1 lg:w-36" data-order-line-sku-block>
+        {/* 06.12.2026: артикул на телефоні видно одразу, не під «ще». 10.12.2026 (огляд зручності, «Выправляй все»): на
+            телефоні позиція займала ~пів екрана — артикул і закупка тепер в одному ряду (по половині), на ПК без змін. */}
+        <label className="col-span-2 -order-2 lg:order-1 lg:w-36" data-order-line-sku-block>
           <span className={caption}>Артикул / OEM</span>
           {/* 03.12.2026: номер у полі артикулу при порожній назві теж підтягує назву (як з поля назви). */}
           <input value={row.sku} onChange={(event) => onPatch({ sku: event.target.value })} className={field} data-order-line-sku
@@ -170,7 +171,7 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
           <input type="number" min="0" step="1" value={row.qty} onChange={(event) => onPatch({ qty: event.target.value })} className={field} aria-invalid={shortage} />
         </label>
         {/* 05.12.2026 (пакет 169, власник: «менеджер має бачити ціну закупки й ціну продажу»): закупка видна й на телефоні. */}
-        <div className="col-span-4 -order-1 lg:order-3" data-order-line-buy-block>
+        <div className="col-span-2 -order-1 lg:order-3" data-order-line-buy-block>
           <label>
             <span className={caption}>Закупка, грн</span>
             <span className="flex gap-1">
@@ -181,7 +182,7 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
                 onFocus={(event) => { before.current.buy = row.buy_price ?? '0'; event.target.select() }} className={field + ' min-w-0 lg:w-24'} />
               <select value="" aria-label={`Націнка позиції ${index + 1}`} title="Розрахувати ціну продажу"
                 onChange={(event) => { const value = event.target.value; if (value === 'table') onMarkupTable(); else if (value) onMarkup(Number(value)) }}
-                className="w-24 shrink-0 rounded-lg border border-gray-200 bg-white px-1 text-xs">
+                className="w-20 shrink-0 rounded-lg border border-gray-200 bg-white px-1 text-xs lg:w-24">
                 <option value="">Націнка</option>
                 <option value="table">За таблицею</option>
                 {markupOptions.map((percent) => <option key={percent} value={percent}>{percent}%</option>)}

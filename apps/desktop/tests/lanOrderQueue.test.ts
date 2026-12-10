@@ -207,11 +207,11 @@ describe('manager order-only offline workspace', () => {
       connected = false
       expect(await pc.invoke('desktop:catalog:list-categories', [], session)).toMatchObject([{ id: folder.id, product_count: 1 }])
       expect(await pc.invoke('desktop:catalog:list-brands', [], session)).toMatchObject([{ id: brand.id }])
-      await pc.invoke('desktop:orders:save',[{...registered(productId),comment:'QA-comment',vehicle_info:{make:'Skoda',model:'Octavia',vin:'TMBJG7NE7J0123456'}}],session)
+      await pc.invoke('desktop:orders:save',[{...registered(productId),comment:'QA-comment',vehicle_info:{make:'Skoda',model:'Octavia',vin:'TMBJG7NE7J0123456',cars:[{key:'car-2',vin:'WVWZZZ1KZ8W000123',car:'VW Golf 2008',item_ids:[]}]}}],session)
       for(const online of [false,true]){
         connected=online
         if(online)await pc.flush(session)
-        for(const search of ['TMBJG7','skoda','Octavia','QA-comment'])expect(await pc.invoke('desktop:orders:list',[{search}],session)).toHaveLength(1)
+        for(const search of ['TMBJG7','skoda','Octavia','QA-comment','WVWZZZ1K','golf 2008'])expect(await pc.invoke('desktop:orders:list',[{search}],session)).toHaveLength(1)
       }
     }finally{await pc.close()}
   })

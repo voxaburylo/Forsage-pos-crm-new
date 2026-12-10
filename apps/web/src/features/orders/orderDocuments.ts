@@ -1,6 +1,7 @@
 import { PrintService } from '@/lib/printService'
 import { formatDate } from '@/lib/utils'
 import type { CustomerOrder } from './orderApi'
+import { carsFromVehicleInfo, itemsByCar } from './orderCars'
 import { orderDiscount, orderPaidAmount, orderLineAmounts } from './orderMoney'
 
 // ─────────────────────────────────────────────────────────────
@@ -307,14 +308,18 @@ function thumbHtml(src: string | undefined): string {
 export function orderFormHtml(order: CustomerOrder, seller: SellerRequisites, thumbnails: Record<string, string> = {}): string {
   const lines = order.items.filter((i) => !(i as { is_draft_note?: boolean }).is_draft_note && i.item_status !== 'canceled')
   let total = 0
-  const rows = lines.map((item, index) => {
+  let shown = 0
+  // 10.12.2026 (пакет 190): замовлення на кілька авто — позиції групами «Авто N: …», як у бланку на екрані; номери наскрізні.
+  const groups = itemsByCar(lines, order.vehicle_info)
+  const row = (item: (typeof lines)[number]) => {
     const { deposit, total: amount } = orderLineAmounts(item.sell_price, item.qty, item.core_deposit_amount)
     const sum = amount / 100
     // 07.12.2026: повернута позиція лишається в бланку (зі станом), але до сплати не входить.
     if (item.item_status !== 'returned') total += sum
+    shown += 1
     return `
       <tr>
-        <td class="c">${index + 1}</td>
+        <td class="c">${shown}</td>
         <td class="c">${thumbHtml((item.product_id ? thumbnails[item.product_id] : undefined) ?? thumbnails['item:' + item.id])}</td>
         <td><div class="strong">${esc(item.name)}</div>${item.sku ? `<div class="muted">${esc(item.sku)}</div>` : ''}</td>
         <td class="c">${item.qty}</td>
@@ -322,12 +327,19 @@ export function orderFormHtml(order: CustomerOrder, seller: SellerRequisites, th
         <td class="r strong">${money(sum)}${deposit ? `<div class="muted">у т. ч. застава ${money(deposit / 100)}</div>` : ''}</td>
         <td>${esc(orderItemStateText(item))}</td>
       </tr>`
-  }).join('')
+  }
+  const rows = groups.map(group => (groups.length > 1 ? `<tr class="car"><td colspan="7">Авто ${group.number}: ${esc(group.title ?? '')}</td></tr>` : '')
+    + group.items.map(row).join('')).join('')
   const paid = orderPaidAmount(order) / 100
   const discount = Math.min(orderDiscount(order) / 100, total)
   const due = Math.max(0, total - discount - paid)
   const v = order.vehicle_info
   const car = [v?.make, v?.model, v?.year].filter(Boolean).join(' ')
+  const extraCars = carsFromVehicleInfo(v).cars
+  const carCard = extraCars.length
+    ? `<div class="cap">Автомобілі</div><div class="big">Авто 1: ${esc(car || '—')}</div>${v?.vin ? `<div class="mono">VIN ${esc(v.vin)}</div>` : ''}${v?.engine_volume ? `<div>Двигун ${esc(v.engine_volume)}</div>` : ''}`
+      + extraCars.map((extra, index) => `<div class="big">Авто ${index + 2}: ${esc(extra.car || '—')}</div>${extra.vin ? `<div class="mono">VIN ${esc(extra.vin)}</div>` : ''}`).join('')
+    : `<div class="cap">Автомобіль</div><div class="big">${esc(car || '—')}</div>${v?.vin ? `<div class="mono">VIN ${esc(v.vin)}</div>` : ''}${v?.engine_volume ? `<div>Двигун ${esc(v.engine_volume)}</div>` : ''}`
   const shop = seller.name || 'Форсаж'
   return `
     <div class="doc order-form">
@@ -337,7 +349,7 @@ export function orderFormHtml(order: CustomerOrder, seller: SellerRequisites, th
       </div>
       <div class="cards">
         <div class="card"><div class="cap">Клієнт</div><div class="big">${esc(buyerName(order))}</div>${order.customer?.phone ? `<div>${esc(order.customer.phone)}</div>` : ''}</div>
-        <div class="card"><div class="cap">Автомобіль</div><div class="big">${esc(car || '—')}</div>${v?.vin ? `<div class="mono">VIN ${esc(v.vin)}</div>` : ''}${v?.engine_volume ? `<div>Двигун ${esc(v.engine_volume)}</div>` : ''}</div>
+        <div class="card">${carCard}</div>
       </div>
       <table class="items">
         <thead><tr><th class="c">№</th><th class="c">Фото</th><th>Товар</th><th class="c">К-сть</th><th class="r">Ціна, грн</th><th class="r">Сума, грн</th><th>Стан</th></tr></thead>
@@ -372,6 +384,7 @@ function orderFormStyles(): string {
     .cap { font-size: 10px; text-transform: uppercase; color: #555; letter-spacing: .04em; }
     .big { font-size: 16px; font-weight: bold; margin: 2px 0; }
     .mono { font-family: Consolas, monospace; }
+    .items tr.car td { background: #eee; font-weight: bold; padding-top: 6px; }
     .muted { color: #555; font-size: 12px; }
     .strong { font-weight: bold; }
     table.items { width: 100%; border-collapse: collapse; }

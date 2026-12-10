@@ -423,7 +423,8 @@ export class LanOrderQueue {
       && (!input.chat_id || row.chat_id === input.chat_id)
       && (!statuses.length || statuses.includes(row.status))
       && (!q || (phone && customerPhoneKey(row.customer?.phone).includes(phone)) || [row.order_number, row.kp_number, row.comment, row.customer?.phone, row.customer?.full_name, row.customer?.card_barcode,
-        row.vehicle_info?.vin, row.vehicle_info?.make, row.vehicle_info?.model, ...(row.items ?? []).flatMap((item: any) => [item.name, item.sku])].join(' ').toLocaleLowerCase('uk-UA').includes(q))
+        row.vehicle_info?.vin, row.vehicle_info?.make, row.vehicle_info?.model,
+        ...(Array.isArray(row.vehicle_info?.cars) ? row.vehicle_info.cars.flatMap((car: any) => [car?.vin, car?.car]) : []), ...(row.items ?? []).flatMap((item: any) => [item.name, item.sku])].join(' ').toLocaleLowerCase('uk-UA').includes(q))
     const local = pending.filter(matches)
     const offset = Math.max(0, Math.trunc(Number(input.offset) || 0)), limit = Math.min(500, Math.max(1, Math.trunc(Number(input.limit) || 200)))
     const pageLocal = local.slice(offset, offset + limit)

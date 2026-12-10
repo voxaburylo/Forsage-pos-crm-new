@@ -56,7 +56,7 @@ describe('purchase next to the selling price in orders', () => {
     expect(read('./OrderSearchTable.tsx')).toContain('data-chip-purchase')
     // Плашка постачальника — без міста складу.
     expect(read('./OrderSearchTable.tsx')).not.toContain('{rest.warehouse} —')
-    expect(read('./OrderLineRow.tsx')).toContain('<div className="col-span-4 -order-1 lg:order-3" data-order-line-buy-block>')
+    expect(read('./OrderLineRow.tsx')).toContain('<div className="col-span-2 -order-1 lg:order-3" data-order-line-buy-block>')
     expect(read('./OrderDetailPage.tsx')).toContain('data-order-item-purchase')
   })
 })

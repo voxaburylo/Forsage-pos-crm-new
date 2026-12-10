@@ -24,7 +24,7 @@ import { useOrderCars } from './useOrderCars'
 import { carNumber, carRowId, rowsWithCars, vehicleInfoWithCars, type OrderExtraCar } from './orderCars'
 import { OrderItemsHeader } from './OrderItemsHeader'
 import { formCarViberText, formOrderViberText } from './orderViberText'
-import { printOrderFormDocument } from './orderFormPrint'
+import { buildOrderForDocs as buildOrderForDocsFromForm, printOrderFormDocument } from './orderFormPrint'
 import { toast } from '@/components/ui/Toast'
 import { OrderPartSuggestions, type OrderPartSuggestion } from './OrderPartSuggestions'
 import { looksLikeArticle, type SupplierOfferPick } from './SupplierOfferSuggestions'
@@ -927,41 +927,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     suppliers: suppliers.map(supplier => supplier.name), extraCars: cars.extraCars })
   const formViberText = () => formOrderViberText(viberForm())
 
-  // Складаємо CustomerOrder-подібний об'єкт із поточного стану форми для документів,
-  // щоб можна було сформувати рахунок/накладну прямо з рядків, ще до збереження.
-  function buildOrderForDocs(): CustomerOrder {
-    const validItems = pricedItems.filter((r) => r.name.trim())
-    const veh = selectedVehicle
-      ? { make: selectedVehicle.brand, model: selectedVehicle.model, year: selectedVehicle.year ?? undefined, vin: selectedVehicle.vin ?? undefined }
-      : loadedVehicleInfo ?? null
-    return {
-      id: id ?? 'new',
-      order_number: null,
-      customer: selectedCustomer ? { id: selectedCustomer.id, phone: selectedCustomer.phone, full_name: selectedCustomer.full_name } : null,
-      vehicle_info: veh,
-      created_at: new Date().toISOString(),
-      total_amount: totalKop,
-      discount_amount: discountKop,
-      total_paid: totalPaid,
-      prepayment: totalPaid,
-      comment: comment.trim() || null,
-      items: validItems.map((r, i) => ({
-        id: r.id ?? String(i),
-        name: r.name.trim(),
-        sku: r.sku.trim() || null,
-        qty: orderNumber(r.qty) || 0,
-        sell_price: Math.round(orderNumber(r.sell_price) * 100),
-        core_deposit_amount: r.core_deposit_amount,
-        buy_price: 0,
-        product_id: r.product_id ?? null,
-        supplier_id: r.supplier_id || null,
-        // Для бланка: стан позиції (склад / під замовлення / прибуло…).
-        source_type: r.source_type ?? 'warehouse',
-        item_status: r.item_status ?? 'pending',
-        expected_date: r.expected_date || null,
-      })),
-    } as unknown as CustomerOrder
-  }
+  // Замовлення з поточного стану бланка для документів, ще до збереження (orderFormPrint.ts; з 10.12.2026 — і наступні авто).
+  const buildOrderForDocs = () => buildOrderForDocsFromForm({
+    id, rows: pricedItems, customer: selectedCustomer, vehicle: selectedVehicle, loadedVehicleInfo,
+    extraCars: cars.extraCars, totalKop, discountKop, totalPaid, comment,
+  })
 
   // Рахунок-фактура, видаткова накладна, бланк — orderFormPrint.ts.
   function printDoc(kind: 'invoice' | 'delivery' | 'form') { printOrderFormDocument(kind, items, buildOrderForDocs) }
