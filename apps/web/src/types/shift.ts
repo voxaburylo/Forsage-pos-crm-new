@@ -29,6 +29,7 @@ export interface ShiftReport {
   payment_refunded_total?: number
   payment_net_total?: number
   unassigned_refunds_count?: number
+  debt_payments?: { cash: number; card: number; transfer: number }
   refunds_by_method?: { cash: number; card: number; transfer: number; account: number; debt: number }
   by_method: {
     cash: number

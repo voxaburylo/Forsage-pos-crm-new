@@ -11,6 +11,7 @@ const saleSchema = z.object({
 const snapshotSchema = z.object({
  shift: z.object({ id, tenant_id: id, cashier_id: id, opening_cash: amount, status: z.enum(['open','closed']) }).passthrough(),
  sales: z.array(saleSchema),
+ debt_payments: z.array(z.object({ id, amount, method: z.enum(['cash','card','transfer']) })).default([]),
  orders: z.array(z.object({ id, sale_id: id.nullable() })),
  payments: z.array(z.object({ id, order_id: id, amount, method: z.enum(['cash','card','transfer','account']), is_fiscal: z.boolean().nullish() })),
  operations: z.array(z.object({ id, type: z.enum(['in','out']), amount, created_by: id, refund: z.object({
@@ -18,6 +19,7 @@ const snapshotSchema = z.object({
  }).nullable() })),
  refunds: z.array(z.object({
    id, sale_id: id, refund_method: z.string(), amount, shift_id: id.nullable(), shift_link_recorded: z.boolean().default(false), cash_shift_id: id.nullable(),
+   bank_method: z.enum(['card','transfer']).nullish(), bank_remainder: amount.default(0),
    cash_amount: amount.nullable(), sale_total: amount.nullable(), known_links: z.array(id), intervals: z.array(id),
  })),
 })
@@ -72,11 +74,18 @@ export function aggregateShiftSnapshot(value: unknown, shiftId: string, tenantId
    const parts = emptyMethods(); parts[payment.method] = payment.amount
    add(received,parts); if (payment.is_fiscal) add(fiscal,parts)
  }
+ unique(data.debt_payments)
+ const debtPayments = { cash: 0, card: 0, transfer: 0 }
+ for (const payment of data.debt_payments) {
+   debtPayments[payment.method] = sum(debtPayments[payment.method],payment.amount)
+   received[payment.method] = sum(received[payment.method],payment.amount)
+ }
  let cashIn = 0, cashOut = 0, cashReturn = 0
  const byUser = new Map<string,{user_id:string;cash_in:number;cash_out:number;count:number}>()
  for (const op of data.operations) {
    if (op.refund) {
-     if (op.type !== 'out' || op.refund.method !== 'cash' || op.refund.status !== 'completed' || op.refund.amount !== op.amount) invalid()
+     if (op.type !== 'out' || op.refund.status !== 'completed') invalid()
+     if (op.refund.method === 'debt_reduction' ? op.amount >= op.refund.amount : op.refund.method !== 'cash' || op.refund.amount !== op.amount) invalid()
      cashReturn = sum(cashReturn,op.amount)
    } else if (op.type === 'out') cashOut = sum(cashOut,op.amount)
    if (op.type === 'in') cashIn = sum(cashIn,op.amount)
@@ -98,14 +107,20 @@ export function aggregateShiftSnapshot(value: unknown, shiftId: string, tenantId
    const evidence = exact.size ? exact : new Set(refund.intervals)
    if (evidence.size === 1 && !evidence.has(shiftId)) continue
    if (evidence.size !== 1 || !evidence.has(shiftId)) { unassigned++; continue }
-   const method = methods.get(refund.refund_method)
+   const method = refund.refund_method === 'terminal' && refund.bank_method === 'transfer' ? 'transfer' : methods.get(refund.refund_method)
    if (!method) invalid()
    if (refund.sale_total === null || refund.amount > refund.sale_total) invalid()
    if (method === 'cash' && (refund.cash_shift_id !== shiftId || refund.cash_amount !== refund.amount)) invalid()
    const previous = sum(refundedBySale.get(refund.sale_id) ?? 0,refund.amount)
    if (previous > refund.sale_total) invalid()
    refundedBySale.set(refund.sale_id,previous)
-   refunds[method] = sum(refunds[method],refund.amount)
+   const cash = method === 'debt' ? refund.cash_amount ?? 0 : 0
+   const bank = refund.bank_remainder
+   if (bank && (!refund.bank_method || method !== 'debt' || cash || bank >= refund.amount)) invalid()
+   if (cash && (cash >= refund.amount || refund.cash_shift_id !== shiftId)) invalid()
+   if (bank && refund.bank_method) refunds[refund.bank_method] = sum(refunds[refund.bank_method],bank)
+   refunds.cash = sum(refunds.cash,cash)
+   refunds[method] = sum(refunds[method],refund.amount,-cash,-bank)
  }
  const refundTotal = sum(...Object.values(refunds)), paymentRefunded = sum(refundTotal,-refunds.debt)
  const paymentReceived = sum(received.cash,received.card,received.transfer,received.account)
@@ -113,7 +128,7 @@ export function aggregateShiftSnapshot(value: unknown, shiftId: string, tenantId
    shift:data.shift,total_sales:settled.length,gross_revenue:gross,refund_total:refundTotal,
    total_revenue:sum(gross,-refundTotal),payment_received_total:paymentReceived,payment_refunded_total:paymentRefunded,
    payment_net_total:sum(paymentReceived,-paymentRefunded),by_method:received,refunds_by_method:refunds,
-   unassigned_refunds_count:unassigned,
+   debt_payments:debtPayments,unassigned_refunds_count:unassigned,
    cash_breakdown:{
      opening_cash:data.shift.opening_cash,cash_sales:regularSaleCash,cash_returns:cashReturn,cash_in:cashIn,cash_out:cashOut,
      expected_amount:calculateExpectedCash({openingCash:data.shift.opening_cash,regularSaleCash,cashIn,returnCash:cashReturn,cashOut}),

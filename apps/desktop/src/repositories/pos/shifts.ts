@@ -7,6 +7,7 @@
  * довелося переписувати. Методи перенесені рядок у рядок.
  */
 import { DEFAULT_TENANT_ID } from '../../db/localTypes'
+import { shiftDebtPayments } from './debtReceipts'
 import { nowIso } from './posShared'
 import { randomUUID } from 'node:crypto'
 import { LocalPosFiscalGuards } from './fiscalGuards'
@@ -230,6 +231,7 @@ export class LocalPosShifts extends LocalPosFiscalGuards {
     payment_net_total: number
     unassigned_refunds_count: number
     by_method: ShiftMoneyByMethod
+    debt_payments: ReturnType<typeof shiftDebtPayments>
     refunds_by_method: ShiftMoneyByMethod
     sales: Array<{
       id: string
@@ -307,6 +309,8 @@ export class LocalPosShifts extends LocalPosFiscalGuards {
       // 25.11.2026: замовлення, видане в борг, — гроші не надійшли, але зміна показує борг, як і в звичайного чека.
       for (const sale of settled) if (sale.is_order_sale === 1 && Number(sale.debt_amount ?? 0) > 0) addPayment('debt', Number(sale.debt_amount))
 
+      const debtPayments = shiftDebtPayments(this.db, tenantId, shift.id)
+      for (const [method, amount] of Object.entries(debtPayments)) addPayment(method, amount)
       const refunds = readShiftRefunds(this.db, tenantId, shift)
       const grossRevenue = settled.reduce((sum, sale) => cashSum(sum, cashAmount(sale.total)), 0)
       const received = cashSum(byMethod.cash, byMethod.card, byMethod.transfer, byMethod.account)
@@ -321,6 +325,7 @@ export class LocalPosShifts extends LocalPosFiscalGuards {
         payment_refunded_total: refunds.paymentRefunded,
         payment_net_total: cashSum(received, -refunds.paymentRefunded),
         unassigned_refunds_count: refunds.unassignedCount,
+        debt_payments: debtPayments,
         by_method: byMethod,
         refunds_by_method: refunds.byMethod,
         sales,

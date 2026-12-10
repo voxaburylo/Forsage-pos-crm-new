@@ -36,6 +36,8 @@ const query = async (sql: string, args: any[] = []) => (await state.db.query(sql
 beforeEach(async () => {
   state.reverse.mockReset(); state.queries = []; state.db = new PGlite()
   await state.db.exec(`
+    CREATE TABLE audit_log(id uuid primary key default gen_random_uuid(),tenant_id uuid,user_id uuid,user_name text,action text,
+      entity_type text,entity_id uuid,new_value jsonb,created_at timestamptz);
     CREATE TABLE customers(id uuid PRIMARY KEY,tenant_id uuid,debt_balance bigint,deposit_balance bigint,bonus_balance bigint,updated_at timestamptz);
     CREATE TABLE products(id uuid PRIMARY KEY,tenant_id uuid,qty_on_hand numeric,updated_at timestamptz,deleted_at timestamptz);
     CREATE TABLE shifts(id uuid PRIMARY KEY,tenant_id uuid,cashier_id uuid,status text,opening_cash bigint,
@@ -360,6 +362,17 @@ describe('exact return shift copy identity', () => {
     await Promise.all([applyReturnCreated(tenant,user,op),applyReturnCreated(tenant,user,op)])
     expect(await query('SELECT id FROM returns')).toHaveLength(1)
     expect(await query('SELECT id FROM cash_operations')).toHaveLength(1)
+  })
+  it.each(['card','transfer'])('copies the %s part of a debt refund once and rejects contradictory replays',async bank=>{
+    const op=operation('debt_reduction')
+    Object.assign(op.payload,{bank_remainder:1250,bank_method:bank})
+    await applyReturnCreated(tenant,user,op)
+    await applyReturnCreated(tenant,user,op)
+    const {readShiftReport}=await import('../shiftReport.js')
+    expect(await readShiftReport(returnShift,tenant)).toMatchObject({refund_total:2250, payment_refunded_total:1250,
+      refunds_by_method:{[bank]:1250,debt:1000,cash:0}})
+    op.payload.bank_remainder=1000
+    await expect(applyReturnCreated(tenant,user,op)).rejects.toMatchObject({code:'SYNC_RETURN_COPY_CONFLICT'})
   })
   it('reports a copied terminal refund in its exact shift even outside its interval and under another approver',async()=>{
     const op=operation();op.payload.approved_by=user;op.payload.created_at='2026-10-02T22:00:00Z'

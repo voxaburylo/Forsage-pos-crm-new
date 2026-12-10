@@ -9,6 +9,7 @@
 import { DEFAULT_TENANT_ID } from '../../db/localTypes'
 import { money, nowIso } from './posShared'
 import { randomUUID } from 'node:crypto'
+import { singleDebtReceipt } from './debtReceipts'
 import { LocalPosShifts } from './shifts'
 import { customerPhoneKey, normalizeCustomerBarcode, validateCustomerChanges } from './customerValidation'
 import { idempotentMutation } from '../idempotentMutation'
@@ -474,11 +475,12 @@ export class LocalPosCustomers extends LocalPosShifts {
       throw new Error('Для оплати готівкою потрібна відкрита касова зміна')
     }
     return this.db.transaction(() => {
-      this.assertCustomerCashShift(input, tenantId)
+      this.assertCustomerCashShift(input, tenantId, true)
       const customer = this.getCustomerForMoney(input.customer_id, tenantId)
       if (customer.debt_balance <= 0) throw new Error('У клієнта немає боргу')
       if (amount > customer.debt_balance) throw new Error('Сума перевищує борг клієнта')
       const timestamp = nowIso()
+      const saleId = singleDebtReceipt(this.db, tenantId, customer.id, customer.debt_balance)
       const balanceAfter = customer.debt_balance - amount
       this.db.prepare(`
         UPDATE customers
@@ -492,7 +494,7 @@ export class LocalPosCustomers extends LocalPosShifts {
       }
 
       this.addOutbox(tenantId, 'customer', customer.id, 'customer.debt_paid', {
-        customer_id: customer.id,
+        customer_id: customer.id, sale_id: saleId,
         amount,
         method: input.method,
         shift_id: input.shift_id ?? null,
@@ -501,7 +503,7 @@ export class LocalPosCustomers extends LocalPosShifts {
         created_by: input.user_id ?? null,
         created_at: timestamp,
       }, timestamp)
-      this.addAudit(tenantId, input.user_id ?? 'local', 'customer.debt_paid', 'customer', customer.id, { amount, method: input.method, debt_balance: balanceAfter }, timestamp)
+      this.addAudit(tenantId, input.user_id ?? 'local', 'customer.debt_paid', 'customer', customer.id, { amount, method: input.method, debt_balance: balanceAfter, shift_id: input.shift_id ?? null, sale_id: saleId }, timestamp)
       return { data: { ...customer, debt_balance: balanceAfter } }
     })
   }
@@ -654,8 +656,8 @@ export class LocalPosCustomers extends LocalPosShifts {
     })
   }
 
-  private assertCustomerCashShift(input: { method: string; shift_id?: string | null; user_id?: string | null }, tenantId: string): void {
-    if (input.method !== 'cash') return
+  private assertCustomerCashShift(input: { method: string; shift_id?: string | null; user_id?: string | null }, tenantId: string, checkProvided = false): void {
+    if (input.method !== 'cash' && !(checkProvided && input.shift_id)) return
     const shift = this.db.prepare("SELECT cashier_id FROM shifts WHERE id = ? AND tenant_id = ? AND status = 'open' AND deleted_at IS NULL").get(input.shift_id ?? '', tenantId) as { cashier_id: string } | undefined
     if (!shift) throw new Error('Касова зміна не відкрита')
     if (input.user_id && shift.cashier_id !== input.user_id) throw new Error('Операція доступна тільки у власній касовій зміні')

@@ -22,6 +22,7 @@ const closingSchema = z.object({
   cash_breakdown: cashSchema,
   total_sales: positive, gross_revenue: positive, refund_total: positive, total_revenue: money,
   payment_received_total: positive, payment_refunded_total: positive, payment_net_total: money,
+  debt_payments: z.object({ cash: positive, card: positive, transfer: positive }).optional(),
   unassigned_refunds_count: positive, by_method: methods, refunds_by_method: methods,
   sales: z.array(z.object({ id: z.string().min(1), status: z.string(), total: positive })),
 })
@@ -32,6 +33,7 @@ export function parseClosingSnapshot(value: unknown, shiftId: string, cashierId:
   if (!parsed.success) return invalid()
   const r = parsed.data
   const settled = r.sales.filter(sale => sale.status === 'completed' || sale.status === 'returned')
+  if (r.debt_payments && (['cash', 'card', 'transfer'] as const).some(k => r.debt_payments![k] > r.by_method[k])) return invalid()
   if (r.shift.id !== shiftId || r.shift.cashier_id !== cashierId || r.shift.opening_cash !== r.cash_breakdown.opening_cash
     || r.total_sales !== settled.length || new Set(r.sales.map(sale => sale.id)).size !== r.sales.length
     || exactSum(settled.map(sale => sale.total)) !== BigInt(r.gross_revenue)

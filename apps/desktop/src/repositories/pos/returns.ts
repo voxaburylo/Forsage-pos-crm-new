@@ -14,7 +14,8 @@ import { randomUUID } from 'node:crypto'
 import { LocalPosSales } from './sales'
 import { addStockQuantity, stockQuantity } from '../stockQuantity'
 import { canonicalProductId } from '../canonicalProduct'
-import { bonusForQuantity, originalBankMethod, settlementNote, spentBonusShares, type BankMethod } from './returnSettlement'
+import { receiptDebt } from './debtReceipts'
+import { bonusForQuantity, settlementNote, spentBonusShares, type BankMethod } from './returnSettlement'
 
 export class LocalPosReturns extends LocalPosSales {
   listReturns(input: { tenant_id?: string; page?: number; per_page?: number } = {}): {
@@ -66,15 +67,7 @@ export class LocalPosReturns extends LocalPosSales {
   private refundDebt(sale: any, tenantId: string): { balance: number; limit: number; noncash?: boolean; bank_method?: BankMethod | null; bank_limit?: number } {
     if (!sale.customer_id || !(sale.debt_amount > 0)) return { balance: 0, limit: 0 }
     const balance = Math.max(0, Number(this.getCustomerForMoney(sale.customer_id, tenantId).debt_balance))
-    const offsets = this.db.prepare(`
-      SELECT COALESCE(SUM(r.refund_kopecks - COALESCE(c.amount, 0) - r.bank_remainder), 0) AS n
-      FROM customer_returns r LEFT JOIN cash_operations c
-        ON c.tenant_id=r.tenant_id AND c.id=r.id AND c.type='cash_out' AND c.deleted_at IS NULL
-      WHERE r.tenant_id=? AND r.sale_id=? AND r.status='completed' AND r.deleted_at IS NULL AND r.refund_method='debt_reduction'
-    `).get(tenantId, sale.id) as { n: number }
-    return { balance, limit: Math.min(balance, Math.max(0, sale.debt_amount - Number(offsets.n))),
-      noncash: sale.card_amount > 0 || sale.transfer_amount > 0, bank_method: originalBankMethod(sale),
-      bank_limit: Math.max(sale.card_amount || 0, sale.transfer_amount || 0) }
+    return receiptDebt(this.db, tenantId, sale, balance)
   }
 
   getSaleForReturn(saleId: string, tenantId = DEFAULT_TENANT_ID): any {
@@ -717,12 +710,19 @@ export class LocalPosReturns extends LocalPosSales {
     const debt = available.sale.refund_debt
     const cashRemainder = input.cash_remainder ?? 0
     const bankRemainder = input.bank_remainder ?? 0
-    const bankMethod = bankRemainder ? originalBankMethod(sale) : null
+    const directBank = refundMethod === 'terminal' && debt.bank_method && !debt.limit
+    const bankMethod = bankRemainder || directBank ? debt.bank_method ?? null : null
+    if (!debt.limit && debt.bank_method && refund > 0 && refundMethod !== 'credit') {
+      if (!directBank || refund > debt.bank_limit || !shiftId ||
+          input.bank_method !== bankMethod || input.bank_confirmed !== true || !operationId(input.client_operation_id)) {
+        throw new Error('Звірте безготівкове повернення за цим чеком. Готівку не видавати.')
+      }
+    }
     const receiptOffset = Math.min(refund, debt.limit)
     if (!Number.isSafeInteger(bankRemainder) || bankRemainder < 0 || (bankRemainder > 0 &&
       (!bankMethod || input.bank_method !== bankMethod || cashRemainder !== 0 || !receiptOffset ||
        bankRemainder !== refund - receiptOffset || refundMethod !== 'debt_reduction' ||
-       bankRemainder > (bankMethod === 'card' ? sale.card_amount : sale.transfer_amount) ||
+       bankRemainder > debt.bank_limit ||
        sale.is_fiscal || sale.fiscal_number || input.is_fiscal || input.fiscal_number || !operationId(input.client_operation_id) ||
        !shiftId || input.bank_confirmed !== true))) {
       throw new Error('Звірте борг та підтвердьте безготівкове повернення на початковий спосіб оплати.')
@@ -783,7 +783,7 @@ export class LocalPosReturns extends LocalPosSales {
       reason_note: input.reason_note ?? null,
       refund_method: String(input.refund_method ?? 'cash'),
       ...(input.cash_remainder ? { cash_remainder: input.cash_remainder } : {}),
-      ...(input.bank_remainder ? { bank_remainder: input.bank_remainder, bank_method: input.bank_method, bank_confirmed: input.bank_confirmed } : {}),
+      ...(input.bank_remainder || input.bank_method ? { bank_remainder: input.bank_remainder, bank_method: input.bank_method, bank_confirmed: input.bank_confirmed } : {}),
       stock_action: String(input.stock_action ?? 'return_to_stock'),
       is_fiscal: input.is_fiscal === true,
       items: Array.isArray(input.items)

@@ -257,12 +257,27 @@ it('persists a proposed filter analogue without mixing pads, keeps the original 
   offline.changed('autotechnics')
   expect(offline.local('W79', 'owner', [])).toEqual([])
 })
+it.each(['search', 'crosses', 'by-barcode'])('asks the server once after an empty local %s and reuses the empty result on failure', async kind => {
+  const answer = { status: 200, text: '{"data":["W80"]}', content_type: 'application/json' }
+  const assistant = vi.fn().mockResolvedValueOnce(answer).mockRejectedValueOnce(new Error('offline'))
+  const search = vi.fn(() => ({ offers: [], at: null }))
+  const localLookup = vi.fn(async () => ({ crosses: [], articles: [] }))
+  let handle!: (event: unknown, value: unknown) => unknown
+  registerSupplierOffersRelay({ handle: (_, handler) => { handle = handler }, session: () => ({ id: 'x', role: 'cashier' }),
+    link: () => ({ available: () => true, assistant }), isMainTill: () => true, preferLocal: () => true,
+    copy: () => ({ search }), localLookup })
+  expect(await handle(null, { kind, q: 'W79' })).toEqual(answer)
+  expect(await handle(null, { kind, q: 'W79' })).toMatchObject({ status: 200 })
+  expect(assistant).toHaveBeenCalledTimes(2)
+  expect(kind === 'search' ? search : localLookup).toHaveBeenCalledTimes(2)
+})
 it('serves search, crosses and barcodes directly even with a registered server link', async () => {
   const assistant = vi.fn()
   let handle!: (event: unknown, value: unknown) => unknown
   registerSupplierOffersRelay({ handle: (_, handler) => { handle = handler }, session: () => ({ id: 'x', role: 'cashier' }),
     link: () => ({ available: () => true, assistant }), isMainTill: () => true, preferLocal: () => true,
-    copy: () => ({ search: () => ({ offers: [], at: null }) }), localLookup: async kind => ({ kind }) })
+    copy: () => ({ search: () => ({ offers: [{ number: 'W79' }], at: null }) }),
+    localLookup: async kind => kind === 'crosses' ? { crosses: [{ code: 'W80' }] } : { articles: [{ number: 'W79' }] } })
   for (const kind of ['search', 'crosses', 'by-barcode']) expect(await handle(null, { kind, q: 'W79' })).toMatchObject({ status: 200 })
   expect(assistant).not.toHaveBeenCalled()
 })

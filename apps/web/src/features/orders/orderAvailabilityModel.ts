@@ -74,9 +74,10 @@ const fromProduct = (product: Product): AvailabilityOurs => ({
  * Рядки таблиці. `direct` — товари постачальників за самим артикулом; `local` — наш пошук (каса — головна, тож наш
  * залишок береться звідти, коли картка знайдена й там); `crosses` — аналоги з кросів (наші картки й товари постачальників).
  */
-export function buildAvailability(input: { query: string; direct: readonly SupplierOffer[]; local: readonly Product[]; crosses: SupplierCrossAnswer | null }): AvailabilityRow[] {
+export function buildAvailability(input: { query: string; direct: readonly SupplierOffer[]; local: readonly Product[]; crosses: SupplierCrossAnswer | null; cardId?: string | null }): AvailabilityRow[] {
   const needle = codeKey(input.query)
-  if (needle.length < 3) return []
+  // A selected local card may have saved crosses without a manufacturer number.
+  if (needle.length < 3 && !(input.cardId && input.crosses?.crosses.length)) return []
   const localById = new Map(input.local.map(product => [product.id, product]))
   const rows: AvailabilityRow[] = []
 
