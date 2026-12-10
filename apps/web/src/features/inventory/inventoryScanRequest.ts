@@ -1,3 +1,7 @@
+export function isAmbiguousInventoryCode(error: unknown) {
+  return error instanceof Error && error.message.includes('Код відповідає кільком товарам')
+}
+
 export interface ScanRequest { barcode?: string; product_id?: string; qty?: number; user_id?: string; operation_id?: string }
 
 function isTransportFailure(error: unknown): boolean {

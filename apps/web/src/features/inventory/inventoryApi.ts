@@ -3,7 +3,7 @@ import { desktopBridge } from '@/lib/desktopBridge'
 import { desktopCreatePayload, requestDesktopSync } from '@/features/products/productApi'
 import type { ProductFormData } from '@/types/product'
 import { useAuthStore } from '@/stores/authStore'
-import { requestInventoryScan } from './inventoryScanRequest'
+import { requestInventoryScan, isAmbiguousInventoryCode } from './inventoryScanRequest'
 import type { ScanRequest } from './inventoryScanRequest'
 import { InventoryScanJournal } from './inventoryScanJournal'
 
@@ -150,8 +150,8 @@ export const inventoryApi = {
         if (request.operation_id && local.scanOperationIds) { scanJournal().acknowledge(id, request.operation_id); notifyScanJournal() }
         return { data }
       } catch (error) {
-        // A definite missing-product rejection did not count anything. Other failures remain recoverable.
-        if (request.operation_id && local.scanOperationIds && error instanceof Error && error.message.includes('Товар не знайдено')) {
+        // A definite missing or ambiguous product rejection did not count anything. Other failures remain recoverable.
+        if (request.operation_id && local.scanOperationIds && (isAmbiguousInventoryCode(error) || (error instanceof Error && error.message.includes('Товар не знайдено')))) {
           scanJournal().acknowledge(id, request.operation_id); notifyScanJournal()
         }
         throw error

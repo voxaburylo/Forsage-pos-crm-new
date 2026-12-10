@@ -48,9 +48,9 @@ export function InventoryQuantityInput({ current, draft, disabled, onDraft, onDi
   }
   const changed = Boolean(draft && current.edit_revision && draft.baseRevision !== current.edit_revision)
   return <div>
-    <input type="number" min="0" step="1" inputMode="decimal" aria-label="Фактична кількість"
+    <input type="number" min="0" step="any" inputMode="decimal" aria-label="Фактична кількість"
       value={draft?.value ?? String(view.counted_stock)} disabled={disabled || saving}
-      onFocus={() => { focused.current = true }}
+      onFocus={event => { focused.current = true; event.currentTarget.select() }}
       onChange={event => onDraft({ value: event.target.value, baseRevision: draft ? draft.baseRevision : view.edit_revision })}
       onBlur={() => { focused.current = false; if (draft) void save(); else setView(current) }}
       onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.blur() } }}

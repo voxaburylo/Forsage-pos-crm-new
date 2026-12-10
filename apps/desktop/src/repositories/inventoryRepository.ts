@@ -587,33 +587,24 @@ export class LocalInventoryRepository {
   private findProductByCode(code: string, tenantId: string): any | null {
     const normalized = String(code ?? '').trim()
     if (!normalized) return null
-    const direct = this.db.prepare(`
-      SELECT p.id, p.tenant_id, p.sku, p.name, p.barcode, p.brand_id, b.name AS brand_name,
-             p.category_id, c.name AS category_name, p.unit, p.qty_on_hand, p.retail_price,
-             p.purchase_price, p.reorder_point, p.notes, p.is_active, p.is_service,
-             p.storage_bin, p.is_favorite, p.photo_url, p.specs_json
-      FROM products p
-      LEFT JOIN brands b ON b.id = p.brand_id AND b.tenant_id = p.tenant_id
-      LEFT JOIN categories c ON c.id = p.category_id AND c.tenant_id = p.tenant_id
-      WHERE p.tenant_id = ? AND p.deleted_at IS NULL AND p.is_active = 1
-        AND (p.barcode = ? OR p.sku = ?)
-      LIMIT 1
-    `).get(tenantId, normalized, normalized) as any | undefined
-    if (direct) return direct
-    const extra = this.db.prepare(`
-      SELECT p.id, p.tenant_id, p.sku, p.name, p.barcode, p.brand_id, br.name AS brand_name,
-             p.category_id, c.name AS category_name, p.unit, p.qty_on_hand, p.retail_price,
-             p.purchase_price, p.reorder_point, p.notes, p.is_active, p.is_service,
-             p.storage_bin, p.is_favorite, p.photo_url, p.specs_json
-      FROM product_barcodes b
+    // One card may store its primary barcode in both tables. Only distinct matching cards conflict.
+    const matches = this.db.prepare(`
+      SELECT id FROM products
+      WHERE tenant_id = ? AND sku = ? AND deleted_at IS NULL AND is_active = 1
+      UNION
+      SELECT id FROM products
+      WHERE tenant_id = ? AND barcode = ? AND deleted_at IS NULL AND is_active = 1
+      UNION
+      SELECT p.id FROM product_barcodes b
       JOIN products p ON p.id = b.product_id AND p.tenant_id = b.tenant_id
-      LEFT JOIN brands br ON br.id = p.brand_id AND br.tenant_id = p.tenant_id
-      LEFT JOIN categories c ON c.id = p.category_id AND c.tenant_id = p.tenant_id
       WHERE b.tenant_id = ? AND b.barcode = ? AND b.deleted_at IS NULL
         AND p.deleted_at IS NULL AND p.is_active = 1
-      LIMIT 1
-    `).get(tenantId, normalized) as any | undefined
-    return extra ?? null
+      LIMIT 2
+    `).all(tenantId, normalized, tenantId, normalized, tenantId, normalized) as Array<{ id: string }>
+    if (matches.length > 1) {
+      throw new Error('Код відповідає кільком товарам. Скан не додано. Виберіть товар зі списку.')
+    }
+    return matches.length ? this.findProductById(matches[0].id, tenantId) : null
   }
 
   private findItemByProduct(sessionId: string, productId: string, tenantId: string): any | null {

@@ -11,23 +11,28 @@ const {createServer,transformWithEsbuild}=await import(pathToFileURL(require.res
 const {default:tailwindcss}=await import(pathToFileURL(require.resolve('@tailwindcss/vite')).href)
 const mocks={
   '@/features/inventory/inventoryApi':'export const inventoryApi=window.fixture.api',
-  '@/features/admin/adminApi':'export const adminApi={getSettings:async()=>({data:{quick_percents:[]}}),listCategories:async()=>({data:[]})}',
+  '@/features/admin/adminApi':'export const adminApi={getSettings:async()=>({data:{quick_percents:[]}}),listCategories:async()=>({data:[]}),listUsers:async()=>{throw Error("Офлайн")}}',
   '@/features/admin/pricingApi':'export const pricingApi={}',
-  '@/features/products/productApi':'export const productApi={search:async()=>({data:fixture.searchResults||[]})}',
+  '@/features/products/productApi':'export const productApi={search:async(value,limit)=>{if(fixture.searchError)throw Error("Пошук недоступний");return {data:limit===200&&fixture.fullResults||fixture.searchResults||[]}}}',
   '@/features/labels/LabelDesigner':'export const loadProductLabelSettings=()=>({});export const confirmLabelPrices=()=>true;export const printLabels=()=>{throw Error("Unexpected print")}',
   '@/components/LiveCameraButton':'export function LiveCameraButton(){return null}',
-  '@/features/pos/usePOSBarcodeScanner':'export const usePOSBarcodeScanner=()=>{}',
+  '@/features/pos/usePOSBarcodeScanner':'export const usePOSBarcodeScanner=({onScan})=>{fixture.onScan=onScan}',
   '@/lib/audioService':'export const playErrorTone=()=>{};export const playSuccessBeep=()=>{};export const initAudio=()=>{}',
-  '@/stores/authStore':'export const useAuthStore=s=>s({session:{user:{id:"owner",app_metadata:{role:"owner"}}}})',
-  '@/components/Layout':'export function Layout({children,title}){return <div className="flex h-screen overflow-hidden"><aside className="hidden w-60 shrink-0 md:block"/><div className="flex min-w-0 flex-1 flex-col"><h1>{title}</h1><main id="test-scroll" className="min-h-0 min-w-0 flex-1 overflow-auto p-4">{children}</main></div></div>}',
+  '@/stores/authStore':'export const useAuthStore=(s=v=>v)=>s({session:{user:{id:"owner",app_metadata:{role:"owner"}}}})',
+  '@/components/Layout':'export function Layout({children,title,actions}){return <div className="flex h-screen overflow-hidden"><aside className="hidden w-60 shrink-0 md:block"/><div className="flex min-w-0 flex-1 flex-col"><h1>{title}{actions}</h1><main id="test-scroll" className="min-h-0 min-w-0 flex-1 overflow-auto p-4">{children}</main></div></div>}',
   '@/components/ui/Toast':'export const toast={error:m=>fixture.errors.push(m),warning:m=>fixture.warnings.push(m),success:m=>fixture.messages.push(m)};export function ToastContainer(){return null}',
 }
-const entry=`import React from 'react';import {createRoot} from 'react-dom/client';import {MemoryRouter,Routes,Route} from 'react-router-dom';import ActiveSession from '/src/features/inventory/ActiveSession.tsx';import '/src/index.css';createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/inventory/test']}><Routes><Route path='/inventory/:id' element={<ActiveSession/>}/></Routes></MemoryRouter>);`
+const entry=`import React from 'react';import {createRoot} from 'react-dom/client';import {MemoryRouter,Routes,Route} from 'react-router-dom';import InventoryPage from '/src/features/inventory/InventoryPage.tsx';import ActiveSession from '/src/features/inventory/ActiveSession.tsx';import '/src/index.css';createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={[location.search?'/inventory':'/inventory/test']}><Routes><Route path="/inventory" element={<InventoryPage/>}/><Route path='/inventory/:id' element={<ActiveSession/>}/></Routes></MemoryRouter>);`
 const bootstrap=`window.forsageDesktop={};window.fixture={errors:[],warnings:[],messages:[],writes:[],productWrites:[],complete:0};
 fixture.item=JSON.parse(sessionStorage.getItem('db-item')||'null')||{id:'item',product_id:'p',counted_stock:46,expected_stock:12,edit_revision:'r1',price_checked:true,observed_retail_price:null,updated_at:'2026-09-23T12:00:00Z',product:{id:'p',sku:'CIRCLE',name:'Тестовий круг',barcode:'2000177521924',unit:'шт',retail_price:1500,purchase_price:1000}};
 fixture.revision=()=>JSON.stringify([fixture.removed,fixture.item]);fixture.scans=[];fixture.finds=[];
 fixture.extraItems=Array.from({length:Number(sessionStorage.getItem('viewport-count')||0)},(_,i)=>({...structuredClone(fixture.item),id:'extra-'+i,product_id:'extra-p-'+i,product:{...fixture.item.product,id:'extra-p-'+i,name:'Довга ревізія товар '+i}}));
-fixture.api={pendingScans:()=>[],getSession:async()=>({data:{id:'test',name:'Тест',status:'in_progress',edit_revision:fixture.revision(),items:fixture.removed?[]:[structuredClone(fixture.item),...fixture.extraItems],price_issues:[],my_entries:[],summary:{total_products:1+fixture.extraItems.length,counted_products:fixture.removed?0:1+fixture.extraItems.length,matching_products:0,discrepancy_products:1,price_checked_products:1,price_mismatch_products:0,participants:1,total_expected_units:12,total_counted_units:fixture.item.counted_stock}}}),
+fixture.list=[];fixture.starts=0;fixture.creates=0;
+fixture.api={
+listSessions:async()=>({data:structuredClone(fixture.list),pagination:{total:fixture.list.length,total_pages:1}}),
+createSession:async body=>{fixture.creates++;fixture.list.unshift({...body,id:'test',status:'draft'});return {data:fixture.list[0]}},
+startSession:async()=>{if(++fixture.starts===1)throw Error('Тестова відмова запуску')},
+prepareScan:(_,input)=>input,pendingScans:()=>[],getSession:async()=>({data:{id:'test',name:'Тест',status:'in_progress',edit_revision:fixture.revision(),items:fixture.removed?[]:[structuredClone(fixture.item),...fixture.extraItems],price_issues:[],my_entries:[],summary:{total_products:1+fixture.extraItems.length,counted_products:fixture.removed?0:1+fixture.extraItems.length,matching_products:0,discrepancy_products:1,price_checked_products:1,price_mismatch_products:0,participants:1,total_expected_units:12,total_counted_units:fixture.item.counted_stock}}}),
 findProduct:async(id,body)=>{fixture.finds.push(body);return {data:structuredClone(fixture.item.product)}},scan:async(id,body)=>{fixture.scans.push(body);fixture.item.counted_stock++;return {data:{item:structuredClone(fixture.item)}}},
 setItemQty:async(id,itemId,qty,opts)=>{fixture.writes.push({qty,revision:opts.expectedRevision});if(fixture.hold)await new Promise(r=>fixture.release=r);if(fixture.fail)throw Error('Тестова відмова запису');if(opts.expectedRevision!==fixture.item.edit_revision)throw Error('DOCUMENT_CONFLICT: Позиція змінилася');fixture.item.counted_stock=qty;fixture.item.edit_revision='r'+(Number(fixture.item.edit_revision.slice(1))+1);sessionStorage.setItem('db-item',JSON.stringify(fixture.item));return {data:structuredClone(fixture.item)}},
 updateProducts:async(id,edits)=>{fixture.productWrites.push(structuredClone(edits));if(fixture.productHold)await new Promise(r=>fixture.releaseProduct=r);if(fixture.productFail)throw Error('Тестова відмова запису товару');for(const edit of edits){for(const key of Object.keys(edit.base))if(fixture.item.product[key]!==edit.base[key]&&fixture.item.product[key]!==edit.values[key])throw Error('DOCUMENT_CONFLICT: Товар змінився');Object.assign(fixture.item.product,edit.values)}sessionStorage.setItem('db-item',JSON.stringify(fixture.item));return [structuredClone(fixture.item.product)]},
@@ -44,9 +49,35 @@ try{
   const page=await browser.newPage({viewport:{width:1280,height:900}}),errors=[],blocked=[],base=server.resolvedUrls.local[0]
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});page.on('dialog',d=>d.accept())
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():(blocked.push(route.request().url()),route.abort()))
+  await page.goto(base+'inventory-revision-test?list')
+  await page.getByRole('button',{name:'Нова ревізія'}).click()
+  const title=page.getByLabel('Назва ревізії *')
+  await title.fill('Полиця А3')
+  await page.getByLabel('Дата ревізії *').fill('2026-12-08')
+  await page.evaluate(()=>window.dispatchEvent(new Event('forsage:desktop-sync-completed')))
+  assert.equal(await title.inputValue(),'Полиця А3')
+  assert.equal(await page.getByLabel('Відповідальний менеджер *').inputValue(),'owner')
+  await page.getByRole('button',{name:'Створити',exact:true}).click()
+  const resume=page.getByRole('button',{name:'Почати',exact:true})
+  await resume.waitFor()
+  await resume.click()
+  await page.getByRole('textbox',{name:'Знайти товар'}).waitFor()
+  assert.deepEqual(await page.evaluate(()=>[fixture.creates,fixture.starts,fixture.list[0].name]),[1,2,'Полиця А3'])
+  console.log('PASS: offline current worker, manual title survives refresh, failed start resumes the original draft')
   await page.goto(base+'inventory-revision-test')
-  const search=page.getByPlaceholder('Назва, VIN/артикул або штрихкод')
+  const search=page.getByRole('textbox',{name:'Знайти товар'})
   await search.waitFor()
+  await page.evaluate(()=>{fixture.searchError=true})
+  await search.fill('помилка')
+  await page.getByText(/Пошук недоступний/).waitFor()
+  assert.equal(await page.getByText(/Створити товар тут/).count(),0)
+  await page.evaluate(()=>{fixture.searchError=false;fixture.searchResults=[fixture.item.product];fixture.fullResults=[fixture.item.product,{...fixture.item.product,id:'duplicate',barcode:'999'}]})
+  await search.fill('CIRCLE')
+  await page.locator('[data-inventory-results] button').first().waitFor()
+  await search.press('Enter')
+  await page.waitForFunction(()=>fixture.warnings.length>0)
+  assert.equal(await page.evaluate(()=>fixture.scans.length),0,'A duplicate outside the hint list must not be counted')
+  await page.evaluate(()=>{delete fixture.fullResults})
   await page.evaluate(()=>{fixture.searchResults=[fixture.item.product,{...fixture.item.product,id:'other',sku:'OTHER',barcode:'2000000000002',name:'Інший круг'}]})
   await search.fill('WX WA9428');await page.waitForTimeout(350);await search.press('Enter');await page.waitForTimeout(100)
   assert.equal(await page.evaluate(()=>fixture.scans.length),0,'Text search must not increment the first fuzzy result')
@@ -60,6 +91,16 @@ try{
   assert.equal(await page.locator(':focus').getAttribute('type'),'button')
   await page.locator(':focus').press('Enter');await page.waitForFunction(()=>fixture.scans.length===2)
   assert.equal(await page.evaluate(()=>fixture.complete),0)
+  const finish=page.getByRole('button',{name:'Завершити та застосувати залишки',exact:true})
+  await page.evaluate(()=>fixture.onScan('2000177521924'))
+  await page.waitForFunction(()=>fixture.scans.length===3)
+  await finish.click()
+  await page.getByRole('dialog').getByText(/12 → 49/).waitFor()
+  await page.evaluate(()=>fixture.onScan('2000177521924'))
+  assert.equal(await page.evaluate(()=>fixture.scans.length),3,'No scan during review')
+  await page.getByRole('button',{name:'Так, завершити',exact:true}).click()
+  await page.waitForFunction(()=>fixture.complete===1)
+  console.log('PASS: failed search never suggests a duplicate, truncated hints do not count, fresh post-scan revision confirmed on first attempt')
   await page.evaluate(()=>{localStorage.clear();sessionStorage.clear();sessionStorage.setItem('viewport-count','35')});await page.reload()
   console.log('PASS: inventory ambiguous text does not count; exact code and explicit keyboard selection count once; IME is inert')
   const complete=page.getByRole('button',{name:'Завершити та застосувати залишки',exact:true})
@@ -95,10 +136,9 @@ try{
   await page.reload();await input.waitFor()
   assert.equal(await input.inputValue(),'98')
   await page.getByRole('button',{name:'Завершити та застосувати залишки',exact:true}).click()
-  await page.getByRole('button',{name:'Так, завершити',exact:true}).click()
   await page.waitForFunction(()=>fixture.errors.some(m=>m.includes('незбережена')))
   assert.equal(await page.evaluate(()=>fixture.complete),0)
-  await page.getByRole('button',{name:'Ні',exact:true}).click()
+  assert.equal(await page.getByRole('dialog').count(),0,'Failed drafts block review until fixed')
   await page.getByRole('button',{name:'Звірив — зберегти моє'}).click()
   await page.waitForFunction(()=>fixture.item.counted_stock===98)
   assert.equal(await input.inputValue(),'98')
@@ -162,8 +202,13 @@ try{
   assert.equal(await page.getByText('Назва: Введене до видалення',{exact:true}).count(),1)
   await page.getByRole('button',{name:'Відкинути правки прибраного рядка',exact:true}).click()
   await page.waitForFunction(()=>!JSON.parse(localStorage.getItem('forsage:inventory:test:active-draft:v1'))?.rowProductDrafts?.item)
+  await finish.click()
+  await page.waitForFunction(()=>fixture.errors.some(m=>m.includes('порожню ревізію')))
+  assert.equal(await page.evaluate(()=>fixture.complete),0,'Cannot complete an empty count')
+  await page.evaluate(()=>{fixture.removed=false})
   // Completion must use exactly the version shown when confirmation opened.
   await page.getByRole('button',{name:'Завершити та застосувати залишки',exact:true}).click()
+  await page.getByRole('button',{name:'Так, завершити',exact:true}).waitFor()
   await page.evaluate(()=>fixture.item.counted_stock=101)
   await page.getByRole('button',{name:'Так, завершити',exact:true}).click()
   await page.waitForFunction(()=>fixture.errors.some(m=>m.includes('Ревізія змінилася')))

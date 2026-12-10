@@ -22,6 +22,33 @@ describe('scanning counts products but does not inspect prices', () => {
     inventory.startSession(sessionId)
   })
   afterEach(() => { db.close(); rmSync(root, { recursive: true, force: true }) })
+  it('rejects a barcode shared with another SKU without adding a count or committing the operation ID', () => {
+    const other = new LocalCatalogRepository(db).upsertProduct({
+      id: 'other-revision-product', sku: 'OTHER', name: 'Other', retail_price: 100, qty_on_hand: 5,
+    }).id
+    db.prepare('UPDATE products SET barcode = ? WHERE id = ?').run('SCAN-PRICE', other)
+    const request = { barcode: 'SCAN-PRICE', operation_id: randomUUID() }
+    expect(() => inventory.findProduct(sessionId, { code: request.barcode })).toThrow('Код відповідає кільком товарам')
+    expect(() => inventory.scan(sessionId, request)).toThrow('Код відповідає кільком товарам')
+    expect(inventory.getSessionData(sessionId).items).toHaveLength(0)
+    expect(db.prepare('SELECT COUNT(*) AS n FROM inventory_count_entries').get()).toMatchObject({ n: 0 })
+    expect(inventory.scan(sessionId, { product_id: other }).item.product_id).toBe(other)
+    db.prepare('UPDATE products SET barcode = NULL WHERE id = ?').run(other)
+    expect(inventory.scan(sessionId, request).item.product_id).toBe(productId)
+  })
+  it('deduplicates the same card and refuses an extra barcode assigned to a different active card', () => {
+    const stamp = new Date().toISOString()
+    const other = new LocalCatalogRepository(db).upsertProduct({
+      id: 'extra-revision-product', sku: 'SECOND', name: 'Other', retail_price: 100,
+    }).id
+    db.prepare(`INSERT INTO product_barcodes (id, tenant_id, product_id, barcode, created_at, updated_at)
+      SELECT ?, tenant_id, id, 'SCAN-PRICE', ?, ? FROM products WHERE id = ?`).run('extra-code', stamp, stamp, productId)
+    expect(inventory.findProduct(sessionId, { code: 'SCAN-PRICE' }).id).toBe(productId)
+    db.prepare('UPDATE product_barcodes SET product_id = ? WHERE id = ?').run(other, 'extra-code')
+    expect(() => inventory.scan(sessionId, { barcode: 'SCAN-PRICE' })).toThrow('Код відповідає кільком товарам')
+    db.prepare('UPDATE product_barcodes SET deleted_at = ? WHERE id = ?').run(stamp, 'extra-code')
+    expect(inventory.scan(sessionId, { barcode: 'SCAN-PRICE' }).item.product_id).toBe(productId)
+  })
   it('counts a transport replay once, but a fresh scan twice', () => {
     const request = { product_id: productId, operation_id: randomUUID() }
     expect(inventory.scan(sessionId, request).item.counted_stock).toBe(1)
