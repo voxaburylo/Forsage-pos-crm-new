@@ -166,6 +166,8 @@ jobs:
       - run: node apps/web/scripts/product-reference-ui-smoke.mjs
       - run: node apps/web/scripts/order-usability-ui-smoke.mjs
       - run: node apps/web/scripts/order-search-table-ui-smoke.mjs
+      # 10.12.2026: одне замовлення на кілька авто — «Ще додати авто», Вайбер загальний і під кожним авто, збереження.
+      - run: node apps/web/scripts/order-two-cars-ui-smoke.mjs
       # 30.11.2026: збірка замовлення сканером — штрихкод, рахунок штук, фото, кнопки під палець.
       - run: node apps/web/scripts/picking-scan-ui-smoke.mjs
       # 30.11.2026: «Сайт → Фото ШІ» — запуск за категорією, галерея з галочками, «Зберегти все» (без платних запитів).

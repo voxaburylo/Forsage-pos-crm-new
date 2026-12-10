@@ -1,0 +1,153 @@
+// 10.12.2026: одне замовлення на кілька авто — справжній бланк, вигадані служби, без мережі й без бази.
+// Власник: «внизу, де додати товар, кнопка «ще додати авто»; замовлення ділиться на половини; для Вайбера зверху загальне
+// (VIN, модель, запчастини, наступна машина — VIN, модель, запчастини) і під кожним авто окреме копіювання».
+import { createSmokeCache } from './ui-smoke-cache.mjs'
+import assert from 'node:assert/strict'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { createRequire } from 'node:module'
+import { chromium } from 'playwright'
+const shots = process.argv[2] ? path.resolve(process.argv[2]) : null
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
+const require = createRequire(path.join(root, 'apps/web/package.json'))
+const { createServer, transformWithEsbuild } = await import(pathToFileURL(require.resolve('vite')).href)
+const { default: tailwindcss } = await import(pathToFileURL(require.resolve('@tailwindcss/vite')).href)
+const mocks = {
+  '@/features/orders/orderApi': 'export const orderApi=window.fixture.orders',
+  '@/features/products/productApi': 'export const productApi={search:async()=>({data:[]})}',
+  '@/features/customers/customerApi': 'export const customerApi=window.fixture.customers',
+  '@/features/customers/customerVehiclesApi': 'export const customerVehiclesApi={list:async()=>({data:[]})}',
+  '@/features/suppliers/supplierApi': 'export const supplierApi={list:async()=>({data:[]})}',
+  '@/features/admin/adminApi': 'export const adminApi={getSettings:async()=>({data:{quick_percents:[]}})}',
+  '@/features/admin/pricingApi': 'export const pricingApi={autoRetail:async()=>({data:null})}',
+  '@/lib/api': 'export const api={get:p=>String(p).includes("/supplier-offers/crosses")?Promise.resolve({data:{query:"",pending:false,crosses:[]}}):Promise.resolve({data:[]})}',
+  '@/lib/vehicleOcr': 'export const recognizeVehicleImage=()=>{throw Error("Unexpected paid OCR")}',
+  '@/stores/authStore': 'export const useAuthStore=select=>select({session:{user:{id:"staff",app_metadata:{tenant_id:"test"}}}})',
+  '@/components/ui/Toast': 'export const toast={error:m=>fixture.errors.push(m),warning:m=>fixture.warnings.push(m),success:m=>fixture.messages.push(m)};export function ToastContainer(){return null}',
+  '@/components/Layout': 'export function Layout({children,title}){return <main id="app-main-scroll" style={{height:"100vh",overflowY:"auto"}}><h1>{title}</h1>{children}</main>}',
+}
+const entry = `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,useLocation}from'react-router-dom';import Form from '/src/features/orders/OrderFormPage.tsx';import '/src/index.css';function Location(){return <div data-testid="location">{useLocation().pathname}</div>}createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/orders/order/edit']}><Location/><Routes><Route path='/orders/:id/edit' element={<Form/>}/><Route path='*' element={<p>Saved destination</p>}/></Routes></MemoryRouter>);`
+const bootstrap = `
+window.forsageDesktop={};window.fixture={errors:[],warnings:[],messages:[],writes:[],copied:[],mode:window.testMode??'one'};
+Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{fixture.copied.push(text)}}});
+const a={id:'a',full_name:'Клієнт на два авто',phone:'0671234567',debt_balance:0};
+const filter={id:'line1',name:'Фільтр оливи s W79',sku:'W79',qty:1,sell_price:36500,buy_price:25000,source_type:'supplier',item_status:'pending',item_type:'product'};
+const pads={id:'line2',name:'Колодки гальмівні s TRW',sku:'',qty:1,sell_price:98500,buy_price:70000,source_type:'supplier',item_status:'pending',item_type:'product'};
+fixture.base={id:'order',status:'new',updated_at:'r1',customer_id:'a',customer:a,total_amount:36500,total_paid:0,prepayment:0,
+  vehicle_info:{make:'Renault',model:'Megane',year:2012,vin:'VF1ABC'},items:[filter]};
+if(fixture.mode==='two'){fixture.base.vehicle_info.cars=[{key:'car-2',vin:'WVWZZZ1KZSW000123',car:'VW Golf 2008',item_ids:['line2']}];fixture.base.items=[filter,pads];fixture.base.total_amount=135000}
+fixture.customers={list:async()=>({data:[a]}),get:async()=>({data:a})};
+fixture.orders={get:async()=>({data:structuredClone(fixture.base)}),create:async()=>{throw Error('Unexpected create')},update:async(id,body)=>{fixture.writes.push({id,body});return{data:{...fixture.base,...body,id,updated_at:'r2'}}},updateStatus:async()=>{throw Error('Unexpected activation')},getSaveResult:async()=>null};
+`
+const server = await createServer({ cacheDir: createSmokeCache(), configFile: false, root: path.join(root, 'apps/web'), logLevel: 'error', esbuild: { jsx: 'automatic' }, resolve: { alias: { '@': path.join(root, 'apps/web/src') } }, server: { host: '127.0.0.1', port: 0 }, plugins: [tailwindcss(), {
+  name: 'order-two-cars-fixture', enforce: 'pre',
+  resolveId(id) { if (id === 'virtual:order-two-cars.tsx' || Object.hasOwn(mocks, id)) return '\0' + id },
+  async load(id) {
+    if (id === '\0virtual:order-two-cars.tsx') return transformWithEsbuild(entry, 'fixture.tsx', { loader: 'tsx', jsx: 'automatic' })
+    let source = id.startsWith('\0') ? mocks[id.slice(1)] : undefined
+    for (const [name, mock] of Object.entries(mocks)) if (id.replaceAll('\\', '/').replace(/\.tsx?$/, '').endsWith('/src/' + name.slice(2))) source = mock
+    if (source) return transformWithEsbuild(source, 'mock.tsx', { loader: 'tsx', jsx: 'automatic' })
+  },
+  configureServer(vite) { vite.middlewares.use('/order-two-cars-test', async (_req, res) => { res.setHeader('content-type', 'text/html; charset=utf-8'); res.end(await vite.transformIndexHtml('/order-two-cars-test', '<html><body><div id="root"></div><script>' + bootstrap + '</script><script type="module" src="/@id/__x00__virtual:order-two-cars.tsx"></script></body></html>')) }) },
+}] })
+let browser
+try {
+  await server.listen()
+  browser = await chromium.launch({ headless: true })
+  const base = server.resolvedUrls.local[0], errors = [], blocked = []
+  async function setup(mode, width = 1400) {
+    const page = await browser.newPage({ viewport: { width, height: 1000 } })
+    page.setDefaultTimeout(process.env.CI ? 30000 : 10000)
+    page.on('pageerror', error => { errors.push(error.message); console.error(error.message) })
+    await page.route('**/*', r => new URL(r.request().url()).origin === new URL(base).origin ? r.continue() : (blocked.push(r.request().url()), r.abort()))
+    await page.addInitScript(mode => { window.testMode = mode }, mode)
+    await page.goto(base + 'order-two-cars-test')
+    await page.getByLabel('Кількість', { exact: true }).first().waitFor()
+    return page
+  }
+  const car = (page, number) => page.locator(`[data-order-car="${number}"]`)
+  const copied = page => page.evaluate(() => fixture.copied.at(-1))
+
+  // 1. Звичайне замовлення на одне авто — як було, плюс «Ще додати авто» біля «Новий рядок».
+  const one = await setup('one')
+  assert.equal(await one.locator('[data-order-cars]').count(), 0)
+  assert.equal(await one.locator('[data-order-car-viber]').count(), 0)
+  await one.locator('[data-order-add-car]').click()
+  await one.getByRole('button', { name: 'Додати авто', exact: true }).click()
+  assert.deepEqual(await one.evaluate(() => fixture.errors), ['Вкажіть VIN або марку й модель авто'], 'an empty car is not added')
+  await one.getByLabel('VIN', { exact: true }).fill('wvwzzz1kzsw000123')
+  await one.getByLabel('Марка, модель, рік', { exact: true }).fill('VW Golf 2008')
+  await one.getByRole('button', { name: 'Додати авто', exact: true }).click()
+  await car(one, 2).waitFor()
+  assert.match(await car(one, 1).innerText(), /Авто 1: Renault Megane \(2012\) · VF1ABC/)
+  assert.match(await car(one, 2).innerText(), /Авто 2: VW Golf 2008 · WVWZZZ1KZSW000123/)
+  assert.equal(await car(one, 2).locator('[data-order-car-active]').count(), 1, 'new goods go to the car just added')
+  assert.equal(await car(one, 2).locator('[data-order-car-viber]').isDisabled(), true, 'no parts yet — nothing to copy')
+
+  // Новий рядок іде до авто 2, курсор — у його назві.
+  await one.getByRole('button', { name: 'Новий рядок', exact: true }).click()
+  await one.keyboard.type('Колодки гальмівні s TRW')
+  await car(one, 2).getByLabel('Продаж, грн', { exact: true }).fill('985')
+  assert.equal(await car(one, 2).getByLabel('Кількість', { exact: true }).count(), 1)
+  // Повернулись до авто 1 — новий рядок там.
+  await car(one, 1).locator('[data-order-car-choose]').click()
+  await one.getByRole('button', { name: 'Новий рядок', exact: true }).click()
+  await one.keyboard.type('Свічка s NGK')
+  await car(one, 1).getByLabel('Продаж, грн', { exact: true }).last().fill('50')
+  await car(one, 1).getByLabel('Продаж, грн', { exact: true }).last().press('Tab')
+  const lineNames = section => section.locator('input[data-order-line-name]').evaluateAll(inputs => inputs.map(input => input.value))
+  assert.deepEqual(await lineNames(car(one, 1)), ['Фільтр оливи s W79', 'Свічка s NGK'])
+  assert.deepEqual(await lineNames(car(one, 2)), ['Колодки гальмівні s TRW'])
+  // Номери позицій — згори донизу: у авто 2 — третя, хоча додана другою.
+  assert.equal(await car(one, 2).getByRole('button', { name: 'Видалити позицію 3', exact: true }).count(), 1)
+  assert.equal(await car(one, 1).getByRole('button', { name: 'Видалити позицію 2', exact: true }).count(), 1)
+
+  await car(one, 2).locator('[data-order-car-viber]').click()
+  assert.equal(await copied(one), 'VIN: WVWZZZ1KZSW000123\nVW Golf 2008\nКолодки гальмівні s TRW — 985 грн\nСума: 985 грн')
+  await car(one, 1).locator('[data-order-car-viber]').click()
+  assert.equal(await copied(one), 'VIN: VF1ABC\nRenault Megane 2012\nФільтр оливи s — 365 грн\nСвічка s NGK — 50 грн\nСума: 415 грн')
+  await one.locator('[data-order-viber-copy]').first().click()
+  assert.equal(await copied(one), 'VIN: VF1ABC\nRenault Megane 2012\nФільтр оливи s — 365 грн\nСвічка s NGK — 50 грн\n\nVIN: WVWZZZ1KZSW000123\nVW Golf 2008\nКолодки гальмівні s TRW — 985 грн\n\nСума: 1 400 грн')
+  if (shots) await one.screenshot({ path: path.join(shots, 'order-two-cars-pc.png'), fullPage: true })
+
+  // Збереження: перше авто як було, друге — у vehicle_info.cars із номером своєї позиції.
+  await one.getByRole('button', { name: /^Зберегти зміни$/ }).click()
+  await one.waitForFunction(() => fixture.writes.length === 1)
+  const body = await one.evaluate(() => fixture.writes[0].body)
+  const [saved] = body.vehicle_info.cars
+  assert.deepEqual({ ...body.vehicle_info, cars: undefined }, { make: 'Renault', model: 'Megane', year: 2012, vin: 'VF1ABC', cars: undefined })
+  assert.equal(saved.vin, 'WVWZZZ1KZSW000123')
+  assert.equal(saved.car, 'VW Golf 2008')
+  const pads = body.items.find(item => item.name === 'Колодки гальмівні s TRW')
+  assert.match(pads.id, /^[0-9a-f-]{36}$/, 'a new line of car 2 carries its own number')
+  assert.deepEqual(saved.item_ids, [pads.id])
+  assert.equal(body.items.find(item => item.name === 'Фільтр оливи s W79').id, 'line1')
+  assert.equal(body.items.find(item => item.name === 'Свічка s NGK').id, undefined, 'a new line of car 1 gets its number on the till, as before')
+  await one.close()
+
+  // 2. Збережене замовлення на два авто відкривається по авто; прибрати авто — позиції переходять до авто 1.
+  const two = await setup('two')
+  await car(two, 2).waitFor()
+  const names = section => section.locator('input[data-order-line-name]').evaluateAll(inputs => inputs.map(input => input.value))
+  assert.deepEqual(await names(car(two, 2)), ['Колодки гальмівні s TRW'])
+  assert.deepEqual(await names(car(two, 1)), ['Фільтр оливи s W79'])
+  assert.equal(await car(two, 1).locator('[data-order-car-active]').count(), 1, 'an opened order adds to car 1 until another is chosen')
+  // Змінити VIN другого авто.
+  await car(two, 2).getByRole('button', { name: /Авто 2:/ }).click()
+  await two.getByLabel('VIN', { exact: true }).fill('WVWZZZ1KZSW000999')
+  await two.getByRole('button', { name: 'Зберегти', exact: true }).click()
+  assert.match(await car(two, 2).innerText(), /WVWZZZ1KZSW000999/)
+  await two.setViewportSize({ width: 390, height: 900 })
+  if (shots) await two.screenshot({ path: path.join(shots, 'order-two-cars-phone.png'), fullPage: true })
+  await car(two, 2).locator('[data-order-car-remove]').click()
+  assert.equal(await two.locator('[data-order-cars]').count(), 0)
+  assert.equal(await two.getByLabel('Кількість', { exact: true }).count(), 2, 'the lines of the removed car stay in the order')
+  await two.close()
+
+  assert.deepEqual(errors, [])
+  assert.deepEqual(blocked, [])
+  console.log('PASS: «Ще додати авто» splits one order by cars; new lines go to the chosen car (cursor in its new line); per-car and common Viber texts; saved as vehicle_info.cars with the numbers of their lines (car 1 unchanged); a saved two-car order reopens by cars, a car can be renamed or removed without losing lines; no live services or DB.')
+} finally {
+  await browser?.close()
+  await server.close()
+}

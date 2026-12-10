@@ -51,6 +51,8 @@ export interface OrderLine {
    * картки постачальника програми. Бланк сам знаходить або створює таку картку (useLineSupplierHints.ts).
    */
   supplier_hint?: string
+  /** 10.12.2026: позиція наступного авто замовлення (orderCars.ts); немає — перше авто. */
+  car_key?: string
 }
 
 interface Props {

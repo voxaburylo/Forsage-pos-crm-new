@@ -19,9 +19,11 @@ import { api } from '@/lib/api'
 import { recognizeVehicleImage } from '@/lib/vehicleOcr'
 import { Layout } from '@/components/Layout'
 import { Button, Input, Card } from '@/components/ui'
-import { AddLineButton } from '@/components/ui/AddLineButton'
+import { OrderCarSections } from './OrderCarSections'
+import { useOrderCars } from './useOrderCars'
+import { carNumber, carRowId, rowsWithCars, vehicleInfoWithCars, type OrderExtraCar } from './orderCars'
 import { OrderItemsHeader } from './OrderItemsHeader'
-import { formOrderViberText } from './orderViberText'
+import { formCarViberText, formOrderViberText } from './orderViberText'
 import { printOrderFormDocument } from './orderFormPrint'
 import { toast } from '@/components/ui/Toast'
 import { OrderPartSuggestions, type OrderPartSuggestion } from './OrderPartSuggestions'
@@ -133,6 +135,7 @@ interface FormBackup {
   newVehYear: string; newVehVin: string; showAddCustomer: boolean; showAddVehicle: boolean
   draftHint: CustomerOrder | null; totalPaid: number; loadedStatus: string
   orderDiscountKop?: number
+  extraCars?: OrderExtraCar[]; activeCar?: string | null
 }
 
 export default function OrderFormPage() {
@@ -235,7 +238,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   const [ocrLoading, setOcrLoading] = useState(false)
   const customerVehicleRequest = useRef(0)
   const vehicleReadRevision = useRef(0)
-  const [items, setItems] = useState<ItemRow[]>([])
+  const [items, setRawItems] = useState<ItemRow[]>([])
+  // 10.12.2026: кілька авто в одному замовленні (useOrderCars.ts) — нові рядки йдуть до вибраного авто.
+  const cars = useOrderCars(setRawItems)
+  const setItems = cars.setItems
   const cardPct = totalPaid || orderDiscountKop ? undefined : customerDiscountPct(selectedCustomer ?? {})
   const pricedItems = useMemo(() => items.map(row => orderLinePrice(row, cardPct)), [items, cardPct])
   const totalKop = useMemo(() => pricedItems.reduce((sum, row) => {
@@ -316,8 +322,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             })
             .catch(() => {})
         }
+        // 10.12.2026: повтор замовлення на кілька авто — авто й позиції при них (orderActions.ts дописує car_key).
+        cars.loadCars(payload.vehicle_info)
         if (payload.items && payload.items.length > 0) {
-          setItems(payload.items)
+          setRawItems(payload.items.map((row: ItemRow) => ({ ...row, local_key: row.local_key ?? crypto.randomUUID() })))
         }
       } catch (e) {
         console.error('Duplication payload error', e)
@@ -385,7 +393,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         setVehicles([])
         // Keep the order's own vehicle data even if the customer/garage request is offline.
         if (o.vehicle_info) setLoadedVehicleInfo(o.vehicle_info)
-        
+        const carOf = cars.loadCars(o.vehicle_info)
+
         // Load customer
         if (linkedId) {
           const linked = o.customer?.id === linkedId ? o.customer : null
@@ -455,7 +464,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         
         // Items
         if (o.items && o.items.length > 0) {
-          setItems(o.items.map(item => ({
+          setRawItems(rowsWithCars(o.items.map(item => ({
             id: item.id,
             name: item.name,
             sku: item.sku ?? '',
@@ -470,7 +479,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             item_status: item.item_status,
             buy_price: item.buy_price ? (item.buy_price / 100).toString() : '0',
             source_type: item.source_type ?? (item.product_id ? 'warehouse' : 'supplier'),
-          })))
+          })), carOf))
           // 24.11.2026 (план C2): збережені мініатюри позицій — щоб їх було видно й можна було прибрати.
           void readOrderItemPhotos(o.id).then(photos => {
             if (Object.keys(photos).length) setItems(rows => rows.map(row => row.id && photos[row.id] && row.photo_data_url === undefined ? { ...row, photo_data_url: photos[row.id] } : row))
@@ -507,7 +516,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
   useEffect(() => {
     if (!backup) return
-    setItems(backup.items); setCustomerId(backup.customerId ?? ''); setSelectedCustomer(backup.selectedCustomer ?? null)
+    setRawItems(backup.items); cars.restoreCars(backup.extraCars, backup.activeCar)
+    setCustomerId(backup.customerId ?? ''); setSelectedCustomer(backup.selectedCustomer ?? null)
     setSelectedVehicle(backup.selectedVehicle ?? null); setVehicles(backup.vehicles ?? [])
     setLoadedVehicleInfo(backup.loadedVehicleInfo ?? null); setLoadedOrderVersion(backup.loadedOrderVersion)
     setComment(backup.comment ?? ''); setIsUrgent(backup.isUrgent ?? false); setStep(backup.step ?? 1)
@@ -519,7 +529,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   }, [backup])
 
   const snapshot: FormBackup = { items, customerId, selectedCustomer, selectedVehicle, vehicles, loadedVehicleInfo, loadedOrderVersion, comment, isUrgent, step,
-    newCustName, newCustPhone, newVehBrand, newVehModel, newVehYear, newVehVin, showAddCustomer, showAddVehicle, draftHint, totalPaid, loadedStatus, orderDiscountKop }
+    newCustName, newCustPhone, newVehBrand, newVehModel, newVehYear, newVehVin, showAddCustomer, showAddVehicle, draftHint, totalPaid, loadedStatus, orderDiscountKop,
+    extraCars: cars.extraCars, activeCar: cars.activeCar }
   const snapshotRef = useRef(snapshot)
   const readyRef = useRef(formReady)
   useLayoutEffect(() => { snapshotRef.current = snapshot; readyRef.current = formReady })
@@ -859,7 +870,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         return rows.map((row, index) => index !== replaceIndex ? row : replaceOrderProduct(row, p))
       }
       const base = rows
-      const existingIndex = base.findIndex((row) => row.product_id === p.id)
+      // 10.12.2026: той самий товар додає кількість лише в межах свого авто (orderCars.ts).
+      const existingIndex = base.findIndex((row) => row.product_id === p.id && (row.car_key ?? null) === cars.activeCar)
       if (existingIndex >= 0) {
         return base.map((row, index) => index === existingIndex
           ? { ...row, qty: combinedOrderQty(row.qty, '1') }
@@ -910,8 +922,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
   // Копіювання списку для месенджера (підтвердження клієнту)
   // 05.12.2026 (пакет 170): текст для Вайбера — orderViberText.ts (без артикулів і хвоста постачальника).
-  const formViberText = () => formOrderViberText({ items: pricedItems, selectedVehicle, loadedVehicleInfo, fullyPaid: totalPaid >= totalKop - discountKop && totalKop > 0, discountKop,
-    suppliers: suppliers.map(supplier => supplier.name) })
+  // 10.12.2026: на кілька авто — загальний текст по авто, і окремий під кожним авто (formCarViberText).
+  const viberForm = () => ({ items: pricedItems, selectedVehicle, loadedVehicleInfo, fullyPaid: totalPaid >= totalKop - discountKop && totalKop > 0, discountKop,
+    suppliers: suppliers.map(supplier => supplier.name), extraCars: cars.extraCars })
+  const formViberText = () => formOrderViberText(viberForm())
 
   // Складаємо CustomerOrder-подібний об'єкт із поточного стану форми для документів,
   // щоб можна було сформувати рахунок/накладну прямо з рядків, ще до збереження.
@@ -1093,7 +1107,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   useEffect(() => {
     if (!focusNewLine.current) return
     focusNewLine.current = false
-    focusLastLineName(document.querySelector('[data-order-items-table]'))
+    // 10.12.2026: кілька авто — новий рядок у переліку вибраного авто (OrderCarSections.tsx), а не першого.
+    focusLastLineName(document.querySelector(cars.extraCars.length ? `[data-order-car="${carNumber(cars.extraCars, cars.activeCar)}"]` : '[data-order-items-table]'))
   }, [items.length])
 
   // 30.11.2026 (слово власника: «вбиваємо артикул — і з бази підтягується назва… копіювати і вставляти артикули»):
@@ -1173,10 +1188,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       ...(id ? { expected_updated_at: loadedOrderVersion } : {}),
       customer_id: customerId || null,
       ...(!id ? { source: action === 'save' ? 'mobile_draft' as const : 'walk_in' as const } : {}),
-      vehicle_info: vehicleInfo,
+      // 10.12.2026: наступні авто — у vehicle_info.cars із номерами своїх позицій (orderCars.ts).
+      vehicle_info: vehicleInfoWithCars(vehicleInfo, validItems, cars.extraCars),
       comment: [isUrgent ? '[ТЕРМІНОВО]' : '', comment.trim()].filter(Boolean).join(' ') || null,
       items: validItems.map((row) => ({
-        id: row.id, name: row.name.trim(), sku: row.sku.trim() || null,
+        id: carRowId(row), name: row.name.trim(), sku: row.sku.trim() || null,
         product_id: row.product_id || null,
         qty: orderNumber(row.qty),
         sell_price: Math.round(orderNumber(row.sell_price) * 100),
@@ -1741,32 +1757,31 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             <Card padding="none">
               <OrderItemsHeader count={activeLines.length} quantity={orderQuantity} cartBusy={cartBusy}
                 onCartFiles={files => { void addCartScreenshot(files) }} onPaste={() => { void pasteFromClipboard() }} />
-              {items.length === 0 ? (
-                <p className="px-4 py-8 text-center text-sm text-gray-400">
-                  Почніть із пошуку товару вгорі або додайте замовлену запчастину вручну кнопкою внизу.
-                </p>
-              ) : (
-                <OrderLines items={items} setItems={setItems} cardPct={cardPct} suppliers={suppliers} markupOptions={markupOptions} showPurchase={canSeeSupplierPurchase}
-                  onRemove={removeItem} onReplace={startReplacement} onMarkup={applyMarkup} onMarkupTable={index => { void autoPrice.priceByTable(index) }}
-                  onBuyCommitted={autoPrice.buyCommitted}
-                  onNameCommitted={(row, changed) => { void articleNames.refill(row, 'name', changed) }} onSkuCommitted={(row, changed) => { void articleNames.refill(row, 'sku', changed) }}
-                  onCreateSupplier={createSupplierFromName} />
-              )}
-
-              {/* Підсумок під таблицею позицій (23.11.2026, план 4.3): разом, внесено, до сплати.
-                  03.12.2026: лише коли є передоплата — інакше та сама сума вже в нижній панелі (ПК) і в «Специфікації» (телефон). */}
-              {hasValidItems && (totalPaid > 0 || discountKop > 0) && (
-                <div className="flex flex-wrap items-baseline justify-end gap-x-6 gap-y-1 border-t border-gray-100 px-4 py-3 text-sm" data-order-items-total>
-                  <span className="text-gray-600">Разом: <b className="text-gray-900">{formatMoney(totalKop)}</b></span>
-                  {discountKop > 0 && <span className="text-gray-600">Знижка: <b>−{formatMoney(discountKop)}</b></span>}
-                  {totalPaid > 0 && <span className="text-green-700">Внесено: <b>{formatMoney(totalPaid)}</b></span>}
-                  <span className="text-gray-600">До сплати: <b className="text-lg text-yellow-700">{formatMoney(toPayKop)}</b></span>
-                </div>
-              )}
-
-              <div className="border-t border-gray-100 p-3">
-                <AddLineButton onClick={() => addManualItemRow()} icon={<Plus size={17} />}>Новий рядок</AddLineButton>
-              </div>
+              {/* 10.12.2026: позиції по авто й «Ще додати авто» — OrderCarSections.tsx (одне авто — як було). */}
+              <OrderCarSections rows={items} cars={cars.extraCars} activeCar={cars.activeCar}
+                mainCar={{ text: orderVehicleText(selectedVehicle, loadedVehicleInfo), vin: selectedVehicle?.vin ?? loadedVehicleInfo?.vin ?? null }}
+                carViberText={key => formCarViberText(viberForm(), key)}
+                onChooseCar={key => { cars.chooseCar(key); if (isDesktop) searchInputRef.current?.focus({ preventScroll: true }) }}
+                onAddCar={input => { const car = cars.addCar(input); if (car && isDesktop) searchInputRef.current?.focus({ preventScroll: true }); return Boolean(car) }}
+                onUpdateCar={cars.updateCar} onRemoveCar={cars.removeCar} onNewLine={() => addManualItemRow()}
+                renderLines={(indexes, firstNumber) => (
+                  <OrderLines items={items} setItems={setItems} indexes={indexes} firstNumber={firstNumber} cardPct={cardPct} suppliers={suppliers} markupOptions={markupOptions} showPurchase={canSeeSupplierPurchase}
+                    onRemove={removeItem} onReplace={startReplacement} onMarkup={applyMarkup} onMarkupTable={index => { void autoPrice.priceByTable(index) }}
+                    onBuyCommitted={autoPrice.buyCommitted}
+                    onNameCommitted={(row, changed) => { void articleNames.refill(row, 'name', changed) }} onSkuCommitted={(row, changed) => { void articleNames.refill(row, 'sku', changed) }}
+                    onCreateSupplier={createSupplierFromName} />
+                )}
+                /* Підсумок під таблицею позицій (23.11.2026, план 4.3): разом, внесено, до сплати.
+                   03.12.2026: лише коли є передоплата — інакше та сама сума вже в нижній панелі (ПК) і в «Специфікації» (телефон). */
+                totals={hasValidItems && (totalPaid > 0 || discountKop > 0) && (
+                    <div className="flex flex-wrap items-baseline justify-end gap-x-6 gap-y-1 border-t border-gray-100 px-4 py-3 text-sm" data-order-items-total>
+                      <span className="text-gray-600">Разом: <b className="text-gray-900">{formatMoney(totalKop)}</b></span>
+                      {discountKop > 0 && <span className="text-gray-600">Знижка: <b>−{formatMoney(discountKop)}</b></span>}
+                      {totalPaid > 0 && <span className="text-green-700">Внесено: <b>{formatMoney(totalPaid)}</b></span>}
+                      <span className="text-gray-600">До сплати: <b className="text-lg text-yellow-700">{formatMoney(toPayKop)}</b></span>
+                    </div>
+                  )
+                } />
 
               {!isDesktop && (
                 <div className="px-4 py-3 border-t border-gray-100 flex gap-2 justify-end bg-gray-50/50">

@@ -90,7 +90,8 @@ describe('the form on screen', () => {
   it('every line is drawn by OrderLineRow; field captions stay for screen readers and the phone', () => {
     // 04.12.2026: перелік рядків — OrderLines.tsx (винесено з великого файла бланка).
     expect(form).toContain('<OrderLines items={items} setItems={setItems}')
-    expect(read('./OrderLines.tsx')).toContain('<OrderLineRow key={row.id ?? row.local_key ?? idx} row={row} index={idx}')
+    // 10.12.2026: номер рядка — за порядком показу (кілька авто — групами, orderCars.test.tsx); одне авто — той самий.
+    expect(read('./OrderLines.tsx')).toContain('<OrderLineRow key={row.id ?? row.local_key ?? idx} row={row} index={firstNumber + shown}')
     expect(form).not.toContain('ORDER_ITEM_COLUMNS')
     const line = read('./OrderLineRow.tsx')
     expect(line).toContain('<span className={caption}>Кількість</span>')

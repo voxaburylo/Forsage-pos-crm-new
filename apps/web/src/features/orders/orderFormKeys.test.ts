@@ -65,7 +65,8 @@ describe('order form keyboard', () => {
     expect(hook).toContain("if (action === 'pick') onPick(customers[0])")
     expect(hook).toContain('if (options.focusWhen) inputRef.current?.focus()')
     expect(form).toContain('pickSearchFallback(e.key, searchExtrasRef.current)')
-    expect(form).toContain("focusLastLineName(document.querySelector('[data-order-items-table]'))")
+    // 10.12.2026: кілька авто — курсор у новий рядок вибраного авто; одне авто — як було.
+    expect(form).toContain("focusLastLineName(document.querySelector(cars.extraCars.length ? `[data-order-car=\"${carNumber(cars.extraCars, cars.activeCar)}\"]` : '[data-order-items-table]'))")
     expect(read('./OrderLineRow.tsx')).toContain('<input data-order-line-name value={row.name}')
     expect(read('./OrderPartSuggestions.tsx')).toContain('data-part-suggestion-pick')
     expect(read('./OrderSearchTable.tsx')).toContain('data-avail-pick')
