@@ -445,7 +445,7 @@ export async function getSettings(tenantId: string) {
     .single()
   if (error || !data) throw new AppError('DB_ERROR', 'Налаштування не знайдено', 500)
   // Зашифрований ключ AI ніколи не віддаємо клієнту — статус ключа є в /api/v1/ai/status
-  const { ai_api_key_encrypted: _omit, ...safe } = data as Record<string, any>
+  const { ai_api_key_encrypted: _omit, ai_deepseek_api_key_encrypted: _omitDeepSeek, ...safe } = data as Record<string, any>
   return safe
 }
 

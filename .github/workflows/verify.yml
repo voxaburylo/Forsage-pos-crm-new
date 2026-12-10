@@ -152,6 +152,7 @@ jobs:
       - run: node apps/web/scripts/tire-service-ui-smoke.mjs
       - run: node apps/web/scripts/ai-supply-input-ui-smoke.mjs
       - run: node apps/web/scripts/ai-invoice-review-ui-smoke.mjs
+      - run: node apps/web/scripts/ai-assistant-form-ui-smoke.mjs
       - run: node apps/web/scripts/catalog-cleanup-ui-smoke.mjs
       - run: node apps/web/scripts/customer-creation-ui-smoke.mjs
       - run: node apps/web/scripts/customer-card-ui-smoke.mjs

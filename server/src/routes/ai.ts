@@ -10,7 +10,7 @@ import { requireAuth, requireRole } from '../middleware/auth.js'
 import { AppError } from '../middleware/errorHandler.js'
 import {
   getAiConfig, saveAiConfig, testKey, runChat, recognizeSupplyInvoicePhoto, applyAction, getUsageSummary,
-  AI_MODELS,
+  AI_MODELS, CHAT_PROVIDERS,
 } from '../services/aiService.js'
 import { downloadProcessingUpload, removeProcessingUploads } from '../services/processingUploadService.js'
 import { findProductPhotos, productPhotoRequestSchema } from '../services/aiProductPhotoService.js'
@@ -29,7 +29,8 @@ router.get('/status', requireRole('owner', 'admin', 'manager', 'cashier'), async
   try {
     const cfg = await getAiConfig(req.user!.tenant_id)
     const usage = await getUsageSummary(req.user!.tenant_id)
-    res.json({ data: { enabled: cfg.enabled, model: cfg.model, has_key: cfg.hasKey, usage } })
+    // 10.12.2026: хто відповідає в чаті й чи є ключ DeepSeek (сам ключ клієнту не віддається).
+    res.json({ data: { enabled: cfg.enabled, model: cfg.model, has_key: cfg.hasKey, chat_provider: cfg.chatProvider, has_deepseek_key: cfg.hasDeepSeekKey, usage } })
   } catch (err) { next(err) }
 })
 
@@ -42,6 +43,8 @@ const configSchema = z.object({
   api_key: z.string().max(300).optional().nullable(),
   model: z.enum(AI_MODELS).optional(),
   enabled: z.boolean().optional(),
+  deepseek_api_key: z.string().max(300).optional().nullable(),
+  chat_provider: z.enum(CHAT_PROVIDERS).optional(),
 })
 
 // POST /api/v1/ai/config — зберегти ключ / модель / увімкнення (тільки власник/адмін)
@@ -58,20 +61,26 @@ router.post('/config', requireRole('owner', 'admin'), async (req, res, next) => 
       apiKey: parsed.data.api_key,
       model: parsed.data.model,
       enabled: parsed.data.enabled,
+      deepSeekKey: parsed.data.deepseek_api_key,
+      chatProvider: parsed.data.chat_provider,
     })
-    res.json({ data: result })
+    // 10.12.2026: відповідь тими самими назвами полів, що й /status (раніше has_key приходив як hasKey, і позначка
+    // «Ключ збережено» зʼявлялась лише після перезаходу).
+    res.json({ data: { enabled: result.enabled, model: result.model, has_key: result.hasKey, chat_provider: result.chatProvider, has_deepseek_key: result.hasDeepSeekKey } })
   } catch (err) { next(err) }
 })
 
 // POST /api/v1/ai/test — перевірити звʼязок (використовує збережений або переданий ключ)
+// 10.12.2026: provider: 'deepseek' — перевірити ключ DeepSeek (переданий або збережений).
 router.post('/test', requireRole('owner', 'admin'), async (req, res, next) => {
   try {
+    const provider = req.body?.provider === 'deepseek' ? 'deepseek' : 'claude'
     const bodyKey = typeof req.body?.api_key === 'string' && req.body.api_key.trim() ? req.body.api_key.trim() : null
     const cfg = await getAiConfig(req.user!.tenant_id)
-    const key = bodyKey ?? cfg.apiKey
-    if (!key) throw new AppError('AI_NOT_CONFIGURED', 'Немає ключа для перевірки', 400)
+    const key = bodyKey ?? (provider === 'deepseek' ? cfg.deepSeekKey : cfg.apiKey)
+    if (!key) throw new AppError('AI_NOT_CONFIGURED', provider === 'deepseek' ? 'Немає ключа DeepSeek для перевірки' : 'Немає ключа для перевірки', 400)
     const model = (typeof req.body?.model === 'string' && req.body.model) || cfg.model
-    res.json({ data: await testKey(key, model) })
+    res.json({ data: await testKey(key, model, provider) })
   } catch (err) { next(err) }
 })
 
@@ -265,7 +274,7 @@ router.post('/chat', requireRole('owner', 'admin', 'manager', 'cashier'), async 
       if (requestId) await saveAiReply(req.user!.tenant_id, req.user!.id, requestId, { data: out })
       if (requestId && parsed.data.chat_kind && !parsed.data.file_text && !(parsed.data.images ?? []).length) {
         await appendReplyToChat(req.user!.tenant_id, req.user!.id, parsed.data.chat_kind, requestId, parsed.data.message,
-          { text: out.reply, actions: out.actions, cost: out.usage?.cost_usd ?? 0 }).catch(() => undefined)
+          { text: out.reply, actions: out.actions, cost: out.usage?.cost_usd ?? 0, provider: out.provider }).catch(() => undefined)
       }
       if (progress) res.end(JSON.stringify({ data: out }) + '\n')
       else res.json({ data: out })

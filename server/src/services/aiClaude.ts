@@ -12,6 +12,10 @@ export async function loadAnthropicSdk(): Promise<AnthropicModule> {
 import { AppError } from '../middleware/errorHandler.js'
 import type { AiExecutionBudget } from './aiExecutionBudget.js'
 import { isAiBudgetError } from './aiExecutionBudget.js'
+import { DEEPSEEK_BASE_URL, DEEPSEEK_MODEL, deepSeekAppError, deepSeekRequestBody, deepSeekUsageFrom } from './aiDeepSeek.js'
+
+/** Хто відповідає: Claude (Anthropic) чи DeepSeek через його вхід «як в Anthropic» (10.12.2026, aiDeepSeek.ts). */
+export type AiProvider = 'claude' | 'deepseek'
 
 /**
  * Claude як модель помічника (чат і розбір накладних). Інструменти й перевірки ті самі, що в
@@ -134,7 +138,7 @@ export class ClaudeClient {
   private client: Anthropic | null
   private apiKey: string
 
-  constructor(apiKey: string, private model: AnyClaudeModel, client?: Anthropic) {
+  constructor(apiKey: string, private model: AnyClaudeModel | typeof DEEPSEEK_MODEL, client?: Anthropic, readonly provider: AiProvider = 'claude') {
     // Повтори 429/5xx робить SDK; час обмежує наш бюджет виконання.
     this.client = client ?? null
     this.apiKey = apiKey
@@ -142,17 +146,27 @@ export class ClaudeClient {
 
   private async create(budget: AiExecutionBudget, body: Omit<Anthropic.Beta.MessageCreateParamsNonStreaming, 'model' | 'betas' | 'fallbacks'>) {
     try {
+      if (this.provider === 'deepseek') {
+        // 10.12.2026: DeepSeek — звичайний (не бета) запит на його адресу, без кешу й бета-прапорців Anthropic.
+        // Бібліотека 1.9 шле ключ як «Authorization: Bearer», а документація DeepSeek для цього входу — «x-api-key»: шлемо обидва.
+        const client = this.client ??= new (await loadAnthropicSdk()).default({
+          apiKey: this.apiKey, baseURL: DEEPSEEK_BASE_URL, maxRetries: 2, defaultHeaders: { 'x-api-key': this.apiKey },
+        })
+        const plain = deepSeekRequestBody(body) as unknown as Omit<Anthropic.MessageCreateParamsNonStreaming, 'model'>
+        return await budget.run(signal => client.messages.stream({ ...plain, model: this.model }, { signal }).finalMessage()) as unknown as Anthropic.Beta.BetaMessage
+      }
       const client = this.client ??= new (await loadAnthropicSdk()).default({ apiKey: this.apiKey, maxRetries: 2 })
       // Для Haiku 5.5 серверної підміни моделі немає — параметр і бета-прапорець не шлемо.
       const extra = this.model === HELPER_MODEL ? {} : { betas: BETAS, fallbacks: 'default' as const }
-      return await budget.run(signal => client.beta.messages.stream({ ...body, model: this.model, ...extra }, { signal }).finalMessage())
+      return await budget.run(signal => client.beta.messages.stream({ ...body, model: this.model as AnyClaudeModel, ...extra }, { signal }).finalMessage())
     } catch (error) {
       if (isAiBudgetError(error)) throw error
-      throw claudeAppError(error)
+      throw this.provider === 'deepseek' ? deepSeekAppError(error) : claudeAppError(error)
     }
   }
 
-  private static usage(message: Anthropic.Beta.BetaMessage): ClaudeUsage {
+  private usage(message: Anthropic.Beta.BetaMessage): ClaudeUsage {
+    if (this.provider === 'deepseek') return deepSeekUsageFrom(message.usage)
     return claudeUsageFrom(message.usage, String(message.model ?? "").startsWith(HELPER_MODEL) ? HELPER_MODEL : 'claude-sonnet-5-5')
   }
 
@@ -160,10 +174,11 @@ export class ClaudeClient {
     return message.content.filter((block): block is Anthropic.Beta.BetaTextBlock => block.type === 'text').map(block => block.text).join('\n').trim()
   }
 
-  /** Тест ключа: найкоротша відповідь. */
+  /** Тест ключа: найкоротша відповідь. DeepSeek — без міркувань (інакше «ОК» думає довго). */
   async ping(budget: AiExecutionBudget): Promise<void> {
-    const message = await this.create(budget, { max_tokens: 1000, output_config: { effort: 'low' }, messages: [{ role: 'user', content: 'Відповідай одним словом: ОК' }] })
-    if (message.stop_reason === 'refusal') throw new AppError('AI_KEY_INVALID', 'Claude відхилив тестовий запит.', 400)
+    const thinking = this.provider === 'deepseek' ? { thinking: { type: 'disabled' as const } } : {}
+    const message = await this.create(budget, { max_tokens: 1000, output_config: { effort: 'low' }, ...thinking, messages: [{ role: 'user', content: 'Відповідай одним словом: ОК' }] })
+    if (message.stop_reason === 'refusal') throw new AppError('AI_KEY_INVALID', this.provider === 'deepseek' ? 'DeepSeek відхилив тестовий запит.' : 'Claude відхилив тестовий запит.', 400)
   }
 
   /** Один прохід без інструментів (накладна, VIN, перевірка каталогу): відповідь — текст, зазвичай JSON. */
@@ -175,7 +190,7 @@ export class ClaudeClient {
       messages: [{ role: 'user', content: [...(input.images ?? []).map(imageBlock), { type: 'text', text: input.text }] }],
     })
     if (message.stop_reason === 'refusal') throw new AppError('AI_INVALID_RESPONSE', 'Claude відмовився виконати цей запит. Перевірте фото чи дані.', 422)
-    return { ...ClaudeClient.usage(message), text: ClaudeClient.text(message), truncated: message.stop_reason === 'max_tokens' }
+    return { ...this.usage(message), text: ClaudeClient.text(message), truncated: message.stop_reason === 'max_tokens' }
   }
 
   /**
@@ -183,6 +198,8 @@ export class ClaudeClient {
    * Нічого не записує — результат перевіряє окремий крок програми.
    */
   async research(budget: AiExecutionBudget, prompt: string, maxSearches = 5): Promise<ClaudeUsage & { text: string; sources: Array<{ title: string; uri: string }> }> {
+    // Вбудованого веб-пошуку в DeepSeek немає: пошук кросів робить лише Claude (runChat бере для нього окремий клієнт).
+    if (this.provider === 'deepseek') throw new AppError('AI_NOT_SUPPORTED', 'Пошук в інтернеті працює лише з Claude.', 400)
     const usage: ClaudeUsage = { promptTokens: 0, completionTokens: 0 }
     const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content: prompt }]
     const texts: string[] = []
@@ -194,7 +211,7 @@ export class ClaudeClient {
         tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: maxSearches }],
         messages,
       })
-      const current = ClaudeClient.usage(message)
+      const current = this.usage(message)
       usage.promptTokens += current.promptTokens
       usage.completionTokens += current.completionTokens
       usage.costAdjustUsd = (usage.costAdjustUsd ?? 0) + (current.costAdjustUsd ?? 0)
@@ -255,7 +272,7 @@ export class ClaudeClient {
         cache_control: { type: 'ephemeral' },
         messages,
       })
-      const current = ClaudeClient.usage(message)
+      const current = this.usage(message)
       usage.promptTokens += current.promptTokens
       usage.completionTokens += current.completionTokens
       usage.costAdjustUsd = (usage.costAdjustUsd ?? 0) + (current.costAdjustUsd ?? 0)
@@ -301,4 +318,9 @@ export function helperWithFallback(helper: CompleteModel, main: CompleteModel): 
       }
     },
   }
+}
+
+/** Клієнт DeepSeek V4 Pro: той самий чат з інструментами, інша адреса й модель (10.12.2026, aiDeepSeek.ts). */
+export function deepSeekClient(apiKey: string, client?: Anthropic): ClaudeClient {
+  return new ClaudeClient(apiKey, DEEPSEEK_MODEL, client, 'deepseek')
 }
