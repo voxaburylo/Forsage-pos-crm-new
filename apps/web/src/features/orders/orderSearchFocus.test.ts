@@ -96,3 +96,24 @@ describe('a search by number shows the item itself, not everything alike', () =>
     expect(exactSearchRows('бош W79', rows)).toHaveLength(2)
   })
 })
+
+// 10.12.2026, власник: «ASH 44-13020 этот номер из-за ash с Техникса не подтянуло» (вписували в пошук угорі бланка).
+describe('the Autotechnics code with a maker word in front (ASH 44-13020)', () => {
+  const hub = { ...offer('Автотехнікс', '44-13020', 'ASHIKA', 20), external_id: 'ASH 44-13020', name: 'Маточина колеса в зборі' }
+
+  it('the item itself is what was searched, not an analog; our card with that number is marked too', () => {
+    for (const query of ['ASH 44-13020', 'ash 44-13020', '44-13020']) {
+      const rows = buildOrderSearchRows({ query, local: [], direct: [hub], crosses: null })
+      expect(rows.map(row => [row.kind, row.mark])).toEqual([['supplier', 'exact']])
+      const focus = focusSearchRows({ query, rows, expanded: false, waiting: false })
+      expect(focus.rows.map(row => row.code)).toEqual(['44-13020'])
+    }
+    const card = product('c1', '44-13020', 'Маточина ASHIKA', 1)
+    const named = product('c2', '77120', 'Маточина колеса ASHIKA 44-13020', 2)
+    const rows = buildOrderSearchRows({ query: 'ASH 44-13020', local: [card, named], direct: [], crosses: null })
+    expect(rows.map(row => row.mark)).toEqual(['exact', null])
+    // Склади постачальника йдуть у рядок нашої картки, номер якої стоїть словом у назві.
+    const joined = buildOrderSearchRows({ query: 'ASH 44-13020', local: [named], direct: [hub], crosses: null })
+    expect(joined.map(row => [row.kind, row.offers.length])).toEqual([['ours', 1]])
+  })
+})

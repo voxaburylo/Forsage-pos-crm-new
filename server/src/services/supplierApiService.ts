@@ -757,12 +757,12 @@ export async function searchOffers(tenantId: string, query: string, withPurchase
   if (!needles.length) return []
   // 03.12.2026: Автотехнікс — живий пошук: спершу питаємо його (знайдене записується в supplier_offers), далі — звичайний
   // пошук у базі. Аналоги, які Автотехнікс знайшов за OE-номером (інший номер), додаємо за їхніми кодами.
-  const { liveAutotechnics } = await import('./supplierAutotechnics.js')
+  const { autotechnicsLiveNeedles, liveAutotechnics } = await import('./supplierAutotechnics.js')
   const { liveElit } = await import('./supplierElit.js')
   const liveWrite = async (tenant: string, connectionId: string, offers: OfferRow[]) => writeOffers(tenant, connectionId, offers, await retailFor(tenant))
   // 06.12.2026: Еліт питаємо одночасно з Автотехніксом (кожен має свої 7 с); його знайдене — тим самим записом.
   const [live, elit] = await Promise.all([
-    liveAutotechnics(tenantId, needles, liveWrite, deps).catch(() => null),
+    liveAutotechnics(tenantId, autotechnicsLiveNeedles(query, needles, brands), liveWrite, deps).catch(() => null),
     liveElit(tenantId, query, needles, liveWrite, deps).catch(() => null),
   ])
   let rows: any[] = []

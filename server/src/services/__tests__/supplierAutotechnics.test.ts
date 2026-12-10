@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const query = vi.hoisted(() => vi.fn())
 vi.mock('../../db/pg.js', () => ({ pool: { query } }))
 import {
-  applyAutotechnicsLeadDays, autotechnicsCredentials, autotechnicsLogin, autotechnicsNumber, autotechnicsOffer, forgetAutotechnicsState, liveAutotechnics, nextWorkdayDays,
+  applyAutotechnicsLeadDays, autotechnicsCredentials, autotechnicsLiveNeedles, autotechnicsLogin, autotechnicsNumber, autotechnicsOffer, forgetAutotechnicsState, liveAutotechnics, nextWorkdayDays,
   refreshAutotechnicsStep, tokenExpiresAt,
 } from '../supplierAutotechnics.js'
 import { connectionSchema, runSupplierSync, saveConnection, searchOffers } from '../supplierApiService.js'
@@ -130,6 +130,17 @@ describe('Autotechnics live search from the order form', () => {
     expect(written[0]).toMatchObject({ purchase_price: 30150, retail_price: 39195 })
     expect(found.map(row => row.external_id)).toEqual(['FILTRON OP 557'])
     expect(found[0].purchase_price).toBe(25000)
+  })
+
+  it('the Autotechnics code with a maker word in front ("ASH 44-13020") asks the number itself; a short prefix (OX 123/1D) stays', async () => {
+    // 10.12.2026 (власник: «ASH 44-13020 … з Техніксу не підтягнуло»): перший запит ішов на «ASH4413020».
+    connected()
+    const server = adServer({ '/api/v2/ecom/auth/login': login, '/api/v2/ecom/item/search': () => ({ body: { data: { rows: [] } } }) })
+    await searchOffers('t', 'ASH 44-13020', true, { fetchImpl: server.fetchImpl })
+    expect(server.calls.filter(call => call.url === '/api/v2/ecom/item/search').map(call => call.body)).toEqual([{ code: '4413020' }])
+    expect(autotechnicsLiveNeedles('ASH 44-13020', ['ASH4413020', '4413020'], ['ASH'])).toEqual(['4413020'])
+    expect(autotechnicsLiveNeedles('OX 123/1D', ['OX1231D', '1231D'], ['OX'])).toEqual(['OX1231D', '1231D'])
+    expect(autotechnicsLiveNeedles('23.440.00', ['2344000'], [])).toEqual(['2344000'])
   })
 
   it('the same number is not asked again for 10 minutes, and the token is reused', async () => {

@@ -244,6 +244,17 @@ export async function saveAutotechnicsLocations(connection: Connection, deps: Om
  * пишемо в supplier_offers. Повертає коди знайдених рядків — серед них і аналоги за OE-номером (у них інший номер).
  * Будь-яка біда (немає звʼязку, ліміт, хибний пароль) не ламає пошук: бланк покаже те, що вже є в базі.
  */
+/**
+ * Номери для живого пошуку Автотехнікса. 10.12.2026 (власник: «ASH 44-13020 … з Техніксу не підтягнуло»): перший варіант
+ * articleQuery — увесь запит разом («ASH4413020»), такого номера в постачальника немає, а живих запитів — лише два за 7 с.
+ * Зі словом-виробником питаємо сам номер, як головний ПК (apps/desktop/src/supplierDirect/liveSearch.ts). Коротку приставку
+ * («OX 123/1D», «OC 90») лишаємо — вона буває частиною номера.
+ */
+export function autotechnicsLiveNeedles(query: string, needles: readonly string[], brands: readonly string[]): string[] {
+  const separateBrand = brands.length > 0 && !/^[a-z]{1,2}\s+\d/i.test(query.trim())
+  return separateBrand && needles.length > 1 ? needles.slice(1) : [...needles]
+}
+
 export async function liveAutotechnics(tenantId: string, needles: readonly string[], write: Write, deps: OmegaDeps = {}): Promise<{ connectionId: string; externalIds: string[] } | null> {
   const connection = (await pool.query(`SELECT id, tenant_id, api_key FROM supplier_api_connections WHERE tenant_id = $1 AND provider = 'autotechnics' AND enabled LIMIT 1`, [tenantId])).rows[0] as Connection | undefined
   if (!connection) return null

@@ -2,6 +2,7 @@ import { kopecksToHryvnia } from '@/types/product'
 import type { Product } from '@/types/product'
 import type { SupplierCrossAnswer } from '@/features/products/SupplierCrossAnalogs'
 import { expectedDate, type SupplierOffer, type SupplierOfferPick } from './SupplierOfferSuggestions'
+import { articleQuery } from './articleQuery'
 
 /**
  * 30.11.2026, власник: «вбив артикул — і нам показують, на якому складі є товар: на нашому, на Омезі чи на GPL, назва
@@ -27,6 +28,15 @@ export interface AvailabilityRow {
 /** Той самий ключ номера, що й на сервері (supplierApiService.code): великі літери й цифри без пробілів і знаків. */
 export const codeKey = (value: unknown) => String(value ?? '').normalize('NFKC').toLocaleUpperCase('uk-UA').replace(/[^A-ZА-ЯІЇЄҐ0-9]/g, '')
 const brandKey = (value: unknown) => codeKey(value)
+
+/**
+ * Ключі номера із запиту: увесь запит разом і сам номер без слова-виробника (articleQuery.ts). 10.12.2026 (власник:
+ * «ASH 44-13020 … з Техніксу не підтягнуло»): за кодом Автотехнікса сам товар 44-13020 ASHIKA позначався «аналог», бо з
+ * номером порівнювали лише «ASH4413020».
+ */
+export function queryCodeKeys(query: string): string[] {
+  return [...new Set([codeKey(query), ...articleQuery(query).needles].filter(key => key.length >= 3))]
+}
 
 /**
  * Слова бренду постачальника, за якими впізнаємо того самого виробника в нашій картці: «MANN-FILTER» → MANN,
@@ -76,10 +86,11 @@ export function buildAvailability(input: { query: string; direct: readonly Suppl
     const key = codeKey(offer.number) + '|' + makerKey(offer.brand)
     groups.set(key, [...(groups.get(key) ?? []), offer])
   }
-  const ownExact = input.local.filter(product => codeKey(product.sku) === needle).map(fromProduct)
+  const keys = queryCodeKeys(input.query)
+  const ownExact = input.local.filter(product => keys.includes(codeKey(product.sku))).map(fromProduct)
   let oursPlaced = false
   for (const [key, offers] of groups) {
-    const exact = key.startsWith(needle + '|')
+    const exact = keys.some(code => key.startsWith(code + '|'))
     const first = offers[0]
     rows.push(finish({ key: 'q:' + key, code: first.number, brand: first.brand ?? '', name: first.name, isQuery: exact, ours: exact && !oursPlaced ? ownExact : [], offers }))
     if (exact) oursPlaced = true
