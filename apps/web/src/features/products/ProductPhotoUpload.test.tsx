@@ -60,6 +60,25 @@ describe('product photo uploads', () => {
     const disabled = renderToStaticMarkup(<ProductPhotoUpload disabled onPhotoUrl={() => {}} />)
     for (const button of disabled.match(/<button[^>]*>/g) ?? []) expect(button).toContain('disabled=""')
   })
+  // 09.12.2026 (власник: «у картці товару навести порядок»): у картці — спершу фото, під ним маленькі «Файл», «Камера», «Вставити».
+  it('compact card photo: the picture first, then three small buttons; paste keeps its full name', () => {
+    const html = renderToStaticMarkup(<ProductPhotoUpload compact currentPhotoUrl="file:///photo.jpg" onPhotoUrl={() => {}} />)
+    expect(html).toContain('data-photo-compact')
+    expect(html.indexOf('alt="Фото товару"')).toBeLessThan(html.indexOf('> Файл</button>'))
+    for (const label of ['> Файл</button>', '> Камера</button>', '> Вставити</button>']) expect(html).toContain(label)
+    expect(html).toContain('aria-label="Вставити з буфера"')
+    expect(html).toContain('aria-label="Прибрати фото"')
+    expect(html).not.toContain('Обрати або перетягнути фото')
+    expect(html).not.toContain('Зробити фото</button>')
+    for (const button of html.match(/<button[^>]*>/g) ?? []) expect(button).toContain('type="button"')
+    const empty = renderToStaticMarkup(<ProductPhotoUpload compact onPhotoUrl={() => {}} disabled />)
+    expect(empty).not.toContain('<img')
+    expect(empty).not.toContain('Прибрати фото')
+    for (const button of empty.match(/<button[^>]*>/g) ?? []) expect(button).toContain('disabled=""')
+    // Пошуку фото з ШІ в картці немає (слово власника 09.12.2026) — він лишився в «Сайт → Товари → Фото».
+    expect(read('./ProductFormPage.tsx')).not.toContain('PhotoAiCardButton')
+    expect(read('./ProductFormPage.tsx')).toMatch(/<ProductPhotoUpload\s+compact\s/)
+  })
 })
 
 describe('clipboard preparation', () => {

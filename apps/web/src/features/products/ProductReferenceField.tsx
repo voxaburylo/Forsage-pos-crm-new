@@ -21,6 +21,11 @@ export function ProductReferenceField({ label, emptyLabel, value, options, draft
   const filtered = options.filter(option => !query || normalizeProductReferenceName(option.name).includes(query))
   const canCreate = !!query && !options.some(option => normalizeProductReferenceName(option.name) === query)
   const optionCount = filtered.length + 1 + Number(canCreate)
+  // 09.12.2026 (власник: «поля рівні, без зайвого тексту»): під полем — лише те, що треба помітити
+  // (пошук не підтверджено, назва недоступна). «✓ вибрано» й «Без категорії» під полем більше не пишемо.
+  const status = draft !== null
+    ? (value ? `Вибрано: ${selected?.name ?? 'попереднє значення'}. Пошук ще не підтверджено.` : 'Пошук ще не підтверджено.')
+    : (value && !selected ? 'Попередній вибір збережено; його назва недоступна.' : '')
 
   function choose(nextId: string) {
     onChange(nextId); onDraft(null); setError(''); setActive(-1); setOpen(false)
@@ -48,7 +53,7 @@ export function ProductReferenceField({ label, emptyLabel, value, options, draft
     <label htmlFor={id} className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
     <input id={id} role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list"
       aria-activedescendant={open && active >= 0 ? `${id}-option-${active}` : undefined}
-      aria-invalid={!!error} aria-describedby={error ? `${id}-error` : `${id}-status`}
+      aria-invalid={!!error} aria-describedby={error ? `${id}-error` : status ? `${id}-status` : undefined}
       value={draft ?? selected?.name ?? (value ? 'Збережене значення недоступне' : '')} autoComplete="off" placeholder="Пошук або створити..."
       onChange={event => { onDraft(event.target.value); setOpen(true); setActive(-1); setError('') }}
       onFocus={() => { setOpen(true); setActive(-1) }}
@@ -75,8 +80,6 @@ export function ProductReferenceField({ label, emptyLabel, value, options, draft
         className={`w-full text-left px-3 py-2 text-sm text-yellow-700 hover:bg-yellow-50 font-medium ${active === filtered.length + 1 ? 'bg-yellow-50' : ''}`}>+ Створити "{draft?.trim()}"</button>}
     </div>}
     {error && <p id={`${id}-error`} role="alert" className="text-xs text-red-600 mt-1">{error}</p>}
-    <p id={`${id}-status`} className={`text-xs mt-0.5 ${draft !== null ? 'text-amber-700' : 'text-green-600'}`}>
-      {draft !== null ? (value ? `Вибрано: ${selected?.name ?? 'попереднє значення'}. Пошук ще не підтверджено.` : 'Пошук ще не підтверджено.') : (value ? (selected ? '✓ вибрано' : 'Попередній вибір збережено; його назва недоступна.') : emptyLabel)}
-    </p>
+    {status && <p id={`${id}-status`} className="text-xs mt-0.5 text-amber-700">{status}</p>}
   </div>
 }

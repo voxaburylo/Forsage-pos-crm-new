@@ -21,8 +21,22 @@ describe('the folded «description, specs, crosses» block of a product card', (
   // 02.12.2026 (CI): збій читання кросів не закриває картку — поле кросів ховається, порожнє поверх справжніх не пишеться.
   it('hides the cross field when crosses failed to load', () => {
     const source = read('./ProductDetailsFold.tsx')
-    expect(source).toContain('{crossesUnavailable ? (')
+    expect(source).toContain('{hideCrossNumbers ? null : crossesUnavailable ? (')
     expect(source).toContain('data-crosses-unavailable')
+  })
+
+  // 09.12.2026 (власник: крос-номери в одному місці): у картці товару номери — окремим блоком унизу сторінки.
+  it('in the product card the fold is «description and specs» only; revision and invoice keep the cross field', () => {
+    const html = renderToStaticMarkup(<ProductDetailsFold notes="" onNotes={() => {}} specs={{}} onSpecs={() => {}}
+      specTemplate={null} crossNumbers="W712, OC 47" onCrossNumbers={() => {}} hideCrossNumbers />)
+    expect(html).toContain('Опис і характеристики')
+    expect(html).not.toContain('крос-номери')
+    expect(html).not.toContain('кросів')
+    expect(read('./ProductDetailPage.tsx')).toContain('<ProductEditor embedded wide crossesInCard ')
+    expect(read('./ProductFormPage.tsx')).toContain('hideCrossNumbers={crossesInCard}')
+    for (const file of ['../inventory/InventoryFullCard.tsx', '../suppliers/InvoiceRowCard.tsx']) {
+      expect(read(file), file).not.toContain('crossesInCard')
+    }
   })
 
   it('the product card uses it in the full page and in the revision card; crosses are loaded there too and sent only when changed', () => {

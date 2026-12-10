@@ -5,18 +5,20 @@ import { useScopedAction } from '@/hooks/useScopedAction'
 import { useWritesToMainPc } from '@/lib/mainPcData'
 import { parseWriteoffQuantity } from '@/features/inventory/writeoffQuantity'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Trash2, Clock, AlertTriangle, Trash, CheckCircle, XCircle, Printer, Camera } from 'lucide-react'
+import { Trash2, Clock, Printer, Camera } from 'lucide-react'
 import { productApi, type ProductCrossNumber } from './productApi'
 import { StockAnalogsCard } from './StockAnalogs'
 import { SupplierProductDetails } from './SupplierProductDetails'
-import { crossNumbersText, groupCrossNumbers, parseCrossPaste } from './crossNumberBrands'
+import { parseCrossPaste } from './crossNumberBrands'
 import type { Product } from '@/types/product'
-import { kopecksToHryvnia, stockStatus } from '@/types/product'
+import { kopecksToHryvnia } from '@/types/product'
 import { getSpecTemplate } from './productSpecs'
 import { ProductEditor } from './ProductFormPage'
+import { ProductSummary } from './ProductSummary'
+import { ProductCrossNumbersCard } from './ProductCrossNumbersCard'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
 import { Layout } from '@/components/Layout'
-import { Button, Badge, Card, Modal, ConfirmDialog } from '@/components/ui'
+import { Button, Card, Modal, ConfirmDialog } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import {
   printLabels,
@@ -48,21 +50,6 @@ function settleOptional<T, F>(
     timer = window.setTimeout(() => finish(fallback), timeoutMs)
     operation.then(finish).catch(() => finish(fallback))
   })
-}
-
-function StockBadge({ product }: { product: Product }) {
-  const status = stockStatus(product)
-  const map = {
-    ok: { color: 'green' as const, icon: <CheckCircle size={14} />, label: 'Є в наявності' },
-    low: { color: 'orange' as const, icon: <AlertTriangle size={14} />, label: 'Мало' },
-    out: { color: 'red' as const, icon: <XCircle size={14} />, label: 'Нема' },
-  }
-  const { color, icon, label } = map[status]
-  return (
-    <Badge color={color} className="flex items-center gap-1 text-sm px-3 py-1">
-      {icon} {label}
-    </Badge>
-  )
 }
 
 export default function ProductDetailPage() {
@@ -100,10 +87,9 @@ function ProductDetail() {
     details: Record<string, unknown>
   }>>([])
   const [loading, setLoading] = useState(true)
-  const [analogs, setAnalogs] = useState<{ grouped: Record<string, any[]> } | null>(null)
   const [crossNumbers, setCrossNumbers] = useState<ProductCrossNumber[]>([])
-  const [crossPaste, setCrossPaste] = useState('')
-  const [crossSource, setCrossSource] = useState('Внесено менеджером')
+  // 09.12.2026: після зміни номерів «Аналоги на складі» перечитуються (раніше — прибраний дубль «Пов’язані товари»).
+  const [analogsVersion, setAnalogsVersion] = useState(0)
   const [linksLoading, setLinksLoading] = useState(true)
   const [linksError, setLinksError] = useState('')
   const [fitment, setFitment] = useState<{ grouped: Record<string, any[]> } | null>(null)
@@ -114,22 +100,20 @@ function ProductDetail() {
   const [printCopies, setPrintCopies] = useState(1)
 
   
-  const refreshLinks = useCallback(async () => {
+  // 09.12.2026: блок номерів читає лише номери; аналоги показує «Аналоги на складі» (analogs — перечитати й їх).
+  const refreshLinks = useCallback(async (options?: { analogs?: boolean }) => {
     if (!id) return
     const isCurrent = linksRequests.begin()
     setLinksLoading(true)
     setLinksError('')
     try {
-      const [matches, numbers] = await Promise.all([
-        settleOptional(productApi.getAnalogs(id), null),
-        settleOptional(productApi.getCrossNumbers(id), null),
-      ])
+      const numbers = await settleOptional(productApi.getCrossNumbers(id), null)
       if (!isCurrent()) return
-      if (!matches || !numbers) throw new Error('Не вдалося завантажити аналоги')
-      setAnalogs(matches)
+      if (!numbers) throw new Error('Не вдалося завантажити крос-номери')
       setCrossNumbers(numbers.data)
+      if (options?.analogs) setAnalogsVersion(value => value + 1)
     } catch {
-      if (isCurrent()) setLinksError('Не вдалося оновити крос-номери та аналоги. Повторіть завантаження.')
+      if (isCurrent()) setLinksError('Не вдалося оновити крос-номери. Повторіть завантаження.')
     } finally {
       if (isCurrent()) setLinksLoading(false)
     }
@@ -137,22 +121,24 @@ function ProductDetail() {
 
   useEffect(() => { void refreshLinks() }, [refreshLinks, offlineMode])
 
-  const handleAddCrossNumbers = async () => {
-    if (!id || !canWrite || linksLoading || linksError || editorBusy) return
+  /** true — номери записано (поле очищається); false — нічого не записано, введене лишається. */
+  const handleAddCrossNumbers = async (text: string, source: string): Promise<boolean> => {
+    if (!id || !canWrite || linksLoading || linksError || editorBusy) return false
     // «Hyundai: a, b» — номери з брендом; рядок без бренду — просто номери (crossNumberBrands.ts).
-    const numbers = parseCrossPaste(crossPaste).map(entry => entry.brand ? entry : entry.number)
-    if (!numbers.length) { toast.error('Вставте хоча б один номер'); return }
+    const numbers = parseCrossPaste(text).map(entry => entry.brand ? entry : entry.number)
+    if (!numbers.length) { toast.error('Вставте хоча б один номер'); return false }
     const attempt = writes.begin()
-    if (!attempt) return
+    if (!attempt) return false
     try {
-      const { data } = await productApi.addCrossNumbers(id, numbers, crossSource.trim() || 'Внесено менеджером')
-      if (!attempt.isCurrent()) return
+      const { data } = await productApi.addCrossNumbers(id, numbers, source.trim() || 'Внесено менеджером')
+      if (!attempt.isCurrent()) return false
       setCrossNumbers(data)
-      setCrossPaste('')
       toast.success('Крос-номери збережено')
-      await refreshLinks()
+      await refreshLinks({ analogs: true })
+      return true
     } catch (error) {
       if (attempt.isCurrent()) toast.error(error instanceof Error ? error.message : 'Не вдалося зберегти номери')
+      return false
     } finally { attempt.finish() }
   }
 
@@ -166,7 +152,7 @@ function ProductDetail() {
       if (!attempt.isCurrent()) return
       setCrossNumbers(data)
       toast.success('Номер видалено')
-      await refreshLinks()
+      await refreshLinks({ analogs: true })
     } catch (error) {
       if (attempt.isCurrent()) toast.error(error instanceof Error ? error.message : 'Не вдалося видалити номер')
     } finally { attempt.finish() }
@@ -310,35 +296,40 @@ function ProductDetail() {
     </Layout>
   )
 
+  // 09.12.2026 (власник: «навести порядок у картці»): друк і резерв — у головному блоці під назвою (раніше резерв
+  // був у шапці, друк — під формою, а в картці для перегляду — біля штрихкоду й комірки).
+  const hasSummaryActions = !!product.barcode || !!product.storage_bin || canReserve
+  const summaryActions = hasSummaryActions ? <>
+    {product.barcode && <>
+      <Button variant="secondary" size="sm" disabled={editorBusy || writes.busy} onClick={() => { setPrintCopies(1); setPrintModalOpen(true) }} icon={<Printer size={14} />}>Друк етикетки</Button>
+      <Button variant="secondary" size="sm" disabled={editorBusy || writes.busy} onClick={handleSendToPrintQueue}>В чергу друку</Button>
+    </>}
+    {product.storage_bin && <Button variant="secondary" size="sm" disabled={editorBusy || writes.busy} onClick={handlePrintBinLabel}>Друк комірки</Button>}
+    {canReserve && <Button variant="secondary" size="sm" disabled={writes.busy || editorBusy} onClick={() => setReserveOpen(true)}>📌 Резерв</Button>}
+  </> : undefined
+
   return (
     <Layout
       title={product.name}
       onBack={back}
-      actions={
+      actions={canEditViaTill ? (
         <div className="flex gap-2 items-center">
-          {product.is_active === false && <Badge color="red">🚫 Неактивний</Badge>}
-          {canEditViaTill && (
-            <Button variant="secondary" size="sm" disabled={!tillStatus?.online}
-              title={tillStatus?.online ? 'Зміну виконає програма на касі' : 'Каса не в мережі: змінити можна лише коли програма на касі увімкнена'}
-              onClick={() => setTillEditOpen(true)}>
-              {tillStatus?.online ? 'Змінити через касу' : 'Каса не в мережі'}
-            </Button>
-          )}
-          {canReserve && <Button variant="secondary" size="sm" disabled={writes.busy || editorBusy} onClick={() => setReserveOpen(true)}>
-            📌 Резерв
-          </Button>}
-          {canDeleteProduct && (
-<Button variant="danger-outline" size="sm" disabled={writes.busy || editorBusy} icon={<Trash2 size={14} />} onClick={() => setConfirmDeleteOpen(true)}>
-              Видалити
-            </Button>
-          )}
+          <Button variant="secondary" size="sm" disabled={!tillStatus?.online}
+            title={tillStatus?.online ? 'Зміну виконає програма на касі' : 'Каса не в мережі: змінити можна лише коли програма на касі увімкнена'}
+            onClick={() => setTillEditOpen(true)}>
+            {tillStatus?.online ? 'Змінити через касу' : 'Каса не в мережі'}
+          </Button>
         </div>
-      }
+      ) : undefined}
     >
       <div className="max-w-3xl space-y-4 lg:max-w-5xl">
         {!reserveOpen && canReserve && reserveRecoveryNotice}
 
-        {canWrite && <ProductEditor embedded wide disabled={writes.busy} onBusyChange={setEditorBusy} onSaved={(updated) => {
+        {/* 09.12.2026: головне — одразу під назвою, одним блоком (ProductSummary.tsx). */}
+        <ProductSummary product={product} canSeeMargin={canSeeMargin} actions={summaryActions}
+          note={editorBusy ? <p className="text-xs text-gray-500">Спершу збережіть або скасуйте зміни картки.</p> : undefined} />
+
+        {canWrite && <ProductEditor embedded wide crossesInCard disabled={writes.busy} onBusyChange={setEditorBusy} onSaved={(updated) => {
           setProduct(updated)
           setRevision(value => value + 1)
         }} />}
@@ -360,12 +351,9 @@ function ProductDetail() {
                 </div>
               )}
             </div>
-            <div className="flex-1 flex items-start justify-between">
-              <div>
-                <p className="text-xs text-gray-400 mb-1">Артикул</p>
-                <p className="font-mono font-semibold text-gray-800">{product.sku}</p>
-              </div>
-              <StockBadge product={product} />
+            <div className="flex-1">
+              <p className="text-xs text-gray-400 mb-1">Артикул</p>
+              <p className="font-mono font-semibold text-gray-800">{product.sku}</p>
             </div>
           </div>
 
@@ -378,29 +366,12 @@ function ProductDetail() {
               <p className="text-xs text-gray-400 mb-0.5">Бренд</p>
               <p className="text-sm text-gray-800">{product.brand?.name ?? '—'}</p>
             </div>
+            {/* 09.12.2026: друк етикетки, черга й друк комірки — кнопками в головному блоці вгорі. */}
             <div>
-              <p className="text-xs text-gray-400 mb-1.5">Штрихкод</p>
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center gap-3 bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 min-h-[48px]">
-                  {product.barcode ? (
-                    <>
-                      <span className="text-lg font-mono font-bold text-gray-900 tracking-wider select-all">{product.barcode}</span>
-                      <button onClick={() => { setPrintCopies(1); setPrintModalOpen(true); }}
-                        className="ml-auto text-xs text-green-600 hover:text-green-800 flex items-center gap-1 font-medium shrink-0 px-2 py-1 rounded-lg hover:bg-green-50 transition-colors"
-                        title="Друк етикетки">
-                        <Printer size={14} /> Друк
-                      </button>
-                      <button onClick={handleSendToPrintQueue}
-                        className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 font-medium shrink-0 px-2 py-1 rounded-lg hover:bg-blue-50 transition-colors"
-                        title="Додати в чергу друку">
-                        📥 В чергу
-                      </button>
-                    </>
-                  ) : (
-                    <span className="text-gray-400 text-sm italic">Не вказано</span>
-                  )}
-                </div>
-              </div>
+              <p className="text-xs text-gray-400 mb-0.5">Штрихкод</p>
+              {product.barcode
+                ? <p className="font-mono font-semibold text-gray-900 tracking-wider select-all">{product.barcode}</p>
+                : <p className="text-gray-400 text-sm italic">Не вказано</p>}
             </div>
             <div>
               <p className="text-xs text-gray-400 mb-0.5">Одиниця</p>
@@ -408,16 +379,7 @@ function ProductDetail() {
             </div>
             <div>
               <p className="text-xs text-gray-400 mb-0.5">Місце зберігання</p>
-              <div className="flex items-center gap-2">
-                <p className="text-sm font-mono text-gray-800">{product.storage_bin ?? '—'}</p>
-                {product.storage_bin && (
-                  <button onClick={handlePrintBinLabel}
-                    className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-0.5 font-medium ml-2"
-                    title="Друк етикетки комірки">
-                    <Printer size={12} /> Друк комірки
-                  </button>
-                )}
-              </div>
+              <p className="text-sm font-mono text-gray-800">{product.storage_bin ?? '—'}</p>
             </div>
           </div>
 
@@ -428,39 +390,6 @@ function ProductDetail() {
             </div>
           )}
         </Card>}
-
-        {canWrite && <div className="flex flex-wrap items-center gap-2">
-          <StockBadge product={product} />
-          {product.barcode && <>
-            <Button variant="secondary" size="sm" disabled={editorBusy || writes.busy} onClick={() => { setPrintCopies(1); setPrintModalOpen(true) }} icon={<Printer size={14} />}>Друк етикетки</Button>
-            <Button variant="secondary" size="sm" disabled={editorBusy || writes.busy} onClick={handleSendToPrintQueue}>В чергу друку</Button>
-          </>}
-          {product.storage_bin && <Button variant="secondary" size="sm" disabled={editorBusy || writes.busy} onClick={handlePrintBinLabel}>Друк комірки</Button>}
-          {editorBusy && <span className="text-xs text-gray-500">Спершу збережіть або скасуйте зміни картки.</span>}
-        </div>}
-
-        <div className={`grid grid-cols-1 gap-4 ${canSeeMargin ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
-          {!canWrite && canSeeMargin && (
-            <Card>
-              <p className="text-xs text-gray-400 mb-1">Закупівельна ціна</p>
-              <p className="text-2xl font-bold text-gray-900">{kopecksToHryvnia(product.purchase_price)} ₴</p>
-            </Card>
-          )}
-          {!canWrite && <Card>
-            <p className="text-xs text-gray-400 mb-1">Роздрібна ціна</p>
-            <p className="text-2xl font-bold text-gray-900">{kopecksToHryvnia(product.retail_price)} ₴</p>
-          </Card>}
-          <Card>
-            <p className="text-xs text-gray-400 mb-1">Доступно / Залишок</p>
-            <p className="text-2xl font-bold text-gray-950">{product.qty_available ?? product.qty_on_hand} {product.unit}</p>
-            <p className="text-xs text-gray-500 mt-0.5">фіз: {product.qty_on_hand} {product.unit} | мін: {product.reorder_point} {product.unit}</p>
-            {product.qty_reserved !== undefined && product.qty_reserved > 0 && (
-              <p className="text-xs text-orange-600 mt-1 font-semibold">
-                Зарезервовано: {product.qty_reserved} {product.unit}
-              </p>
-            )}
-          </Card>
-        </div>
 
         {/* Технічні характеристики */}
         {!canWrite && (() => {
@@ -484,156 +413,16 @@ function ProductDetail() {
           )
         })()}
 
-        {/* Маржа */}
-        {canSeeMargin && product.purchase_price > 0 && (
-          <Card>
-            <p className="text-xs text-gray-400 mb-1">Маржа</p>
-            <p className="text-xl font-bold text-green-600">
-              {kopecksToHryvnia(product.retail_price - product.purchase_price)} ₴
-              {' '}
-              <span className="text-sm text-gray-500 font-normal">
-                ({product.retail_price > 0 ? Math.round((1 - product.purchase_price / product.retail_price) * 100) + '%' : '—'})
-              </span>
-            </p>
-          </Card>
-        )}
-
-
-        {/* 23.11.2026 (план B1b): аналоги зі складу — вище списку номерів, із залишком, ціною та «у чек / у замовлення». */}
-        <StockAnalogsCard productId={product.id} sku={product.sku} />
+        {/* 23.11.2026 (план B1b): аналоги зі складу — вище списку номерів, із залишком, ціною та «у чек / у замовлення».
+            09.12.2026: перечитуються після зміни номерів у блоці нижче (і при зміні режиму без інтернету, як раніше). */}
+        <StockAnalogsCard productId={product.id} sku={product.sku} reloadKey={analogsVersion + (offlineMode ? ':offline' : '')} />
         <SupplierProductDetails sku={product.sku} />
 
-        {/* Matches are derived from local cross-numbers, not independent cloud links. */}
-        <Card>
-          <h3 className="font-semibold text-gray-800 mb-2">Крос-номери та аналоги</h3>
-          <p className="text-xs text-gray-500 mb-4">
-            Аналоги визначаються за крос-номерами товарів. Додавайте лише перевірені номери сумісних деталей.
-          </p>
-          {linksLoading && <p role="status" className="text-sm text-gray-500 mb-3">Оновлюємо аналоги...</p>}
-          {linksError && <div role="alert" className="text-sm text-amber-700 mb-3">
-            {linksError} <Button size="sm" disabled={writes.busy} onClick={refreshLinks}>Оновити аналоги</Button>
-          </div>}
-          <fieldset disabled={writes.busy || editorBusy || linksLoading || !!linksError} className="min-w-0">
-
-          <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-4 mb-5">
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 mb-3">
-              <div>
-                <p className="text-sm font-semibold text-gray-900">Номери, за якими можна знайти цей товар</p>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  {canWrite ? 'Вставте список з Excel, каталогу або повідомлення. Розділяйте номери новим рядком, комою чи крапкою з комою.' : 'Натисніть номер, щоб скопіювати. Зміни доступні в локальній програмі.'}
-                </p>
-              </div>
-              {!linksLoading && !linksError && <Badge color="blue">{crossNumbers.length} номерів</Badge>}
-            </div>
-
-            {canWrite && <>
-            <textarea
-              value={crossPaste}
-              aria-label="Крос-номери для додавання"
-              onChange={(event) => setCrossPaste(event.target.value)}
-              rows={4}
-              placeholder={'Наприклад:\nHyundai: 26300-35503, 26300-35504\nKia: 26300-35530\nMANN: W 811/80\nабо просто номери: 96182220, OC90'}
-              className="w-full resize-y rounded-xl border border-gray-200 bg-white px-3 py-2.5 font-mono text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-400"
-            />
-
-            <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2 mt-2">
-              <input
-                value={crossSource}
-                onChange={(event) => setCrossSource(event.target.value)}
-                maxLength={200}
-                placeholder="Джерело: постачальник, каталог..."
-                className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-blue-400"
-              />
-              <Button
-                size="sm"
-                onClick={handleAddCrossNumbers}
-                disabled={writes.busy || !crossPaste.trim()}
-              >
-                {writes.busy ? 'Зберігаємо...' : 'Додати номери'}
-              </Button>
-            </div>
-
-            </>}
-            {crossNumbers.length > 0 && (
-              <div className="mt-4 space-y-2" data-cross-groups>
-                {groupCrossNumbers(crossNumbers).map(group => (
-                <div key={group.brand || '—'} className="flex flex-wrap items-center gap-2">
-                {(group.brand || crossNumbers.some(item => item.brand)) && <span className="min-w-[5.5rem] text-xs font-semibold text-gray-700">{group.brand || 'Інші'}:</span>}
-                {group.items.map((crossNumber) => (
-                  <div
-                    key={crossNumber.id}
-                    className="group flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white pl-2.5 pr-1.5 py-1.5 shadow-sm"
-                    title={`${crossNumber.source} · ${crossNumber.number_type.toUpperCase()}`}
-                  >
-                    <span className="text-[9px] font-bold uppercase text-blue-600">
-                      {crossNumber.number_type === 'oe' ? 'OE' : crossNumber.number_type === 'supplier' ? 'ПОСТ' : crossNumber.number_type === 'other' ? 'ІНШ' : 'КРОС'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => copyCrossNumber(crossNumber.number)}
-                      className="font-mono text-xs font-semibold text-gray-900 hover:text-blue-700"
-                      title="Скопіювати номер"
-                    >
-                      {crossNumber.number}
-                    </button>
-                    {canWrite && <button
-                      type="button"
-                      onClick={() => handleRemoveCrossNumber(crossNumber)}
-                      className="p-0.5 text-gray-300 hover:text-red-500 opacity-50 group-hover:opacity-100"
-                      title="Видалити номер"
-                    >
-                      <Trash size={11} />
-                    </button>}
-                  </div>
-                ))}
-                </div>
-                ))}
-                <button type="button" onClick={() => copyCrossNumber(crossNumbersText(crossNumbers))}
-                  className="text-xs text-blue-700 hover:underline">Скопіювати всі номери за брендами</button>
-              </div>
-            )}
-          </div>
-
-          </fieldset>
-          <p className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">Пов’язані товари зі складу</p>
-
-          {analogs && Object.keys(analogs.grouped).length > 0 && (
-            <div className="space-y-4">
-              {Object.entries(analogs.grouped).map(([tier, items]) =>
-                (items as any[]).length > 0 && (
-                  <div key={tier} className="mb-3 last:mb-0">
-                    <p className="text-xs text-gray-400 uppercase font-bold mb-1">
-                      {tier === 'original' ? 'Original' : tier === 'premium' ? 'Premium' : tier === 'standard' ? 'Standard' : 'Budget'}
-                    </p>
-                    <div className="space-y-1">
-                      {(items as any[]).map((a: any) => (
-                        <div key={a.id} className="flex items-center justify-between px-3 py-1.5 bg-gray-50 rounded-lg text-sm group hover:bg-gray-100 transition">
-                          <div>
-                            <button onClick={() => open('/products/' + a.id)} className="font-medium text-blue-600 hover:text-blue-800 text-xs">{a.name}</button>
-                            <span className="text-[10px] text-gray-400 ml-2 font-mono">{a.sku}</span>
-                          </div>
-                          <div className="flex items-center gap-3">
-                            <span className="font-semibold text-xs">{a.retail_price != null ? kopecksToHryvnia(a.retail_price) + ' ₴' : '—'}</span>
-                            <span className={'text-[10px] px-1.5 py-0.5 rounded-full ' + ((a.qty_available ?? a.qty_on_hand) > 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700')}>
-                              {(a.qty_available ?? a.qty_on_hand) > 0 ? 'Є (' + (a.qty_available ?? a.qty_on_hand) + ')' : 'Нема'}
-                            </span>
-
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )
-              )}
-            </div>
-          )}
-
-          {!linksLoading && !linksError && (!analogs || Object.values(analogs.grouped).every(arr => (arr as any[]).length === 0)) && (
-            <div className="text-xs text-center py-6 text-gray-400">
-              За внесеними крос-номерами пов’язаних товарів не знайдено.
-            </div>
-          )}
-        </Card>
+        {/* 09.12.2026 (власник): крос-номери — в одному місці (ProductCrossNumbersCard.tsx); у формі вище їх більше немає. */}
+        <ProductCrossNumbersCard crossNumbers={crossNumbers} canWrite={canWrite} loading={linksLoading} error={linksError}
+          disabled={writes.busy || editorBusy || linksLoading || !!linksError} saving={writes.busy}
+          onRetry={() => void refreshLinks({ analogs: true })} onAdd={handleAddCrossNumbers}
+          onRemove={crossNumber => void handleRemoveCrossNumber(crossNumber)} onCopy={number => void copyCrossNumber(number)} />
 
         {/* Fitment — сумісність з авто */}
         {fitment && Object.keys(fitment.grouped).length > 0 && (
@@ -715,6 +504,15 @@ function ProductDetail() {
               ))}
             </div>
           </Card>
+        )}
+
+        {/* 09.12.2026 (власник): «Видалити товар» — унизу картки, а не в шапці поруч із щоденними кнопками; підтвердження те саме. */}
+        {canDeleteProduct && (
+          <div className="flex justify-end border-t border-gray-100 pt-4">
+            <Button variant="danger-outline" size="sm" disabled={writes.busy || editorBusy} icon={<Trash2 size={14} />} onClick={() => setConfirmDeleteOpen(true)}>
+              Видалити товар
+            </Button>
+          </div>
         )}
       </div>
 

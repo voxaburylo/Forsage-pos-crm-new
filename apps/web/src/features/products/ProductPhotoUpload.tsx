@@ -11,6 +11,11 @@ interface Props {
   onBusyChange?: (pending: boolean) => void
   disabled?: boolean
   successMessage?: string
+  /**
+   * 09.12.2026 (власник: «у картці товару навести порядок»): у картці — спершу саме фото, під ним маленькі кнопки
+   * «Файл», «Камера», «Вставити». Без великого поля й трьох кнопок на всю ширину. Перетягнути фото на рамку можна й тут.
+   */
+  compact?: boolean
 }
 
 const MAX_PX = 1200
@@ -148,7 +153,7 @@ async function defaultPost(path: string, body: unknown) {
 // whose extra images disappear when the card is opened again.
 export function ProductPhotoUpload({
   productId, currentPhotoUrl, onPhotoUrl, onBusyChange, disabled = false,
-  successMessage = 'Фото збережено',
+  successMessage = 'Фото збережено', compact = false,
 }: Props) {
   const [dragOver, setDragOver] = useState(false)
   const [tmpFolder] = useState(() => `tmp_${crypto.randomUUID()}`)
@@ -242,6 +247,48 @@ export function ProductPhotoUpload({
   }
 
   const busy = uploading || disabled
+  if (compact) {
+    const small = 'inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50'
+    return (
+      <div className="space-y-2" aria-busy={uploading} data-photo-compact>
+        <div
+          onDragOver={(event) => { event.preventDefault(); setDragOver(true) }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={onDrop}
+          className={`relative flex w-40 aspect-square items-center justify-center rounded-xl border ${dragOver ? 'border-yellow-400 bg-yellow-50' : 'border-gray-200 bg-gray-50'}`}
+        >
+          {currentPhotoUrl
+            ? <img src={currentPhotoUrl} alt="Фото товару" className="h-full w-full rounded-xl object-contain" />
+            : <ImagePlus size={32} className="text-gray-300" aria-hidden="true" />}
+          {uploading && (
+            <div className="absolute inset-0 flex items-center justify-center rounded-xl bg-white/70" role="status" aria-label="Додаємо та зберігаємо фото...">
+              <div className="h-8 w-8 animate-spin rounded-full border-2 border-yellow-400 border-t-transparent" />
+            </div>
+          )}
+          {currentPhotoUrl && (
+            <button type="button" disabled={busy} onClick={() => void changePhoto(async () => null)}
+              aria-label="Прибрати фото" title="Прибрати фото"
+              className="absolute top-1 right-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white hover:bg-red-500 disabled:opacity-50">
+              <X size={14} />
+            </button>
+          )}
+        </div>
+        <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={onFileInput} disabled={busy} />
+        <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={onFileInput} disabled={busy} />
+        <div className="flex flex-wrap gap-1.5">
+          <button type="button" disabled={busy} onClick={() => inputRef.current?.click()} title="Вибрати фото з файлу" className={small}>
+            <Upload size={14} aria-hidden="true" /> Файл
+          </button>
+          <button type="button" disabled={busy} onClick={() => cameraInputRef.current?.click()} title="Зробити фото камерою" className={small}>
+            <Camera size={14} aria-hidden="true" /> Камера
+          </button>
+          <button type="button" disabled={busy} onClick={pasteFromClipboard} aria-label="Вставити з буфера" title="Вставити з буфера" className={small}>
+            <Clipboard size={14} aria-hidden="true" /> Вставити
+          </button>
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="space-y-3" aria-busy={uploading}>
       <div

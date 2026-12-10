@@ -57,8 +57,10 @@ describe('stock analogs in «Товари»', () => {
 
   it('the card shows the block above the numbers, the list has the button in both layouts', () => {
     const card = read('./ProductDetailPage.tsx')
-    expect(card.indexOf('<StockAnalogsCard productId={product.id} sku={product.sku} />')).toBeGreaterThan(-1)
-    expect(card.indexOf('<StockAnalogsCard productId={product.id} sku={product.sku} />')).toBeLessThan(card.indexOf('Крос-номери та аналоги</h3>'))
+    // 09.12.2026: блок номерів — окремий файл (ProductCrossNumbersCard.tsx); аналоги перечитуються після зміни номерів.
+    const analogs = '<StockAnalogsCard productId={product.id} sku={product.sku} reloadKey={analogsVersion + (offlineMode ? \':offline\' : \'\')} />'
+    expect(card.indexOf(analogs)).toBeGreaterThan(-1)
+    expect(card.indexOf(analogs)).toBeLessThan(card.indexOf('<ProductCrossNumbersCard'))
     expect(read('./ProductsPage.tsx').match(/<AnalogsButton productId=\{p\.id\} name=\{p\.name\} sku=\{p\.sku\} \/>/g)?.length).toBe(2)
   })
 })

@@ -55,6 +55,14 @@ try {
   const save = page.getByRole('button', { name: 'Зберегти зміни', exact: true })
   await page.waitForFunction(() => document.querySelector('input[role=combobox]')?.value === 'Фільтри')
   assert.equal(await brand.inputValue(), 'Mann')
+  // 09.12.2026 (власник: «у картці навести порядок»): без змін кнопки стоять у кінці форми й не закривають поля;
+  // щойно щось змінено — «Зберегти зміни» висить унизу на будь-якій прокрутці (перевірка нижче).
+  const bar = page.locator('[data-product-save-bar]')
+  const name = page.getByLabel('Назва товару *')
+  assert.equal(await bar.getAttribute('data-product-save-bar'), 'static')
+  const savedName = await name.inputValue()
+  await name.fill(savedName + ' змінено')
+  assert.equal(await bar.getAttribute('data-product-save-bar'), 'sticky')
   for (const zoom of [1, 1.25, 1.5]) {
     await page.setViewportSize({ width: Math.floor(1366 / zoom), height: Math.floor(768 / zoom) })
     for (const fraction of [0, 0.5, 1]) {
@@ -65,7 +73,9 @@ try {
     }
   }
   await page.setViewportSize({ width: 1366, height: 900 })
-  console.log('PASS: existing product footer stays reachable at 1366×768 and 125/150% with a long scrolled editor')
+  await name.fill(savedName)
+  assert.equal(await bar.getAttribute('data-product-save-bar'), 'static')
+  console.log('PASS: with changes the product footer stays reachable at 1366×768 and 125/150% with a long scrolled editor; without changes it sits at the end of the form')
 
   await brand.fill('Bos'); await brand.press('Tab'); await save.click()
   assert.equal(await page.evaluate(() => fixture.writes.length), 0)

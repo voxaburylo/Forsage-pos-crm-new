@@ -37,6 +37,7 @@ import { readOrderItemPhotos } from './orderItemPhotos'
 import { availableStock, combinedOrderQty, orderNumber, validateOrderRows, replaceOrderProduct } from './orderUx'
 import { useOrderProductSearch } from './useOrderProductSearch'
 import { OrderProductSearch } from './OrderProductSearch'
+import { focusSearchAfterPick, showReplaceSearch } from './orderReplaceSearch'
 import { useCustomerCardScan } from './useCustomerCardScan'
 import { useKeyboardPick } from '@/hooks/useKeyboardPick'
 import { isEditableTarget, isRecognizableText, placeRecognizedRow, readClipboard, skuKey, textToImages } from './orderClipboard'
@@ -837,12 +838,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   /** «Раніше замовляли» і «Де є» під пошуком — для Enter / ↓, коли на складі порожньо (orderFormKeys.ts). */
   const searchExtrasRef = useRef<HTMLDivElement>(null)
 
+  // 09.12.2026: на телефоні — пошук угорі екрана без клавіатури, список заміни видно одразу (orderReplaceSearch.ts).
   function startReplacement(index: number) {
     setReplaceIndex(index)
     setSearch(items[index].sku || items[index].name)
-    searchInputRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-    searchInputRef.current?.focus()
-    searchInputRef.current?.select()
+    showReplaceSearch(searchInputRef.current)
   }
 
   // Товар не знайдено в базі → одразу додаємо inline-рядок «під замовлення»
@@ -886,7 +886,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     toast.success(replaceIndex !== null ? 'Товар замінено. Кількість і ціна продажу збережені.' : `Додано: ${p.name}`)
     setReplaceIndex(null)
     // 27.11.2026, огляд: після «Додати» курсор зникав — для наступної позиції знову клікали в пошук.
-    searchInputRef.current?.focus()
+    focusSearchAfterPick(searchInputRef.current, replaceIndex !== null)
   }
   // 30.11.2026 (пакет Б, п. 8): одна таблиця результатів — наші картки, товари постачальників і аналоги (orderSearchRows.ts).
   // Під час заміни товару в рядку — лише наші картки, постачальників не питаємо.
