@@ -10,6 +10,28 @@ import {
 
 // 05.12.2026, власник: «якщо хочу змінити — натискаю стрілочку зліва на початку вводу номенклатури і вибираю аналог,
 // наприклад по Віксу, — тоді й артикул міняється на віксовський».
+it('loads saved cross numbers by card id, removes aliases and retries an empty provider answer immediately', async () => {
+  clearLineAnalogCache()
+  const cardNumbers = vi.fn(async () => [
+    { number: 'W 79' }, { number: '77801', source: 'Старий артикул програми' },
+    { number: 'OC 195', brand: 'MAHLE' }, { number: 'OC-195', brand: 'Mahle' },
+  ])
+  const deps = { cardNumbers, cardAnalogs: async () => [], searchOurs: async () => [],
+    crosses: vi.fn(async () => ({ query: 'W79', pending: false, crosses: [] })) }
+  const row = { sku: 'W79', product_id: 'part' }
+  const first = await loadLineAnalogs(row, deps)
+  expect(cardNumbers).toHaveBeenCalledWith('part')
+  expect(first.analogs.map(a => [a.code, a.inStock])).toEqual([['OC 195', false]])
+  await loadLineAnalogs(row, deps)
+  expect(deps.crosses).toHaveBeenCalledTimes(2)
+  const offline = await loadLineAnalogs(row, { ...deps, crosses: async () => { throw new Error('offline') } })
+  expect(offline.analogs).toEqual(first.analogs)
+  expect(offline.offline).toBe(true)
+  const byId = await loadLineAnalogs({ sku: '77801', product_id: 'part' }, deps)
+  expect(byId.analogs.map(a => a.code)).toContain('OC 195')
+  expect(deps.crosses).toHaveBeenCalledTimes(2)
+})
+
 const product = (id: string, sku: string, name: string, qty: number, extra: Partial<Product> = {}): Product => ({
   id, sku, name, barcode: null, brand_id: null, category_id: null, unit: 'шт', purchase_price: 20000, retail_price: 31000, qty_on_hand: qty,
   reorder_point: 0, notes: null, is_active: true, is_service: false, storage_bin: null, is_favorite: null, photo_url: null, specs: null, created_at: '', updated_at: '', ...extra,

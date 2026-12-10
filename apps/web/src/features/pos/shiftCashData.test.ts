@@ -11,6 +11,13 @@ function sample(): any { return {
   sales: [{ id: 'sale', status: 'returned', total: 500 }],
 } }
 describe('validated closing data', () => {
+  it('validates debt payments as a subset of each incoming method', () => {
+    const r = sample()
+    r.debt_payments = { cash: 100, card: 300, transfer: 0 }
+    expect(parseClosingSnapshot(r, 'shift', 'cashier').debt_payments).toEqual(r.debt_payments)
+    r.debt_payments.card++
+    expect(() => parseClosingSnapshot(r, 'shift', 'cashier')).toThrow()
+  })
   it('accepts coherent signed cash and distinct net receipts', () => {
     const r = sample()
     expect(parseClosingSnapshot(r, 'shift', 'cashier')).toEqual(r)

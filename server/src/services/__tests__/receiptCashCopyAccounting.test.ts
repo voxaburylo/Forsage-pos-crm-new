@@ -38,6 +38,7 @@ const run = (id='shift',tenant='shop') => cashShift(id,tenant)
 beforeAll(async()=>{
  state.db=new PGlite()
  await state.db.exec(`
+ CREATE TABLE audit_log(id text primary key, tenant_id text, action text, entity_type text, entity_id text, new_value jsonb);
  CREATE TABLE shifts(id text primary key,tenant_id text,cashier_id text,status text,opening_cash numeric,opened_at timestamptz,closed_at timestamptz,deleted_at timestamptz);
  CREATE TABLE sales(id text primary key,tenant_id text,shift_id text,sale_number text,total numeric,payment_method text,
  cash_amount numeric,card_amount numeric,transfer_amount numeric,debt_amount numeric,is_debt bool,is_fiscal bool,status text,completed_at timestamptz,deleted_at timestamptz);
@@ -50,12 +51,26 @@ beforeAll(async()=>{
 },30000)
 beforeEach(async()=>{
  state.calls=0;state.fail=false
- await state.db.exec('TRUNCATE shifts,sales,cash_operations,returns,customer_orders,order_payments')
+ await state.db.exec('TRUNCATE audit_log,shifts,sales,cash_operations,returns,customer_orders,order_payments')
  await shift();await sale();await refund();await op()
 })
 afterAll(async()=>{await state.db?.close()})
 
 describe('one consistent server shift snapshot',()=>{
+ it('includes debt payments by method without new sales or a second cash deposit', async()=>{
+  await state.db.exec(`TRUNCATE sales,returns,cash_operations;
+   INSERT INTO audit_log VALUES
+    ('x','shop','DEBT_PAYMENT','customers','c','{"shift_id":"shift","amount":1500,"method":"card"}'),
+    ('y','shop','DEBT_PAYMENT','customers','c','{"shift_id":"shift","amount":500,"method":"transfer"}'),
+    ('z','alien','DEBT_PAYMENT','customers','c','{"shift_id":"shift","amount":900,"method":"transfer"}');`)
+  expect(await run()).toMatchObject({gross_revenue:0, payment_received_total:2000, debt_payments:{card:1500,transfer:500},
+    by_method:{cash:0,card:1500,transfer:500},cash_breakdown:{expected_amount:1000}})
+ })
+ it('splits debt and the actual cash payout once',async()=>{
+  await state.db.exec("UPDATE returns SET refund_method='debt_reduction'; UPDATE cash_operations SET amount=1000")
+  expect(await run()).toMatchObject({refund_total:6000,refunds_by_method:{cash:1000,debt:5000},payment_refunded_total:1000,
+    cash_breakdown:{cash_returns:1000,cash_out:0,expected_amount:6000}})
+ })
  it('keeps gross receipt, deducts cash refund once and reads all parts in one statement',async()=>{
   const report=await run()
   expect(report).toMatchObject({total_sales:1,gross_revenue:6000,refund_total:6000,total_revenue:0,

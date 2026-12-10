@@ -53,7 +53,7 @@ export function buildLineAnalogs(input: { sku: string; productId?: string | null
   const local = input.local.filter(product => product.id !== own && product.is_service !== true)
   const list: LineAnalog[] = []
   const usedCards = new Set<string>()
-  for (const row of buildAvailability({ query: input.sku, direct: [], local, crosses: input.crosses })) {
+  for (const row of buildAvailability({ query: input.sku, direct: [], local, crosses: input.crosses, cardId: own })) {
     if (row.isQuery) continue
     const cards = row.ours.filter(item => item.id !== own && !usedCards.has(item.id))
     const card = cards.find(item => item.qty > 0) ?? cards[0] ?? null
@@ -162,7 +162,25 @@ export interface LineAnalogData {
   /** Частина кросів ще завантажується з Омеги. */
   pending: boolean
 }
+type CardNumber = { number: string; brand?: string | null; source?: string }
+
+function includeCardNumbers(sku: string, answer: SupplierCrossAnswer | null, saved: CardNumber[]): SupplierCrossAnswer {
+  const crosses = [...(answer?.crosses ?? [])]
+  const seen = new Set(crosses.map(c => codeKey(c.code) + '|' + codeKey(c.brand)))
+  const codes = new Set(crosses.map(c => codeKey(c.code)))
+  for (const row of saved) {
+    const code = codeKey(row.number), brand = codeKey(row.brand)
+    if (code.length < 3 || code === codeKey(sku) || row.source === 'Старий артикул програми') continue
+    if (seen.has(code + '|' + brand) || seen.has(code + '|') || (!brand && codes.has(code))) continue
+    seen.add(code + '|' + brand)
+    codes.add(code)
+    crosses.push({ code: row.number, brand: row.brand ?? '', replacement_type: 'З картки товару', ours: [], supplier: [] })
+  }
+  return { query: sku, crosses, pending: answer?.pending ?? false }
+}
+
 export interface LineAnalogDeps {
+  cardNumbers?: (productId: string) => Promise<CardNumber[]>
   crosses: (sku: string) => Promise<SupplierCrossAnswer>
   /** Аналоги нашої картки з бази каси. */
   cardAnalogs: (productId: string) => Promise<Product[]>
@@ -184,16 +202,22 @@ export function loadLineAnalogs(row: { sku: string; product_id?: string | null }
   const now = (deps.now ?? Date.now)()
   const known = cache.get(key)
   if (known && now - known.at < CACHE_MS) return known.data
+  let localFailed = false
+  const numbers = productId && deps.cardNumbers
+    ? deps.cardNumbers(productId).catch(() => { localFailed = true; return [] })
+    : Promise.resolve([])
   const ours = productId
-    ? deps.cardAnalogs(productId).catch(() => [] as Product[])
+    ? deps.cardAnalogs(productId).catch(() => { localFailed = true; return [] as Product[] })
     : deps.searchOurs(sku).then(found => found.filter(product => !carriesNumber(product, sku)), () => [] as Product[])
   const crosses = hasNumber
     ? deps.crosses(sku).then(answer => ({ answer, failed: false }), () => ({ answer: null as SupplierCrossAnswer | null, failed: true }))
     : Promise.resolve({ answer: null as SupplierCrossAnswer | null, failed: false })
-  const data = Promise.all([ours, crosses]).then(([local, cross]) => {
+  const data: Promise<LineAnalogData> = Promise.all([ours, crosses, numbers]).then(([local, cross, saved]) => {
     // Невдалу чи неповну відповідь не тримаємо: наступне відкриття списку спитає ще раз.
-    if (cross.failed || cross.answer?.pending) cache.delete(key)
-    return { analogs: buildLineAnalogs({ sku, productId, crosses: cross.answer, local }), offline: cross.failed, pending: cross.answer?.pending === true }
+    const analogs = buildLineAnalogs({ sku, productId, crosses: includeCardNumbers(sku, cross.answer, saved), local })
+    if ((localFailed || cross.failed || cross.answer?.pending || !analogs.length || (hasNumber && !cross.answer?.crosses.length))
+      && cache.get(key)?.data === data) cache.delete(key)
+    return { analogs, offline: cross.failed, pending: cross.answer?.pending === true }
   })
   cache.set(key, { at: now, data })
   return data

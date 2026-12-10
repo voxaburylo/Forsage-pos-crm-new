@@ -138,7 +138,9 @@ describe('local dashboard summary', () => {
     for (const supplier of [a, a, b]) {
       const invoice = supply.createInvoice({ supplier_id: supplier.id, items: [{ product_id: product.id, qty: 2, purchase_price: 50 }] })
       supply.postInvoice(invoice.id)
-      db.prepare("UPDATE supply_invoices SET posted_at = '2020-01-01T12:00:00Z' WHERE id = ?").run(invoice.id)
+      // A historical delivery also has a historical creation date. A freshly
+      // created draft on the same date is intentionally checked for duplicates.
+      db.prepare("UPDATE supply_invoices SET created_at = '2020-01-01T11:00:00Z', posted_at = '2020-01-01T12:00:00Z' WHERE id = ?").run(invoice.id)
     }
     const sale = pos.checkout({ cashier_id: cashierId, shift_id: shiftId,
       items: [{ product_id: product.id, qty: 2, unit_price: 100 }], payments: [{ method: 'cash', amount: 200 }] })

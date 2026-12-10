@@ -116,6 +116,21 @@ describe('atomic receiving on isolated SQLite', () => {
     expect(catalog.findById(item.product_id!)?.qty_on_hand).toBe(199)
     expect(after.supplier_payments).toHaveLength(1)
   })
+  it('checks repeated receipts even when one quantity is split over multiple lines', () => {
+    const row = linked()
+    commitReceiving(db, body([{ ...row, qty: 2 }]))
+    reviewToken(body([{ ...row, qty: 1 }, { ...row, client_key: randomUUID(), qty: 1 }]))
+  })
+  it('checks old drafts against their original delivery period before posting', () => {
+    const row = linked()
+    const first = commitReceiving(db, body([row]))
+    const draft = supply.createInvoice({ supplier_id: supplier, items: [{ product_id: row.product_id!, qty: 98, purchase_price: 1000 }] })
+    db.prepare("UPDATE supply_invoices SET created_at=datetime('now','-121 days'), posted_at=datetime('now','-113 days') WHERE id=?").run(first.id)
+    db.prepare("UPDATE supply_invoices SET created_at=datetime('now','-121 days') WHERE id=?").run(draft.id)
+    const before = snapshot()
+    expect(() => supply.postInvoice(draft.id)).toThrow('RECEIVING_REPEAT:')
+    expect(snapshot()).toEqual(before)
+  })
   it('compares unnumbered lines even after a price correction and permits other suppliers', () => {
     const item = linked()
     commitReceiving(db, body([item]))

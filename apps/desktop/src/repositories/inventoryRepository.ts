@@ -7,9 +7,9 @@ import { addStockQuantity, stockQuantity, subtractStockQuantity } from './stockQ
 import { assertDocumentRevision, documentRevision } from './documentRevision'
 import { applyInventoryProductEdits, type InventoryProductEdit } from './inventoryProductEdits'
 
-function itemRevision(item: any): string {
+function itemRevision(item: any, qty: number | null, lastMovement: number | null): string {
   return documentRevision([item.id, item.product_id, item.expected_stock, item.counted_stock,
-    Boolean(item.was_counted), Boolean(item.price_checked), item.observed_retail_price, item.updated_at])
+    Boolean(item.was_counted), Boolean(item.price_checked), item.observed_retail_price, item.updated_at, qty, lastMovement])
 }
 
 function sessionRevision(session: any, items: any[]): string {
@@ -649,11 +649,14 @@ export class LocalInventoryRepository {
 
   private decorateItem(item: any | null, tenantId: string): any | null {
     if (!item) return null
+    const product = this.findProductById(item.product_id, tenantId)
+    const movement = this.db.prepare('SELECT MAX(rowid) id FROM inventory_movements WHERE product_id=? AND tenant_id=?')
+      .get(item.product_id, tenantId) as { id: number | null }
     return {
       ...item,
-      edit_revision: itemRevision(item),
+      edit_revision: itemRevision(item, product?.qty_on_hand ?? null, movement.id),
       price_checked: item.price_checked === 1 || item.price_checked === true,
-      product: this.findProductById(item.product_id, tenantId),
+      product,
     }
   }
 
@@ -661,6 +664,9 @@ export class LocalInventoryRepository {
     const rows = this.db.prepare(`
       SELECT i.id, i.product_id, i.expected_stock, i.counted_stock, i.price_checked,
              i.observed_retail_price, i.created_at, i.updated_at, i.was_counted,
+             p.qty_on_hand AS live_qty,
+             (SELECT MAX(m.rowid) FROM inventory_movements m
+               WHERE m.product_id=i.product_id AND m.tenant_id=i.tenant_id) AS last_movement,
              CASE WHEN p.id IS NULL THEN NULL ELSE json_object(
                'id', p.id, 'tenant_id', p.tenant_id, 'sku', p.sku, 'name', p.name,
                'barcode', p.barcode, 'brand_id', p.brand_id, 'brand_name', b.name,
@@ -679,9 +685,9 @@ export class LocalInventoryRepository {
       WHERE i.session_id = ? AND i.tenant_id = ? AND i.deleted_at IS NULL AND i.was_counted = 1
       ORDER BY i.updated_at DESC, i.id DESC
     `).all(sessionId, tenantId) as any[]
-    return rows.map(({ product_json, ...row }) => ({
+    return rows.map(({ product_json, live_qty, last_movement, ...row }) => ({
       ...row,
-      edit_revision: itemRevision(row),
+      edit_revision: itemRevision(row, live_qty, last_movement),
       price_checked: row.price_checked === 1,
       product: product_json === null ? null : JSON.parse(product_json),
     }))

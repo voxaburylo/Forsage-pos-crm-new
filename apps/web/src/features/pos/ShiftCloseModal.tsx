@@ -242,11 +242,24 @@ export function ShiftCloseModal({
                     <span className="text-red-400">−{formatMoney(report.refunds_by_method?.card ?? 0)}</span>
                   </div>
                 )}
+                {(report.refunds_by_method?.transfer ?? 0) > 0 && (
+                  <div className="flex justify-between text-gray-400">
+                    <span>Повернення переказом:</span>
+                    <span className="text-red-400">−{formatMoney(report.refunds_by_method?.transfer ?? 0)}</span>
+                  </div>
+                )}
                 {(cashBreakdown?.cash_in ?? 0) > 0 && (
                   <div className="flex justify-between text-gray-400">
                     <span>Внесення в касу:</span>
                     <span className="text-green-400">+{formatMoney(cashBreakdown?.cash_in ?? 0)}</span>
                   </div>
+                )}
+                {report.debt_payments && Object.values(report.debt_payments).some(value => value > 0) && (
+                  <p className="text-xs text-gray-300">
+                    У тому числі погашення боргу · {(['cash', 'card', 'transfer'] as const)
+                      .filter(key => report.debt_payments![key] > 0)
+                      .map(key => ({ cash: 'готівка', card: 'картка', transfer: 'переказ' }[key] + ' ' + formatMoney(report.debt_payments![key]))).join(' · ')}
+                  </p>
                 )}
                 {(cashBreakdown?.cash_returns ?? 0) > 0 && (
                   <div className="flex justify-between text-gray-400">

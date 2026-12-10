@@ -95,10 +95,13 @@ export function registerSupplierOffersRelay(deps: SupplierOffersRelayDeps): void
     // Картки, кроси та штрихкоди можна отримати з локальних прайсів.
     // 07.12.2026 (пакет 181): до копії додається живий пошук самого головного ПК (Автотехнікс його доступом) — у межах
     // часу, що лишився від 9 с (сервер міг уже з'їсти 6 с, поки мовчав).
-    const fromCopy = async (): Promise<RelayAnswer | null> => {
+    let hasHits = false
+    const lookup = async (): Promise<RelayAnswer | null> => {
       if (request.kind !== 'search') {
         if (!deps.localLookup || !['by-barcode', 'crosses'].includes(request.kind)) return null
         const data = await deps.localLookup(request.kind, request.q.trim(), session.role).catch(() => null)
+        const result = data as { crosses?: unknown[]; articles?: unknown[] } | null
+        hasHits = Boolean(request.kind === 'crosses' ? result?.crosses?.length : result?.articles?.length)
         return data ? { status: 200, content_type: 'application/json', text: JSON.stringify({ data }) } : null
       }
       const found = deps.copy?.()?.search(request.q.trim(), session.role) ?? null
@@ -112,21 +115,25 @@ export function registerSupplierOffersRelay(deps: SupplierOffersRelayDeps): void
       clearTimeout(timeout)
       if (!found && !fresh) return null
       const offers = fresh ? mergeLiveOffers(found?.offers ?? [], fresh) : found!.offers
+      hasHits = offers.length > 0
       return { status: 200, content_type: 'application/json', text: JSON.stringify({ data: offers, copy: { at: found?.at ?? null } }) }
     }
     // 07.12.2026 (перевірка на копії каси на прохання власника «чи приходять артикули від усіх постачальників»): без ключа
     // зв'язку з сервером (ще не виданий або сервер його відхилив) копію прайсів раніше не питали зовсім — бланк писав
     // «Постачальників зараз не видно», хоча копія лежала на диску. Сервер цим шляхом не спитати, але копія й живий пошук є.
+    // Retain an empty result for offline use without repeating direct lookups on timeout.
+    let local: Promise<RelayAnswer | null> | undefined
+    const fromCopy = () => local ??= lookup()
     if (deps.preferLocal?.() && request.kind !== 'details') {
       const result = await fromCopy()
-      if (result) return result
+      if (hasHits) return result
     }
     if (!deps.link().available()) return fromCopy()
     if (request.kind === 'search' ? (!deps.copy?.() && !deps.direct?.()) :
         (!deps.localLookup || !['by-barcode', 'crosses'].includes(request.kind))) return live()
     if (now() < offlineUntil) { const copied = await fromCopy(); if (copied) return copied }
     let timer: unknown = null
-    const budget = new Promise<typeof TIMED_OUT>(resolve => { timer = (deps.setTimer ?? ((run, ms) => setTimeout(run, ms)))(() => resolve(TIMED_OUT), LIVE_BUDGET_MS) })
+    const budget = new Promise<typeof TIMED_OUT>(resolve => { timer = (deps.setTimer ?? ((run, ms) => setTimeout(run, ms)))(() => resolve(TIMED_OUT), Math.max(0, Math.min(LIVE_BUDGET_MS, ANSWER_BUDGET_MS - (now() - startedAt)))) })
     const asked = live()
     // Якщо відповіли з копії раніше, пізня помилка сервера нікому не потрібна — але й «необробленою» лишатись не має.
     asked.catch(() => undefined)

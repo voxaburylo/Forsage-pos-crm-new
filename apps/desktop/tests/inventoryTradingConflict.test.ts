@@ -35,6 +35,21 @@ describe('inventory and trading between count and completion', () => {
     expect(catalog.findById(productId)?.qty_on_hand).toBe(9)
     expect(inventory.getSessionData(sessionId).status).toBe('in_progress')
   })
+  it.each([false, true])('rejects a draft typed before a sale even if stock recovers (%s)', recovered => {
+    const before = inventory.getSessionData(sessionId).items[0]
+    sell()
+    if (recovered) db.prepare('UPDATE products SET qty_on_hand = 10 WHERE id = ?').run(productId)
+    expect(() => inventory.setItemQty(sessionId, before.id, {
+      counted_stock: 10, expected_revision: before.edit_revision,
+    })).toThrow('DOCUMENT_CONFLICT')
+    const current = inventory.getSessionData(sessionId).items[0]
+    expect(current.needs_recount).toBe(true)
+    expect(() => inventory.complete(sessionId)).toThrow(/перерах/i)
+    const saved = inventory.setItemQty(sessionId, current.id, {
+      counted_stock: recovered ? 10 : 9, expected_revision: current.edit_revision,
+    })
+    expect(saved.edit_revision).toBe(inventory.getSessionData(sessionId).items[0].edit_revision)
+  })
   it('permits explicit recount after trading and preserves that checkpoint across restart', () => {
     expect(inventory.getSessionData(sessionId).items[0].needs_recount).toBeFalsy()
     sell()

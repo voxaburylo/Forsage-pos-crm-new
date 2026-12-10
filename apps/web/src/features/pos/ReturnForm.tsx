@@ -12,6 +12,7 @@ import type {
   SaleItemForReturn,
   CustomerReturn,
 } from '@/types/return'
+import { fiscalRefundPayment, initialRefundMethod, type ReturnDebt } from './returnPayment'
 import { parseReturnQuantity } from './returnQuantity'
 import { writeoffQuantityStep } from '@/features/inventory/writeoffQuantity'
 import {
@@ -108,7 +109,7 @@ export default function ReturnForm() {
   const [searching, setSearching] = useState(false)
 
   const [reason, setReason] = useState<ReturnReason | ''>('')
-  const [debt, setDebt] = useState<{ balance: number; limit: number; noncash?: boolean; bank_method?: 'card' | 'transfer' | null; bank_limit?: number }>({ balance: 0, limit: 0 })
+  const [debt, setDebt] = useState<ReturnDebt>({ balance: 0, limit: 0 })
   const [fiscalSale, setFiscalSale] = useState(false)
   const [reasonNote, setReasonNote] = useState('')
   const [method, setMethod] = useState<RefundMethod>('cash')
@@ -220,6 +221,7 @@ export default function ReturnForm() {
   const offset = Math.min(debt.limit, totalRefund)
   const remainder = offset > 0 ? totalRefund - offset : 0
   const bankMethod = debt.bank_method
+  const directBank = !offset && bankMethod && method === 'terminal' ? totalRefund : 0
   const bankRemainder = debt.noncash && bankMethod ? remainder : 0
   const cashRemainder = debt.noncash ? 0 : remainder
   const bankLabel = bankMethod === 'card' ? 'на картку' : 'переказом'
@@ -329,7 +331,7 @@ export default function ReturnForm() {
       const data = itemsResult.data
       setDebt(data.sale.refund_debt ?? { balance: 0, limit: 0 })
       setFiscalSale(Boolean(data.sale.is_fiscal || data.sale.fiscal_number))
-      setMethod(data.sale.refund_debt?.limit ? 'debt_reduction' : 'cash')
+      setMethod(initialRefundMethod(data.sale.refund_debt))
       setReason('')
       setReasonNote('')
       setGlobalCondition('good')
@@ -440,13 +442,14 @@ export default function ReturnForm() {
     if (saleAgeDays !== null && returnDays > 0 && saleAgeDays > returnDays
       && !window.confirm(`Чек #${found.sale_number} оформлено ${saleAgeDays} дн. тому — строк повернення з налаштувань (${returnDays} дн.) минув.\n\nОформити повернення?`)) return
 
-    if (bankRemainder && !window.confirm(`Банк уже підтвердив повернення ${formatMoney(bankRemainder)} ${bankLabel}?\n\nПрограма лише запише операцію. Кошти не переказує. Якщо вже повернули гроші, не переказуйте їх повторно.`)) return
+    if ((bankRemainder || directBank) && !window.confirm(`Банк уже підтвердив повернення ${formatMoney(bankRemainder || directBank)} ${bankLabel}?\n\nПрограма лише запише операцію. Кошти не переказує. Якщо вже повернули гроші, не переказуйте їх повторно.`)) return
     const returnBody = {
       sale_id: found.id,
       reason,
       reason_note: reasonNote || null,
       refund_method: method,
       ...(cashRemainder ? { cash_remainder: cashRemainder } : {}),
+      ...(directBank && bankMethod ? { bank_method: bankMethod, bank_confirmed: true } : {}),
       ...(bankRemainder && bankMethod ? { bank_remainder: bankRemainder, bank_method: bankMethod, bank_confirmed: true } : {}),
       stock_action: stockAction,
       fiscal_number: null,
@@ -508,11 +511,7 @@ export default function ReturnForm() {
             is_fiscal: true,
           },
           items: fiscalItems,
-          pay: {
-            cash: method === 'cash' ? totalRefund : 0,
-            card: method === 'terminal' ? totalRefund : 0,
-            check_total: totalRefund,
-          },
+          pay: fiscalRefundPayment(method, bankMethod, totalRefund),
           original_fiscal_number: saleFiscalNumber,
         })
         const fiscalResult = response.intent.fiscal_result
@@ -769,6 +768,8 @@ export default function ReturnForm() {
               ? `Зменшено борг на ${formatMoney(confirmedReturn.refund_kopecks - confirmedReturn.bank_remainder)} · записано повернення ${confirmedReturn.bank_method === 'card' ? 'на картку' : 'переказом'} ${formatMoney(confirmedReturn.bank_remainder)}. Готівку не видавати.`
               : confirmedReturn?.cash_remainder
               ? `Зменшено борг на ${formatMoney(confirmedReturn.refund_kopecks - confirmedReturn.cash_remainder)} · видати готівкою ${formatMoney(confirmedReturn.cash_remainder)}`
+              : confirmedReturn?.refund_method === 'terminal' && confirmedReturn.bank_method
+              ? 'Повернення ' + (confirmedReturn.bank_method === 'transfer' ? 'переказом' : 'на картку')
               : REFUND_METHOD_LABELS[confirmedReturn?.refund_method ?? method]}
           </p>
           {!!confirmedReturn?.bonus_refunded && <p>Відновлено бонусів на {formatMoney(confirmedReturn.bonus_refunded)}</p>}
@@ -1097,7 +1098,7 @@ export default function ReturnForm() {
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">Повернення коштів *</label>
                 <div className="grid grid-cols-2 gap-2">
-                  {METHODS.filter(([value]) => !offset || value === 'debt_reduction').map(([value, label]) => (
+                  {METHODS.filter(([value]) => offset ? value === 'debt_reduction' : !bankMethod || value === 'terminal' || value === 'credit').map(([value, label]) => (
                     <label
                       key={value}
                       className={
@@ -1115,7 +1116,7 @@ export default function ReturnForm() {
                         onChange={() => setMethod(value)}
                         className="accent-yellow-500"
                       />
-                      {label}
+                      {value === 'terminal' && bankMethod ? 'Повернення ' + bankLabel : label}
                     </label>
                   ))}
                 </div>
@@ -1138,7 +1139,7 @@ export default function ReturnForm() {
                   {'Дія: ' + STOCK_ACTION_LABELS[stockAction]}
                 </p>
                 <p className="text-gray-600">
-                  {'Повернення: ' + REFUND_METHOD_LABELS[method]}
+                  {'Повернення: ' + (directBank ? bankLabel : REFUND_METHOD_LABELS[method])}
                 </p>
               </div>
 

@@ -70,7 +70,8 @@ export function readShiftRefunds(db: LocalDatabase, tenantId: string, shift: Rep
       unassignedCount += 1
       continue
     }
-    const bucket = Object.hasOwn(methods, row.refund_method) ? methods[row.refund_method] : undefined
+    const bucket = row.refund_method === 'terminal' && row.bank_method === 'transfer'
+      ? 'transfer' : Object.hasOwn(methods, row.refund_method) ? methods[row.refund_method] : undefined
     const amount = Number(row.refund_kopecks)
     if (!bucket || !Number.isSafeInteger(amount) || amount < 0) {
       unassignedCount += 1

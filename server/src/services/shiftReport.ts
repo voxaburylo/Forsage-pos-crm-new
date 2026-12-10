@@ -23,6 +23,7 @@ WITH target AS (
  SELECT r.id,r.sale_id,r.refund_method,COALESCE(r.refund_kopecks,r.refund_amount) amount,
    to_jsonb(r)->>'shift_id' shift_id,COALESCE((to_jsonb(r)->>'shift_link_recorded')::boolean,false) shift_link_recorded,
    c.shift_id cash_shift_id,c.amount cash_amount,
+   a.new_value->>'bank_method' bank_method, COALESCE(a.new_value->'bank_remainder','0'::jsonb) bank_remainder,
    s.total sale_total,
    ARRAY(SELECT sh.id::text FROM shifts sh WHERE sh.tenant_id=$1
      AND to_jsonb(sh)->>'deleted_at' IS NULL AND sh.status IN ('open','closed')
@@ -32,8 +33,9 @@ WITH target AS (
      AND sh.cashier_id=r.approved_by AND r.created_at>=sh.opened_at
      AND r.created_at<=COALESCE(sh.closed_at,CURRENT_TIMESTAMP)) intervals
  FROM returns r CROSS JOIN target t
+ LEFT JOIN audit_log a ON a.tenant_id=$1 AND a.entity_type='returns' AND a.entity_id=r.id AND a.action='RETURN_SETTLEMENT'
  LEFT JOIN cash_operations c ON c.id=r.id AND c.tenant_id=$1 AND c.type='out'
-   AND r.refund_method='cash' AND to_jsonb(c)->>'deleted_at' IS NULL
+   AND r.refund_method IN ('cash','debt_reduction') AND to_jsonb(c)->>'deleted_at' IS NULL
  LEFT JOIN sales s ON s.id=r.sale_id AND s.tenant_id=$1
    AND s.status IN ('completed','returned') AND to_jsonb(s)->>'deleted_at' IS NULL
  WHERE r.tenant_id=$1 AND r.status='completed' AND to_jsonb(r)->>'deleted_at' IS NULL
@@ -45,6 +47,9 @@ SELECT (SELECT to_jsonb(t) FROM target t) shift,
  COALESCE((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.completed_at,s.id) FROM shift_sales s),'[]'::jsonb) sales,
  COALESCE((SELECT jsonb_agg(jsonb_build_object('id',o.id,'sale_id',o.sale_id)) FROM customer_orders o
    WHERE o.tenant_id=$1 AND (o.sale_id IN (SELECT id FROM shift_sales) OR o.id IN (SELECT order_id FROM shift_payments))),'[]'::jsonb) orders,
+ COALESCE((SELECT jsonb_agg(jsonb_build_object('id',a.id,'method',a.new_value->>'method','amount',a.new_value->'amount'))
+    FROM audit_log a JOIN target t ON a.new_value->>'shift_id'=t.id::text
+    WHERE a.tenant_id=$1 AND a.entity_type='customers' AND a.action='DEBT_PAYMENT'),'[]'::jsonb) debt_payments,
  COALESCE((SELECT jsonb_agg(to_jsonb(p)) FROM shift_payments p),'[]'::jsonb) payments,
  COALESCE((SELECT jsonb_agg(to_jsonb(c) || jsonb_build_object('refund',
    CASE WHEN r.id IS NULL THEN NULL ELSE jsonb_build_object('method',r.refund_method,
