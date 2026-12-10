@@ -14,6 +14,7 @@ describe('problem journal keeps only real faults (20.11.2026)', () => {
       'Кількість у накладній має бути більше нуля',
       'Цей штрихкод уже належить іншому клієнту',
       'Зарплата стане доступною 2026-09-27',
+      'RECEIVING_REPEAT:' + 'a'.repeat(64) + ':У цього постачальника вже є схожа накладна.',
     ]) expect(isExpectedCommandFailure(message), message).toBe(true)
   })
   it('real faults and receiving line reasons are still logged', () => {
@@ -22,6 +23,7 @@ describe('problem journal keeps only real faults (20.11.2026)', () => {
       'Error while decrypting the ciphertext provided to safeStorage.decryptString.',
       'FOREIGN KEY constraint failed',
       'RECEIVING_LINE:3:Недостатньо товару',
+      'RECEIVING_STEP:posting: SQLITE_BUSY',
     ]) expect(isExpectedCommandFailure(message), message).toBe(false)
   })
 })
