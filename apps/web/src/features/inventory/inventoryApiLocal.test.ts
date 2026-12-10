@@ -40,3 +40,21 @@ it('sends the previous price when acknowledging a price-label mismatch', async (
   expect(mocks.price).toHaveBeenCalledExactlyOnceWith('i', input)
   expect(mocks.remote).not.toHaveBeenCalled()
 })
+
+it('clears only a rejected ambiguous scan from recovery, retaining uncertain transport failures', async () => {
+  const data = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, value: string) => data.set(k, value),
+    removeItem: (k: string) => data.delete(k),
+  })
+  vi.stubGlobal('window', { dispatchEvent: vi.fn() })
+  try {
+    const scan = vi.fn().mockRejectedValue(new Error('connection closed'))
+    mocks.bridge.mockReturnValue({ inventory: { scan, scanOperationIds: true } })
+    await expect(inventoryApi.scan('i', { barcode: 'ONE' })).rejects.toThrow('connection closed')
+    scan.mockRejectedValue(new Error('Код відповідає кільком товарам. Скан не додано.'))
+    await expect(inventoryApi.scan('i', { barcode: 'TWO' })).rejects.toThrow('кільком')
+    expect(inventoryApi.pendingScans('i').map(row => row.barcode)).toEqual(['ONE'])
+  } finally { vi.unstubAllGlobals() }
+})

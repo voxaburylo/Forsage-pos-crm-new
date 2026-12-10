@@ -7,6 +7,7 @@ import {
 import { pricingApi } from '@/features/admin/pricingApi'
 import { adminApi } from '@/features/admin/adminApi'
 import { productApi } from '@/features/products/productApi'
+import { isAmbiguousInventoryCode } from './inventoryScanRequest'
 import { inventoryApi } from '@/features/inventory/inventoryApi'
 import { confirmLabelPrices, loadProductLabelSettings, printLabels } from '@/features/labels/LabelDesigner'
 import { Layout } from '@/components/Layout'
@@ -977,7 +978,10 @@ export default function ActiveSession() {
     } catch (error) {
       playErrorTone()
       scanFailuresRef.current += 1
-      if (isNotFoundError(error) && canEditPrice) {
+      if (isAmbiguousInventoryCode(error)) {
+        if (!inventoryDraftSnapshotRef.current.quickCreateOpen) setQuery(normalizedCode)
+        toast.warning('Код відповідає кільком товарам. Скан не додано. Виберіть товар зі списку.')
+      } else if (isNotFoundError(error) && canEditPrice) {
         toast.error('Товар не знайдено — можна створити його тут')
         openQuickCreate(normalizedCode)
       } else {
