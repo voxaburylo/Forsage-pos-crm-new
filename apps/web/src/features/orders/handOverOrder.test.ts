@@ -30,7 +30,8 @@ describe('order hand-over button', () => {
   })
 
   it('is shown in the orders list and the order card, and only where the till command exists', () => {
-    const list = readFileSync(new URL('./OrdersPage.tsx', import.meta.url), 'utf8')
+    // 10.12.2026: вбудований перегляд замовлення винесено з OrdersPage.tsx в OrderInlineView.tsx.
+    const list = readFileSync(new URL('./OrderInlineView.tsx', import.meta.url), 'utf8')
     const card = readFileSync(new URL('./OrderDetailPage.tsx', import.meta.url), 'utf8')
     const button = readFileSync(new URL('./HandOverOrderButton.tsx', import.meta.url), 'utf8')
     expect(list).toContain('{!draft && !terminal && <HandOverOrderButton order={order} onDone={onHandedOver} />}')

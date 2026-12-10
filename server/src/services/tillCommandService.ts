@@ -80,6 +80,8 @@ const orderItem = z.object({
   buy_price: money.optional(),
   /** Картка зі складу: каса сама бере з неї назву, артикул і закупку. */
   product_id: z.string().guid().optional(),
+  /** 10.12.2026: замовлення на кілька авто — номер авто позиції (2 — перше з `cars`); немає — перше авто. */
+  car_no: z.number().int().min(2).max(6).optional(),
 }).strict().refine(item => !(item.sell_price > 0 && (item.buy_price ?? 0) > 0 && item.sell_price < (item.buy_price ?? 0)), 'Ціна продажу нижча за закупку')
 export const orderSavePayload = z.object({
   customer_phone: z.string().regex(/^[0-9]{10,12}$/).nullable().optional(),
@@ -94,8 +96,12 @@ export const orderSavePayload = z.object({
   source: z.literal('site').nullable().optional(),
   paid: z.object({ amount: z.number().int().min(0).max(100_000_000), paid_at: z.string().max(40).nullable(), method: z.enum(['online', 'manual']).optional(),
     confirmed_by: text(120).nullable().optional() }).strict().optional(),
+  // 10.12.2026: наступні авто замовлення з телефона (простий бланк без звʼязку з головним ПК): VIN і «марка, модель, рік».
+  cars: z.array(z.object({ vin: z.string().regex(/^[A-HJ-NPR-Z0-9]{17}$/).nullable().optional(), car: text(80).nullable().optional() }).strict()
+    .refine(car => Boolean(car.vin || car.car), 'Авто: потрібен VIN або марка й модель')).max(5).optional(),
   items: z.array(orderItem).min(1).max(60),
 }).strict().refine(order => Boolean(order.customer_phone || order.customer_name), 'Потрібен телефон або ім’я клієнта')
+  .refine(order => order.items.every(item => item.car_no === undefined || item.car_no <= (order.cars?.length ?? 0) + 1), 'Позиція вказує на авто, якого немає')
 
 /**
  * 22.11.2026 (етап 8): накладна, сфотографована телефоном. Команда нічого не проводить і не створює карток:

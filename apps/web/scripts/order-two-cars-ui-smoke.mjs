@@ -132,6 +132,16 @@ try {
   assert.deepEqual(await names(car(two, 2)), ['Колодки гальмівні s TRW'])
   assert.deepEqual(await names(car(two, 1)), ['Фільтр оливи s W79'])
   assert.equal(await car(two, 1).locator('[data-order-car-active]').count(), 1, 'an opened order adds to car 1 until another is chosen')
+  // 10.12.2026: позицію, додану не до того авто, переносимо вибором авто в рядку — без видалення й нового пошуку.
+  const lineCar = number => two.locator(`select[aria-label="Авто позиції ${number}"]:visible`)
+  assert.deepEqual(await lineCar(1).locator('option').allInnerTexts(), ['Авто 1: Renault Megane (2012)', 'Авто 2: VW Golf 2008'])
+  await lineCar(1).selectOption('car-2')
+  assert.deepEqual((await names(car(two, 2))).sort(), ['Колодки гальмівні s TRW', 'Фільтр оливи s W79'])
+  assert.deepEqual(await names(car(two, 1)), [])
+  if (shots) await two.screenshot({ path: path.join(shots, 'order-line-moved-to-car-2-pc.png'), fullPage: true })
+  await lineCar(1).selectOption('')
+  assert.deepEqual(await names(car(two, 1)), ['Фільтр оливи s W79'])
+  assert.deepEqual(await names(car(two, 2)), ['Колодки гальмівні s TRW'])
   // Змінити VIN другого авто.
   await car(two, 2).getByRole('button', { name: /Авто 2:/ }).click()
   await two.getByLabel('VIN', { exact: true }).fill('WVWZZZ1KZSW000999')

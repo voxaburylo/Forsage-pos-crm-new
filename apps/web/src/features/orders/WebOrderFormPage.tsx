@@ -10,31 +10,40 @@ import { useAuthStore } from '@/stores/authStore'
 import { useTillOnline } from '@/features/tillCommands/TillEditModal'
 import { recognizeCartScreenshot } from './orderCartScreenshot'
 import { checkTillOrderAppend, type TillOrderAppendPayload } from '@/features/tillCommands/tillOrderAppendModel'
-import { checkTillOrder, readOrderMoney, readOrderQty, TILL_ORDER_MAX_ITEMS, type TillOrderPayload } from '@/features/tillCommands/tillOrderModel'
+import { checkTillOrder, readOrderMoney, readOrderQty, TILL_ORDER_MAX_CARS, TILL_ORDER_MAX_ITEMS, type TillOrderPayload } from '@/features/tillCommands/tillOrderModel'
+import { WebOrderCarCard, webOrderCarNo, WebOrderRowCarSelect, webOrderRowsByCar, webOrderWithCarNotes, type WebOrderCar } from './WebOrderCars'
 
-type Row = { key: number; name: string; sku: string; qty: string; sell: string; buy: string; productId?: string; stock?: number }
+/** car — номер наступного авто (WebOrderCars.tsx); немає — перше авто. */
+type Row = { key: number; name: string; sku: string; qty: string; sell: string; buy: string; productId?: string; stock?: number; car?: number }
 type Found = { id: string; name: string; sku: string; retail_price: number; qty_on_hand: number }
 type CommandState = { status: 'pending' | 'claimed' | 'done' | 'failed' | 'expired'; result: Record<string, unknown> | null; error: string | null }
 const WAIT_MS = 20_000
 const emptyRow = (key: number): Row => ({ key, name: '', sku: '', qty: '1', sell: '', buy: '' })
 const errorText = (error: unknown) => (error as { message?: string })?.message || 'Не вдалося передати замовлення на касу'
 
-/** Бланк із полів форми. Порожні рядки (без назви й артикула) пропускаються; помилка називає позицію. */
-export function webOrderFromForm(form: { phone: string; name: string; make: string; model: string; year: string; vin: string; comment: string }, rows: Row[], author: string): TillOrderPayload {
-  const filled = rows.filter(row => row.name.trim() || row.sku.trim())
+/**
+ * Бланк із полів форми. Порожні рядки (без назви й артикула) пропускаються; помилка називає позицію.
+ * 10.12.2026: cars — наступні авто (друге, третє…); позиції йдуть у порядку авто, кожна зі своїм номером авто.
+ */
+export function webOrderFromForm(form: { phone: string; name: string; make: string; model: string; year: string; vin: string; comment: string }, rows: Row[], author: string,
+  cars: readonly WebOrderCar[] = []): TillOrderPayload {
+  const filled = webOrderRowsByCar(rows, cars).flatMap(group => group.rows).filter(row => row.name.trim() || row.sku.trim())
   const year = form.year.trim()
   if (year && !/^\d{4}$/.test(year)) throw new Error('Перевірте рік автомобіля: чотири цифри.')
-  return checkTillOrder({
+  return webOrderWithCarNotes(checkTillOrder({
     customer_phone: form.phone, customer_name: form.name, car_make: form.make, car_model: form.model,
     car_year: year ? Number(year) : null, vin: form.vin, comment: form.comment, author,
+    ...(cars.length ? { cars: cars.map(car => ({ vin: car.vin, car: car.car })) } : {}),
     items: filled.map((row, index) => {
       try {
+        const carNo = webOrderCarNo(cars, row.car)
         return { name: row.name, sku: row.sku, qty: readOrderQty(row.qty), sell_price: readOrderMoney(row.sell, 'Ціна продажу'),
           // Для товару зі складу закупку бере каса зі своєї картки; з вебу її не передаємо.
-          ...(row.productId ? { product_id: row.productId } : { buy_price: readOrderMoney(row.buy, 'Закупка') }) }
+          ...(row.productId ? { product_id: row.productId } : { buy_price: readOrderMoney(row.buy, 'Закупка') }),
+          ...(carNo ? { car_no: carNo } : {}) }
       } catch (error) { throw new Error(`Позиція ${index + 1}: ${errorText(error)}`) }
     }),
-  })
+  }))
 }
 
 /** Дозамовлення з полів форми: лише нові позиції й примітка до наявного замовлення. */
@@ -120,6 +129,7 @@ export default function WebOrderFormPage({ appendTo }: { appendTo?: { id: string
   const till = useTillOnline(true)
   const [form, setForm] = useState({ phone: '', name: '', make: '', model: '', year: '', vin: '', comment: '' })
   const [rows, setRows] = useState<Row[]>([emptyRow(1)])
+  const [cars, setCars] = useState<WebOrderCar[]>([])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [done, setDone] = useState<{ number: string; total: number; queued?: boolean } | null>(null)
@@ -143,6 +153,18 @@ export default function WebOrderFormPage({ appendTo }: { appendTo?: { id: string
       if (run === searchRun.current) setSearch({ key: row.key, state: 'ready', found: Array.isArray(data) ? data : [] })
     } catch { if (run === searchRun.current) setSearch({ key: row.key, state: 'error', found: [] }) }
   }
+  // 10.12.2026: кілька авто. Нове авто — одразу з порожньою позицією для нього; «Додати позицію» — до авто останньої позиції;
+  // прибрати авто — його позиції переходять до авто 1, нічого не губиться.
+  const addCar = () => {
+    const key = nextKey.current++
+    setCars(prev => [...prev, { key, vin: '', car: '' }])
+    setRows(prev => [...prev, { ...emptyRow(nextKey.current++), car: key }])
+  }
+  const removeCar = (key: number) => {
+    setCars(prev => prev.filter(car => car.key !== key))
+    setRows(prev => prev.map(row => row.car === key ? { ...row, car: undefined } : row))
+  }
+  const addRow = () => setRows(prev => [...prev, { ...emptyRow(nextKey.current++), car: prev[prev.length - 1]?.car }])
   const pick = (key: number, product: Found) => {
     setRows(prev => prev.map(row => row.key === key ? { ...row, name: product.name, sku: product.sku ?? '', sell: (Number(product.retail_price) / 100).toFixed(2), buy: '',
       productId: product.id, stock: Number(product.qty_on_hand) } : row))
@@ -173,6 +195,14 @@ export default function WebOrderFormPage({ appendTo }: { appendTo?: { id: string
     } finally { setReadingCart(false) }
   }
 
+  // Позиції групами по авто: перше авто, далі кожне наступне — своєю карткою з його позиціями. Номери наскрізні.
+  const ordered: Array<{ kind: 'car'; car: WebOrderCar; number: number } | { kind: 'row'; row: Row; index: number }> = []
+  let shown = 0
+  for (const group of webOrderRowsByCar(rows, cars)) {
+    if (group.car) ordered.push({ kind: 'car', car: group.car, number: group.number })
+    for (const row of group.rows) ordered.push({ kind: 'row', row, index: shown++ })
+  }
+
   let total = 0, totalKnown = true
   for (const row of rows) {
     if (!row.name.trim() && !row.sku.trim()) continue
@@ -195,7 +225,7 @@ export default function WebOrderFormPage({ appendTo }: { appendTo?: { id: string
     let payload: TillOrderPayload | TillOrderAppendPayload
     const author = String(user?.user_metadata?.full_name ?? user?.user_metadata?.name ?? '').trim()
     try {
-      payload = appendTo ? webOrderAppendFromForm(appendTo.id, form.comment, rows, author) : webOrderFromForm(form, rows, author)
+      payload = appendTo ? webOrderAppendFromForm(appendTo.id, form.comment, rows, author) : webOrderFromForm(form, rows, author, cars)
     } catch (error) { setMessage(errorText(error)); return }
     const body = JSON.stringify(payload)
     if (operation.current?.body !== body) operation.current = { id: crypto.randomUUID(), body }
@@ -259,7 +289,7 @@ export default function WebOrderFormPage({ appendTo }: { appendTo?: { id: string
             </>
           )}
           <div className="flex gap-2">
-            <Button className="flex-1" onClick={() => { operation.current = null; setDone(null); setRows([emptyRow(nextKey.current++)]); setForm({ phone: '', name: '', make: '', model: '', year: '', vin: '', comment: '' }) }}>Ще одне</Button>
+            <Button className="flex-1" onClick={() => { operation.current = null; setDone(null); setRows([emptyRow(nextKey.current++)]); setCars([]); setForm({ phone: '', name: '', make: '', model: '', year: '', vin: '', comment: '' }) }}>Ще одне</Button>
             <Button className="flex-1" variant="secondary" onClick={() => navigate('/orders')}>До списку</Button>
           </div>
         </div>
@@ -290,7 +320,13 @@ export default function WebOrderFormPage({ appendTo }: { appendTo?: { id: string
             <div className="sm:col-span-2"><Input label="Коментар" value={form.comment} disabled={busy} onChange={setField('comment')} /></div>
           </div>
         </Card>}
-        {rows.map((row, index) => (
+        {ordered.map(entry => {
+          if (entry.kind === 'car') return (
+            <WebOrderCarCard key={'car-' + entry.car.key} car={entry.car} number={entry.number} busy={busy} onRemove={() => removeCar(entry.car.key)}
+              onChange={patch => setCars(prev => prev.map(car => car.key === entry.car.key ? { ...car, ...patch } : car))} />
+          )
+          const { row, index } = entry
+          return (
           <Card key={row.key}>
             <div className="space-y-2 p-4">
               <div className="flex items-center justify-between">
@@ -323,13 +359,20 @@ export default function WebOrderFormPage({ appendTo }: { appendTo?: { id: string
                 <Input id={`order-row-${row.key}-sell`} aria-label={`Ціна продажу, грн, позиція ${index + 1}`} label="Ціна продажу, грн" inputMode="decimal" value={row.sell} disabled={busy} onChange={event => setRow(row.key, 'sell', event.target.value)} />
                 {!row.productId && <Input id={`order-row-${row.key}-buy`} aria-label={`Закупка, грн, позиція ${index + 1}`} label="Закупка, грн" inputMode="decimal" value={row.buy} disabled={busy} onChange={event => setRow(row.key, 'buy', event.target.value)} />}
               </div>
+              <WebOrderRowCarSelect cars={cars} mainCar={{ vin: form.vin, car: [form.make, form.model, form.year].map(part => part.trim()).filter(Boolean).join(' ') }}
+                value={row.car} index={index} busy={busy} onChange={car => setRows(prev => prev.map(item => item.key === row.key ? { ...item, car } : item))} />
             </div>
           </Card>
-        ))}
+        )})}
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" disabled={busy || readingCart || rows.length >= TILL_ORDER_MAX_ITEMS} onClick={() => setRows(prev => [...prev, emptyRow(nextKey.current++)])}>
+          <Button variant="secondary" disabled={busy || readingCart || rows.length >= TILL_ORDER_MAX_ITEMS} onClick={addRow}>
             <Plus size={16} className="mr-1 inline" />Додати позицію
           </Button>
+          {!appendTo && (
+            <Button variant="secondary" disabled={busy || readingCart || cars.length >= TILL_ORDER_MAX_CARS || rows.length >= TILL_ORDER_MAX_ITEMS} onClick={addCar} data-web-order-add-car>
+              <Plus size={16} className="mr-1 inline" />Ще додати авто
+            </Button>
+          )}
           <input ref={cartInput} type="file" accept="image/*" className="hidden" aria-label="Скриншот кошика постачальника" onChange={event => { void readCart(event.target.files) }} />
           <Button variant="secondary" loading={readingCart} disabled={busy || readingCart} onClick={() => cartInput.current?.click()}>
             <Camera size={16} className="mr-1 inline" />{readingCart ? 'Розпізнаю…' : 'Зі скриншота кошика'}

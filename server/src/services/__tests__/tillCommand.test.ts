@@ -185,4 +185,21 @@ describe('web write through the till', () => {
     expect(createCommandSchema.safeParse(order({ ...valid, items: [{ ...item, item_status: 'handed' }] })).success).toBe(false)
     for (const role of ['owner', 'admin', 'manager']) expect(commandAllowedForRole('order.save', role)).toBe(true)
   })
+  // 10.12.2026: замовлення на кілька авто з простого бланка на телефоні — наступні авто й номер авто позиції.
+  it('accepts the next cars of an order and the car of each line, nothing else', () => {
+    const order = (payload: Record<string, unknown>) => ({ operation_id: id(7), command: 'order.save', payload })
+    const item = { name: 'Колодки передні', qty: 1, sell_price: 125000, buy_price: 90000 }
+    const valid = { customer_phone: '0671234567', cars: [{ vin: 'WVWZZZ1KZ8W000123', car: 'VW Golf 2008' }, { car: 'Skoda Octavia' }],
+      items: [item, { ...item, car_no: 2 }, { ...item, car_no: 3 }] }
+    expect(createCommandSchema.safeParse(order(valid)).success).toBe(true)
+    expect(createCommandSchema.safeParse(order({ ...valid, cars: [{ vin: null, car: 'VW Golf' }], items: [item] })).success).toBe(true)
+    // Позиція до авто, якого немає; номер 1 (перше авто — без номера); зламаний VIN; порожнє авто; чужі поля; забагато авто.
+    expect(createCommandSchema.safeParse(order({ ...valid, items: [{ ...item, car_no: 4 }] })).success).toBe(false)
+    expect(createCommandSchema.safeParse(order({ customer_phone: '0671234567', items: [{ ...item, car_no: 2 }] })).success).toBe(false)
+    expect(createCommandSchema.safeParse(order({ ...valid, items: [{ ...item, car_no: 1 }] })).success).toBe(false)
+    expect(createCommandSchema.safeParse(order({ ...valid, cars: [{ vin: 'WVW123', car: 'Golf' }] })).success).toBe(false)
+    expect(createCommandSchema.safeParse(order({ ...valid, cars: [{ vin: null, car: '' }], items: [item] })).success).toBe(false)
+    expect(createCommandSchema.safeParse(order({ ...valid, cars: [{ car: 'Golf', key: 'car-2' }], items: [item] })).success).toBe(false)
+    expect(createCommandSchema.safeParse(order({ ...valid, cars: Array.from({ length: 6 }, () => ({ car: 'Golf' })), items: [item] })).success).toBe(false)
+  })
 })

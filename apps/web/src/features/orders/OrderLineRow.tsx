@@ -5,6 +5,7 @@ import type { Product } from '@/types/product'
 import { orderLineAmounts } from './orderMoney'
 import { formatMoney } from '@/lib/utils'
 import { OrderLineAnalogPicker } from './OrderLineAnalogPicker'
+import { OrderLineCarSelect } from './OrderLineCarChoice'
 import { OrderLinePriceWarning } from './OrderLinePriceWarning'
 import { OrderLineSourcePicker } from './OrderLineSourcePicker'
 import { SupplierQuickPicker, type Supplier } from './SupplierQuickPicker'
@@ -117,6 +118,8 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
     : <span className={backorder ? 'whitespace-nowrap text-xs text-orange-700' : 'whitespace-nowrap text-xs text-green-700'}>{backorder ? 'Під замовлення' : 'Зі складу'}</span>
   const stock = !backorder && row.stock !== undefined && !service ? <span className="whitespace-nowrap text-xs text-gray-500">Доступно: {row.stock}</span> : null
   const replace = !locked ? <button type="button" onClick={onReplace} className="whitespace-nowrap rounded-lg border border-gray-200 px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50">Замінити товар</button> : null
+  // 10.12.2026: кілька авто в замовленні — позицію можна перенести до іншого авто (OrderLineCarChoice.tsx).
+  const car = <OrderLineCarSelect value={row.car_key} index={index} onChange={key => onPatch({ car_key: key })} />
 
   return (
     <div className={(outOfTotal ? 'bg-gray-50 opacity-60 ' : backorder ? 'bg-amber-50/40 ' : '') + 'px-3 py-2 sm:px-4'} data-order-line={backorder ? 'supplier' : 'warehouse'}>
@@ -147,7 +150,7 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
               className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-red-600"><X size={14} /></button>
           )}
         </label>
-        <div className="hidden shrink-0 items-center gap-2 lg:flex">{source}{stock}{replace}</div>
+        <div className="hidden shrink-0 items-center gap-2 lg:flex">{source}{stock}{car}{replace}</div>
         {outOfTotal && <span className="shrink-0 lg:hidden">{source}</span>}
         <button type="button" onClick={onRemove} title="Видалити рядок" aria-label={`Видалити позицію ${index + 1}`} className="shrink-0 rounded p-1.5 text-red-600 hover:bg-red-50"><Trash2 size={16} /></button>
       </div>
@@ -226,7 +229,7 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
           </div>
         </div>}
         {/* Телефон: джерело й заміна — теж під «ще». */}
-        <div className={`col-span-4 flex flex-wrap items-center gap-2 lg:hidden ${more ? '' : 'hidden'}`}>{source}{stock}{replace}</div>
+        <div className={`col-span-4 flex flex-wrap items-center gap-2 lg:hidden ${more ? '' : 'hidden'}`}>{source}{stock}{car}{replace}</div>
       </div>
       <div className="lg:ml-7"><OrderLinePriceWarning name={row.name} itemType={row.item_type} buy={row.buy_price} sell={priced.sell_price} /></div>
       {shortage && <p role="alert" className="mt-1 text-xs font-medium text-red-700 lg:ml-7">Доступно {row.stock}, потрібно {row.qty}. Зменшіть кількість або виберіть «Під замовлення».</p>}

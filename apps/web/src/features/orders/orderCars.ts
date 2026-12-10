@@ -110,16 +110,64 @@ export function carTitle(car: string | null | undefined, vin: string | null | un
 
 export interface ItemsCarGroup<T> { key: string | null; number: number; title: string | null; items: T[] }
 
-/** Позиції збереженого замовлення по авто для картки. Одне авто — одна група без заголовка (title null). */
+/**
+ * Позиції збереженого замовлення по авто для картки. Одне авто — одна група без заголовка (title null).
+ *
+ * 10.12.2026 (огляд після пакета 191): авто без жодної позиції не показуємо. Після часткової видачі «по авто» залишок
+ * переходить у нове замовлення з тим самим списком авто, і в обох замовленнях висів порожній заголовок «Авто 2»
+ * (а «Для Вайбера» під ним давав «Сума: 0 грн»). Лишилось одне перше авто — як звичайне замовлення, без заголовка;
+ * лишилось одне наступне — із заголовком, щоб було видно, для якого авто ці деталі.
+ */
 export function itemsByCar<T extends { id: string }>(items: readonly T[],
   info: { make?: string; model?: string; year?: number; vin?: string } | null | undefined): Array<ItemsCarGroup<T>> {
   const { cars, carOf } = carsFromVehicleInfo(info)
   if (!cars.length) return [{ key: null, number: 1, title: null, items: [...items] }]
-  return carGroups(items.map(item => ({ id: item.id, car_key: carOf.get(item.id) })), cars).map(group => {
+  const groups = carGroups(items.map(item => ({ id: item.id, car_key: carOf.get(item.id) })), cars).map(group => {
     const car = cars.find(item => item.key === group.key)
     const main = [info?.make, info?.model, info?.year].filter(part => part !== undefined && part !== null && String(part).trim()).join(' ')
     return { key: group.key, number: group.number, title: car ? carTitle(car.car, car.vin) : carTitle(main, info?.vin), items: group.indexes.map(index => items[index]) }
-  })
+  }).filter(group => group.items.length > 0)
+  if (!groups.length) return [{ key: null, number: 1, title: null, items: [] }]
+  if (groups.length === 1 && groups[0].key === null) return [{ ...groups[0], title: null }]
+  return groups
+}
+
+/**
+ * Які авто збереженого замовлення показувати поруч із його позиціями `items` (списки, бланк A4, квитанція):
+ * наступне авто — лише з позиціями; перше — з позиціями або коли інших авто не показано. Те саме правило, що itemsByCar.
+ */
+export function visibleOrderCars(info: unknown, items: ReadonlyArray<{ id: string }>): { main: boolean; extras: Array<OrderExtraCar & { number: number }> } {
+  const { cars, carOf } = carsFromVehicleInfo(info)
+  const used = new Set<string>()
+  let main = false
+  for (const item of items) {
+    const key = carOf.get(item.id)
+    if (key) used.add(key)
+    else main = true
+  }
+  const extras = cars.map((car, index) => ({ ...car, number: index + 2 })).filter(car => used.has(car.key))
+  return { main: main || extras.length === 0, extras }
+}
+
+/**
+ * Авто для копії позицій із новими номерами (обмін: позиції створюються заново). Було: обмін брав авто разом зі старими
+ * номерами позицій, і в замовленні-обміні всі позиції ставали під «Авто 1». copies — пари «старий номер, новий номер»
+ * (одна стара позиція може дати кілька нових).
+ */
+export function vehicleInfoForCopiedItems(info: unknown, copies: ReadonlyArray<readonly [string, string]>): VehicleInfo | null {
+  if (!info || typeof info !== 'object' || Array.isArray(info)) return null
+  const { cars, carOf } = carsFromVehicleInfo(info)
+  const base = { ...(info as VehicleInfo) }
+  if (!cars.length) return base
+  return {
+    ...base,
+    cars: cars.map(car => ({
+      key: car.key,
+      ...(car.vin ? { vin: car.vin } : {}),
+      ...(car.car ? { car: car.car } : {}),
+      item_ids: copies.filter(([oldId]) => carOf.get(oldId) === car.key).map(([, newId]) => newId),
+    })),
+  }
 }
 
 /** Прибрати авто: його позиції переходять до першого авто, нічого не губиться. */

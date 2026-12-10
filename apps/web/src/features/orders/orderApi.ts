@@ -3,6 +3,7 @@ import { desktopBridge } from '@/lib/desktopBridge'
 import { durableLocalRequest } from '@/lib/durableLocalRequest'
 import { useAuthStore } from '@/stores/authStore'
 import { moneyOnlyAtTill } from '@/lib/moneyOnlyAtTill'
+import { exchangeOrderParts } from './orderExchange'
 
 // ---------- Типи ----------
 
@@ -148,26 +149,15 @@ export const orderApi = {
   },
 
   createExchange: async (sourceOrder: CustomerOrder, replacementItems?: CreateOrderItemPayload[], opts: OrderRequestOptions = {}) => {
+    // 10.12.2026: позиції обміну — при тих самих авто, що й у замовленні, з якого обмін (orderExchange.ts).
+    const { items, vehicle_info } = exchangeOrderParts(sourceOrder, replacementItems)
     return orderApi.create({
       customer_id: sourceOrder.customer_id,
-      vehicle_info: sourceOrder.vehicle_info,
+      vehicle_info,
       source: 'walk_in',
       exchange_source_order_id: sourceOrder.id,
       comment: `Обмін до замовлення ${sourceOrder.order_number ? '#' + sourceOrder.order_number : sourceOrder.id.slice(0, 8)}`,
-      items: replacementItems ?? (sourceOrder.items ?? [])
-        .filter((item) => item.item_status !== 'canceled')
-        .map((item) => ({
-          name: item.name,
-          sku: item.sku,
-          product_id: item.product_id,
-          supplier_id: item.supplier_id,
-          source_type: item.source_type,
-          item_type: item.item_type,
-          buy_price: item.buy_price,
-          sell_price: item.sell_price,
-          qty: item.qty,
-          expected_date: item.expected_date,
-        })),
+      items,
     }, opts)
   },
   update: async (id: string, body: CreateOrderPayload, opts: OrderRequestOptions & { registerOnDelivery?: boolean } = {}) => {

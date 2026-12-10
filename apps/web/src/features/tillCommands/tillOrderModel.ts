@@ -10,7 +10,12 @@ export interface TillOrderItem {
   name: string; sku?: string | null; qty: number; sell_price: number; buy_price?: number
   /** Картка зі складу, вибрана у вебі. Каса бере назву, артикул і закупку зі СВОЄЇ картки, а не з вебу. */
   product_id?: string | null
+  /** 10.12.2026: замовлення на кілька авто — номер авто позиції (2 — перше з `cars`); немає — перше авто. */
+  car_no?: number
 }
+/** 10.12.2026: наступне авто замовлення з телефона — VIN і «марка, модель, рік» одним рядком, як у повному бланку. */
+export interface TillOrderCar { vin?: string | null; car?: string | null }
+export const TILL_ORDER_MAX_CARS = 5
 /** Картка товару на касі — лише те, що потрібно замовленню. qty_available — вільний залишок (склад мінус броні). */
 export interface TillOrderCard { id: string; name: string; sku: string; retail_price: number; purchase_price: number; is_active?: number | boolean; is_service?: number | boolean; qty_on_hand?: number; qty_available?: number }
 /** 27.11.2026: оплачено онлайн на сайті (LiqPay). Та сама мітка — у apps/desktop/src/repositories/pos/reservedStock.ts. */
@@ -34,7 +39,17 @@ export interface TillOrderPayload {
   canceled?: boolean
   /** 27.11.2026: оплачено онлайн на сайті — лише для замовлень сайту. Гроші в касу не записуються (вони не в шухляді). */
   paid?: TillOrderPaid
+  /** 10.12.2026: наступні авто (друге, третє…). Перше — car_make, car_model, car_year, vin. */
+  cars?: TillOrderCar[]
   items: TillOrderItem[]
+}
+
+/**
+ * Рядок примітки про наступне авто. Телефон дописує його й у примітку: каса старої збірки поля `cars` не знає — тоді
+ * авто не загубиться, а лишиться в примітці. Каса нової збірки ці рядки з примітки прибирає (авто вже стоять окремо).
+ */
+export function tillOrderCarNote(car: TillOrderCar, number: number): string {
+  return `Авто ${number}: ${[car.car, car.vin ? 'VIN ' + car.vin : ''].filter(Boolean).join(' · ')}`
 }
 
 export const TILL_ORDER_MAX_ITEMS = 60
@@ -84,6 +99,17 @@ export function checkTillOrder(raw: unknown): TillOrderPayload {
   const phone = normalizeOrderPhone(input.customer_phone)
   const name = clean(input.customer_name, 120)
   if (!phone && !name) throw new Error('Вкажіть телефон або ім’я клієнта, щоб замовлення можна було знайти.')
+  // 10.12.2026: наступні авто (замовлення на кілька авто з телефона) — ті самі правила VIN, що й для першого.
+  const rawCars = Array.isArray(input.cars) ? input.cars : []
+  if (rawCars.length > TILL_ORDER_MAX_CARS) throw new Error(`Забагато авто: не більше ${TILL_ORDER_MAX_CARS + 1} в одному замовленні.`)
+  const cars: TillOrderCar[] = rawCars.map((raw, index) => {
+    const car = (raw ?? {}) as Partial<TillOrderCar>
+    const carVin = clean(car.vin, 40).replace(/\s+/g, '').toUpperCase()
+    if (carVin && !/^[A-HJ-NPR-Z0-9]{17}$/.test(carVin)) throw new Error(`Авто ${index + 2}: перевірте VIN — потрібно 17 символів без I, O та Q.`)
+    const carText = clean(car.car, 80).replace(/\s+/g, ' ')
+    if (!carVin && !carText) throw new Error(`Авто ${index + 2}: вкажіть VIN або марку й модель.`)
+    return { vin: carVin || null, car: carText || null }
+  })
   return {
     customer_phone: phone || null,
     customer_name: name || null,
@@ -96,6 +122,7 @@ export function checkTillOrder(raw: unknown): TillOrderPayload {
     ...(input.source === 'site' ? { source: 'site' as const } : {}),
     ...(input.canceled === true ? { canceled: true } : {}),
     ...(input.source === 'site' && input.paid ? { paid: checkPaid(input.paid) } : {}),
+    ...(cars.length ? { cars } : {}),
     items: items.map((item, index) => {
       const row = (item ?? {}) as Partial<TillOrderItem>
       const itemName = clean(row.name, 300)
@@ -110,7 +137,10 @@ export function checkTillOrder(raw: unknown): TillOrderPayload {
       if (sell > 0 && buy > 0 && sell < buy) throw new Error(`${place}: ціна продажу нижча за закупку. Не збережено.`)
       const productId = clean(row.product_id, 36)
       if (productId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(productId)) throw new Error(`${place}: товар зі складу вибрано неправильно. Виберіть його ще раз.`)
-      return { name: itemName, sku: clean(row.sku, 100) || null, qty, sell_price: sell, buy_price: buy, ...(productId ? { product_id: productId } : {}) }
+      const carNo = row.car_no == null ? 1 : Number(row.car_no)
+      if (!Number.isInteger(carNo) || carNo < 1 || carNo > cars.length + 1) throw new Error(`${place}: авто позиції вказано неправильно.`)
+      return { name: itemName, sku: clean(row.sku, 100) || null, qty, sell_price: sell, buy_price: buy, ...(productId ? { product_id: productId } : {}),
+        ...(carNo >= 2 ? { car_no: carNo } : {}) }
     }),
   }
 }
@@ -163,7 +193,8 @@ export function stockShortages(payload: TillOrderPayload, cards: ReadonlyMap<str
  *    товару для резерву»), команда лишалась невиконаною, і оплачене замовлення тихо не потрапляло в програму —
  *    хоча задумано «замовлення є, позначка КОНФЛІКТ, власнику повідомлення» (sitePaidOrders.ts на сервері).
  */
-export function tillOrderToCreate(payload: TillOrderPayload, customerId: string | null, operationId: string, cards: ReadonlyMap<string, TillOrderCard | null> = new Map()): CreateOrderPayload {
+export function tillOrderToCreate(payload: TillOrderPayload, customerId: string | null, operationId: string, cards: ReadonlyMap<string, TillOrderCard | null> = new Map(),
+  newId: () => string = () => crypto.randomUUID()): CreateOrderPayload {
   const order = checkTillOrder(payload)
   const short = order.paid ? shortProducts(order, cards) : new Map<string, string>()
   const items = order.items.map((item, index) => {
@@ -181,20 +212,34 @@ export function tillOrderToCreate(payload: TillOrderPayload, customerId: string 
   })
   // 27.11.2026: оплачене онлайн — помітно першим рядком; товару не вистачає — ще вище (вирішити: повернути чи привезти).
   const shortages = [...short.values()]
+  // 10.12.2026: замовлення на кілька авто з телефона. Рядки «Авто N: …», які телефон дописав у примітку для каси старої
+  // збірки, тут не потрібні — авто стоять окремо, позиції при своїх авто (номери позицій задаємо самі, orderCars.ts).
+  const cars = order.cars ?? []
+  const carNotes = new Set(cars.map((car, index) => tillOrderCarNote(car, index + 2)))
+  const comment = (order.comment ?? '').split('\n').filter(line => !carNotes.has(line.trim())).join('\n').trim()
   const notes = [
     shortages.length ? `${STOCK_CONFLICT_MARK}: ${shortages.join('; ')}. Гроші вже сплачено — вирішіть: повернути чи привезти.` : '',
     order.paid ? sitePaidNote(order.paid) : '',
     order.source === 'site' ? '' : order.author ? `Оформлено у вебі: ${order.author}` : 'Оформлено у вебі',
     !customerId && order.customer_name ? `Клієнт: ${order.customer_name}` : '',
-    order.comment ?? '',
+    comment,
   ].filter(Boolean)
+  const ids = cars.length ? items.map(() => newId()) : []
+  const vehicle: NonNullable<CreateOrderPayload['vehicle_info']> & { cars?: Array<{ key: string; vin?: string; car?: string; item_ids: string[] }> } = {
+    make: order.car_make ?? '', model: order.car_model ?? '', year: order.car_year ?? undefined, vin: order.vin ?? '' }
+  if (cars.length) vehicle.cars = cars.map((car, index) => ({
+    key: newId(),
+    ...(car.vin ? { vin: car.vin } : {}),
+    ...(car.car ? { car: car.car } : {}),
+    item_ids: order.items.flatMap((item, at) => item.car_no === index + 2 ? [ids[at]] : []),
+  }))
   return {
     operation_id: operationId,
     ...(order.canceled ? {} : { initial_status: 'new' as const }),
     source: order.source === 'site' ? 'site' : 'walk_in',
     customer_id: customerId,
-    vehicle_info: { make: order.car_make ?? '', model: order.car_model ?? '', year: order.car_year ?? undefined, vin: order.vin ?? '' },
+    vehicle_info: vehicle,
     comment: notes.join('\n'),
-    items,
+    items: cars.length ? items.map((item, at) => ({ ...item, id: ids[at] })) : items,
   }
 }
