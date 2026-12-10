@@ -6,7 +6,7 @@ type Header = { id: string; supplier_id?: string | null; invoice_number?: string
 type Previous = Header & { stamp: string; lines: Line[] }
 
 function numberKey(value?: string | null) {
-  return (value || '').trim().toLocaleUpperCase('uk-UA').replace(/\s+/g, '').replace(/^0+(?=\d)/, '')
+  return (value || '').trim().toLocaleUpperCase('uk-UA').replace(/\s+/g, '').replace(/^[№#]+/, '').replace(/^0+(?=\d)/, '')
 }
 const money = (value: number) => (value / 100).toFixed(2) + ' грн'
 const key = (item: Line) => item.product_id + ':' + Math.round(item.qty * 1000)

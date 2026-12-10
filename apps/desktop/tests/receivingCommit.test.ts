@@ -102,7 +102,7 @@ describe('atomic receiving on isolated SQLite', () => {
   }
   it('rolls back a repeated delivery including its payment, binds review to contents and replays after confirmation', () => {
     const item = linked()
-    const first = { ...body([item]), invoice_number: '000800' }
+    const first = { ...body([item]), invoice_number: '№ 000800' }
     commitReceiving(db, first)
     const second = { ...body([item]), invoice_number: '0800' }
     second.payments.push({ amount: 10000, payment_method: 'cash', fund_source: 'owner_funds' })

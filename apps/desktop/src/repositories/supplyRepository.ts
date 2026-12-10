@@ -318,15 +318,17 @@ export class LocalSupplyRepository {
     let rank = ''
     if (tokens.length) {
       const productMatch = tokens.map(() => '(instr(forsage_lower(p.name), ?) > 0 OR instr(forsage_lower(p.sku), ?) > 0 OR instr(forsage_lower(p.barcode), ?) > 0)').join(' AND ')
-      const numeric = /^\d+$/.test(search)
-      const equivalent = numeric ? " OR (trim(i.invoice_number) NOT GLOB '*[^0-9]*' AND length(trim(i.invoice_number))>0 AND ltrim(trim(i.invoice_number),'0')=ltrim(?,'0'))" : ''
+      const number = search.replace(/^[ №#]+/, '')
+      const numeric = /^\d+$/.test(number)
+      const digits = "ltrim(trim(i.invoice_number),' №#')"
+      const equivalent = numeric ? ` OR (${digits} NOT GLOB '*[^0-9]*' AND length(${digits})>0 AND ltrim(${digits},'0')=ltrim(?,'0'))` : ''
       where.push(`(instr(forsage_lower(i.invoice_number), ?) > 0 OR instr(forsage_lower(s.name), ?) > 0 ${equivalent} OR EXISTS (
         SELECT 1 FROM supply_invoice_items item JOIN products p ON p.id = item.product_id AND p.tenant_id = item.tenant_id
         WHERE item.invoice_id = i.id AND item.tenant_id = i.tenant_id AND item.deleted_at IS NULL AND ${productMatch}
       ))`)
-      params.push(search, search, ...(numeric ? [search] : []), ...tokens.flatMap(token => [token, token, token]))
+      params.push(search, search, ...(numeric ? [number] : []), ...tokens.flatMap(token => [token, token, token]))
       rank = `CASE WHEN forsage_lower(trim(i.invoice_number))=? THEN 0 WHEN (0 ${equivalent}) THEN 1 ELSE 2 END, `
-      ranking.push(search, ...(numeric ? [search] : []))
+      ranking.push(search, ...(numeric ? [number] : []))
     }
     const whereSql = where.join(' AND ')
     const from = 'FROM supply_invoices i LEFT JOIN suppliers s ON s.id = i.supplier_id AND s.tenant_id = i.tenant_id WHERE ' + whereSql

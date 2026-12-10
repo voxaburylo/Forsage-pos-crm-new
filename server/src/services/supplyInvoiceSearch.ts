@@ -10,8 +10,8 @@ export async function searchSupplyInvoices(query: SupplyInvoiceListQuery, tenant
     WITH candidates AS (
       SELECT v.id, v.created_at,
         CASE WHEN lower(trim(v.invoice_number)) = $2 THEN 0
-             WHEN $2 ~ '^[0-9]+$' AND trim(v.invoice_number) ~ '^[0-9]+$'
-              AND ltrim(trim(v.invoice_number),'0')=ltrim($2,'0') THEN 1
+             WHEN ltrim($2,' №#') ~ '^[0-9]+$' AND ltrim(trim(v.invoice_number),' №#') ~ '^[0-9]+$'
+              AND ltrim(ltrim(trim(v.invoice_number),' №#'),'0')=ltrim(ltrim($2,' №#'),'0') THEN 1
              ELSE 2 END AS priority,
         strpos(lower(v.invoice_number), $2)>0 OR strpos(lower(s.name), $2)>0 AS header_hit
       FROM supply_invoices v

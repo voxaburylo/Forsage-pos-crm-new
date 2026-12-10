@@ -28,6 +28,8 @@ export async function listLocalInvoicesWithDrafts(local: LocalInvoices, filters:
   const excluded: string[] = []
   const names = new Map<string, string>()
   const query = filters.search?.trim().toLocaleLowerCase('uk-UA') ?? ''
+  const digits = (value: string) => value.replace(/^[ №#]+/, '').replace(/^0+(?=\d)/, '')
+  const queryNumber = digits(query)
   for (const record of records) {
     if (filters.supplier_id && record.data.supplierId !== filters.supplier_id) continue
     const supplierId = record.data.supplierId
@@ -37,7 +39,7 @@ export async function listLocalInvoicesWithDrafts(local: LocalInvoices, filters:
     }
     const number = String(record.data.invoiceNumber ?? '').trim().toLocaleLowerCase('uk-UA')
     const matches = invoiceDraftMatchesSearch(record.data.items, filters.search) || number.includes(query)
-      || (/^\d+$/.test(query) && /^\d+$/.test(number) && number.replace(/^0+/, '') === query.replace(/^0+/, ''))
+      || (/^\d+$/.test(queryNumber) && digits(number) === queryNumber)
       || (names.get(supplierId) ?? '').toLocaleLowerCase('uk-UA').includes(query)
     if (!record.invoiceId) { if (matches) virtual.push(draftRow(record)); continue }
     try {

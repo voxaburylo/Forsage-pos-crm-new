@@ -32,6 +32,9 @@ it('finds headers and suppliers, including leading zeros, before partial product
   const search = (search:string) => repo.listInvoices({tenant_id:'shop',search,status:'posted',per_page:2})
   expect(search('999').data.map(r=>r.id)).toEqual(['i-01','i-00'])
   expect(search('000999').pagination.total).toBe(2)
+  db.exec("UPDATE supply_invoices SET invoice_number='№ 00999' WHERE id='i-00'")
+  expect(search('# 0999').pagination.total).toBe(2)
+  expect(search('000999').pagination.total).toBe(2)
   expect(search('автокомфорт').pagination.total).toBe(25)
 })
 it('searches all invoices before paginating; repeated lines do not duplicate an invoice', () => {

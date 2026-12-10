@@ -49,6 +49,7 @@ it('counts unique tenant documents before pagination and requires every product 
   expect((await search('filter lit')).pagination.total).toBe(0)
   expect((await search('autocomfort')).pagination.total).toBe(26)
   expect((await search('999')).data.slice(0,2).map((x:{id:string})=>x.id)).toEqual(['draft','i-1'])
+  expect((await search('№ 000999')).pagination.total).toBe(2)
   const result2=await listSupplyInvoices(supplyInvoiceListSchema.parse({search:'000999',status:'posted',supplier_id:store}),shop)
   expect(result2.pagination.total).toBe(1)
   expect(result2.data[0].supplier.name).toBe('AUTOCOMFORT')
