@@ -1,3 +1,5 @@
+import { carsFromVehicleInfo } from './orderCars'
+
 /**
  * Людський номер замовлення (ORD-8): #1043 якщо є order_number,
  * інакше старий kp_number, інакше короткий хеш UUID.
@@ -9,6 +11,7 @@ export function formatOrderNo(o: { order_number?: number | null; kp_number?: str
 }
 
 interface RepeatableItem {
+  id?: string
   name: string
   sku?: string | null
   qty?: number
@@ -33,10 +36,13 @@ export function startRepeatOrder(
   order: RepeatableOrder,
   navigate: (path: string) => void,
 ) {
+  // 10.12.2026: замовлення на кілька авто — позиція лишається при своєму авто (orderCars.ts).
+  const { carOf } = carsFromVehicleInfo(order.vehicle_info)
   const payload = {
     customer_id: order.customer_id ?? null,
     vehicle_info: order.vehicle_info ?? null,
     items: (order.items ?? []).map((it) => ({
+      ...(it.id && carOf.get(it.id) ? { car_key: carOf.get(it.id) } : {}),
       name: it.name,
       sku: it.sku ?? '',
       qty: String(it.qty ?? 1),

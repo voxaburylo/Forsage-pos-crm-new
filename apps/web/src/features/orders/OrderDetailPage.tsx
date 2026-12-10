@@ -5,7 +5,8 @@ import { Phone, MessageSquare, FilePen, ChevronDown, Pencil, Copy } from 'lucide
 import { orderApi, type CustomerOrder, type CustomerOrderStatus, type ItemStatus } from './orderApi'
 import { OrderDocumentButtons } from './OrderDocumentButtons'
 import { ViberCopyButton } from './ViberCopyButton'
-import { orderViberText } from './orderViberText'
+import { orderCarViberText, orderViberText } from './orderViberText'
+import { itemsByCar } from './orderCars'
 import { OrderItemActions, useSupplierNames } from './OrderItemActions'
 import { formatOrderNo, startRepeatOrder } from './orderActions'
 import { printOrderReceipt } from './OrderReceiptPrint'
@@ -645,7 +646,16 @@ export default function OrderDetailPage() {
             <p className="text-sm text-gray-400">Позиції відсутні</p>
           ) : (
             <div className="space-y-2.5">
-              {order.items.map((item) => {
+              {/* 10.12.2026: замовлення на кілька авто — позиції по авто й «Для Вайбера» під кожним (orderCars.ts). */}
+              {itemsByCar(order.items, order.vehicle_info).map(group => (
+              <div key={group.key ?? 'main'} className="space-y-2.5" data-order-car={group.title ? group.number : undefined}>
+              {group.title && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b-2 border-yellow-300 pb-1.5 pt-1">
+                  <span className="min-w-0 flex-1 text-sm font-bold text-gray-900">🚗 Авто {group.number}: <span className="font-normal break-words">{group.title}</span></span>
+                  <ViberCopyButton size="sm" compact car={group.number} text={() => orderCarViberText(order, group.key)} />
+                </div>
+              )}
+              {group.items.map((item) => {
                 const actions = serverActionsReady ? (ITEM_STATUS_ACTIONS[item.item_status] ?? []).filter((action) => !(item.source_type === 'warehouse' && action.status === 'ordered')) : []
                 return (
                   <div key={item.id} className="flex flex-col md:flex-row md:items-center justify-between bg-gray-50 rounded-xl p-4 text-sm gap-3 shadow-sm border border-gray-100/50">
@@ -680,6 +690,8 @@ export default function OrderDetailPage() {
                   </div>
                 )
               })}
+              </div>
+              ))}
             </div>
           )}
         </Card>

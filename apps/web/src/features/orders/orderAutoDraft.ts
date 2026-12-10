@@ -1,6 +1,7 @@
 import type { CreateOrderPayload, CustomerOrder } from './orderApi'
 import { orderNumber } from './orderUx'
 import { removeOrderFormDraft } from './orderFormDraft'
+import { vehicleInfoWithCars } from './orderCars'
 
 /**
  * 05.12.2026, власник: «натискаю плюс — відкривається старе з пропозицією створити нове або перейти до старого, так
@@ -45,7 +46,9 @@ export function abandonedFormPayload(form: AbandonedForm): CreateOrderPayload | 
     ? { make: form.selectedVehicle.brand, model: form.selectedVehicle.model, year: form.selectedVehicle.year ?? undefined, vin: form.selectedVehicle.vin ?? undefined }
     : form.loadedVehicleInfo ?? null
   return {
-    customer_id: form.customerId || null, source: 'mobile_draft', vehicle_info: vehicle,
+    // 10.12.2026: чернетка — підказка без розподілу по авто (orderCars.ts): номери позицій тут не передаємо, щоб
+    // справжнє замовлення з того самого бланка потім не натрапило на «рядок належить іншому замовленню».
+    customer_id: form.customerId || null, source: 'mobile_draft', vehicle_info: vehicleInfoWithCars(vehicle, [], []),
     comment: [form.isUrgent ? '[ТЕРМІНОВО]' : '', (form.comment ?? '').trim()].filter(Boolean).join(' ') || null,
     items,
   } as CreateOrderPayload
