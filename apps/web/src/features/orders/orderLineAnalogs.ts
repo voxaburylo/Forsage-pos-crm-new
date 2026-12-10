@@ -53,7 +53,7 @@ export function buildLineAnalogs(input: { sku: string; productId?: string | null
   const local = input.local.filter(product => product.id !== own && product.is_service !== true)
   const list: LineAnalog[] = []
   const usedCards = new Set<string>()
-  for (const row of buildAvailability({ query: input.sku, direct: [], local, crosses: input.crosses })) {
+  for (const row of buildAvailability({ query: input.sku, direct: [], local, crosses: input.crosses, cardId: own })) {
     if (row.isQuery) continue
     const cards = row.ours.filter(item => item.id !== own && !usedCards.has(item.id))
     const card = cards.find(item => item.qty > 0) ?? cards[0] ?? null
