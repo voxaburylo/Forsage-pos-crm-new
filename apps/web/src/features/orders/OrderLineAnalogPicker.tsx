@@ -18,6 +18,7 @@ import {
  */
 export const lineAnalogDeps: LineAnalogDeps = {
   crosses: async sku => (await api.get<{ data: SupplierCrossAnswer }>('/api/v1/supplier-offers/crosses?q=' + encodeURIComponent(sku), { silent: true, timeoutMs: 40_000 })).data,
+  cardNumbers: async productId => (await productApi.getCrossNumbers(productId)).data ?? [],
   cardAnalogs: async productId => (await productApi.getAnalogs(productId)).analogs ?? [],
   searchOurs: async sku => (await productApi.search(sku, 20)).data ?? [],
 }

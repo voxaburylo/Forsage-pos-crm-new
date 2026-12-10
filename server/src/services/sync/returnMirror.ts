@@ -17,6 +17,8 @@ const copySchema = z.object({
   refund_method: z.enum(['cash', 'terminal', 'debt_reduction', 'credit']),
   stock_action: z.enum(['return_to_stock', 'write_off', 'send_to_supplier']),
   refund_kopecks: money,
+  bank_method: z.enum(['card', 'transfer']).nullish().transform(v => v ?? null),
+  bank_remainder: money.default(0),
   shift_id: id.nullable().optional().transform(value => value ?? null),
   shift_link_recorded: z.boolean().optional(),
   fiscal_number: z.string().max(128).nullable().optional().transform(value => value ?? null),
@@ -74,6 +76,10 @@ export async function applyReturnCreated(tenantId: string, userId: string, opera
     || copy.items.reduce((sum, item) => sum + item.total, 0) !== copy.refund_kopecks) {
     invalid('Рядки повернення дублюються або їх сума не відповідає локальному документу')
   }
+  if ((copy.bank_remainder && (!copy.bank_method || copy.bank_remainder >= copy.refund_kopecks || copy.refund_method !== 'debt_reduction')) ||
+      (copy.bank_method && (!copy.shift_id || (!copy.bank_remainder && copy.refund_method !== 'terminal')))) {
+    invalid('Некоректний розподіл безготівкового повернення')
+  }
   if (copy.refund_method === 'cash' && copy.refund_kopecks > 0 && !copy.shift_id) {
     required('Для копії повернення потрібна початкова локальна касова зміна')
   }
@@ -111,6 +117,11 @@ export async function applyReturnCreated(tenantId: string, userId: string, opera
         Number(row.unit_price_kopecks), Number(row.total_kopecks), row.condition])
       if (JSON.stringify(saved) !== JSON.stringify(lineValues(copy))
         || rows.some(row => iso(row.created_at) !== copy.created_at)) conflict()
+      const settlement = (await client.query(
+        "SELECT new_value FROM audit_log WHERE tenant_id=$1 AND entity_type='returns' AND entity_id=$2 AND action='RETURN_SETTLEMENT'",
+        [tenantId, copy.id])).rows
+      if (settlement.length > 1 || (settlement[0]?.new_value?.bank_method ?? null) !== copy.bank_method ||
+          (settlement[0]?.new_value?.bank_remainder ?? 0) !== copy.bank_remainder) conflict()
       if (existing.shift_link_recorded) {
         if (!copy.shift_link_recorded) required('Повтор не містить збереженого зв’язку зі зміною. Оновіть локальну програму; відому зміну не змінено.')
         if ((existing.shift_id ?? null) !== copy.shift_id) conflict()
@@ -158,6 +169,13 @@ export async function applyReturnCreated(tenantId: string, userId: string, opera
         shift_id,shift_link_recorded,updated_at)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
       [...expectedHeader(copy, tenantId, customerId), copy.shift_id, copy.shift_link_recorded, appliedAt])
+    if (copy.bank_method) {
+      await client.query(
+        `INSERT INTO audit_log (tenant_id,user_id,user_name,action,entity_type,entity_id,new_value,created_at)
+         VALUES ($1,$2,'Каса','RETURN_SETTLEMENT','returns',$3,$4::jsonb,$5)`,
+        [tenantId, copy.approved_by, copy.id,
+          JSON.stringify({ bank_method: copy.bank_method, bank_remainder: copy.bank_remainder }), copy.created_at])
+    }
     for (const item of copy.items) {
       await client.query(
         `INSERT INTO return_items(id,tenant_id,return_id,product_id,sale_item_id,quantity,unit_price_kopecks,total_kopecks,condition,created_at)

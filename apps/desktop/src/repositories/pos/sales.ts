@@ -691,9 +691,9 @@ export class LocalPosSales extends LocalPosCustomers {
     if (!shiftId) throw new Error('LOCAL_OPEN_SHIFT_REQUIRED')
     const shift = this.db.prepare(`
       SELECT id FROM shifts
-      WHERE id = ? AND tenant_id = ? AND status = 'open' AND deleted_at IS NULL
+      WHERE id = ? AND tenant_id = ? AND cashier_id = ? AND status = 'open' AND deleted_at IS NULL
       LIMIT 1
-    `).get(shiftId, tenantId)
+    `).get(shiftId, tenantId, input.cashier_id)
     if (!shift) throw new Error('LOCAL_OPEN_SHIFT_REQUIRED')
 
     let subtotal = 0

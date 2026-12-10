@@ -15,6 +15,8 @@ beforeEach(async()=>{
   state.db=new PGlite()
   await state.db.exec(`CREATE TABLE customers(id uuid PRIMARY KEY,tenant_id uuid,full_name text,phone text,debt_balance bigint,deposit_balance bigint,bonus_balance bigint,updated_at timestamptz,deleted_at timestamptz);
     INSERT INTO customers VALUES('${customer}','${tenant}','Test','test',0,0,0,null,null);
+    CREATE TABLE audit_log(id uuid primary key default gen_random_uuid(), tenant_id uuid, user_id uuid, user_name text,
+      action text, entity_type text, entity_id uuid, new_value jsonb, created_at timestamptz);
     CREATE TABLE idempotency_keys(key text,tenant_id uuid,response jsonb,created_at timestamptz,PRIMARY KEY(key,tenant_id));
     CREATE TABLE cash_operations(id uuid PRIMARY KEY,tenant_id uuid,shift_id uuid,type text,amount bigint,note text,created_by uuid,created_at timestamptz,updated_at timestamptz);
     CREATE TABLE customer_deposit_transactions(id uuid PRIMARY KEY,tenant_id uuid,customer_id uuid,amount bigint,balance_after bigint,method text,order_id uuid,sale_id uuid,shift_id uuid,notes text,created_by uuid,created_at timestamptz,updated_at timestamptz);
@@ -32,6 +34,14 @@ describe('documents after canonical balances were already applied',()=>{
     await applyCustomerDebtPaid(tenant,user,operation);await applyCustomerDebtPaid(tenant,user,operation)
     expect((await state.db.query('SELECT amount FROM cash_operations')).rows.map((r:any)=>Number(r.amount))).toEqual([5000])
     expect(Number((await state.db.query('SELECT debt_balance FROM customers')).rows[0].debt_balance)).toBe(0)
+  })
+  it.each(['card','transfer'])('records a %s repayment only once in the original shift without cash',async method=>{
+    const operation=op({amount:2000,method,shift_id:shift})
+    await applyCustomerDebtPaid(tenant,user,operation)
+    await applyCustomerDebtPaid(tenant,user,operation)
+    const events=(await state.db.query("SELECT new_value FROM audit_log WHERE action='DEBT_PAYMENT'")).rows
+    expect(events).toEqual([{new_value:{amount:2000,method,shift_id:shift,operation_id:operation.operation_id}}])
+    expect((await state.db.query('SELECT * FROM cash_operations')).rows).toHaveLength(0)
   })
   it('copies a historic withdrawal without withdrawing it twice from the current balance',async()=>{
     const operation=op({amount:-3000,method:'cash',shift_id:shift,balance_after:2000})

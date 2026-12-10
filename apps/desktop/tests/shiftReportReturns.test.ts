@@ -36,6 +36,51 @@ describe('shift report: original sales, shift returns and drawer money are separ
       refund_method: method, stock_action: 'return_to_stock', items: [{ sale_item_id: line.id, product_id: product, quantity: qty }] }
   }
   function report(): any { return pos.getShiftReport('cashier') }
+  it('does not post sales or debt payments to another cashier’s open shift', () => {
+    const other = pos.openShift({ cashier_id: 'other', opening_cash: 0 })
+    expect(() => pos.checkout({ cashier_id: 'cashier', shift_id: other, items: [{ product_id: product, qty: 1, unit_price: 1000 }],
+      payments: [{ method: 'cash', amount: 1000 }] })).toThrow('LOCAL_OPEN_SHIFT_REQUIRED')
+    sale(1, 'debt')
+    expect(() => pos.payDebt({ customer_id: customer, amount: 500, method: 'card', shift_id: other, user_id: 'cashier' })).toThrow('власній')
+    expect(pos.getShiftReport('other')?.payment_received_total).toBe(0)
+  })
+  it.each(['card', 'transfer', 'cash'] as const)('keeps repayments by %s apart from sales and allows a full refund', method => {
+    const id = pos.checkout({ cashier_id: 'cashier', customer_id: customer, shift_id: shift,
+      items: [{ product_id: product, qty: 1, unit_price: 10000 }],
+      payments: [{ method, amount: 4000 }, { method: 'debt', amount: 6000 }] }).sale_id
+    const pay = { operation_id: randomUUID(), customer_id: customer, user_id: 'cashier', shift_id: shift, method, amount: 2000 }
+    pos.payDebt(pay)
+    restart()
+    pos.payDebt(pay)
+    db.prepare("DELETE FROM sync_outbox WHERE operation_type='customer.debt_paid'").run()
+    expect(report()).toMatchObject({ gross_revenue: 10000, by_method: { [method]: 6000 }, debt_payments: { [method]: 2000 }, payment_received_total: 6000 })
+    expect(pos.getSaleForReturn(id).sale.refund_debt.limit).toBe(4000)
+    const split = method === 'cash' ? { cash_remainder: 6000 } : { bank_remainder: 6000, bank_method: method, bank_confirmed: true }
+    pos.createReturn({ ...request(id, 1, 'debt_reduction'), ...split })
+    expect(report()).toMatchObject({ refunds_by_method: { [method]: 6000, debt: 4000 }, payment_net_total: 0 })
+    expect(pos.getExpectedCash('cashier')?.expected_amount).toBe(10000)
+  })
+  it.each(['card', 'transfer'] as const)('preserves %s after a partial debt offset and rejects stale cash requests', bank => {
+    const id = pos.checkout({ cashier_id: 'cashier', customer_id: customer, shift_id: shift,
+      items: [{ product_id: product, qty: 2, unit_price: 10000 }],
+      payments: [{ method: bank, amount: 10000 }, { method: 'debt', amount: 10000 }] }).sale_id
+    pos.createReturn(request(id, 1, 'debt_reduction'))
+    expect(pos.getSaleForReturn(id).sale.refund_debt).toMatchObject({ limit: 0, bank_method: bank, bank_limit: 10000 })
+    expect(() => pos.createReturn(request(id))).toThrow('Готівку не видавати')
+    const input = { ...request(id, 1, 'terminal'), bank_method: bank, bank_confirmed: true }
+    expect(() => pos.createReturn({ ...input, bank_confirmed: false })).toThrow()
+    const result = pos.createReturn(input)
+    restart()
+    expect(pos.createReturn(input).id).toBe(result.id)
+    expect(report()).toMatchObject({ refunds_by_method: { [bank]: 10000, debt: 10000, cash: 0 }, payment_net_total: 0 })
+    expect(pos.getExpectedCash('cashier')?.expected_amount).toBe(10000)
+  })
+  it('does not attach unallocated customer payments to every open receipt', () => {
+    const a = sale(1, 'debt'), b = sale(1, 'debt')
+    pos.payDebt({ customer_id: customer, user_id: 'cashier', shift_id: shift, method: 'card', amount: 500 })
+    for (const id of [a, b]) expect(pos.getSaleForReturn(id).sale.refund_debt.bank_limit).toBe(0)
+    expect(report().debt_payments.card).toBe(500)
+  })
   it('splits a mixed refund once, including after a restart, and rejects stale and contradictory requests', () => {
     const id = pos.checkout({ client_operation_id: randomUUID(), cashier_id: 'cashier', customer_id: customer, shift_id: shift,
       items: [{ product_id: product, qty: 1, unit_price: 13500 }],

@@ -326,11 +326,11 @@ export async function payDebt(
     if (input.amount > debtBalance) {
       throw new AppError('AMOUNT_EXCEEDS_DEBT', 'Сума перевищує борг клієнта', 400)
     }
-    if (input.method === 'cash') {
+    if (input.method === 'cash' || input.shift_id) {
       if (!input.shift_id) throw new AppError('SHIFT_REQUIRED', 'Для оплати готівкою потрібна відкрита касова зміна', 422)
       const shift = await client.query(
-        `SELECT id FROM shifts WHERE id = $1 AND tenant_id = $2 AND status = 'open' LIMIT 1 FOR UPDATE`,
-        [input.shift_id, tenantId],
+        `SELECT id FROM shifts WHERE id = $1 AND tenant_id = $2 AND cashier_id = $3 AND status = 'open' LIMIT 1 FOR UPDATE`,
+        [input.shift_id, tenantId, userId],
       )
       if (!shift.rowCount) throw new AppError('SHIFT_CLOSED', 'Касова зміна не відкрита', 409)
     }
@@ -357,7 +357,7 @@ export async function payDebt(
            'DEBT_PAYMENT', 'customers', $3, $4, $5::jsonb, $6::jsonb, $7`,
       [
         tenantId, userId, customerId, customer.full_name ?? customer.phone ?? customerId.slice(0, 8),
-        JSON.stringify({ debt_balance: debtBalance }), JSON.stringify({ debt_balance: newBalance }),
+        JSON.stringify({ debt_balance: debtBalance }), JSON.stringify({ debt_balance: newBalance, method: input.method, amount: input.amount, shift_id: input.shift_id ?? null }),
         `Оплата боргу: ${(input.amount / 100).toFixed(2)} грн (${input.method})`,
       ],
     )
