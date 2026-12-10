@@ -62,7 +62,12 @@ describe('веб тільки дивиться, пише лише каса', () 
     // 22.11.2026 (етап 8): фото з телефона лише читається; рядки потім їдуть на касу командою.
     expect(isWriteAllowed(req('POST', '/api/v1/ai/supply-invoice-photo'))).toBe(true)
     expect(isWriteAllowed(req('POST', '/api/v1/ai/apply-action'))).toBe(false)
-    expect(isWriteAllowed(req('POST', '/api/v1/ai/config'))).toBe(false)
+    // 10.12.2026: ключі ШІ й «хто відповідає» живуть лише на сервері — власник змінює їх і з телефона (роль — у маршруті).
+    expect(isWriteAllowed(req('POST', '/api/v1/ai/config'))).toBe(true)
+    expect(isWriteAllowed(req('POST', '/api/v1/ai/test'))).toBe(true)
+    expect(isWriteAllowed(req('PUT', '/api/v1/ai/config'))).toBe(false)
+    expect(isWriteAllowed(req('POST', '/api/v1/ai/configx'))).toBe(false)
+    expect(isWriteAllowed(req('POST', '/api/v1/ai/test/x'))).toBe(false)
     // 22.11.2026 (рішення власника «веб повний через головний ПК»): розмова лише читає; правила помічника — налаштування.
     expect(isWriteAllowed(req('POST', '/api/v1/ai/chat'))).toBe(true)
     expect(isWriteAllowed(req('POST', '/api/v1/ai/memory'))).toBe(true)
