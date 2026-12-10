@@ -53,7 +53,7 @@ const SETTINGS_COLUMNS = 'ai_enabled, ai_model, ai_api_key_encrypted, ai_deepsee
 function decrypted(value: unknown, label: string): string | null {
   if (!value) return null
   try { return decryptSecret(String(value)) }
-  catch (e: any) { logger.warn(safeAiErrorInfo(e), `[ai] failed to decrypt ${label}`); return null }
+  catch (e: any) { logger.warn({ ...safeAiErrorInfo(e), key: label }, '[ai] failed to decrypt api key'); return null }
 }
 
 export async function getAiConfig(tenantId: string, signal?: AbortSignal): Promise<AiConfig> {
