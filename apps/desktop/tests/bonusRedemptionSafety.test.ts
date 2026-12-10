@@ -48,7 +48,9 @@ describe('desktop redemption cap shown by the payment screen', () => {
     const line = pos.getSaleForReturn(sale.sale_id).items[0]
     const refund = pos.createReturn({ sale_id: sale.sale_id, approved_by: 'cashier', shift_id: shift, client_operation_id: randomUUID(), items: [{ sale_item_id: line.id, product_id: product, quantity: 1 }] })
     expect(refund.refund_kopecks).toBe(price - discount - bonus)
-    expect(db.prepare('SELECT bonus_balance AS n FROM customers WHERE id = ?').get(customer)).toEqual({ n: 100000 - bonus })
+    expect(refund.bonus_refunded).toBe(bonus)
+    expect(db.prepare('SELECT bonus_balance AS n FROM customers WHERE id = ?').get(customer)).toEqual({ n: 100000 })
+    expect(db.prepare("SELECT amount FROM bonus_transactions WHERE transaction_type='refund' AND source_sale_id=?").all(sale.sale_id)).toEqual([{ amount: bonus }])
     expect(db.prepare('SELECT qty_on_hand AS n FROM products WHERE id = ?').get(product)).toEqual({ n: 10 })
   })
   it('lets bonuses pay the whole goods sum (owner, 20.11.2026)', () => {
@@ -76,6 +78,22 @@ describe('desktop redemption cap shown by the payment screen', () => {
     pos.createReturn({ sale_id: sale.sale_id, approved_by: 'cashier', shift_id: shift, client_operation_id: randomUUID(), items: [{ sale_item_id: line.id, product_id: product, quantity: 1 }] })
     expect(pos.getCustomer(customer)).toMatchObject({ bonus_balance: 100000, deposit_balance: 0 })
     expect(db.prepare("SELECT amount FROM bonus_transactions WHERE source_sale_id = ? AND transaction_type = 'manual'").get(sale.sale_id)).toEqual({ amount: -500 })
+  })
+  it('takes back exactly the earned cashback over three separate returns including rounding', () => {
+    pos.saveCustomer({ discount_pct: 5, loyalty_mode: 'cashback' }, customer)
+    const request = input(0, 0, 10007)
+    request.items[0].qty = 3
+    request.payments[0].amount *= 3
+    const sale = pos.checkout(request)
+    const line = pos.getSaleForReturn(sale.sale_id).items[0]
+    expect(pos.getCustomer(customer).bonus_balance).toBe(101501)
+    for (const balance of [101001, 100500, 100000]) {
+      const body = { sale_id: sale.sale_id, approved_by: 'cashier', shift_id: shift, client_operation_id: randomUUID(),
+        items: [{ sale_item_id: line.id, product_id: product, quantity: 1 }] }
+      const returned = pos.createReturn(body)
+      expect(pos.createReturn(body).id).toBe(returned.id)
+      expect(pos.getCustomer(customer).bonus_balance).toBe(balance)
+    }
   })
   it('does not accrue account cashback on a debt sale', () => {
     pos.saveCustomer({ discount_pct: 5, loyalty_mode: 'cashback' }, customer)

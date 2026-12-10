@@ -1,6 +1,6 @@
 import { SUPPLIER_CATALOG_SCHEMA_SQL } from './supplierCatalogSchema'
 
-export const LOCAL_SCHEMA_VERSION = 28
+export const LOCAL_SCHEMA_VERSION = 29
 
 const MIGRATION_001_CORE_SQL = `
   CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1498,5 +1498,11 @@ export const LOCAL_MIGRATIONS: LocalMigration[] = [
     ALTER TABLE supplier_price_imports ADD COLUMN scope_known INTEGER NOT NULL DEFAULT 0
       CHECK (scope_known IN (0, 1));
     UPDATE supplier_price_imports SET scope_known = 1 WHERE remote_updated_at IS NULL;
+  ` },
+  { version: 29, sql: `
+    ALTER TABLE customer_returns ADD COLUMN bank_remainder INTEGER NOT NULL DEFAULT 0
+      CHECK (bank_remainder >= 0 AND bank_remainder <= refund_kopecks);
+    ALTER TABLE customer_returns ADD COLUMN bank_method TEXT CHECK (bank_method IN ('card','transfer'));
+    ALTER TABLE customer_returns ADD COLUMN bonus_refunded INTEGER NOT NULL DEFAULT 0 CHECK (bonus_refunded >= 0);
   ` },
 ]

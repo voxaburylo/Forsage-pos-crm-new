@@ -30,6 +30,7 @@ export interface ProductInfo {
 
 export interface InventoryItem {
   id: string
+  needs_recount?: boolean
   edit_revision?: string
   product_id: string
   expected_stock: number
@@ -89,6 +90,7 @@ function InventoryRowBase({
         )}
         <div className="min-w-0 flex-1">
           {editable ? productInput('name') : <p className="font-semibold">{product?.name ?? 'Товар'}</p>}
+          {item.needs_recount && <p className="text-sm font-semibold text-amber-800">Був рух товару. Перерахуйте й введіть фактичну кількість ще раз.</p>}
           <div className="inv-codes">
             <div className="inv-sku">Арт. {editable ? productInput('sku') : <span>{product?.sku || '—'}</span>}</div>
             <span className="select-all font-mono">{barcode}</span>

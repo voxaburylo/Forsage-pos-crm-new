@@ -30,6 +30,22 @@ describe('nightly check of the till database', () => {
   }
   const check = () => runNightlyCheck(db, { now: () => now })
 
+  it('flags only operations outside a valid shift and reviews battery variants without merging polarities', () => {
+    shift('closed', 48, true)
+    for (const hours of [47, 30]) db.prepare(`INSERT INTO cash_operations(id,tenant_id,shift_id,type,amount,created_at,updated_at)
+      VALUES(?,?,'closed','cash_in',500,?,?)`).run('op' + hours, tenant, iso(hours), iso(hours))
+    for (const [i, suffix] of ['R+', 'R+ (L2)', 'L+'].entries()) {
+      product(String(i), 1)
+      db.prepare('UPDATE products SET name=? WHERE id=?').run('АКБ 60Ah 600A ' + suffix, String(i))
+    }
+    const issues = check().findings
+    expect(issues.find(x => x.code === 'nightly-shift-links')?.count).toBe(1)
+    const twins = issues.find(x => x.code === 'nightly-same-name-cards')
+    expect(twins?.count).toBe(1)
+    expect(twins?.detail).toContain('SKU-1')
+    expect(twins?.detail).not.toContain('SKU-2')
+  })
+
   it('checks unpriced stock, old receipts and archived overpayments but excludes canceled advances', () => {
     product('uncosted', 1)
     db.prepare("UPDATE products SET retail_price=0, purchase_price=0 WHERE id='uncosted'").run()

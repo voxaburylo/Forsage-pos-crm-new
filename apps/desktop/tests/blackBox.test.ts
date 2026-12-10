@@ -84,7 +84,7 @@ describe('private bounded local black box', () => {
       ['AI_OPERATION_CLIPBOARD_VALIDATION Private document', 'ai-clipboard-validation'],
       ['AI_OPERATION_WRITE_VALIDATION Private document', 'ai-write-validation'],
       ['Недостатньо товару «Private product». Доступно: 1, потрібно: 2', 'insufficient-stock'],
-      ['TSPL_PRINT_NOT_CONFIRMED: Private printer', 'print-outcome-unknown'],
+      ['TSPL_PRINT_NOT_CONFIRMED: Private printer', 'label-outcome-unknown'],
       ['PRINT_GUARD_TIMEOUT', 'print-timeout'],
       ['PRINT_DOCUMENT_LOAD_FAILED (ERR_FAILED)', 'print-document-load-failed'],
       ['PRINT_RENDER_TIMEOUT', 'print-render-timeout'],

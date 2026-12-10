@@ -88,6 +88,7 @@ export interface SaleItemForReturn {
   total: number
   already_returned_qty: number
   available_qty: number
+  bonus_total?: number
   refundable_total: number
   already_refunded_kopecks: number
   available_refund: number
@@ -101,7 +102,7 @@ export interface SaleForReturn {
   sale: {
     id: string
     sale_number: string
-    refund_debt?: { balance: number; limit: number; noncash?: boolean }
+    refund_debt?: { balance: number; limit: number; noncash?: boolean; bank_method?: 'card' | 'transfer' | null; bank_limit?: number }
     status: string
     customer_id: string | null
     total: number
@@ -123,6 +124,9 @@ export interface ReturnItemBody {
 /** Тіло POST /api/v1/returns */
 export interface CreateReturnBody {
   cash_remainder?: number
+  bank_remainder?: number
+  bank_method?: 'card' | 'transfer'
+  bank_confirmed?: boolean
   sale_id: string
   reason: ReturnReason
   reason_note?: string | null
@@ -136,6 +140,9 @@ export interface CreateReturnBody {
 /** Повернення з БД */
 export interface CustomerReturn {
   cash_remainder?: number
+  bank_remainder?: number
+  bank_method?: 'card' | 'transfer'
+  bonus_refunded?: number
   id: string
   sale_id: string
   customer_id: string | null

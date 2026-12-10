@@ -345,8 +345,8 @@ export async function applyCustomerBonusAdjusted(tenantId: string, userId: strin
         id, tenant_id, customer_id, amount, transaction_type, description, created_by, created_at, updated_at
       ) VALUES ($1, $2, $3, $4, $9, $5, $6, $7, $8)`,
       [transactionId, tenantId, customerId, amount, payload.description ?? (amount > 0 ? 'Ручне нарахування' : 'Ручне списання'), payload.created_by ?? userId, createdAt, appliedAt,
-        // Нарахування з чека каси (20.11.2026) — 'earn'; решта, як і раніше, — ручна зміна.
-        payload.transaction_type === 'earn' && amount > 0 ? 'earn' : 'manual'],
+        payload.transaction_type === 'refund' && amount > 0 && isUuid(String(payload.return_id)) && isUuid(String(payload.sale_id))
+          ? 'refund' : payload.transaction_type === 'earn' && amount > 0 ? 'earn' : 'manual'],
     )
   })
 }

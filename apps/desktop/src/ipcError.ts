@@ -116,6 +116,9 @@ export function localizeDesktopIpcError(error: unknown): Error {
   }
 
   message = message.replace(IPC_PREFIX, '').replace(/^Error:\s*/i, '').trim()
+  if (/TSPL_PRINT_NOT_CONFIRMED|TSPL_TOTAL_TIMEOUT|TSPL_PRINT_ABORTED/.test(message)) {
+    return new Error('Друк етикеток не підтверджено. Тираж міг бути надрукований частково або повністю. Звірте кількість і чергу принтера. Повторіть лише відсутні етикетки.')
+  }
   if (/PRINT_SUBMISSION_STARTED|PRINT_OUTCOME_UNKNOWN|print-outcome-unknown|PRINT_NOT_CONFIRMED|TSPL_TOTAL_TIMEOUT|RAW_PRINT_TIMEOUT|TSPL_PRINT_ABORTED/.test(message)) {
     return new Error('Не вдалося підтвердити результат друку. Документ міг бути надрукований частково або повністю. Перевірте папір і чергу перед повтором.')
   }

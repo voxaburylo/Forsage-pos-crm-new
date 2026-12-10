@@ -187,18 +187,19 @@ try {
   $deadline = (Get-Date).AddSeconds(15)
   $failure = $null
   while ((Get-Date) -lt $deadline) {
-    $mine = @(Get-PrintJob -PrinterName $PrinterName -ErrorAction SilentlyContinue |
-      Where-Object { $_.DocumentName -eq $docName })
+    $mine = @(Get-PrintJob -PrinterName $PrinterName -ErrorAction Stop |
+      Where-Object { $_.Id -eq $jobId -or ($null -eq $_.Id -and $_.DocumentName -eq $docName) })
     if ($mine.Count -eq 0) { break }
     $bad = @($mine | Where-Object { $_.JobStatus -match $fatalPattern })
     if ($bad.Count -gt 0) { $failure = $bad[0].JobStatus; break }
     Start-Sleep -Milliseconds 400
   }
   if ($null -eq $failure) {
-    $left = @(Get-PrintJob -PrinterName $PrinterName -ErrorAction SilentlyContinue |
-      Where-Object { $_.DocumentName -eq $docName })
+    $left = @(Get-PrintJob -PrinterName $PrinterName -ErrorAction Stop |
+      Where-Object { $_.Id -eq $jobId -or ($null -eq $_.Id -and $_.DocumentName -eq $docName) })
     if ($left.Count -gt 0) {
-      $active = @($left | Where-Object { $_.PagesPrinted -gt 0 })
+      $active = @($left | Where-Object { $_.JobStatus -notmatch $fatalPattern -and
+        ($_.PagesPrinted -gt 0 -or [string]$_.JobStatus -match '(^|,\s*)(Printed|Completed|Complete)(,|$)') })
       # Normal is a numeric enum value 0: assigning it directly made if($failure)
       # false and incorrectly reported success for a job still waiting in the queue.
       if ($active.Count -eq 0) { $failure = 'No pages printed (' + [string]$left[0].JobStatus + ')' }
@@ -208,8 +209,9 @@ try {
     # A partially printed job must not be removed or resubmitted automatically.
     throw "TSPL_PRINT_NOT_CONFIRMED: $failure"
   }
-} catch [System.Management.Automation.CommandNotFoundException] {
-  # Немає модуля PrintManagement — покладаємось на результат WritePrinter.
+} catch {
+  # A failed queue read is not an empty queue. Never retry an already submitted job.
+  throw 'TSPL_PRINT_NOT_CONFIRMED'
 }
 
 [Console]::Out.Write('RAW_PRINT_OK')

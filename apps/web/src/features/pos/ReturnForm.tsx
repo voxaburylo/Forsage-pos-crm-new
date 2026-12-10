@@ -75,6 +75,7 @@ interface SelectedItem {
   unit_price: number
   original_qty: number
   available_qty: number
+  bonus_total?: number
   refundable_total: number
   available_refund: number
   qty: number | string
@@ -107,7 +108,7 @@ export default function ReturnForm() {
   const [searching, setSearching] = useState(false)
 
   const [reason, setReason] = useState<ReturnReason | ''>('')
-  const [debt, setDebt] = useState<{ balance: number; limit: number; noncash?: boolean }>({ balance: 0, limit: 0 })
+  const [debt, setDebt] = useState<{ balance: number; limit: number; noncash?: boolean; bank_method?: 'card' | 'transfer' | null; bank_limit?: number }>({ balance: 0, limit: 0 })
   const [fiscalSale, setFiscalSale] = useState(false)
   const [reasonNote, setReasonNote] = useState('')
   const [method, setMethod] = useState<RefundMethod>('cash')
@@ -217,8 +218,20 @@ export default function ReturnForm() {
   }
   const totalRefund = activeItems.reduce((sum, item) => sum + selectedRefund(item), 0)
   const offset = Math.min(debt.limit, totalRefund)
-  const cashRemainder = offset > 0 ? totalRefund - offset : 0
-  const unsupportedSplit = cashRemainder > 0 && (fiscalSale || debt.noncash === true)
+  const remainder = offset > 0 ? totalRefund - offset : 0
+  const bankMethod = debt.bank_method
+  const bankRemainder = debt.noncash && bankMethod ? remainder : 0
+  const cashRemainder = debt.noncash ? 0 : remainder
+  const bankLabel = bankMethod === 'card' ? 'на картку' : 'переказом'
+  const bankLimit = debt.bank_limit
+  const unsupportedSplit = remainder > 0 && (fiscalSale || (debt.noncash && (!bankMethod || (bankLimit != null && remainder > bankLimit))))
+  const restoredBonus = activeItems.reduce((sum, item) => {
+    const units = Math.round(item.original_qty * 1000)
+    if (!item.bonus_total || !units) return sum
+    const before = Math.round((item.original_qty - item.available_qty) * 1000)
+    const after = Math.min(units, before + Math.round(item.qty * 1000))
+    return sum + Math.round(item.bonus_total * after / units) - Math.round(item.bonus_total * before / units)
+  }, 0)
   const hasSelection = activeItems.length > 0
   const selectedUnresolvedReturn = unresolvedReturns.find(
     (item) => item.operation_id === selectedUnresolvedId,
@@ -332,6 +345,7 @@ export default function ReturnForm() {
         unit_price: item.unit_price,
         original_qty: item.qty,
         available_qty: item.available_qty,
+        bonus_total: item.bonus_total,
         refundable_total: item.refundable_total,
         available_refund: item.available_refund,
         qty: 0,
@@ -426,12 +440,14 @@ export default function ReturnForm() {
     if (saleAgeDays !== null && returnDays > 0 && saleAgeDays > returnDays
       && !window.confirm(`Чек #${found.sale_number} оформлено ${saleAgeDays} дн. тому — строк повернення з налаштувань (${returnDays} дн.) минув.\n\nОформити повернення?`)) return
 
+    if (bankRemainder && !window.confirm(`Банк уже підтвердив повернення ${formatMoney(bankRemainder)} ${bankLabel}?\n\nПрограма лише запише операцію. Кошти не переказує. Якщо вже повернули гроші, не переказуйте їх повторно.`)) return
     const returnBody = {
       sale_id: found.id,
       reason,
       reason_note: reasonNote || null,
       refund_method: method,
       ...(cashRemainder ? { cash_remainder: cashRemainder } : {}),
+      ...(bankRemainder && bankMethod ? { bank_remainder: bankRemainder, bank_method: bankMethod, bank_confirmed: true } : {}),
       stock_action: stockAction,
       fiscal_number: null,
       items: activeItems.map((item) => ({
@@ -749,10 +765,13 @@ export default function ReturnForm() {
             {confirmedReturn ? STOCK_ACTION_LABELS[confirmedReturn.stock_action as StockAction] : ITEM_CONDITION_LABELS[globalCondition] + ' → ' + STOCK_ACTION_LABELS[stockAction]}
           </p>
           <p className="text-gray-500 text-sm mb-2">
-            {confirmedReturn?.cash_remainder
+            {confirmedReturn?.bank_remainder
+              ? `Зменшено борг на ${formatMoney(confirmedReturn.refund_kopecks - confirmedReturn.bank_remainder)} · записано повернення ${confirmedReturn.bank_method === 'card' ? 'на картку' : 'переказом'} ${formatMoney(confirmedReturn.bank_remainder)}. Готівку не видавати.`
+              : confirmedReturn?.cash_remainder
               ? `Зменшено борг на ${formatMoney(confirmedReturn.refund_kopecks - confirmedReturn.cash_remainder)} · видати готівкою ${formatMoney(confirmedReturn.cash_remainder)}`
               : REFUND_METHOD_LABELS[confirmedReturn?.refund_method ?? method]}
           </p>
+          {!!confirmedReturn?.bonus_refunded && <p>Відновлено бонусів на {formatMoney(confirmedReturn.bonus_refunded)}</p>}
           {returnFiscalNumber && (
             <p className="text-gray-500 text-sm mb-2">
               {'Фіскальний чек повернення: ' + returnFiscalNumber}
@@ -1105,9 +1124,11 @@ export default function ReturnForm() {
               {offset > 0 && <div role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
                 <p>Загальний борг клієнта {formatMoney(debt.balance)} · зарахувати {formatMoney(offset)}</p>
                 <p>Борг після повернення {formatMoney(debt.balance - offset)}</p>
-                <b>{unsupportedSplit ? 'За фіскальним чеком або з безготівковою оплатою автоматично видати решту готівкою не можна. Гроші не видавайте.' :
+                <b>{unsupportedSplit ? 'Автоматичний розподіл недоступний. Звірте чек і спосіб оплати. Гроші не видавайте.' :
+                  bankRemainder ? `Повернення ${bankLabel} — ${formatMoney(bankRemainder)}. Програма лише фіксує підтвердження банку. Готівку не видавати.` :
                   cashRemainder ? 'Видати готівкою лише ' + formatMoney(cashRemainder) : 'Гроші не видавати'}</b>
               </div>}
+              {restoredBonus > 0 && <p role="status">На бонусний баланс повернеться {formatMoney(restoredBonus)}</p>}
               {/* Підсумок */}
               <div className="bg-gray-50 rounded-xl p-4 text-sm space-y-1">
                 <p className="text-gray-600">
@@ -1127,7 +1148,7 @@ export default function ReturnForm() {
                   Назад до вибору позицій
                 </Button>
                 <Button type="submit" loading={submitting} disabled={invalidQuantity || !reason || unsupportedSplit} icon={<RotateCcw size={16} />} size="lg">
-                  {unsupportedSplit ? 'Розподіл недоступний' : offset > 0 ? 'Зменшити борг на ' + formatMoney(offset) + (cashRemainder ? ' · готівка ' + formatMoney(cashRemainder) : '') : 'Оформити повернення на ' + formatMoney(totalRefund)}
+                  {unsupportedSplit ? 'Розподіл недоступний' : bankRemainder ? 'Підтвердити залік та повернення ' + bankLabel : offset > 0 ? 'Зменшити борг на ' + formatMoney(offset) + (cashRemainder ? ' · готівка ' + formatMoney(cashRemainder) : '') : 'Оформити повернення на ' + formatMoney(totalRefund)}
                 </Button>
               </div>
             </Card>

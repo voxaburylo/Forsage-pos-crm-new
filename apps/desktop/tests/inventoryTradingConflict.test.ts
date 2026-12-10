@@ -36,9 +36,14 @@ describe('inventory and trading between count and completion', () => {
     expect(inventory.getSessionData(sessionId).status).toBe('in_progress')
   })
   it('permits explicit recount after trading and preserves that checkpoint across restart', () => {
+    expect(inventory.getSessionData(sessionId).items[0].needs_recount).toBeFalsy()
     sell()
     const item = inventory.getSessionData(sessionId).items[0]
+    expect(item.needs_recount).toBe(true)
+    expect(inventory.listSessions()[0].recount_count).toBe(1)
     inventory.setItemQty(sessionId, item.id, { counted_stock: 9 })
+    expect(inventory.getSessionData(sessionId).items[0].needs_recount).toBeFalsy()
+    expect(inventory.listSessions()[0].recount_count).toBeFalsy()
     db.close()
     db = new LocalDatabase(root)
     inventory = new LocalInventoryRepository(db)

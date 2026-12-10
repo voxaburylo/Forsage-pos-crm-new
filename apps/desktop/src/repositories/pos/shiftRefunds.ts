@@ -8,6 +8,7 @@ type RefundRow = {
   id: string; shift_id: string | null; cash_shift_id: string | null
   event_shift_ids: string; interval_shift_ids: string; known_link_shift_ids: string
   refund_method: string; refund_kopecks: number; split_cash: number
+  bank_remainder: number; bank_method: 'card' | 'transfer' | null
 }
 
 /** Read-only compatibility for returns written before shift_id was persisted.
@@ -24,6 +25,7 @@ export function readShiftRefunds(db: LocalDatabase, tenantId: string, shift: Rep
       WHERE tenant_id = ? AND aggregate_type = 'customer_return' AND operation_type = 'return.created'
     )
     SELECT r.id, r.shift_id, r.refund_method, r.refund_kopecks, c.shift_id AS cash_shift_id,
+           r.bank_remainder, r.bank_method,
            CASE WHEN c.type = 'cash_out' AND r.refund_method = 'debt_reduction' THEN c.amount ELSE 0 END AS split_cash,
            (SELECT json_group_array(e.shift_id) FROM event_links e
             WHERE e.aggregate_id = r.id AND typeof(e.shift_id) = 'text' AND length(trim(e.shift_id)) > 0) AS event_shift_ids,
@@ -76,7 +78,14 @@ export function readShiftRefunds(db: LocalDatabase, tenantId: string, shift: Rep
     }
     const split = Number(row.split_cash)
     if (!Number.isSafeInteger(split) || split < 0 || split > amount) { unassignedCount++; continue }
-    byMethod[bucket] = cashSum(byMethod[bucket], amount - split)
+    const bank = Number(row.bank_remainder)
+    if (!Number.isSafeInteger(bank) || bank < 0 || bank > amount ||
+      (bank > 0 && (split || bucket !== 'debt' || (row.bank_method !== 'card' && row.bank_method !== 'transfer')))) {
+      unassignedCount++
+      continue
+    }
+    if (bank && row.bank_method) byMethod[row.bank_method] = cashSum(byMethod[row.bank_method], bank)
+    byMethod[bucket] = cashSum(byMethod[bucket], amount - split - bank)
     byMethod.cash = cashSum(byMethod.cash, split)
     total = cashSum(total, amount)
   }

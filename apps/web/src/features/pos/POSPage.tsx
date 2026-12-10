@@ -708,7 +708,7 @@ export default function POSPage() {
       {endPrompt && (
         <div role="status" className={`shrink-0 border-b px-4 py-2 flex items-center gap-3 text-sm font-medium ${endPrompt === 'stale' ? 'bg-amber-900/80 border-amber-500 text-amber-100' : 'bg-gray-800 border-gray-700 text-gray-200'}`}>
           <span>{endPrompt === 'stale'
-            ? 'Зміну відкрито ще вчора або раніше. Закрийте її — без цього не робиться копія зміни.'
+            ? `Зміну відкрито ${new Date(shift!.opened_at).toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' })}. Наступний чек потрапить у цю зміну. Якщо робочий день завершено, закрийте її для звіту та копії.`
             : 'Кінець дня: не забудьте закрити зміну — звіт і копія зміни створяться автоматично.'}</span>
           <button type="button" onClick={() => setCloseOpen(true)}
             className="ml-auto shrink-0 rounded-lg bg-amber-600 px-3 py-1 text-xs font-bold text-white hover:bg-amber-500">

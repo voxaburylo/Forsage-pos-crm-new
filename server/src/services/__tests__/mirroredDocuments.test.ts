@@ -47,6 +47,13 @@ describe('documents after canonical balances were already applied',()=>{
     expect((await state.db.query('SELECT amount FROM bonus_transactions')).rows).toHaveLength(1)
     expect(Number((await state.db.query('SELECT bonus_balance FROM customers')).rows[0].bonus_balance)).toBe(0)
   })
+  it('mirrors a restored bonus once as a refund without recrediting the customer',async()=>{
+    const operation=op({transaction_id:randomUUID(),transaction_type:'refund',sale_id:randomUUID(),return_id:randomUUID(),amount:500})
+    await applyCustomerBonusAdjusted(tenant,user,operation)
+    await applyCustomerBonusAdjusted(tenant,user,operation)
+    expect((await state.db.query('SELECT transaction_type FROM bonus_transactions')).rows).toEqual([{transaction_type:'refund'}])
+    expect(Number((await state.db.query('SELECT bonus_balance FROM customers')).rows[0].bonus_balance)).toBe(0)
+  })
   it('copies an already applied writeoff without checking or consuming stock again',async()=>{
     const operation=op({reason:'other',notes:null,created_by:user,created_at:'2026-09-11T12:00:00Z',
       items:[{id:randomUUID(),product_id:product,qty:8,cost_kopecks:800,created_at:'2026-09-11T12:00:00Z'}]});operation.aggregate_id=randomUUID()
