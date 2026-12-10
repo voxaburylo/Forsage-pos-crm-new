@@ -77,6 +77,20 @@ it('waits for the returned archive writer before exposing the fixture', async ()
   expect(verifyPackage(f.archive, f.project)).toEqual(f.info)
 })
 
+it.each(['Вивантаження/dump/Клієнти.xlsx', 'other/GOODS.XLSX', 'data/local.db-wal'])('rejects private runtime data outside app.asar (%s) without removing it', async relative => {
+  const f = await fixture()
+  const unpacked = path.join(path.dirname(f.archive), 'win-unpacked')
+  const archive = path.join(unpacked, 'resources', 'app.asar')
+  mkdirSync(path.dirname(archive), { recursive: true })
+  writeFileSync(archive, readFileSync(f.archive))
+  expect(verifyPackage(archive, f.project)).toEqual(f.info)
+  const file = path.join(unpacked, relative)
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(file, 'private fixture')
+  expect(() => verifyPackage(archive, f.project)).toThrow('Private data in Windows runtime')
+  expect(readFileSync(file, 'utf8')).toBe('private fixture')
+})
+
 it('accepts only the complete package of the selected verified build', async () => {
   const f = await fixture(), before = readFileSync(f.archive)
   expect(verifyPackage(f.archive, f.project)).toEqual(f.info)

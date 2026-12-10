@@ -6,6 +6,8 @@ function cleanBuild(project) {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
   if (pkg.build?.appId !== 'ua.forsage.crm' || pkg.main !== 'dist/main.js')
     throw new Error('Refusing to clean an unrelated project')
+  const runtime = path.join(root, 'node_modules', 'electron', 'dist')
+  if (fs.existsSync(runtime)) require('./check-release-data.cjs').checkReleaseData(runtime)
   const target = path.resolve(root, 'dist')
   if (path.dirname(target) !== root || path.basename(target) !== 'dist')
     throw new Error('Invalid build directory')

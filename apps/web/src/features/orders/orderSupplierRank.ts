@@ -1,4 +1,4 @@
-import { articleQuery } from './articleQuery'
+import { articleQuery, brandMatches } from './articleQuery'
 import { codeKey } from './orderAvailabilityModel'
 import type { SupplierOffer, SupplierOfferPick } from './SupplierOfferSuggestions'
 
@@ -37,10 +37,16 @@ export function bestWarehouse(offer: SupplierOffer): SupplierOffer['stock'][numb
  * номером авто (OE) у рядок ставав чужий аналог. Спершу ті, що є в наявності, серед них — найдешевший.
  */
 export function bestOfferPick(query: string, offers: readonly SupplierOffer[]): SupplierOfferPick | null {
-  const needles = articleQuery(query).needles
-  const exact = offers.filter(offer => needles.includes(codeKey(offer.number)))
-  const offer = [...exact].sort((a, b) => Number(b.total_qty > 0) - Number(a.total_qty > 0) || compareOffers(a, b))[0]
-  return offer ? { offer, warehouse: bestWarehouse(offer) } : null
+  const { needles, brands } = articleQuery(query)
+  for (const needle of needles) {
+    const exact = offers.filter(offer => codeKey(offer.number) === needle)
+    if (!exact.length) continue
+    const named = brands.length ? exact.filter(row => brandMatches(row.brand, brands)) : []
+    const offer = (named.length ? named : exact)
+      .sort((a, b) => Number(b.total_qty > 0) - Number(a.total_qty > 0) || compareOffers(a, b))[0]
+    return { offer, warehouse: bestWarehouse(offer) }
+  }
+  return null
 }
 
 /* ── Постачальник підключення й картка постачальника в програмі ───────────────────────────────────────────── */

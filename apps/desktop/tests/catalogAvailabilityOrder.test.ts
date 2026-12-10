@@ -70,6 +70,10 @@ describe('catalog availability before pagination', () => {
     insert.run('cross-e', DEFAULT_TENANT_ID, '0001', '   ', null)
     expect(catalog.listProducts({ query: 'FILTER-0001' }).data[0].cross_numbers_count).toBe(2)
     expect(catalog.listProducts({ query: 'FILTER-0002' }).data[0].cross_numbers_count).toBe(0)
+    expect(catalog.searchProducts('OC 195').find(row => row.id === '0001')?.matched_cross_number).toBe('OC195')
+    expect(catalog.searchProducts('FILTER-0001')[0].matched_cross_number).toBeUndefined()
+    expect(catalog.searchProducts('OC19').some(row => row.matched_cross_number)).toBe(false)
+    expect(catalog.searchProducts('DELETED').some(row => row.matched_cross_number)).toBe(false)
   })
 
   const available = (p: LocalProduct) => p.is_service === 1 || Number(p.qty_available) > 0

@@ -7,6 +7,8 @@ const { verifyBuild } = require('./verify-build.cjs')
 function verifyPackage(archive, project = path.resolve(__dirname, '..')) {
   // An intact old archive is not proof that the newly compiled release was packed.
   const expected = verifyBuild(path.resolve(project))
+  const resources = path.dirname(path.resolve(archive))
+  if (path.basename(resources) === 'resources') require('./check-release-data.cjs').checkReleaseData(path.dirname(resources))
   const builderRequire = createRequire(require.resolve('electron-builder'))
   const libraryRequire = createRequire(builderRequire.resolve('app-builder-lib'))
   const asar = libraryRequire('@electron/asar')

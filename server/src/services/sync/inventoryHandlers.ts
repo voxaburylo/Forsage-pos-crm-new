@@ -270,6 +270,7 @@ export async function applyInventoryCompleted(tenantId: string, userId: string, 
           $1, $2, $3, $4, true, true, $5, $6, $7
         )
         ON CONFLICT (session_id, product_id) DO UPDATE SET
+          expected_stock = EXCLUDED.expected_stock,
           counted_stock = EXCLUDED.counted_stock,
           was_counted = true,
           price_checked = true,

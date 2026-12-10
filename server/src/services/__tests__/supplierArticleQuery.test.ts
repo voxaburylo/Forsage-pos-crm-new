@@ -12,8 +12,10 @@ describe('a pasted article with the maker’s name still finds the part', () => 
     expect(articleQuery('MANN-FILTER W 79')).toEqual({ needles: ['MANNFILTERW79', 'W79'], brands: ['MANNFILTER'] })
     expect(articleQuery('фільтр ман W79')).toEqual({ needles: ['ФІЛЬТРМАНW79', 'W79', 'МАНW79'], brands: ['ФІЛЬТР', 'МАН'] })
     expect(articleQuery('CTR CBKK-10').needles).toEqual(['CTRCBKK10', 'CBKK10'])
-    expect(articleQuery('bosch 0 986 452 041').needles).toEqual(['BOSCH0986452041', '0986452041', '452041', '986'])
-    expect(articleQuery(' 0 986 452 041 ').needles).toEqual(['0986452041', '452041', '986'])
+    expect(articleQuery('bosch 0 986 452 041').needles).toEqual(['BOSCH0986452041', '0986452041'])
+    expect(articleQuery(' 0 986 452 041 ').needles).toEqual(['0986452041'])
+    expect(articleQuery('115 481').needles).toEqual(['115481'])
+    expect(articleQuery('115 481 SACHS').needles).toEqual(['115481SACHS', '115481'])
     // Слова без цифр номером не вважаємо; надто короткі запити не шукаємо.
     expect(articleQuery('фільтр масляний').needles).toEqual([])
     expect(articleQuery('w7').needles).toEqual([])

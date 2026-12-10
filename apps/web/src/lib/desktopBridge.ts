@@ -137,6 +137,7 @@ export interface NegativeStockRow {
 }
 
 export interface DesktopProduct {
+  matched_cross_number?: string
   cross_numbers_count?: number
   id: string
   tenant_id: string
@@ -1058,6 +1059,7 @@ export function desktopProductToProduct(product: DesktopProduct): Product {
     barcode: product.barcode,
     additional_barcodes: null,
     cross_numbers_count: product.cross_numbers_count,
+    matched_cross_number: product.matched_cross_number,
     brand_id: brandId,
     category_id: categoryId,
     unit: product.unit,

@@ -12,6 +12,7 @@ const PRODUCTS_TABLE = 'products'
  * Тип результату пошуку (ТЗ ProductSearchResult)
  */
 interface SearchResult {
+  matched_cross_number?: string
   id: string
   sku: string
   name: string
@@ -45,7 +46,7 @@ interface SearchResult {
  * Збагачує результати пошуку інформацією про аналоги.
  * Виконує один запит для всіх знайдених товарів замість N окремих.
  */
-async function enrichWithAnalogs(results: SearchResult[]): Promise<SearchResult[]> {
+async function enrichWithAnalogs(results: SearchResult[], query: string): Promise<SearchResult[]> {
   if (!results || results.length === 0) return results
 
   const productIds = results.map((r) => r.id)
@@ -62,7 +63,7 @@ async function enrichWithAnalogs(results: SearchResult[]): Promise<SearchResult[
       .limit(1000),
     db
       .from('product_cross_numbers')
-      .select('product_id')
+      .select('product_id, number')
       .in('product_id', productIds)
       .is('deleted_at', null)
       .limit(2000),
@@ -76,14 +77,20 @@ async function enrichWithAnalogs(results: SearchResult[]): Promise<SearchResult[
   for (const a of analogs ?? []) {
     analogCounts.set(a.product_id, (analogCounts.get(a.product_id) ?? 0) + 1)
   }
+  const needle = normalizeOemValue(query)
+  const matched = new Map<string, string>()
   for (const cross of crossNumbers ?? []) {
+    if (needle.length >= 3 && normalizeOemValue(cross.number) === needle) matched.set(cross.product_id, cross.number)
     analogCounts.set(cross.product_id, (analogCounts.get(cross.product_id) ?? 0) + 1)
   }
 
   return results.map((r: SearchResult): SearchResult => {
     const count = analogCounts.get(r.id) ?? 0
+    const exactCross = r.match_field === 'cross_number' && normalizeOemValue(r.match_value) === needle
+      ? r.match_value : matched.get(r.id)
     return {
       ...r,
+      ...(exactCross ? { matched_cross_number: exactCross } : {}),
       has_analogs: count > 0,
       analog_count: count,
     }
@@ -188,37 +195,37 @@ export async function searchProductsForPOS(q: string, limit: number, tenantId: s
     normalizeArticle(firstDirect.sku) === normalizeArticle(cleanQuery) ||
     (firstDirect.match_field === 'oem' && normalizeArticle(firstDirect.match_value) === normalizeArticle(cleanQuery))
   )
-  if (directIsStrong) return await enrichWithAvailability(await enrichWithAnalogs(results))
+  if (directIsStrong) return await enrichWithAvailability(await enrichWithAnalogs(results, cleanQuery))
 
   // [2] Пошук по власній базі OE та крос-номерів
   const crossResults = await crossNumberSearch(cleanQuery, limit, tenantId)
-  if (crossResults && crossResults.length > 0) return await enrichWithAvailability(await enrichWithAnalogs(crossResults))
+  if (crossResults && crossResults.length > 0) return await enrichWithAvailability(await enrichWithAnalogs(crossResults, cleanQuery))
 
   // [3] Пошук по коду постачальника
   const supplierResults = await supplierCodeSearch(cleanQuery, limit, tenantId)
-  if (supplierResults && supplierResults.length > 0) return await enrichWithAvailability(await enrichWithAnalogs(supplierResults))
+  if (supplierResults && supplierResults.length > 0) return await enrichWithAvailability(await enrichWithAnalogs(supplierResults, cleanQuery))
 
   // [4] Пошук по аліасах
   const aliasResults = await aliasSearch(searchTerms, cleanQuery, limit, tenantId)
-  if (aliasResults && aliasResults.length > 0) return await enrichWithAvailability(await enrichWithAnalogs(aliasResults))
+  if (aliasResults && aliasResults.length > 0) return await enrichWithAvailability(await enrichWithAnalogs(aliasResults, cleanQuery))
 
   // [5] Пошук по додаткових штрихкодах (таблиця product_barcodes)
   const barcodeResults = await barcodeSearch(cleanQuery, limit, tenantId)
-  if (barcodeResults && barcodeResults.length > 0) return await enrichWithAvailability(await enrichWithAnalogs(barcodeResults))
+  if (barcodeResults && barcodeResults.length > 0) return await enrichWithAvailability(await enrichWithAnalogs(barcodeResults, cleanQuery))
 
   // [5b] Пошук по additional_barcodes JSONB колонці products
   const additionalBarcodeResults = await additionalBarcodesSearch(cleanQuery, limit, tenantId)
-  if (additionalBarcodeResults && additionalBarcodeResults.length > 0) return await enrichWithAvailability(await enrichWithAnalogs(additionalBarcodeResults))
+  if (additionalBarcodeResults && additionalBarcodeResults.length > 0) return await enrichWithAvailability(await enrichWithAnalogs(additionalBarcodeResults, cleanQuery))
 
   // [6] Пошук по VIN (тільки від 6 символів)
   if (cleanQuery.length >= 6) {
     const vinResults = await vinSearch(cleanQuery, limit, tenantId)
-    if (vinResults && vinResults.length > 0) return await enrichWithAvailability(await enrichWithAnalogs(vinResults))
+    if (vinResults && vinResults.length > 0) return await enrichWithAvailability(await enrichWithAnalogs(vinResults, cleanQuery))
   }
 
   // Частковий збіг SKU корисний як fallback, але не повинен перекривати точний
   // крос-номер, код постачальника, аліас або додатковий штрихкод.
-  if (results && results.length > 0) return await enrichWithAvailability(await enrichWithAnalogs(results))
+  if (results && results.length > 0) return await enrichWithAvailability(await enrichWithAnalogs(results, cleanQuery))
   return []
 }
 
@@ -258,7 +265,7 @@ async function crossNumberSearch(code: string, limit: number, tenantId: string):
   return (products ?? []).map((product: any): SearchResult => ({
     ...product,
     match_field: 'cross_number',
-    match_value: matchedByProduct.get(product.id) ?? code,
+    match_value: matchedByProduct.get(product.id) ?? '',
   }))
 }
 

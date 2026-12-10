@@ -13,6 +13,7 @@ import { catalogSearchRank } from './catalogSearchRank'
 import { archivedSkuMark, claimSkuFromArchived } from './catalogSkuRelease'
 import { extraBarcodeHolders, primaryBarcodeHolder, takenBarcodeMessage } from './catalogBarcodeOwners'
 import { releaseProductBarcode } from './releaseBarcode'
+import { markSearchCrosses } from './searchCrossMatch'
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -1476,7 +1477,7 @@ export class LocalCatalogRepository {
     const exact = this.findByBarcode(raw, tenantId)
     if (exact) return [exact]
 
-    return this.listProducts({ query: raw, limit }, tenantId).data
+    return markSearchCrosses(this.db, tenantId, raw, this.listProducts({ query: raw, limit }, tenantId).data)
   }
   private attachAvailability(products: LocalProduct[], tenantId: string): LocalProduct[] {
     if (products.length === 0) return products
