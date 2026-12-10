@@ -131,3 +131,14 @@ export function rowsWithoutCar<T extends CarRow>(rows: readonly T[], key: string
     return rest
   })
 }
+
+/**
+ * Текст авто замовлення для пошуку у списку (10.12.2026): VIN, марка й модель першого авто та VIN і «марка, модель, рік»
+ * наступних — те саме, що шукає каса (orderListSearch.ts). Ключі авто й номери позицій не шукаються.
+ */
+export function orderVehicleSearchText(info: unknown): string {
+  const main = info && typeof info === 'object' && !Array.isArray(info) ? info as Record<string, unknown> : {}
+  const parts: unknown[] = [main.vin, main.make, main.model]
+  for (const car of carsFromVehicleInfo(info).cars) parts.push(car.vin, car.car)
+  return parts.filter(part => typeof part === 'string' && part.trim()).join(' ').toLowerCase()
+}

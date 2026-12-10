@@ -205,9 +205,9 @@ describe('the form on screen', () => {
 
   it('several cars — a heading per car with its own «Для Вайбера», the chosen car is marked', () => {
     const html = renderToStaticMarkup(<OrderCarSections {...props} activeCar="car-2" rows={[{}, { car_key: 'car-2' }]} cars={[CAR2, CAR3]} />)
-    expect(html).toContain('Авто 1: <span class="font-normal break-words">Renault Megane (2012) · VF1ABC</span>')
-    expect(html).toContain('Авто 2: <span class="font-normal break-words">VW Golf 2008 · WVWZZZ1KZSW000123</span>')
-    expect(html).toContain('Авто 3: <span class="font-normal break-words">Skoda Fabia</span>')
+    expect(html).toContain('Авто 1: <span class="font-normal" data-order-car-title="true">Renault Megane (2012) · <span class="whitespace-nowrap font-mono text-[13px]" data-order-car-vin="true">VF1ABC</span></span>')
+    expect(html).toContain('Авто 2: <span class="font-normal" data-order-car-title="true">VW Golf 2008 · <span class="whitespace-nowrap font-mono text-[13px]" data-order-car-vin="true">WVWZZZ1KZSW000123</span></span>')
+    expect(html).toContain('Авто 3: <span class="font-normal" data-order-car-title="true">Skoda Fabia</span>')
     expect(html.match(/data-order-car-viber/g)).toHaveLength(3)
     expect(html.match(/data-order-car-active/g)).toHaveLength(1)
     expect(html).toContain('Ще немає позицій для цього авто')

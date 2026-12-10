@@ -42,6 +42,8 @@ import { allItemsReadyToIssue } from './orderWorkflow'
 import { LoadingCards } from './OrderLoadingCards'
 import { orderItemPreview, readOrderList } from './orderConvenience'
 import { OrdersDesktopList } from './OrdersDesktopList'
+import { OrderCardCars, OrderListExtraCars } from './OrderListCars'
+import { orderMatchesListSearch } from './orderListFilter'
 import { itemsToMarkArrived, itemsToMarkOrdered, markOrdered } from './orderBulkOrdered'
 import { OrderReadError } from './OrderReadError'
 import { readOrderHistoryPage } from './orderHistoryPage'
@@ -984,25 +986,8 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
                     </button>
                   )}
                 </div>
-                {o.vehicle_info?.make && (
-                  <p className="text-xs text-gray-500 flex items-center gap-1">
-                    <Car size={12} className="text-gray-400" />
-                    {o.vehicle_info.make} {o.vehicle_info.model} {o.vehicle_info.year ? `(${o.vehicle_info.year})` : ''}
-                  </p>
-                )}
-                {o.vehicle_info?.vin && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      navigator.clipboard.writeText(o.vehicle_info?.vin ?? '')
-                      toast.success('VIN скопійовано')
-                    }}
-                    className="flex w-fit items-center gap-1 rounded bg-gray-100 px-2 py-1 font-mono text-xs font-bold tracking-wide text-gray-800"
-                  >
-                    VIN {o.vehicle_info.vin} <Copy size={11} />
-                  </button>
-                )}
+                {/* Перше авто й наступні авто замовлення (OrderListCars.tsx, 10.12.2026). */}
+                <OrderCardCars info={o.vehicle_info} />
                 {preview.items.map((item) => (
                   <p key={item.id} className="truncate text-xs text-gray-600">
                     {item.name}{item.sku ? ` · ${item.sku}` : ''} × {item.qty}{item.item_status === 'canceled' ? ' · Скасовано' : ''}
@@ -1390,18 +1375,7 @@ export default function OrdersPage() {
 
   const displayOrders = useMemo(() => {
     if (!sq) return filteredOrders
-    return filteredOrders.filter((o) =>
-      o.customer?.full_name?.toLowerCase().includes(sq) ||
-      o.customer?.phone?.includes(sq) ||
-      formatOrderNo(o).toLowerCase().includes(sq) ||
-      (o.order_number != null && String(o.order_number).includes(sq)) ||
-      (o.kp_number?.toLowerCase().includes(sq) ?? false) ||
-      (o.vehicle_info?.vin?.toLowerCase().includes(sq) ?? false) ||
-      o.items.some((i) =>
-        i.name.toLowerCase().includes(sq) ||
-        (i.sku?.toLowerCase().includes(sq) ?? false),
-      ),
-    )
+    return filteredOrders.filter(o => orderMatchesListSearch(o, sq))
   }, [filteredOrders, sq])
 
   // ── похідні: вибраний чат/замовлення ──
@@ -2011,6 +1985,7 @@ function OrderInlineView({
                   {order.vehicle_info.vin && <span className="ml-1 font-mono text-gray-400">{order.vehicle_info.vin}</span>}
                 </p>
               )}
+              <OrderListExtraCars info={order.vehicle_info} />
               {order.comment && <p className="text-xs text-gray-500 italic">{order.comment}</p>}
             </div>
             <div className="text-right shrink-0 space-y-1">

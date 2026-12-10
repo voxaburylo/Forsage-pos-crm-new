@@ -4,7 +4,7 @@ import { Button, Input } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { AddLineButton } from '@/components/ui/AddLineButton'
 import { ViberCopyButton } from './ViberCopyButton'
-import { carGroups, carTitle, type CarRow, type OrderExtraCar } from './orderCars'
+import { carGroups, type CarRow, type OrderExtraCar } from './orderCars'
 
 /**
  * Позиції бланка замовлення по авто (10.12.2026, власник: «буває, один клієнт робить замовлення на два авто — внизу, де
@@ -57,14 +57,20 @@ export function OrderCarSections({ rows, cars, activeCar, mainCar, renderLines, 
           {groups.map((group, at) => {
             const car = cars.find(item => item.key === group.key)
             const active = activeCar === group.key
-            const title = car ? carTitle(car.car, car.vin) : carTitle(mainCar.text, mainCar.vin)
+            // VIN — цілим (10.12.2026: на телефоні рвався посередині); назві авто дано щонайменше 12rem, тож на
+            // телефоні кнопки авто переходять на другий рядок під назвою, а не стискають її.
+            const carText = (car ? car.car : mainCar.text)?.trim() ?? ''
+            const vin = (car ? car.vin : mainCar.vin)?.trim() ?? ''
             return (
               <section key={group.key ?? 'main'} data-order-car={group.number}>
                 <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 border-t-4 px-4 py-2 ${active ? 'border-yellow-400 bg-yellow-50' : 'border-gray-200 bg-gray-50'}`}>
                   <Car size={16} className="shrink-0 text-gray-500" />
                   <button type="button" disabled={!car} onClick={() => car && setForm({ key: car.key, vin: car.vin, car: car.car })}
-                    className="min-w-0 flex-1 text-left text-sm font-bold text-gray-900 disabled:cursor-default" title={car ? 'Змінити VIN чи модель' : undefined}>
-                    Авто {group.number}: <span className="font-normal break-words">{title}</span>
+                    className="min-w-[12rem] flex-1 text-left text-sm font-bold text-gray-900 disabled:cursor-default" title={car ? 'Змінити VIN чи модель' : undefined}>
+                    Авто {group.number}: <span className="font-normal" data-order-car-title>
+                      {carText || (vin ? '' : 'авто не вказано')}{carText && vin ? ' · ' : ''}
+                      {vin && <span className="whitespace-nowrap font-mono text-[13px]" data-order-car-vin>{vin}</span>}
+                    </span>
                   </button>
                   {active
                     ? <span className="text-xs font-semibold text-yellow-800" data-order-car-active>нові товари — сюди</span>

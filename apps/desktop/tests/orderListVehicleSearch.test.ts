@@ -40,6 +40,22 @@ describe('orders list: search by the car', () => {
     expect(found('масляний').sort()).toEqual([megane, other].sort())
   })
 
+  // 10.12.2026 (пакет 190): у замовленні кілька авто — друге й наступні лежать у vehicle_info.cars.
+  it('finds an order of several cars by the VIN and the model of any car, not by keys or line numbers', () => {
+    const two = order({ make: 'Renault', model: 'Megane', vin: 'VF1BZ0B0H12345678', cars: [
+      { key: 'car-2-key', vin: 'WVWZZZ1KZ8W000123', car: 'VW Golf 2008', item_ids: ['line-id-77'] },
+      'зламаний запис',
+    ] })
+    const other = order({ make: 'Skoda', model: 'Octavia', vin: 'TMBJJ7NE8L0123456' })
+    expect(found('WVWZZZ1KZ8')).toEqual([two])
+    expect(found('golf')).toEqual([two])
+    expect(found('VF1BZ0')).toEqual([two])
+    expect(found('car-2-key')).toEqual([])
+    expect(found('line-id-77')).toEqual([])
+    expect(found('item_ids')).toEqual([])
+    expect(found('Octavia')).toEqual([other])
+  })
+
   it('an order without a car or with a damaged car record does not break the search', () => {
     const plain = order(null)
     const broken = order({ make: 'Ford', vin: 'WF0XXXGCDX1234567' })

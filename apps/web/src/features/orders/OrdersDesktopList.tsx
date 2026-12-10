@@ -11,6 +11,7 @@ import { orderDue, orderPaidAmount, orderPayable } from './orderMoney'
 import { isDraftOrder } from './orderQueues'
 import { canDeleteDraftOrder } from './orderStatus'
 import { OrderLanBadge } from './OrderLanNotice'
+import { OrderListExtraCars } from './OrderListCars'
 
 /**
  * Список замовлень на ПК (06.12.2026, слово власника до знімка «База замовлень»: «купа вільного місця, інформація не
@@ -125,6 +126,7 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                     {!car && <Car size={12} className="shrink-0 text-gray-400" />}<span className="truncate">{vin}</span> <Copy size={10} className="shrink-0" />
                   </button>
                 )}
+                <OrderListExtraCars info={order.vehicle_info} className="mt-0.5" />
               </div>
 
               <div className={'min-w-0 space-y-0.5 ' + AT.parts}>

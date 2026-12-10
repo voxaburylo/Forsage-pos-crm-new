@@ -2,6 +2,7 @@ import { formatMoney, formatDate } from "@/lib/utils"
 import { PrintService } from "@/lib/printService"
 import { renderBarcodeSvg } from "@/lib/barcodeSvg"
 import type { CustomerOrder } from "./orderApi"
+import { carsFromVehicleInfo, itemsByCar } from "./orderCars"
 import { orderDiscount, orderDue, orderPaidAmount } from "./orderMoney"
 
 export function printOrderReceipt(order: CustomerOrder, shopName = "ФОРСАЖ") {
@@ -17,16 +18,22 @@ export function printOrderReceipt(order: CustomerOrder, shopName = "ФОРСАЖ
 
   const esc = PrintService.escapeHtml
 
-  const itemsHtml = order.items.filter(item => item.item_status !== 'canceled' && !item.is_draft_note).map((item, i) => `
+  // 10.12.2026 (пакет 190): замовлення на кілька авто — позиції групами «Авто N: …», номери наскрізні.
+  const groups = itemsByCar(order.items.filter(item => item.item_status !== 'canceled' && !item.is_draft_note), vehicle)
+  let shown = 0
+  const itemHtml = (item: CustomerOrder['items'][number]) => `
     <div style="margin-bottom: 1mm;">
-      <div>${i + 1}. ${esc(item.name)}</div>
+      <div>${++shown}. ${esc(item.name)}</div>
       <div style="display: flex; justify-content: space-between; padding-left: 3mm; font-size: 9px;">
         <span>${item.qty} шт × ${formatMoney(item.sell_price)}</span>
         <span style="font-weight: bold;">${formatMoney(item.sell_price * item.qty)}</span>
       </div>
       ${item.sku ? `<div style="font-size: 8px; color: #666; padding-left: 3mm;">Арт: ${esc(item.sku)}</div>` : ""}
     </div>
-  `).join("")
+  `
+  const itemsHtml = groups.map(group => (groups.length > 1 ? `<div class="rp-bold" style="margin: 1.5mm 0 0.5mm;">Авто ${group.number}: ${esc(group.title ?? "")}</div>` : "")
+    + group.items.map(itemHtml).join("")).join("")
+  const extraCars = carsFromVehicleInfo(vehicle).cars
 
   const printContent = `
     <div class="rp">
@@ -41,10 +48,11 @@ export function printOrderReceipt(order: CustomerOrder, shopName = "ФОРСАЖ
       <div>${customer?.full_name ? esc(customer.full_name) : "—"}</div>
       ${customer?.phone ? `<div>${esc(customer.phone)}</div>` : ""}
       ${vehicle ? `
-        <div style="margin-top: 2mm;" class="rp-bold">АВТОМОБІЛЬ</div>
-        <div>${[vehicle.make, vehicle.model, vehicle.year].filter(Boolean).join(" ")}</div>
+        <div style="margin-top: 2mm;" class="rp-bold">${extraCars.length ? "АВТОМОБІЛІ" : "АВТОМОБІЛЬ"}</div>
+        <div>${extraCars.length ? "Авто 1: " : ""}${[vehicle.make, vehicle.model, vehicle.year].filter(Boolean).join(" ")}</div>
         ${vehicle.engine_volume ? `<div>Двигун: ${esc(vehicle.engine_volume)}</div>` : ""}
         ${vehicle.vin ? `<div>VIN: ${esc(vehicle.vin)}</div>` : ""}
+        ${extraCars.map((car, index) => `<div style="margin-top: 1mm;">Авто ${index + 2}: ${esc(car.car || "—")}</div>${car.vin ? `<div>VIN: ${esc(car.vin)}</div>` : ""}`).join("")}
       ` : ""}
       <hr class="rp-dash" />
       <div class="rp-bold" style="margin-bottom: 1mm;">ДЕТАЛІ</div>
