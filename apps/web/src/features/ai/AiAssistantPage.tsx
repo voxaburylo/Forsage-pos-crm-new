@@ -22,6 +22,7 @@ import { Layout } from '@/components/Layout'
 import { Button, Card, Modal } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { aiApi } from './aiApi'
+import { AI_PROVIDER_SHORT, type AiChatProvider } from './aiProviders'
 import { aiProgressLabel } from './aiProgress'
 import { recognitionPriceHint } from './aiPriceHint'
 import { batchOf, forgetBatchOrders, readBatchOrders, rememberBatchOrder } from './aiOrderBatch'
@@ -30,6 +31,10 @@ import { OrderConfirmModal } from './OrderConfirmModal'
 import { BulkPreviewTable } from './AiBulkPreview'
 import { MergeProposal } from './AiMergeProposal'
 import { AiActionButtons, aiActionKind } from './AiActionButtons'
+import { AiBulkForm } from './AiBulkForm'
+import { AiQuickActions } from './AiQuickActions'
+import { AiChatHeader } from './AiChatHeader'
+import { chatProviderOf, hasChatKey, NEXT_PAGE_MESSAGE, rowArrayKey, showNextPage } from './aiRowSelection'
 import { openAiInvoiceDraft } from './openAiInvoiceDraft'
 import { useAuthStore } from '@/stores/authStore'
 import { api } from '@/lib/api'
@@ -74,6 +79,10 @@ interface ChatEntry {
   text: string
   actions?: AiPendingAction[]
   cost?: number
+  // 10.12.2026: хто відповів — Claude чи DeepSeek (під відповіддю пишемо).
+  provider?: AiChatProvider
+  // 10.12.2026: репліка з кнопки під чатом — повне завдання для помічника (власник бачить назву кнопки).
+  prompt?: string
   // 26.11.2026: номер запиту — та сама репліка з сервера (спільний чат) і з екрана не дублюється.
   rid?: string
 }
@@ -464,11 +473,12 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
     }
   }
 
-  async function send() {
-    const message = input.trim()
+  // 10.12.2026: text — готове завдання з кнопки під чатом; shown — що бачить власник у своїй репліці (назва кнопки).
+  async function send(text?: string, shown?: string) {
+    const message = (text ?? input).trim()
     if (!message && !attachment && imageAttachments.length === 0) return
     if (!isCurrentContext() || sendBusy.current || attachmentBusy.current || applyBusy.current) return
-    if (!attachment?.products?.length && (loadingStatus || !status || statusError || !status.enabled || !status.has_key)) return
+    if (!attachment?.products?.length && (loadingStatus || !status || statusError || !status.enabled || !hasChatKey(status))) return
     let importRate = 1
     const sourceCurrency = attachment?.sourceCurrency ?? (imageAttachments.length && photoCurrency ? photoCurrency : undefined)
     try { if (sourceCurrency) importRate = readSupplyExchangeRate(exchangeRate) }
@@ -489,7 +499,8 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
     ].filter(Boolean).join('\n')
     const userEntry: ChatEntry = {
       role: 'user',
-      text: message + (attachmentNote ? `\n\n${attachmentNote}` : ''),
+      text: (shown ?? message) + (attachmentNote ? `\n\n${attachmentNote}` : ''),
+      ...(shown !== undefined ? { prompt: message } : {}),
       rid: sendToken,
     }
     setEntries((prev) => [...prev, userEntry])
@@ -501,7 +512,7 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
         ? 'Ось фото накладної постачальника. Розпізнай усі рядки товарів: назву, бренд, артикул, штрихкод лише якщо він надрукований, кількість, закупівельну ціну та папку товару. Не вигадуй штрихкод і не визначай ціну продажу — програма знайде існуючі товари та розрахує продаж за таблицею націнок.'
         : 'Ось фото замовлення з зошита — додай замовлення в програму.')
       : 'Розбери таблицю приходу постачальника та підготуй create_products_bulk для чернетки накладної: name, sku (порожній рядок, якщо немає артикула), barcode лише якщо він є у джерелі, qty_on_hand — тут кількість отриманого товару з накладної, НЕ поточний залишок, purchase_price_uah — закупівельна ціна за одиницю, category_name. Не вигадуй артикули, штрихкоди, кількість або ціну; якщо дані відсутні — попроси уточнення. Не змінюй залишки. Суми рядків не є ціною одиниці. Продаж розрахує програма за таблицею націнок.'
-    setInput('')
+    if (text === undefined) setInput('')
 
     if (attachment && directProducts?.length) {
       const action = supplyImportAction(directProducts, attachment.name + currencyNote)
@@ -527,7 +538,7 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
     if (pending) writePendingReply(storageKey, localStorage, pending)
 
     try {
-      const responses = []
+      const responses: AiChatResponse[] = []
       let images: AiChatImage[] | undefined
       if (hasImages) {
         images = []
@@ -649,7 +660,7 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
       if (pending) { finishedReplies.current.add(pending.id); clearPendingReply(storageKey, localStorage, pending.id) }
       // Відповідь могла вже прийти зі спільного чату (сервер дописав її сам) — тоді не дублюємо.
       setEntries((prev) => pending && prev.some(entry => entry.role === 'model' && entry.rid === pending.id) ? prev
-        : [...prev, { role: 'model', text: reply, actions, cost, ...(pending ? { rid: pending.id } : {}) }])
+        : [...prev, { role: 'model', text: reply, actions, cost, provider: responses[0]?.provider, ...(pending ? { rid: pending.id } : {}) }])
       // Помічник міг підготувати фонову задачу — панель задач перечитає список.
       if (!invoiceOnly) window.dispatchEvent(new CustomEvent('forsage:ai-jobs-changed'))
       const invoiceAction = actions.find((action) => action.tool === 'create_supply_invoice_bulk')
@@ -684,7 +695,7 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
         return
       }
       if (pending) clearPendingReply(storageKey, localStorage, pending.id)
-      setInput(message)
+      if (text === undefined) setInput(message)
       reportAiFailure('recognition', e)
       const problem = aiAvailabilityProblem(e)
       if (problem.kind === 'session') {
@@ -724,7 +735,7 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
       if (outcome.kind === 'reply') {
         const cost = Number(outcome.data.usage?.cost_usd ?? 0) || 0
         setEntries(prev => prev.some(entry => entry.role === 'model' && entry.rid === pending.id) ? prev
-          : [...prev, { role: 'model', text: outcome.data.reply, actions: outcome.data.actions as AiPendingAction[], cost, rid: pending.id }])
+          : [...prev, { role: 'model', text: outcome.data.reply, actions: outcome.data.actions as AiPendingAction[], cost, provider: outcome.data.provider, rid: pending.id }])
         void loadStatus()
       } else {
         setInput(current => current || pending.message)
@@ -1031,7 +1042,7 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
     finally { setRecognizingVin(false) }
   }
 
-  const notConfigured = !loadingStatus && status && (!status.has_key || !status.enabled)
+  const notConfigured = !loadingStatus && status && (!hasChatKey(status) || !status.enabled)
   const unavailable = loadingStatus || !!statusError || !status || !!notConfigured
   const busy = sending || !!applyingId || processingAttachments
   const directTable = !!attachment?.products?.length
@@ -1069,37 +1080,20 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
           </div>
         )}
 
-        {/* Шапка з лічильником */}
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-purple-500 to-blue-500 flex items-center justify-center">
-              <Sparkles size={18} className="text-white" />
-            </div>
-            <div>
-              <p className="text-sm font-bold text-gray-800">Помічник (Claude Sonnet)</p>
-              <p className="text-[11px] text-gray-400">Claude Sonnet 5.5</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            {status && (
-              <div className="text-right">
-                <p className="text-[11px] text-gray-400">Витрати за місяць</p>
-                <p className="text-sm font-bold text-gray-700">≈ ${status.usage.cost_usd.toFixed(4)}</p>
-              </div>
-            )}
-            {entries.length > 0 && (
-              <button
-                type="button"
-                onClick={clearChat}
-                disabled={sending || !!applyingId || processingAttachments}
-                title="Очистити переписку"
-                className="p-2 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors"
-              >
-                <Trash2 size={16} />
-              </button>
-            )}
-          </div>
-        </div>
+        {/* Шапка: хто відповідає (Claude / DeepSeek) і витрати — AiChatHeader.tsx (10.12.2026). */}
+        <AiChatHeader status={status} canConfigure={canConfigure} onStatus={setStatus}>
+          {entries.length > 0 && (
+            <button
+              type="button"
+              onClick={clearChat}
+              disabled={sending || !!applyingId || processingAttachments}
+              title="Очистити переписку"
+              className="p-2 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors"
+            >
+              <Trash2 size={16} />
+            </button>
+          )}
+        </AiChatHeader>
 
         {statusError && <p role="alert" className="mb-3 text-sm text-red-700">{statusError} <button type="button" onClick={loadStatus} disabled={loadingStatus} className="underline">Повторити</button></p>}
         {statusProblem?.kind === 'session' && isDesktopRuntime() && <AiServerConnection onConnected={() => { void loadStatus() }} />}
@@ -1111,10 +1105,10 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
               <AlertTriangle size={18} className="text-amber-500 mt-0.5 shrink-0" />
               <div className="flex-1">
                 <p className="text-sm font-semibold text-amber-800">
-                  {!status?.has_key ? 'Ключ Anthropic не додано' : 'Помічник вимкнено'}
+                  {!hasChatKey(status) ? (chatProviderOf(status) === 'deepseek' ? 'Ключ DeepSeek не додано' : 'Ключ Anthropic не додано') : 'Помічник вимкнено'}
                 </p>
                 <p className="text-xs text-amber-700 mt-0.5">
-                  Додайте ключ Anthropic та увімкніть помічника в Налаштуваннях → ШІ, щоб почати діалог.
+                  Додайте ключ і увімкніть помічника в Налаштуваннях → ШІ, щоб почати діалог.
                 </p>
               </div>
               {canConfigure ? (
@@ -1143,7 +1137,7 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
 
           {entries.map((entry, i) => (
             <div key={i} className={entry.role === 'user' ? 'flex justify-end' : 'flex justify-start'}>
-              <div className={`max-w-[85%] ${entry.role === 'user' ? 'items-end' : 'items-start'} flex flex-col gap-2`}>
+              <div className={`${entry.role === 'model' && entry.actions?.length ? 'w-full' : 'max-w-[85%]'} ${entry.role === 'user' ? 'items-end' : 'items-start'} flex flex-col gap-2`}>
                 <div
                   className={`rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap ${
                     entry.role === 'user'
@@ -1163,6 +1157,10 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
                   const isBulk = !isOrder && !!(action.items && action.columns)
                   // 26.11.2026 (власник): дублі — точні одним підтвердженням, сумнівні таблицею з галочками.
                   const isMerge = action.tool === 'merge_products_bulk' && supported && !state
+                  // 10.12.2026 (власник: «бланком, і внизу підтвердити»): масова пропозиція — усі рядки з галочками (AiBulkForm).
+                  const isForm = isBulk && !isInvoice && !isMerge && supported && !state
+                  // Після бланка лишається підсумок («Змінено товарів: 2»), без таблиці з невідміченими рядками.
+                  const formDone = isBulk && !!state && rowArrayKey(action) !== null
                   return (
                     <Card key={action.id} className="w-full border-blue-100 bg-blue-50/40 space-y-2">
                       <div className="flex items-center justify-between gap-2">
@@ -1180,7 +1178,7 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
                             </p>
                           )}
                         </>
-                      ) : isInvoice || isMerge ? null : isBulk
+                      ) : isInvoice || isMerge || isForm || formDone ? null : isBulk
                         ? <BulkPreviewTable action={action} maxRows={4} />
                         : <ChangesTable changes={action.changes} />}
 
@@ -1217,6 +1215,10 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
                           : aiWriteBlockReason(action.tool, role, toMainPc)}
                           {/* Подивитись усі рядки можна й без права запису — кнопка «Застосувати» у вікні буде вимкнена. */}
                           {isBulk && action.tool !== 'create_products_bulk' && <button type="button" onClick={() => setModalAction(action)} className="mt-1 block font-semibold text-blue-700 underline">Переглянути всі рядки{action.count ? ` (${action.count})` : ''}</button>}</p>
+                      ) : isForm ? (
+                        <AiBulkForm action={action} busy={applyingId === action.id} disabled={!!applyingId || sending}
+                          onConfirm={payload => void applyAction(action, payload)}
+                          onReject={() => setApplied((p) => ({ ...p, [action.id]: 'rejected' }))} />
                       ) : (
                         <AiActionButtons kind={aiActionKind({ isOrder, isInvoice, isBulk })} count={action.count}
                           loading={applyingId === action.id} disabled={!!applyingId || sending}
@@ -1241,8 +1243,17 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
                   )
                 })()}
 
-                {entry.role === 'model' && entry.cost !== undefined && entry.cost > 0 && (
-                  <span className="text-[10px] text-gray-300 px-1">≈ ${entry.cost.toFixed(5)}</span>
+                {/* 10.12.2026: бланк підтверджено — наступна сторінка однією кнопкою. */}
+                {entry.role === 'model' && i === entries.length - 1 && !invoiceOnly && showNextPage(entry.actions, applied) && (
+                  <Button type="button" variant="secondary" disabled={busy || !!notConfigured} onClick={() => void send(NEXT_PAGE_MESSAGE)} data-ai-next-page>
+                    Наступні ▸
+                  </Button>
+                )}
+
+                {entry.role === 'model' && (entry.provider || (entry.cost ?? 0) > 0) && (
+                  <span className="text-[10px] text-gray-400 px-1" data-ai-reply-meta>
+                    {[entry.provider ? AI_PROVIDER_SHORT[entry.provider] : '', (entry.cost ?? 0) > 0 ? `≈ $${(entry.cost ?? 0).toFixed(5)}` : ''].filter(Boolean).join(' · ')}
+                  </span>
                 )}
               </div>
             </div>
@@ -1257,6 +1268,9 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
             </div>
           )}
         </div>
+
+        {/* 10.12.2026: зрозумілі кнопки під чатом — готові завдання помічнику (AiQuickActions.tsx). */}
+        {!invoiceOnly && <AiQuickActions disabled={busy || unavailable || !!attachment || imageAttachments.length > 0} onPick={(text, label) => void send(text, label)} />}
 
         {/* Поле вводу */}
         <div className="mt-3 border border-gray-200 rounded-2xl bg-white p-2 shadow-sm">
@@ -1380,7 +1394,7 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
             />
             <Button
               type="button"
-              onClick={send}
+              onClick={() => void send()}
               disabled={busy || (unavailable && !directTable) || (!input.trim() && !attachment && imageAttachments.length === 0)}
               className="shrink-0"
               aria-label={directTable ? 'Перевірити таблицю' : 'Надіслати повідомлення'}

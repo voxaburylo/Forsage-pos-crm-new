@@ -72,3 +72,17 @@ describe('the assistant is told how its earlier proposals ended', () => {
     expect(request[0]).toEqual({ role: 'user', text: 'найди дубли' })
   })
 })
+
+// 10.12.2026: кнопка під чатом — у репліці власника назва кнопки, а помічник отримує повне завдання (потрібне для «Наступні ▸»).
+describe('quick button turns keep the full task for the assistant', () => {
+  it('sends the hidden prompt instead of the button label; ordinary turns unchanged (letter «s»: messy_names)', async () => {
+    const { aiRequestHistoryWithOutcomes } = await import('./aiRequestHistory')
+    const request = aiRequestHistoryWithOutcomes([
+      { role: 'user' as const, text: 'Порядок у назвах', prompt: 'Наведи порядок у назвах: перші 50 (messy_names), бланком.' },
+      { role: 'model' as const, text: 'Підготував бланк.' },
+      { role: 'user' as const, text: 'дякую' },
+    ], { applied: {}, applyMsg: {}, applyErrors: {} })
+    expect(request[0]).toEqual({ role: 'user', text: 'Наведи порядок у назвах: перші 50 (messy_names), бланком.' })
+    expect(request[2]).toEqual({ role: 'user', text: 'дякую' })
+  })
+})

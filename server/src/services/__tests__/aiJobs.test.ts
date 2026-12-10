@@ -92,7 +92,8 @@ describe('background name job: one batch', () => {
     expect(service).toContain('UPDATE supplier_offers o SET custom_name = left(p.new_name, 400)')
     expect(service).not.toMatch(/UPDATE products/)
     // 29.11.2026: інструмент винесено з aiService.ts в aiBulkJobTool.ts (правило «ділити великі файли»).
-    const chat = readFileSync(new URL('../aiService.ts', import.meta.url), 'utf8')
+    // 10.12.2026: вказівки помічнику винесено в aiSystemPrompt.ts — перевіряємо обидва файли разом.
+    const chat = readFileSync(new URL('../aiService.ts', import.meta.url), 'utf8') + readFileSync(new URL('../aiSystemPrompt.ts', import.meta.url), 'utf8')
     const tool = readFileSync(new URL('../aiBulkJobTool.ts', import.meta.url), 'utf8')
     expect(chat).toContain('PREPARE_BULK_JOB_TOOL,')
     expect(chat).toContain('${PREPARE_BULK_JOB_RULE}')

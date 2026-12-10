@@ -68,7 +68,7 @@ export function sanitizeShopSettingsForRole(
   role: string,
 ): Record<string, any> | null {
   if (!row) return null
-  const { ai_api_key_encrypted: _omit, ...withoutAiSecret } = row
+  const { ai_api_key_encrypted: _omit, ai_deepseek_api_key_encrypted: _omitDeepSeek, ...withoutAiSecret } = row
   if (PRIVILEGED_SETTINGS_ROLES.has(role)) return withoutAiSecret
   return Object.fromEntries(
     Object.entries(withoutAiSecret).filter(([key]) => CASHDESK_SETTINGS_KEYS.has(key)),

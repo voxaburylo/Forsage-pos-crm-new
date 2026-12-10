@@ -33,8 +33,10 @@ export function actionOutcomeNote(actions: ReadonlyArray<{ id: string; title?: s
   return notes.length ? ('\n\n[Підсумок програми для помічника, власник цього не бачить: ' + notes.join(' ')).slice(0, OUTCOME_LIMIT) + ']' : ''
 }
 export function aiRequestHistoryWithOutcomes(
-  entries: ReadonlyArray<AiChatMessage & { actions?: ReadonlyArray<{ id: string; title?: string }> }>, outcomes: AiActionOutcomes,
+  entries: ReadonlyArray<AiChatMessage & { actions?: ReadonlyArray<{ id: string; title?: string }>; prompt?: string }>, outcomes: AiActionOutcomes,
 ): AiChatMessage[] {
   return aiRequestHistory(entries.map(entry => entry.role === 'model' && entry.actions?.length && entry.text?.trim()
-    ? { role: entry.role, text: entry.text + actionOutcomeNote(entry.actions, outcomes) } : entry))
+    ? { role: entry.role, text: entry.text + actionOutcomeNote(entry.actions, outcomes) }
+    // 10.12.2026: кнопка під чатом — власник бачить її назву, а помічник і далі знає повне завдання (для «Наступні ▸»).
+    : entry.role === 'user' && entry.prompt?.trim() ? { role: entry.role, text: entry.prompt } : entry))
 }
