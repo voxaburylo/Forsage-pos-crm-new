@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto'
 import { LocalPosSales } from './sales'
 import { addStockQuantity, stockQuantity } from '../stockQuantity'
 import { canonicalProductId } from '../canonicalProduct'
+import { bonusForQuantity, originalBankMethod, settlementNote, spentBonusShares, type BankMethod } from './returnSettlement'
 
 export class LocalPosReturns extends LocalPosSales {
   listReturns(input: { tenant_id?: string; page?: number; per_page?: number } = {}): {
@@ -62,17 +63,18 @@ export class LocalPosReturns extends LocalPosSales {
   }
 
   /** Debt payments belong to the customer. Never offset more than this receipt originally left unpaid. */
-  private refundDebt(sale: any, tenantId: string): { balance: number; limit: number; noncash?: boolean } {
+  private refundDebt(sale: any, tenantId: string): { balance: number; limit: number; noncash?: boolean; bank_method?: BankMethod | null; bank_limit?: number } {
     if (!sale.customer_id || !(sale.debt_amount > 0)) return { balance: 0, limit: 0 }
     const balance = Math.max(0, Number(this.getCustomerForMoney(sale.customer_id, tenantId).debt_balance))
     const offsets = this.db.prepare(`
-      SELECT COALESCE(SUM(r.refund_kopecks - COALESCE(c.amount, 0)), 0) AS n
+      SELECT COALESCE(SUM(r.refund_kopecks - COALESCE(c.amount, 0) - r.bank_remainder), 0) AS n
       FROM customer_returns r LEFT JOIN cash_operations c
         ON c.tenant_id=r.tenant_id AND c.id=r.id AND c.type='cash_out' AND c.deleted_at IS NULL
       WHERE r.tenant_id=? AND r.sale_id=? AND r.status='completed' AND r.deleted_at IS NULL AND r.refund_method='debt_reduction'
     `).get(tenantId, sale.id) as { n: number }
     return { balance, limit: Math.min(balance, Math.max(0, sale.debt_amount - Number(offsets.n))),
-      noncash: sale.card_amount > 0 || sale.transfer_amount > 0 }
+      noncash: sale.card_amount > 0 || sale.transfer_amount > 0, bank_method: originalBankMethod(sale),
+      bank_limit: Math.max(sale.card_amount || 0, sale.transfer_amount || 0) }
   }
 
   getSaleForReturn(saleId: string, tenantId = DEFAULT_TENANT_ID): any {
@@ -116,6 +118,7 @@ export class LocalPosReturns extends LocalPosSales {
       ORDER BY si.created_at ASC
     `).all(saleId, tenantId) as unknown as ReturnableSaleItemRow[]
     const allocation = allocateRefundPool(Number(sale.total), rows)
+    const bonusShares = spentBonusShares(this.db, tenantId, sale, rows)
     // Receipt-wide discounts must include free-amount lines in their weights.
     // Those lines cannot be returned through this product-return workflow, but
     // omitting them would refund the product's undiscounted price instead.
@@ -151,6 +154,7 @@ export class LocalPosReturns extends LocalPosSales {
         unit_price: Number(item.unit_price),
         total: Number(item.total),
         refundable_total: refundableTotal,
+        bonus_total: bonusShares.get(item.id) ?? 0,
         already_returned_qty: alreadyReturnedQty,
         already_refunded_kopecks: alreadyRefundedKopecks,
         available_qty: Math.max(0, Math.round((Number(item.qty) - alreadyReturnedQty) * 1000) / 1000),
@@ -299,9 +303,8 @@ export class LocalPosReturns extends LocalPosSales {
         this.assertFiscalIntentCanReturn(clientOperationId, returnHash, input.fiscal_number)
       }
       const ready = this.assertReturnReady(input)
-      const offset = ready.refund - ready.cashRemainder
-      const splitNote = ready.cashRemainder
-        ? `Залік боргу ${(offset / 100).toFixed(2)} грн, готівкою ${(ready.cashRemainder / 100).toFixed(2)} грн` : ''
+      const offset = ready.refund - ready.cashRemainder - ready.bankRemainder
+      const splitNote = settlementNote(offset, ready.cashRemainder, ready.bankRemainder, ready.bankMethod, ready.bonusRefunded)
       const reasonNote = splitNote ? [input.reason_note, splitNote].filter(Boolean).join(' · ') : input.reason_note ?? null
       const normalized = ready.normalized.map((item) => ({ ...item, id: randomUUID() }))
 
@@ -309,9 +312,9 @@ export class LocalPosReturns extends LocalPosSales {
         INSERT INTO customer_returns (
           id, tenant_id, sale_id, customer_id, return_type, reason, reason_note,
           refund_method, refund_kopecks, stock_action, status, approved_by,
-          fiscal_number, client_operation_id, client_payload_hash, shift_id,
+          fiscal_number, client_operation_id, client_payload_hash, shift_id, bank_remainder, bank_method, bonus_refunded,
           dirty_at, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, 'customer_return', ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, 'customer_return', ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         returnId,
         tenantId,
@@ -327,6 +330,7 @@ export class LocalPosReturns extends LocalPosSales {
         clientOperationId,
         clientOperationId ? returnHash : null,
         ready.shift_id,
+        ready.bankRemainder, ready.bankMethod, ready.bonusRefunded,
         timestamp,
         timestamp,
         timestamp,
@@ -421,7 +425,7 @@ export class LocalPosReturns extends LocalPosSales {
       )
 
       let depositTransaction: { id: string; balance_after: number } | undefined
-      if (ready.refund_method === 'cash') {
+      if (ready.refund_method === 'cash' && ready.refund > 0) {
         this.addCashOperation(
           tenantId,
           ready.shift_id,
@@ -493,6 +497,21 @@ export class LocalPosReturns extends LocalPosSales {
       }
 
       this.takeBackEarnedBonus(tenantId, ready.sale, ready.refund, returnId, ready.approved_by, timestamp)
+      if (ready.bonusRefunded > 0) {
+        const transactionId = randomUUID()
+        const description = 'Відновлення бонусів за чеком ' + ready.sale.sale_number
+        const customerId = ready.sale.customer_id
+        const updated = this.db.prepare(`UPDATE customers SET bonus_balance = COALESCE(bonus_balance,0) + ?, dirty_at=?, updated_at=?
+          WHERE tenant_id=? AND id=? AND deleted_at IS NULL`).run(ready.bonusRefunded, timestamp, timestamp, tenantId, customerId)
+        if (Number(updated.changes) !== 1) throw new Error('Клієнта для відновлення бонусів не знайдено')
+        this.db.prepare(`INSERT INTO bonus_transactions (id,tenant_id,customer_id,amount,transaction_type,source_sale_id,
+          description,created_by,dirty_at,created_at,updated_at) VALUES (?,?,?,?,'refund',?,?,?,?,?,?)`)
+          .run(transactionId,tenantId,customerId,ready.bonusRefunded,ready.sale.id,description,ready.approved_by,timestamp,timestamp,timestamp)
+        this.addOutbox(tenantId, 'customer', customerId, 'customer.bonus_adjusted', {
+          customer_id: customerId, transaction_id: transactionId, amount: ready.bonusRefunded, transaction_type: 'refund',
+          sale_id: ready.sale.id, return_id: returnId, description, created_by: ready.approved_by, created_at: timestamp,
+        }, timestamp)
+      }
 
       const returnState = this.getSaleForReturn(ready.sale.id, tenantId)
       const remaining = returnState.items
@@ -514,6 +533,7 @@ export class LocalPosReturns extends LocalPosSales {
         stock_action: ready.stock_action,
         fiscal_number: input.fiscal_number ?? null,
         refund_kopecks: ready.refund,
+        bank_remainder: ready.bankRemainder, bank_method: ready.bankMethod, bonus_refunded: ready.bonusRefunded,
         shift_id: ready.shift_id,
         shift_link_recorded: true,
         approved_by: ready.approved_by,
@@ -597,6 +617,9 @@ export class LocalPosReturns extends LocalPosSales {
     }>
     refund: number
     cashRemainder: number
+    bankRemainder: number
+    bankMethod: BankMethod | null
+    bonusRefunded: number
     refund_method: string
     stock_action: string
     approved_by: string
@@ -624,6 +647,7 @@ export class LocalPosReturns extends LocalPosSales {
     }
     const availableById = new Map(available.items.map((item: any) => [item.id, item]))
     const seen = new Set<string>()
+    let bonusRefunded = 0
     const normalized = input.items.map((item: any) => {
       const saleItemId = String(item.sale_item_id ?? '').trim()
       if (!saleItemId || seen.has(saleItemId)) {
@@ -667,6 +691,7 @@ export class LocalPosReturns extends LocalPosSales {
         Number(source.refundable_total) - Number(source.already_refunded_kopecks),
       )
       const isFinalQuantity = quantity >= Number(source.available_qty) - Number.EPSILON
+      bonusRefunded += bonusForQuantity(source, quantity)
       const total = isFinalQuantity
         ? remainingRefund
         : Math.min(
@@ -687,7 +712,17 @@ export class LocalPosReturns extends LocalPosSales {
     const shiftId = input.shift_id ?? this.findOpenShift(approvedBy, tenantId) ?? null
     const debt = available.sale.refund_debt
     const cashRemainder = input.cash_remainder ?? 0
+    const bankRemainder = input.bank_remainder ?? 0
+    const bankMethod = bankRemainder ? originalBankMethod(sale) : null
     const receiptOffset = Math.min(refund, debt.limit)
+    if (!Number.isSafeInteger(bankRemainder) || bankRemainder < 0 || (bankRemainder > 0 &&
+      (!bankMethod || input.bank_method !== bankMethod || cashRemainder !== 0 || !receiptOffset ||
+       bankRemainder !== refund - receiptOffset || refundMethod !== 'debt_reduction' ||
+       bankRemainder > (bankMethod === 'card' ? sale.card_amount : sale.transfer_amount) ||
+       sale.is_fiscal || sale.fiscal_number || input.is_fiscal || input.fiscal_number || !operationId(input.client_operation_id) ||
+       !shiftId || input.bank_confirmed !== true))) {
+      throw new Error('Звірте борг та підтвердьте безготівкове повернення на початковий спосіб оплати.')
+    }
     if (receiptOffset > 0 && refundMethod !== 'debt_reduction') {
       throw new Error('За цим чеком є борг. Спочатку зарахуйте повернення в рахунок боргу клієнта.')
     }
@@ -698,8 +733,8 @@ export class LocalPosReturns extends LocalPosSales {
     }
     if (refundMethod === 'credit' || refundMethod === 'debt_reduction') {
       const customer = this.getCustomerForMoney(sale.customer_id, tenantId)
-      if (refundMethod === 'debt_reduction' && (Number(customer.debt_balance ?? 0) < refund - cashRemainder ||
-          (sale.debt_amount > 0 && refund - cashRemainder !== receiptOffset))) {
+      if (refundMethod === 'debt_reduction' && (Number(customer.debt_balance ?? 0) < refund - cashRemainder - bankRemainder ||
+          (sale.debt_amount > 0 && refund - cashRemainder - bankRemainder !== receiptOffset))) {
         throw new Error('Сума боргу клієнта менша за суму повернення. Перевірте розподіл і відкрийте чек повторно.')
       }
     }
@@ -726,6 +761,7 @@ export class LocalPosReturns extends LocalPosSales {
       normalized,
       refund,
       cashRemainder,
+      bankRemainder, bankMethod, bonusRefunded,
       refund_method: refundMethod,
       stock_action: stockAction,
       approved_by: approvedBy,
@@ -743,6 +779,7 @@ export class LocalPosReturns extends LocalPosSales {
       reason_note: input.reason_note ?? null,
       refund_method: String(input.refund_method ?? 'cash'),
       ...(input.cash_remainder ? { cash_remainder: input.cash_remainder } : {}),
+      ...(input.bank_remainder ? { bank_remainder: input.bank_remainder, bank_method: input.bank_method, bank_confirmed: input.bank_confirmed } : {}),
       stock_action: String(input.stock_action ?? 'return_to_stock'),
       is_fiscal: input.is_fiscal === true,
       items: Array.isArray(input.items)

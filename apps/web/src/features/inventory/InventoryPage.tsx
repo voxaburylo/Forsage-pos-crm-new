@@ -14,6 +14,7 @@ import { formatDate } from '@/lib/utils'
 
 interface Session {
   id: string
+  recount_count?: number
   name: string
   status: 'draft' | 'in_progress' | 'completed'
   created_by: string
@@ -190,6 +191,7 @@ export default function InventoryPage() {
                 <div className="inv-log-title">
                   {draft ? <strong>{row.name}</strong> : <button type="button" className="text-left font-semibold hover:underline" disabled={blocked} onClick={() => navigate(`/inventory/${row.id}`)}>{row.name}</button>}
                   <p className="mt-1 text-xs text-gray-500">{formatDate(row.created_at)}<span className="inv-log-by"> · {owner}</span></p>
+                  {!!row.recount_count && <p className="text-xs font-medium text-amber-800">Змінився залишок · перерахувати {row.recount_count} поз.</p>}
                 </div>
                 <span className="inv-log-manager text-gray-600">{owner}</span>
                 <span className="inv-log-status"><Badge color={badge?.color ?? 'gray'}>{badge?.label ?? row.status}</Badge></span>

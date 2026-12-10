@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { runNightlyCheck } from '../src/diagnostics/nightlyCheck'
 import { LocalDatabase } from '../src/db/localDatabase'
 import { DEFAULT_TENANT_ID as tenant } from '../src/db/localTypes'
 import { LocalOrderRepository } from '../src/repositories/orderRepository'
@@ -67,6 +68,29 @@ describe('order prepayment with bonuses', () => {
       .toEqual({ subtotal: 50000, discount: 20000, total: 30000, cash_amount: 30000 })
     const outbox = db.prepare("SELECT payload_json FROM sync_outbox WHERE operation_type = 'order.completed'").get() as { payload_json: string }
     expect(JSON.parse(outbox.payload_json)).toMatchObject({ bonuses_spent: 20000, cash_amount: 30000 })
+  })
+
+  it.each([20001, 50000])('restores %i bonus kopecks in parts and never pays them in cash', spent => {
+    const created = order()
+    orders.addPayment(created.id, { user_id: cashier, shift_id: shift, amount: spent, method: 'bonus' })
+    if (spent < 50000) orders.addPayment(created.id, { user_id: cashier, shift_id: shift, amount: 50000 - spent, method: 'cash' })
+    const id = orders.completeOrder(created.id, { user_id: cashier, shift_id: shift }).data.sale_id
+    const item = pos.getSaleForReturn(id).items[0]
+    expect(item.bonus_total).toBe(spent)
+    const request = () => ({ sale_id: id, client_operation_id: randomUUID(), approved_by: cashier, shift_id: shift,
+      refund_method: 'cash', stock_action: 'return_to_stock', items: [{ sale_item_id: item.id, product_id: product, quantity: 0.5 }] })
+    const first = request()
+    const result = pos.createReturn(first)
+    expect(bonus()).toBe(70000 - spent + Math.round(spent / 2))
+    db.close()
+    db = new LocalDatabase(root)
+    pos = new LocalPosRepository(db)
+    expect(pos.createReturn(first).id).toBe(result.id)
+    const second = pos.createReturn(request())
+    expect(result.refund_kopecks + second.refund_kopecks).toBe(50000 - spent)
+    expect(bonus()).toBe(70000)
+    expect(runNightlyCheck(db).findings.some(f => f.code === 'nightly-sale-totals')).toBe(false)
+    if (spent === 50000) expect(db.prepare("SELECT id FROM cash_operations WHERE type='return_cash'").all()).toEqual([])
   })
 
   it('may pay the whole order with bonuses', () => {

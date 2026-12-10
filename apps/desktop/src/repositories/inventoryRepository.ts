@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { LocalDatabase } from '../db/localDatabase'
 import { DEFAULT_TENANT_ID, type LocalProductUpsert } from '../db/localTypes'
 import { LocalCatalogRepository } from './catalogRepository'
+import { inventoryRecounts } from './inventoryRecounts'
 import { addStockQuantity, stockQuantity, subtractStockQuantity } from './stockQuantity'
 import { assertDocumentRevision, documentRevision } from './documentRevision'
 import { applyInventoryProductEdits, type InventoryProductEdit } from './inventoryProductEdits'
@@ -123,7 +124,7 @@ export class LocalInventoryRepository {
   ): any[] {
     const limit = Math.min(100, Math.max(1, Math.trunc(num(input.limit) || 20)))
     const offset = Math.max(0, Math.trunc(num(input.offset)))
-    return this.db.prepare(`
+    const rows = this.db.prepare(`
       SELECT id, tenant_id, session_name AS name, status, started_by AS created_by,
              created_at, completed_at
       FROM inventory_sessions
@@ -131,6 +132,12 @@ export class LocalInventoryRepository {
       ORDER BY created_at DESC
       LIMIT ? OFFSET ?
     `).all(tenantId, limit, offset) as any[]
+    if (!rows.some(row => row.status === 'in_progress')) return rows
+    const counts = new Map<string, number>()
+    for (const item of inventoryRecounts(this.db, tenantId)) {
+      counts.set(item.session_id, (counts.get(item.session_id) ?? 0) + 1)
+    }
+    return rows.map(row => counts.has(row.id) ? { ...row, recount_count: counts.get(row.id) } : row)
   }
 
   countSessions(tenantId = DEFAULT_TENANT_ID): number {
@@ -225,6 +232,10 @@ export class LocalInventoryRepository {
     const session = this.getSessionRow(sessionId, tenantId)
     if (!session) throw new Error('Ревізію не знайдено')
     const items = this.listCountedItems(sessionId, tenantId)
+    if (session.status === 'in_progress') {
+      const stale = new Set(inventoryRecounts(this.db, tenantId, sessionId).map(row => row.id))
+      for (const item of items) if (stale.has(item.id)) item.needs_recount = true
+    }
     const priceIssues = items
       .filter((item) => item.product && item.observed_retail_price !== null && item.observed_retail_price !== item.product.retail_price)
       .map((item) => ({ id: item.id, product_id: item.product_id, observed_retail_price: item.observed_retail_price, product: item.product }))

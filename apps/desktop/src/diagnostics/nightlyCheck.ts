@@ -1,5 +1,6 @@
 import type { LocalDatabase } from '../db/localDatabase'
 import { DEFAULT_TENANT_ID } from '../db/localTypes'
+import { historyReview, reviewName } from './historyReview'
 
 /**
  * 23.11.2026 (план T6): нічна перевірка бази каси. Розбіжність має знаходитись уночі, а не тоді, коли власник
@@ -11,7 +12,8 @@ export type NightlyResult = { checked_at: string; duration_ms: number; findings:
 
 /** Коди всіх перевірок: те, що цього разу не знайдено, закривається в журналі проблем. */
 export const NIGHTLY_CODES = ['nightly-db-file', 'nightly-db-references', 'nightly-stock-ledger', 'nightly-sale-totals', 'nightly-order-overpaid', 'nightly-stale-shift', 'nightly-fiscal-stuck',
-  'nightly-price-below-cost', 'nightly-zero-retail', 'nightly-negative-stock', 'nightly-same-name-cards', 'nightly-supply-never-sold'] as const
+  'nightly-price-below-cost', 'nightly-zero-retail', 'nightly-negative-stock', 'nightly-same-name-cards', 'nightly-supply-never-sold',
+  'nightly-shift-links', 'nightly-open-inventory'] as const
 /** «Приходить, але не продається»: стільки приходів за стільки днів без жодного продажу. */
 export const NEVER_SOLD_SUPPLIES = 3
 export const NEVER_SOLD_DAYS = 21
@@ -73,6 +75,8 @@ export function runNightlyCheck(db: LocalDatabase, options: { tenantId?: string;
     FROM sales s LEFT JOIN sale_items i ON i.sale_id = s.id AND i.tenant_id = s.tenant_id AND i.deleted_at IS NULL
     WHERE s.tenant_id = ? AND s.deleted_at IS NULL AND s.status IN ('completed', 'returned')
     GROUP BY s.id HAVING ABS(s.total - COALESCE(SUM(i.total), 0)) > 1
+      AND NOT (COUNT(i.id) > 0 AND s.discount > 0 AND ABS(s.subtotal - s.discount - s.total) <= 1
+        AND ABS(s.total - (SUM(i.total) - MAX(0, s.discount - SUM(i.discount)))) <= 1)
     ORDER BY s.created_at DESC`, tenant)
   if (totals.length) {
     findings.push({ code: 'nightly-sale-totals', severity: 'warning', title: 'Сума чека не дорівнює сумі його рядків', count: totals.length,
@@ -134,18 +138,20 @@ export function runNightlyCheck(db: LocalDatabase, options: { tenantId?: string;
 
   // 8. Кілька діючих карток із точно однаковою назвою: накладна на такий товар не проводиться, залишок і ціна розходяться.
   // Групуємо тут, а не в запиті: SQLite не вміє переводити кирилицю в малі літери («Запобіжники» ≠ «запобіжники»).
-  const groups = new Map<string, { name: string; cards: number; qty: number }>()
-  for (const row of all(`SELECT p.name AS name, p.qty_on_hand AS qty FROM products p WHERE ${ACTIVE}`, tenant)) {
-    const key = String(row.name ?? '').toLocaleLowerCase().replace(/\s+/g, ' ').trim()
+  findings.push(...historyReview(db, tenant))
+  const groups = new Map<string, { name: string; cards: number; qty: number; skus: string[] }>()
+  for (const row of all(`SELECT p.name AS name, p.sku, p.qty_on_hand AS qty FROM products p WHERE ${ACTIVE}`, tenant)) {
+    const key = reviewName(String(row.name ?? ''))
     if (!key) continue
-    const group = groups.get(key) ?? { name: String(row.name), cards: 0, qty: 0 }
+    const group = groups.get(key) ?? { name: String(row.name), cards: 0, qty: 0, skus: [] }
+    if (group.skus.length < 3) group.skus.push(String(row.sku ?? '—'))
     group.cards += 1; group.qty += Number(row.qty) || 0
     groups.set(key, group)
   }
   const twins = [...groups.values()].filter(group => group.cards > 1).sort((x, y) => y.qty - x.qty)
   if (twins.length) {
-    findings.push({ code: 'nightly-same-name-cards', severity: 'warning', title: 'Кілька карток з однаковою назвою', count: twins.length,
-      detail: `Назв, що повторюються: ${twins.length}. Приклади: ` + twins.slice(0, EXAMPLES).map(row => `${row.name} (${row.cards} картки)`).join('; ')
+    findings.push({ code: 'nightly-same-name-cards', severity: 'warning', title: 'Можливі дублікати карток', count: twins.length,
+      detail: `Груп зі схожою назвою: ${twins.length}. Приклади: ` + twins.slice(0, EXAMPLES).map(row => `${row.name} (${row.cards} картки: ${row.skus.join(', ')})`).join('; ')
         + '. Точні дублі (ціни близькі, заводські штрихкоди не суперечать) програма обʼєднує сама раз на добу; тут — ті, що лишились:'
         + ' різні ціни, різні заводські коди чи товар у відкритому чеку. Перегляньте їх в «Очищенні номенклатури»:'
         + ' накладна на такий товар не проводиться, доки картку не вибрано вручну.' })

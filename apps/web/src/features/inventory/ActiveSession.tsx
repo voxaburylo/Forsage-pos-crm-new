@@ -34,6 +34,7 @@ import { inventoryProductFields, normalizeProductDrafts, type InventoryProductDr
 import { findExactProductForQuery } from '@/features/suppliers/invoiceFormModel'
 
 import { InventoryRow, type InventoryItem, type ProductInfo } from './InventoryRow'
+import { recountNotice } from './inventoryRecount'
 import { useStaffRights } from '@/lib/staffRights'
 
 const EMPTY_INVENTORY_ITEMS: InventoryItem[] = []
@@ -1254,6 +1255,12 @@ export default function ActiveSession() {
         throw new Error('Не завантажено всі пораховані позиції. Повторіть перевірку перед завершенням.')
       }
       if (!data.items.length) throw new Error('Неможливо завершити порожню ревізію. Додайте товар для підрахунку.')
+      const stale = recountNotice(data.items)
+      if (stale) {
+        setShowRecent(true)
+        setHighlightedItemId(stale.id)
+        throw new Error(stale.message)
+      }
       setCompleteReview(data)
       setCompleteOpen(true)
     } catch (error) {
@@ -1308,9 +1315,11 @@ export default function ActiveSession() {
   }
   if (!session || session.id !== id) return null
   const isActive = session.status === 'in_progress'
+  const toRecount = isActive && recountNotice(session.items)
 
   return (
     <Layout title={`Ревізія: ${session.name}`} onBack={() => navigate('/inventory')}>
+      {toRecount && <p role="status" className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{toRecount.message}</p>}
       <div className="inv-session mx-auto max-w-6xl space-y-3">
         <Card padding="none" className="inv-overview">
           <div className="inv-state">

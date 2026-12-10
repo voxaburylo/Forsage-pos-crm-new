@@ -55,6 +55,25 @@ describe('shift report: original sales, shift returns and drawer money are separ
     expect(db.prepare('SELECT qty_on_hand FROM products WHERE id=?').get(product)).toEqual({ qty_on_hand: 30 })
     expect(db.prepare("SELECT amount FROM cash_operations WHERE type='cash_out'").all()).toEqual([{ amount: 5000 }])
   })
+  it.each(['card', 'transfer'] as const)('records a confirmed %s refund alongside a debt offset exactly once', bank => {
+    const id = pos.checkout({ client_operation_id: randomUUID(), cashier_id: 'cashier', customer_id: customer, shift_id: shift,
+      items: [{ product_id: product, qty: 1, unit_price: 13500 }],
+      payments: [{ method: bank, amount: 5000 }, { method: 'debt', amount: 8500 }] }).sale_id
+    const payload = { ...request(id, 1, 'debt_reduction'), bank_remainder: 5000, bank_method: bank, bank_confirmed: true }
+    expect(pos.getSaleForReturn(id).sale.refund_debt).toMatchObject({ limit: 8500, bank_method: bank, bank_limit: 5000 })
+    for (const bad of [{ bank_confirmed: false }, { bank_method: 'cash' }, { cash_remainder: 1 }, { bank_remainder: 4999 }, { is_fiscal: true }]) {
+      expect(() => pos.createReturn({ ...payload, ...bad })).toThrow()
+    }
+    expect(report().refund_total).toBe(0)
+    const first = pos.createReturn(payload)
+    expect(first).toMatchObject({ bank_remainder: 5000, bank_method: bank })
+    restart()
+    expect(pos.createReturn(payload).id).toBe(first.id)
+    expect(pos.getCustomer(customer).debt_balance).toBe(0)
+    expect(pos.getExpectedCash('cashier')?.expected_amount).toBe(10000)
+    expect(report()).toMatchObject({ refund_total: 13500, refunds_by_method: { cash: 0, debt: 8500, [bank]: 5000 } })
+    expect(db.prepare("SELECT id FROM cash_operations WHERE type IN ('cash_out','return_cash')").all()).toEqual([])
+  })
   it('does not convert terminal prepayment into automatic cash when offsetting debt', () => {
     const id = pos.checkout({ client_operation_id: randomUUID(), cashier_id: 'cashier', customer_id: customer, shift_id: shift,
       items: [{ product_id: product, qty: 1, unit_price: 13500 }],
@@ -244,14 +263,14 @@ describe('shift report: original sales, shift returns and drawer money are separ
   it('migrates a v26 copy without altering stock, payments, return history or the outgoing queue', () => {
     const id = pos.createReturn(request(sale(2), 1, 'terminal')).id
     // Only this generated fixture is reverted to the previous schema.
-    db.exec('DROP INDEX idx_customer_returns_shift; ALTER TABLE customer_returns DROP COLUMN shift_id; ALTER TABLE supplier_price_imports DROP COLUMN scope_known; DELETE FROM schema_migrations WHERE version>=27')
+    db.exec('DROP INDEX idx_customer_returns_shift; ALTER TABLE customer_returns DROP COLUMN shift_id; ALTER TABLE customer_returns DROP COLUMN bank_remainder; ALTER TABLE customer_returns DROP COLUMN bank_method; ALTER TABLE customer_returns DROP COLUMN bonus_refunded; ALTER TABLE supplier_price_imports DROP COLUMN scope_known; DELETE FROM schema_migrations WHERE version>=27')
     const tables = ['products', 'sales', 'sale_items', 'sale_payments', 'customer_return_items', 'cash_operations', 'sync_outbox', 'shifts']
     const before = tables.map(table => db.prepare('SELECT * FROM ' + table).all())
     const oldReturn = db.prepare('SELECT * FROM customer_returns WHERE id=?').get(id)
     restart()
     expect(db.info().schemaVersion).toBe(LOCAL_SCHEMA_VERSION)
     expect(tables.map(table => db.prepare('SELECT * FROM ' + table).all())).toEqual(before)
-    expect(db.prepare('SELECT * FROM customer_returns WHERE id=?').get(id)).toEqual({ ...oldReturn, shift_id: null })
+    expect(db.prepare('SELECT * FROM customer_returns WHERE id=?').get(id)).toEqual({ ...oldReturn, shift_id: null, bank_remainder: 0, bank_method: null, bonus_refunded: 0 })
     expect(report()).toMatchObject({ gross_revenue: 2000, refund_total: 1000, total_revenue: 1000 })
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
     restart()

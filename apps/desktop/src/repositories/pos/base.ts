@@ -29,6 +29,8 @@ export class LocalPosBase {
       reason_note: row.reason_note ?? null,
       refund_method: row.refund_method,
       refund_kopecks: Number(row.refund_kopecks ?? 0),
+      ...(row.bank_remainder ? { bank_remainder: row.bank_remainder, bank_method: row.bank_method } : {}),
+      ...(row.bonus_refunded ? { bonus_refunded: row.bonus_refunded } : {}),
       stock_action: row.stock_action,
       status: row.status,
       approved_by: row.approved_by ?? 'local',
