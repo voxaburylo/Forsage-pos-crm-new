@@ -109,7 +109,7 @@ const modules = {
   '@/components/ui/Toast': `export const toast={error(){},success(){},warning(){},info(){}};export function ToastContainer(){return null}`,
   '@/components/DataFreshness': `export function DataFreshness(){return null}`,
   '@/components/BuildBadge': `export function BuildBadge(){return null}`,
-  '@/features/products/productApi': `export const productApi={search:async()=>({data:[]}),generateBarcode:async()=>({}),delete:async()=>({})}`,
+  '@/features/products/productApi': `export const productApi={search:async()=>({data:[]}),generateBarcode:async()=>({}),delete:async()=>({})};export function requestDesktopSync(){}`,
   '@/features/products/BulkEditModal': `export function BulkEditModal(){return null}`,
 }
 const entry = `

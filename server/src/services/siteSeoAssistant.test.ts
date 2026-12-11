@@ -18,6 +18,7 @@ function deps(over: Partial<SeoDeps> = {}): SeoDeps {
     fetchPage: vi.fn(async () => FORUM_HTML),
     startTextJob: vi.fn(async () => ({ total: 6485 })),
     startCategorySort: vi.fn(async () => ({ waiting: 62937 })),
+    sortOwnProducts: vi.fn(async () => ({ summary: { total: 0, placed: 0, by_program: 0, by_ai: 0, unsure: 0, waiting_kinds: 0, waiting_products: 0, asked_kinds: 0, needs_new: 0, new_names: [], groups: [] }, usage: [] })),
     ...over,
   }
 }
@@ -118,5 +119,50 @@ describe('product filter: both wishes together', () => {
     expect(productFlag(true, false)).toBe('in_stock')
     expect(productFlag(false, true)).toBe('with_photo')
     expect(productFlag(false, false)).toBe('')
+  })
+})
+
+// 11.12.2026, власник: «у Сайті ШІ-помічник має вміти теж розкладати по категоріях, тільки гібридно, для економії
+// токенів». Раніше помічникові було написано відсилати наші картки до головного помічника програми.
+describe('our products without a category: the site assistant sorts them itself', () => {
+  const group = (n: number) => ({ category_id: 'c' + n, category: 'Категорія ' + n, count: 300 - n, samples: ['Товар s ' + n] })
+  const summary = (over: Record<string, unknown> = {}) => ({ total: 2628, placed: 1900, by_program: 1322, by_ai: 578, unsure: 189, waiting_kinds: 12, waiting_products: 30, asked_kinds: 240, needs_new: 40, new_names: [{ name: 'Аксесуари', count: 40 }],
+    groups: Array.from({ length: 205 }, (_, n) => group(n)), ...over })
+
+  it('the tool gives the numbers to the assistant and one card to the owner — a summary, not thousands of rows', async () => {
+    const sortOwnProducts = vi.fn(async () => ({ summary: summary(), usage: [] }))
+    const out = await run('sort_own_products', {}, deps({ sortOwnProducts }))
+    expect(sortOwnProducts).toHaveBeenCalledTimes(1)
+    expect(out.result).toMatchObject({ total_without_category: 2628, placed: 1900, by_program: 1322, by_ai: 578, unsure: 189, waiting_kinds: 12, waiting_products: 30,
+      needs_new_category: 40, proposed_new_categories: [{ name: 'Аксесуари', count: 40 }] })
+    expect(out.result.top_categories).toHaveLength(8)
+    expect(out.result.top_categories[0]).toEqual({ category: 'Категорія 0', count: 300 })
+    expect(out.result.note).toContain('Нічого не записано')
+    expect(out.actions).toHaveLength(1)
+    const card = out.actions[0] as Extract<SeoAction, { kind: 'own_category_sort' }>
+    expect(card.kind).toBe('own_category_sort')
+    expect(card.title).toBe('Категорії для наших товарів: 1900')
+    expect(card.summary.groups).toHaveLength(200)
+    expect(card.more_groups).toBe(5)
+    expect(JSON.stringify(card)).not.toContain('product_id')
+  })
+
+  it('nothing can be placed — no card, and the assistant is told so', async () => {
+    const out = await run('sort_own_products', {}, deps({ sortOwnProducts: vi.fn(async () => ({ summary: summary({ placed: 0, by_program: 0, by_ai: 0, groups: [] }), usage: [] })) }))
+    expect(out.actions).toEqual([])
+    expect(out.result.note).toContain('Записувати нічого')
+  })
+
+  it('a failure is an answer for the assistant, not a broken conversation', async () => {
+    const out = await run('sort_own_products', {}, deps({ sortOwnProducts: vi.fn(async () => { throw new Error('boom') }) }))
+    expect(out.result).toEqual({ error: 'Не вдалося порахувати розкладку' })
+    expect(out.actions).toEqual([])
+  })
+
+  it('the assistant knows the tool and is no longer told to send the owner to another assistant', () => {
+    expect(SITE_SEO_TOOLS.map(tool => tool.name)).toContain('sort_own_products')
+    expect(SITE_SEO_PROMPT).toContain('sort_own_products')
+    expect(SITE_SEO_PROMPT).toContain('гібридно')
+    expect(SITE_SEO_PROMPT).not.toContain('розкладає головний помічник програми')
   })
 })

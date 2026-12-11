@@ -1,5 +1,7 @@
 import { z } from 'zod'
-import { ClaudeClient, claudeTools } from './aiClaude.js'
+import { ClaudeClient, claudeTools, type ClaudeUsage } from './aiClaude.js'
+import type { OwnSortSummary } from './ownCategorySort.js'
+import type { SortModel } from './supplierCategorySort.js'
 import { AppError } from '../middleware/errorHandler.js'
 import { logger } from '../lib/logger.js'
 import { AI_TIME_LIMITS, isAiBudgetError, withAiExecutionBudget, type AiExecutionBudget } from './aiExecutionBudget.js'
@@ -25,6 +27,14 @@ export type SeoAction =
   | { id: string; kind: 'site_seo'; title: string; seo_title: string; seo_description: string }
   | { id: string; kind: 'forum_post'; title: string; post_kind: 'topic' | 'reply'; section: string; topic_id: string | null; topic_title: string; body: string }
   | { id: string; kind: 'section_seo'; title: string; items: SectionSeo[]; refused: Array<{ id: string; reason: string }> }
+  // 11.12.2026: розкладка НАШИХ товарів без категорії. У картці лише підсумок; перелік товарів веб бере із сервера в мить
+  // підтвердження (GET /site-admin/own-category-sort) — так розмова не тягне за собою тисячі рядків.
+  | { id: string; kind: 'own_category_sort'; title: string; summary: OwnSortSummary; more_groups: number }
+
+/** Скільки категорій показує картка розкладки (у магазині їх менше — власник бачить усі й може зняти галочку з кожної); решта — рядком «і ще N категорій». */
+export const OWN_SORT_CARD_GROUPS = 200
+/** Скільки часу в одній розмові помічник вирішує нові види товарів; не встиг — решта чекає слова «далі». */
+export const OWN_SORT_AI_MS = 240_000
 
 export interface SeoUser { id: string; tenant_id: string; role?: string }
 /** Усе зовнішнє — параметрами, щоб розмову можна було перевірити тестом без бази, сайту й моделі. */
@@ -36,6 +46,8 @@ export interface SeoDeps {
   fetchPage: (path: string) => Promise<string>
   startTextJob: (input: { scope: 'site_missing' | 'in_stock' | 'all'; overwrite: boolean; style_note?: string }) => Promise<{ total: number }>
   startCategorySort: () => Promise<{ waiting: number }>
+  /** Розкладка наших товарів без категорії. Без `ai` — лише безкоштовна частина (правила й зрозумілі назви). */
+  sortOwnProducts: (ai?: { model: SortModel; budget: AiExecutionBudget; deadline: number }) => Promise<{ summary: OwnSortSummary; usage: ClaudeUsage[] }>
 }
 
 const newId = () => 'seo_' + Math.random().toString(36).slice(2, 10)
@@ -47,8 +59,26 @@ export function productFlag(inStock: boolean, withPhoto: boolean): '' | 'in_stoc
 }
 
 export async function handleSeoTool(name: string, args: Record<string, any>, deps: SeoDeps, actions: SeoAction[],
-  research: (topic: string) => Promise<unknown>): Promise<unknown> {
+  research: (topic: string) => Promise<unknown>, sortOwn: () => Promise<OwnSortSummary> = async () => (await deps.sortOwnProducts()).summary): Promise<unknown> {
   switch (name) {
+    case 'sort_own_products': {
+      try {
+        const summary = await sortOwn()
+        // Картка — лише коли є що записати; числа помічник переказує власникові в будь-якому разі.
+        if (summary.placed > 0) actions.push({ id: newId(), kind: 'own_category_sort', title: `Категорії для наших товарів: ${summary.placed}`,
+          summary: { ...summary, groups: summary.groups.slice(0, OWN_SORT_CARD_GROUPS) }, more_groups: Math.max(0, summary.groups.length - OWN_SORT_CARD_GROUPS) })
+        return {
+          total_without_category: summary.total, placed: summary.placed, by_program: summary.by_program, by_ai: summary.by_ai, unsure: summary.unsure,
+          waiting_kinds: summary.waiting_kinds, waiting_products: summary.waiting_products,
+          needs_new_category: summary.needs_new, proposed_new_categories: summary.new_names,
+          top_categories: summary.groups.slice(0, 8).map(group => ({ category: group.category, count: group.count })),
+          note: (summary.note ? summary.note + ' ' : '') + (summary.placed > 0 ? 'Нічого не записано: власник бачить картку й підтверджує; запис іде через головний ПК.' : 'Записувати нічого: жоден товар без категорії не розкладається.'),
+        }
+      } catch (error) {
+        if (isAiBudgetError(error)) throw error
+        return { error: error instanceof AppError ? error.message : 'Не вдалося порахувати розкладку' }
+      }
+    }
     case 'list_products': {
       const page = Math.min(Math.max(Math.trunc(Number(args.page) || 1), 1), 5000)
       const found = await deps.listProducts({ q: str(args.q, 120), category: str(args.category_id, 40), flag: productFlag(args.in_stock === true, args.with_photo === true), page })
@@ -207,6 +237,7 @@ export function realSeoDeps(user: SeoUser): SeoDeps {
     },
     startTextJob: async input => (await import('./siteTextJobService.js')).createTextJob(user.tenant_id, user.id, input),
     startCategorySort: async () => (await import('./supplierCategorySort.js')).setSortEnabled(user.tenant_id, user.id, true),
+    sortOwnProducts: async ai => (await import('./ownCategorySort.js')).proposeOwnSort(user.tenant_id, ai),
     fetchPage: async path => {
       const response = await fetch(SITE_ORIGIN + path, { redirect: 'follow', signal: AbortSignal.timeout(15_000), headers: { 'User-Agent': 'ForsageSeoAssistant/1.0', Accept: 'text/html,application/xml' } })
       if (!response.ok || !new URL(response.url).origin.startsWith(SITE_ORIGIN)) throw new Error('HTTP ' + response.status)
@@ -243,6 +274,15 @@ async function chat(user: SeoUser, input: z.infer<typeof seoChatSchema>, deps: S
       return { text: found.text.slice(0, 12_000) }
     } catch (error) { if (isAiBudgetError(error)) throw error; return { error: 'Пошук в інтернеті не вдався' } }
   }
+  // Розкладка наших товарів: нові види вирішує та сама модель, що веде розмову; витрата йде в загальний лічильник.
+  const sortOwn = async () => {
+    const out = await deps.sortOwnProducts({ model: claude, budget, deadline: Date.now() + OWN_SORT_AI_MS })
+    for (const item of out.usage) {
+      usage.promptTokens += item.promptTokens; usage.completionTokens += item.completionTokens
+      usage.costAdjustUsd = (usage.costAdjustUsd ?? 0) + (item.costAdjustUsd ?? 0)
+    }
+    return out.summary
+  }
   let result: { reply: string; finished: boolean }
   try {
     result = await claude.chat(budget, {
@@ -255,7 +295,7 @@ async function chat(user: SeoUser, input: z.infer<typeof seoChatSchema>, deps: S
         try { reserve(calls.length) } catch { throw new AppError('AI_TOOL_LIMIT', 'Забагато дій в одному запиті. Звузьте запит і повторіть.', 422) }
         const results: unknown[] = []
         for (const call of calls) {
-          try { results.push(await budget.run(() => handleSeoTool(call.name, call.args as Record<string, any>, deps, actions, research))) }
+          try { results.push(await budget.run(() => handleSeoTool(call.name, call.args as Record<string, any>, deps, actions, research, sortOwn))) }
           catch (error) {
             if (isAiBudgetError(error)) throw error
             results.push({ error: error instanceof AppError ? error.message : 'Не вдалося виконати інструмент' })

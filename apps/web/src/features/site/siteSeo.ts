@@ -4,6 +4,8 @@
  * сайту): тексти товарів — пачкою через seo.products.set (сайт змінює лише надіслані поля), розділи каталогу —
  * seo.categories.set, форум — теми й відповіді від імені магазину.
  */
+import type { OwnSortSummary } from './siteOwnCategorySort'
+
 export interface SeoProductText { product_id: string; name: string; sku: string | null; description?: string; seo_title?: string; seo_description?: string; seo_keywords?: string; notes: string[] }
 export interface SeoSection { id: string; name: string; seo_title?: string; seo_description?: string; description?: string; faq?: Array<{ q: string; a: string }>; notes: string[] }
 export type SeoAction =
@@ -12,6 +14,8 @@ export type SeoAction =
   | { id: string; kind: 'site_seo'; title: string; seo_title: string; seo_description: string }
   | { id: string; kind: 'forum_post'; title: string; post_kind: 'topic' | 'reply'; section: string; topic_id: string | null; topic_title: string; body: string }
   | { id: string; kind: 'section_seo'; title: string; items: SeoSection[]; refused: Array<{ id: string; reason: string }> }
+  // 11.12.2026: розкладка наших товарів без категорії — у картці лише підсумок (siteOwnCategorySort.ts).
+  | { id: string; kind: 'own_category_sort'; title: string; summary: OwnSortSummary; more_groups: number }
 
 export interface SeoEntry { role: 'user' | 'model'; text: string; actions?: SeoAction[] }
 export type SeoCall = <T = unknown>(action: string, params?: Record<string, unknown>) => Promise<T>
@@ -88,6 +92,9 @@ export function seoHistory(entries: readonly SeoEntry[], outcome: Readonly<Recor
  * 03.12.2026: «Заголовки й описи всім товарам» і «Розклади по категоріях» прибрано — це вже панелі над чатом (масова
  * робота з текстами й розкладка товарів постачальників); кнопки дублювали їх через розмову. */
 export const SEO_QUICK: ReadonlyArray<{ label: string; text: string }> = [
+  // 11.12.2026, слово власника: «у Сайті ШІ-помічник має вміти теж розкладати по категоріях, тільки гібридно». Це про НАШІ
+  // картки (товари постачальників розкладає смужка в «Каталозі»), тому й назва кнопки інша, ніж у прибраної 03.12.
+  { label: 'Наші товари по категоріях', text: 'Розклади по категоріях наші товари без категорії: зрозумілі — програмою без ШІ, решту видів — ШІ.' },
   { label: 'План просування', text: 'Подивись стан просування сайту (seo_health), головну, каталог, статті й форум і дай план на найближчий місяць: 5 кроків за пріоритетом. Почни з першого кроку.' },
   { label: 'Розділи каталогу', text: 'Подивись розділи каталогу сайту і для тих, де немає тексту, підготуй заголовок, опис, текст розділу і 3–5 питань-відповідей. Почни з найбільших розділів.' },
   { label: 'Теми для форуму', text: 'Подивись наш форум і запропонуй 5 нових корисних тем від магазину під запити з Google, яких там ще немає. Першу напиши повністю.' },

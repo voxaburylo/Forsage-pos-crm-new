@@ -6,7 +6,7 @@
  * резервна копія перед записом. Картки, які змінити не можна, пропускаються з причиною.
  */
 // 29.11.2026: notes і specs — фонова задача «опис і характеристики» (опис лише в порожнє поле, характеристики лише в порожні поля; стежить каса).
-export interface ChatCatalogUpdate { product_id: string; new_name?: string; category_name?: string; new_sku?: string; cleanup?: boolean; notes?: string; specs?: Record<string, string> }
+export interface ChatCatalogUpdate { product_id: string; new_name?: string; category_name?: string; category_id?: string; new_sku?: string; cleanup?: boolean; notes?: string; specs?: Record<string, string> }
 export interface ChatCatalogSkip { item: string; error: string }
 type Fingerprint = { product_id: string; fingerprint: string | null; name?: string; sku?: string; category_id?: string | null }
 type AgentItem = { product_id: string; fingerprint: string; changes: { name?: string; category_id?: string; sku?: string; notes?: string; specs?: Record<string, string> }; cleanup?: true }
@@ -51,6 +51,7 @@ export function planChatCatalogUpdates(
 ): { items: AgentItem[]; skipped: ChatCatalogSkip[]; unchanged: number } {
   const byId = new Map(fingerprints.map(row => [row.product_id, row]))
   const categoryIds = new Map(categories.map(category => [normalize(category.name), category.id]))
+  const knownCategoryIds = new Set(categories.map(category => category.id))
   const items: AgentItem[] = []
   const skipped: ChatCatalogSkip[] = []
   const seen = new Set<string>()
@@ -70,7 +71,15 @@ export function planChatCatalogUpdates(
     if (sku && sku !== current.sku) changes.sku = sku
     if (typeof update.notes === 'string' && update.notes.trim()) changes.notes = update.notes.trim()
     if (update.specs && typeof update.specs === 'object' && Object.keys(update.specs).length) changes.specs = { ...update.specs }
-    if (typeof update.category_name === 'string' && update.category_name.trim()) {
+    // 11.12.2026: розкладка наших товарів із помічника «Сайту» називає категорію кодом, а не назвою — так дві категорії
+    // з однаковою назвою не плутаються. Коду вже немає в базі каси — картку пропускаємо з причиною.
+    if (typeof update.category_id === 'string' && update.category_id) {
+      if (!knownCategoryIds.has(update.category_id)) {
+        skipped.push({ item: current.name ?? label, error: 'Цієї категорії вже немає в базі каси. Порахуйте розкладку ще раз.' })
+        continue
+      }
+      if (update.category_id !== current.category_id) changes.category_id = update.category_id
+    } else if (typeof update.category_name === 'string' && update.category_name.trim()) {
       const categoryId = categoryIds.get(normalize(update.category_name))
       if (!categoryId) {
         skipped.push({ item: current.name ?? label, error: `Категорію «${update.category_name.trim()}» не знайдено. Створіть її в «Категоріях» і повторіть.` })

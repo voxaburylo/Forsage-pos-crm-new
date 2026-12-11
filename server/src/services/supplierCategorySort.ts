@@ -68,6 +68,34 @@ export async function undoStep(tenantId: string): Promise<number> {
   return cleared
 }
 
+/**
+ * Рішення помічника про види товарів: до SORT_KINDS видів одним запитом, двома голосами; правила зберігаються в базі,
+ * тож про той самий вид удруге не питаємо. 11.12.2026: винесено із sortPage без змін — тим самим питанням користується
+ * розкладка НАШИХ товарів без категорії (ownCategorySort.ts), і правила в них спільні.
+ */
+export async function decideKinds(tenantId: string, options: readonly CategoryOption[], chunk: ReadonlyArray<[string, string[]]>, model: SortModel, helper: SortModel,
+  budget: AiExecutionBudget, usage: ClaudeUsage[]): Promise<Array<{ key: string; category_id: string | null; new_name: string | null }>> {
+  const valid = new Set(options.map(option => option.id))
+  const text = chunk.map(([key, samples], index) => sortLine(index + 1, key, samples)).join('\n')
+  // Два голоси. Рішення власника 26.11.2026: обидва дає основна модель (Sonnet); окрему помічницю можна передати параметром helper.
+  // Категорія ставиться лише там, де дві РІЗНІ моделі зійшлись; розійшлись — «не певен», як і раніше.
+  const votes = await Promise.all([model, helper].map(async voter => {
+    const answer = await voter.complete(budget, { system: sortPrompt(options), text, maxTokens: 4000, effort: voter === model ? 'low' : 'medium' })
+    usage.push(answer)
+    return parseSortReply(answer.text, chunk.length, options.length)
+  }))
+  const found = chunk.map(([key, samples], index) => {
+    const pick = agreedCategory(votes[0].get(index + 1), votes[1].get(index + 1))
+    const id = pick.c > 0 ? options[pick.c - 1].id : null
+    // Нова категорія вже є з такою самою назвою (регістр і пробіли не рахуємо) — це наявна, а не нова.
+    const same = pick.c === -1 ? options.find(option => option.path.split(' › ').at(-1)!.toLocaleLowerCase('uk-UA') === pick.name.toLocaleLowerCase('uk-UA')) : undefined
+    return { key, category_id: same?.id ?? (id && valid.has(id) ? id : null), new_name: pick.c === -1 && !same ? pick.name : null, sample: samples[0].slice(0, 300) }
+  })
+  await pool.query(`INSERT INTO supplier_category_rules (tenant_id, key, category_id, new_name, sample)
+       SELECT $1, x.key, x.category_id, x.new_name, x.sample FROM jsonb_to_recordset($2::jsonb) AS x(key text, category_id uuid, new_name text, sample text) ON CONFLICT (tenant_id, key) DO NOTHING`, [tenantId, JSON.stringify(found)])
+  return found
+}
+
 /** Одна сторінка: відомі види — у категорії одразу; для невідомих — запит до помічника (двома голосами), правила зберігаються. */
 export async function sortPage(tenantId: string, options: readonly CategoryOption[], model: SortModel, budget: AiExecutionBudget, helper: SortModel = model): Promise<{ offers: number; placed: number; usage: ClaudeUsage[]; asked: number; byRule?: number }> {
   const loaded = (await pool.query(`SELECT connection_id::text AS connection_id, external_id, name, category_name FROM supplier_offers
@@ -98,28 +126,10 @@ export async function sortPage(tenantId: string, options: readonly CategoryOptio
   for (const { offer, key } of keyed) if (key && !rules.has(key)) { const samples = unknown.get(key) ?? []; samples.push(offer.name); unknown.set(key, samples) }
   const ask = [...unknown.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, SORT_KINDS * SORT_CHUNKS)
   const usage: ClaudeUsage[] = []
-  const valid = new Set(options.map(option => option.id))
   const chunks: Array<Array<[string, string[]]>> = []
   for (let index = 0; index < ask.length; index += SORT_KINDS) chunks.push(ask.slice(index, index + SORT_KINDS))
   await Promise.all(chunks.map(async chunk => {
-    const text = chunk.map(([key, samples], index) => sortLine(index + 1, key, samples)).join('\n')
-    // Два голоси. Рішення власника 26.11.2026: обидва дає основна модель (Sonnet); окрему помічницю можна передати параметром helper.
-    // Категорія ставиться лише там, де дві РІЗНІ моделі зійшлись; розійшлись — «не певен», як і раніше.
-    const votes = await Promise.all([model, helper].map(async voter => {
-      const answer = await voter.complete(budget, { system: sortPrompt(options), text, maxTokens: 4000, effort: voter === model ? 'low' : 'medium' })
-      usage.push(answer)
-      return parseSortReply(answer.text, chunk.length, options.length)
-    }))
-    const found = chunk.map(([key, samples], index) => {
-      const pick = agreedCategory(votes[0].get(index + 1), votes[1].get(index + 1))
-      const id = pick.c > 0 ? options[pick.c - 1].id : null
-      // Нова категорія вже є з такою самою назвою (регістр і пробіли не рахуємо) — це наявна, а не нова.
-      const same = pick.c === -1 ? options.find(option => option.path.split(' › ').at(-1)!.toLocaleLowerCase('uk-UA') === pick.name.toLocaleLowerCase('uk-UA')) : undefined
-      return { key, category_id: same?.id ?? (id && valid.has(id) ? id : null), new_name: pick.c === -1 && !same ? pick.name : null, sample: samples[0].slice(0, 300) }
-    })
-    await pool.query(`INSERT INTO supplier_category_rules (tenant_id, key, category_id, new_name, sample)
-       SELECT $1, x.key, x.category_id, x.new_name, x.sample FROM jsonb_to_recordset($2::jsonb) AS x(key text, category_id uuid, new_name text, sample text) ON CONFLICT (tenant_id, key) DO NOTHING`, [tenantId, JSON.stringify(found)])
-    for (const row of found) rules.set(row.key, { category_id: row.category_id, wait: Boolean(row.new_name) })
+    for (const row of await decideKinds(tenantId, options, chunk, model, helper, budget, usage)) rules.set(row.key, { category_id: row.category_id, wait: Boolean(row.new_name) })
   }))
   // Товар без виду (назва з бренду чи коду) — «не певен». Товар із видом, до якого ще не дійшла черга, чекає наступної хвилини.
   const changes = keyed.filter(entry => !entry.key || rules.has(entry.key)).map(({ offer, key }) => {
