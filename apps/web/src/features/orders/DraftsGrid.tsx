@@ -12,6 +12,7 @@ import { LoadingCards } from './OrderLoadingCards'
 import { draftAge, draftConvertPath, draftSourceLabel } from './draftAge'
 import { customerName } from './customerLabel'
 import { OrderStatusTabs, type OrderStatusTab } from './OrderStatusTabs'
+import { usePageTop } from './OrderListScope'
 
 /**
  * Чернетки замовлень (винесено з OrdersPage.tsx 28.11.2026, пакет 6 плану замовлень).
@@ -56,6 +57,7 @@ function draftCountLabel(count: number) {
 export function DraftsGrid({ orders, loading, onLoad, offset, onPrevPage, onNextPage, onPage, hasMore, writeTimeoutMs, statusTab, onStatusTab }: DraftsGridProps) {
   const { open } = useViewNavigation('/orders?tab=drafts')
   const drafts = orders.filter(isDraftOrder)
+  const pageTop = usePageTop<HTMLDivElement>(offset)
 
   async function handleDelete(orderId: string, clientName: string) {
     if (!confirm(`Видалити чернетку для "${clientName}"?`)) return
@@ -69,7 +71,7 @@ export function DraftsGrid({ orders, loading, onLoad, offset, onPrevPage, onNext
   }
 
   return (
-    <div className="flex-1 p-4 md:p-6 overflow-y-auto bg-gray-50/50">
+    <div ref={pageTop} className="flex-1 p-4 md:p-6 overflow-y-auto bg-gray-50/50">
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Кнопка «Нове замовлення» — у шапці сторінки; тут її не повторюємо (було три однакові на порожньому екрані). */}
         <div>

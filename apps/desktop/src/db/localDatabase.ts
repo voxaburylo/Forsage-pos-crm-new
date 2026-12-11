@@ -10,6 +10,7 @@ import { assertBackupContents } from './backupValidation'
 import { assertBackupSpace } from '../backup/backupSpace'
 import { backupsToPrune } from './backupPolicy'
 import { customerPhoneKey } from '../repositories/pos/customerValidation'
+import { compactSearchText } from '../repositories/orders/orderListSearch'
 
 export interface LocalDatabaseInfo {
   databasePath: string
@@ -101,6 +102,8 @@ export class LocalDatabase {
     this.database = new DatabaseSync(this.databasePath, { timeout: 5_000 })
     this.database.function('forsage_lower', { deterministic: true }, (value) => String(value ?? '').toLocaleLowerCase('uk-UA'))
     this.database.function('forsage_phone', { deterministic: true }, (value) => customerPhoneKey(value))
+    // 11.12.2026: пошук замовлень без пробілів і розділових знаків («GDB 1330» = «GDB1330», «W753» = «W75/3»).
+    this.database.function('forsage_compact', { deterministic: true }, (value) => compactSearchText(value))
 
     // Якщо база бита, впаде щось із наступного — і тоді дескриптор ОБОВʼЯЗКОВО
     // треба закрити. Інакше Windows тримає файл заблокованим, і відновлення не

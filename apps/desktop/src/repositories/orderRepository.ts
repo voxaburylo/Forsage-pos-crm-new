@@ -7,7 +7,7 @@ import { syncOrderReserves } from './orders/orderReserves'
 import { listSupplierOrderLines, type SupplierOrderLine } from './orders/supplierOrderLines'
 import { hasInitialStatus, initialOrderStatus, isNotebookInitialStatus, REGISTERED_INITIAL_STATUS } from './orders/orderInitialStatus'
 import { itemReadyToHandOver, orderStatusAfterSave, orderStatusFromItems, type ReadinessItem } from './orders/orderItemReadiness'
-import { ORDER_VEHICLE_SEARCH_SQL, orderPhoneNeedle } from './orders/orderListSearch'
+import { orderListSearchSql, orderPhoneNeedle } from './orders/orderListSearch'
 import { assertHandOverNotBelowCost, handOverUnitCost } from './orders/orderHandOverCost'
 import { nextOrderNumber } from './orders/orderNumber'
 import { rowsThatCanArrive, type BulkArrivalRow } from './orders/orderBulkArrival'
@@ -120,24 +120,10 @@ export class LocalOrderRepository {
     }
 
     if (raw) {
-      const q = raw
-      const phone = orderPhoneNeedle(q)
-      searchSql = ` AND (
-        instr(CAST(o.order_number AS TEXT), ?) > 0
-        OR instr(forsage_lower(o.kp_number), forsage_lower(?)) > 0
-        OR instr(forsage_lower(o.comment), forsage_lower(?)) > 0
-        OR instr(COALESCE(c.phone, ''), ?) > 0
-        ${phone ? 'OR instr(forsage_phone(c.phone), ?) > 0' : ''}
-        OR instr(forsage_lower(c.full_name), forsage_lower(?)) > 0
-        OR instr(forsage_lower(c.card_barcode), forsage_lower(?)) > 0
-        OR EXISTS (
-          SELECT 1 FROM customer_order_items i
-          WHERE i.order_id = o.id AND i.tenant_id = o.tenant_id AND i.deleted_at IS NULL
-            AND (instr(forsage_lower(i.name), forsage_lower(?)) > 0 OR instr(forsage_lower(i.sku), forsage_lower(?)) > 0)
-        )
-        OR ${ORDER_VEHICLE_SEARCH_SQL}
-      )`
-      params.push(q, q, q, q, ...(phone ? [phone] : []), q, q, q, q, q)
+      // 11.12.2026: запит за словами в будь-якому порядку — orders/orderListSearch.ts.
+      const search = orderListSearchSql(raw)
+      searchSql = search.sql
+      params.push(...search.params)
     }
     params.push(limit, offset)
     const rows = this.db.prepare(`

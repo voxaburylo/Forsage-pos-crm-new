@@ -43,7 +43,8 @@ import { LoadingCards } from './OrderLoadingCards'
 import { orderItemPreview, readOrderList } from './orderConvenience'
 import { OrdersDesktopList } from './OrdersDesktopList'
 import { OrderCardCars } from './OrderListCars'
-import { orderMatchesListSearch } from './orderListFilter'
+import { listSearchForTab, orderMatchesListSearch } from './orderListFilter'
+import { OrderSearchScopeHint, usePageTop } from './OrderListScope'
 import { itemsToMarkArrived, itemsToMarkOrdered, markOrdered } from './orderBulkOrdered'
 import { OrderReadError } from './OrderReadError'
 import { readOrderHistoryPage } from './orderHistoryPage'
@@ -785,6 +786,8 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
   // є у списку: після пошуку, іншої вкладки чи сторінки зайві галочки відпадають самі.
   const [pickedIds, setPicked] = useState<Set<string>>(new Set())
   const [marking, setMarking] = useState(false)
+  // 11.12.2026: нова сторінка списку відкривається згори (OrderListScope.tsx).
+  const pageTop = usePageTop<HTMLDivElement>(offset)
   const pickedOrders = useMemo(() => orders.filter(order => pickedIds.has(order.id)), [orders, pickedIds])
   const picked = useMemo(() => new Set(pickedOrders.map(order => order.id)), [pickedOrders])
   const toMark = useMemo(() => itemsToMarkOrdered(pickedOrders), [pickedOrders])
@@ -816,7 +819,7 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
   }
 
   return (
-    <div className="flex-1 p-4 md:p-6 overflow-y-auto bg-gray-50/50">
+    <div ref={pageTop} className="flex-1 p-4 md:p-6 overflow-y-auto bg-gray-50/50">
       <div className="max-w-7xl mx-auto space-y-4">
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -844,6 +847,8 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
 
         {/* Фільтр за статусом — доступний прямо у списку (раніше був лише в інбоксі чатів) */}
         <OrderStatusTabs value={statusTab} onChange={onStatusTab} className="-mt-2" />
+        {/* 11.12.2026: пошук діє лише в поточній вкладці — кажемо про це й даємо шукати в усіх активних. */}
+        <OrderSearchScopeHint search={search} tab={statusTab} onAll={() => onStatusTab('all')} />
 
         {picked.size > 0 && (
           <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm shadow-md" data-orders-bulk>
@@ -1160,12 +1165,12 @@ export default function OrdersPage() {
   // ── завантаження замовлень за вкладкою ──
   const loadOrders = useCallback(async (showLoading = true) => {
     const requestId = ++orderLoadRequestRef.current
-    const cacheKey = `${tab}:${offset}:${serverSearch}`
+    const cacheKey = `${tab}:${offset}:${listSearchForTab(tab, chatMode, serverSearch) ?? ''}`
     const cached = orderCacheRef.current.get(cacheKey)
     if (cached) setOrders(cached)
     setLoadingOrders(showLoading || !cached)
     try {
-      const response = await orderApi.list(offset, { silent: true, timeoutMs: ORDERS_READ_TIMEOUT_MS }, 50, { search: chatMode ? undefined : serverSearch, status: statusFilterForTab(tab) })
+      const response = await orderApi.list(offset, { silent: true, timeoutMs: ORDERS_READ_TIMEOUT_MS }, 50, { search: listSearchForTab(tab, chatMode, serverSearch), status: statusFilterForTab(tab) })
       if (requestId !== orderLoadRequestRef.current) return
       const next = response.data ?? []
       if (next.length === 0 && offset > 0) {
