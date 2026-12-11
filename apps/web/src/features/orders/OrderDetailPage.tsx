@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
 import { Phone, MessageSquare, FilePen, ChevronDown, Pencil, Copy } from 'lucide-react'
 import { orderApi, type CustomerOrder, type CustomerOrderStatus, type ItemStatus } from './orderApi'
@@ -38,6 +38,8 @@ import { SitePaidOrderNotice } from './SitePaidOrderNotice'
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { HandOverOrderButton } from './HandOverOrderButton'
 import { useStaffRights } from '@/lib/staffRights'
+import { ProductSupplyNote } from './ProductSupplyNote'
+import { useOrderItemSupply } from './useOrderItemSupply'
 import { itemPurchaseText } from './orderPriceView'
 import { orderDiscount, orderDue, orderPaidAmount } from './orderMoney'
 
@@ -157,6 +159,8 @@ export default function OrderDetailPage() {
   const supplierNames = useSupplierNames()
   // 05.12.2026 (пакет 169): закупка під ціною продажу позиції — тим, кому дозволено.
   const showPurchase = useStaffRights().purchase_prices
+  // 11.12.2026: звідки товар позиції — у кого купували й у кого він є зараз (для замовлень сайту постачальника в рядку немає).
+  const itemSupply = useOrderItemSupply(order)
   const [itemLabelCopies, setItemLabelCopies] = useState(1)
   const [printingLabel, setPrintingLabel] = useState(false)
 
@@ -666,7 +670,9 @@ export default function OrderDetailPage() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start gap-2 flex-wrap">
                         {itemPhotos[item.id] && <img src={itemPhotos[item.id]} alt="" loading="lazy" draggable={false} data-order-item-photo className="h-10 w-10 shrink-0 rounded border border-gray-100 bg-white object-contain" />}
-                        <span className="font-semibold text-gray-900 leading-snug">{item.name}</span>
+                        {item.product_id
+                          ? <Link to={`/products/${item.product_id}`} title="Відкрити картку товару" data-order-item-product-link className="font-semibold text-gray-900 leading-snug underline decoration-gray-300 underline-offset-2 hover:decoration-gray-700">{item.name}</Link>
+                          : <span className="font-semibold text-gray-900 leading-snug">{item.name}</span>}
                         {item.sku && <span className="text-gray-400 text-xs font-mono bg-white px-1.5 py-0.5 rounded border border-gray-100">{item.sku}</span>}
                       </div>
                       <div className="flex items-center gap-2 mt-1 md:mt-1.5 flex-wrap">
@@ -679,6 +685,7 @@ export default function OrderDetailPage() {
                           </span>
                         )}
                       </div>
+                      {item.product_id && <ProductSupplyNote supply={itemSupply.get(item.product_id)} showPurchase={showPurchase} className="mt-1" />}
                     </div>
                     <div className="flex items-center justify-between md:justify-end gap-3 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-gray-200/60">
                       <span className="text-right text-gray-950 text-sm font-semibold">{item.qty} × {formatMoney(item.sell_price)}
