@@ -68,6 +68,7 @@ import { requireDocumentRevision } from './repositories/documentRevision'
 import { LocalStaffRepository, businessDate } from './repositories/staffRepository'
 import { LocalWarehouseRepository } from './repositories/warehouseRepository'
 import { LocalPurchaseRepository } from './repositories/localPurchaseRepository'
+import { productSuppliers } from './repositories/productSuppliers'
 import { LocalSyncRepository } from './repositories/syncRepository'
 import { createBackgroundSyncExecutor } from './repositories/syncPullWorker'
 import { LocalSupplierCatalogRepository } from './repositories/supplierCatalogRepository'
@@ -2223,6 +2224,8 @@ app.whenReady().then(async () => {
   handleDesktopIpc('desktop:purchases:supplier-needs', () => requireLocalPurchases().supplierNeeds(requireDesktopSession().tenant_id))
   // 24.11.2026: «Що закінчується» — товари з низьким залишком за постачальниками (лише читання).
   handleDesktopIpc('desktop:purchases:restock-needs', () => requireLocalPurchases().restockNeeds(requireDesktopSession().tenant_id))
+  // 11.12.2026: у кого купували товар (позиції замовлення, зокрема із сайту) — лише читання проведених накладних.
+  handleDesktopIpc('desktop:purchases:product-suppliers', (_event, ids: unknown) => productSuppliers(requireLocalDatabase(), ids, requireDesktopSession().tenant_id))
   handleDesktopIpc('desktop:staff:save-server-user', (_event, input: any, password?: string) =>
     requireLocalStaff().saveServerUser(input, password))
   handleDesktopIpc('desktop:staff:update-user', (_event, id: string, input: any) => {

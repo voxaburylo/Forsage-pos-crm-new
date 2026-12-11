@@ -813,6 +813,8 @@ export interface ForsageDesktopBridge {
     supplierNeeds: () => Promise<any[]>
     /** 24.11.2026: товари з низьким залишком за постачальниками. У старій програмі цього немає. */
     restockNeeds?: () => Promise<any[]>
+    /** 11.12.2026: у кого купували товар — остання проведена накладна кожного постачальника. У старій програмі цього немає. */
+    productSuppliers?: (ids: string[]) => Promise<Array<{ product_id: string; supplier_id: string; supplier_name: string; purchase_price: number; received_at: string }>>
   }
   inventory?: {
     scanOperationIds?: boolean
