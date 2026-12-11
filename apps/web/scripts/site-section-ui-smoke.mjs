@@ -48,7 +48,8 @@ const modules = {
   '@/components/ui/Toast': `export const toast={error(){},success(){},warning(){},info(){}};export function ToastContainer(){return null}`,
   '@/components/DataFreshness': `export function DataFreshness(){return null}`,
   '@/components/BuildBadge': `export function BuildBadge(){return null}`,
-  '@/features/products/productApi': `export const productApi={search:async()=>({data:[]})}`,
+  // 11.12.2026: помічник «Сайту» після запису категорій просить касу віддати зміни (requestDesktopSync).
+  '@/features/products/productApi': `export const productApi={search:async()=>({data:[]})};export function requestDesktopSync(){}`,
   '@/features/products/BulkEditModal': `export function BulkEditModal(){return null}`,
   // 05.12.2026 (пакет 168): пошук фото й картки ключів мають свої сценарії; тут — лише те, що вони стоять на своїх сторінках.
   '@/features/site/SitePhotoAiTab': `import{createElement}from'react';export function SitePhotoAiTab(){return createElement('div',{'data-site-photo-ai':''},'пошук фото')}`,

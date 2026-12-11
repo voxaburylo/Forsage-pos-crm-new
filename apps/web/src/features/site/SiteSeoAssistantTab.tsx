@@ -8,6 +8,13 @@ import { errorText, siteCall, SITE_URL } from './siteGateway'
 import { SITE_SETTING_FIELDS } from './SiteSimpleTabs'
 import { SiteTextJobPanel } from './SiteTextJobPanel'
 import { newRequestId, readPending, waitStoredReply, writePending } from './siteSeoReply'
+import { adminApi } from '@/features/admin/adminApi'
+import { aiActionOperationId } from '@/features/ai/aiActionOperation'
+import type { ChatCatalogBridge } from '@/features/ai/aiCatalogApply'
+import { requestDesktopSync } from '@/features/products/productApi'
+import { desktopBridge } from '@/lib/desktopBridge'
+import { SiteOwnSortCard } from './SiteOwnSortCard'
+import { applyOwnCategorySort, ownSortOutcome, ownSortSelected, type OwnSortPlan } from './siteOwnCategorySort'
 
 type SeoReply = { reply: string; actions: SeoAction[] }
 import { applyArticle, applyForumPost, applyProductTexts, applySectionSeo, applySiteSeo, SEO_QUICK, seoHistory, type SeoAction, type SeoEntry } from './siteSeo'
@@ -74,7 +81,7 @@ export function SiteSeoAssistantTab() {
     return () => { alive = false }
   }, [])
 
-  async function confirm(action: SeoAction) {
+  async function confirm(action: SeoAction, skipCategories: readonly string[] = []) {
     if (applying) return
     setApplying(action.id)
     try {
@@ -96,8 +103,22 @@ export function SiteSeoAssistantTab() {
       } else if (action.kind === 'site_seo') {
         await applySiteSeo(action, SITE_SETTING_FIELDS.map(field => field.key), siteCall)
         setOutcome(current => ({ ...current, [action.id]: 'записано на сайт' })); toast.success('Заголовок і опис сайту збережено')
+      } else if (action.kind === 'own_category_sort') {
+        // 11.12.2026: категорії наших товарів записує каса (siteOwnCategorySort.ts); перелік — із сервера в цю мить.
+        setProgress('записую через головний ПК…')
+        const toUuid = (hex: string) => `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
+        const result = await applyOwnCategorySort({
+          loadPlan: async () => (await api.get<{ data: OwnSortPlan }>('/api/v1/site-admin/own-category-sort', { silent: true })).data,
+          bridge: desktopBridge()?.catalog as Partial<ChatCatalogBridge> | undefined,
+          loadCategories: async () => (await adminApi.listCategories()).data,
+          operationId: async chunk => toUuid(await aiActionOperationId(STORE, action.id + ':own-sort:' + chunk)),
+          skipCategories,
+        })
+        if (result.updated) requestDesktopSync()
+        setOutcome(current => ({ ...current, [action.id]: ownSortOutcome(result) }))
+        if (result.skipped.length || !result.updated) toast.warning(ownSortOutcome(result)); else toast.success(`Категорію поставлено ${result.updated} товарам`)
       }
-    } catch (reason) { toast.error(errorText(reason, 'Сайт не прийняв зміну')) } finally { setApplying(''); setProgress('') }
+    } catch (reason) { toast.error(errorText(reason, action.kind === 'own_category_sort' ? 'Не вдалося записати категорії' : 'Сайт не прийняв зміну')) } finally { setApplying(''); setProgress('') }
   }
 
   const busy = sending || Boolean(applying)
@@ -121,7 +142,7 @@ export function SiteSeoAssistantTab() {
             {entry.role === 'user' ? entry.text : <div className="whitespace-pre-wrap rounded-2xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800" data-site-seo-reply><ReplyText text={entry.text} /></div>}
             {entry.actions?.map(action => (
               <SeoActionCard key={action.id} action={action} done={outcome[action.id]} busy={busy} loading={applying === action.id} progress={applying === action.id ? progress : ''}
-                onConfirm={() => void confirm(action)}
+                onConfirm={skip => void confirm(action, skip)}
                 onReject={() => setOutcome(current => ({ ...current, [action.id]: 'власник відхилив' }))} />
             ))}
           </div>
@@ -140,8 +161,11 @@ export function SiteSeoAssistantTab() {
 }
 
 export function SeoActionCard({ action, done, busy, loading, progress, onConfirm, onReject }: {
-  action: SeoAction; done?: string; busy: boolean; loading: boolean; progress: string; onConfirm: () => void; onReject: () => void
+  action: SeoAction; done?: string; busy: boolean; loading: boolean; progress: string; onConfirm: (skipCategories?: string[]) => void; onReject: () => void
 }) {
+  // Розкладка наших товарів: категорії, з яких власник зняв галочку, не записуються.
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set())
+  const toggle = (categoryId: string) => setSkipped(current => { const next = new Set(current); if (!next.delete(categoryId)) next.add(categoryId); return next })
   return (
     <div className="rounded-xl border border-gray-200 bg-white p-3 text-sm" data-site-seo-action={action.kind}>
       <p className="font-semibold text-gray-900">{action.title}</p>
@@ -181,12 +205,15 @@ export function SeoActionCard({ action, done, busy, loading, progress, onConfirm
           {action.refused.length > 0 && <li className="text-xs text-gray-500">Не взято {action.refused.length}: {action.refused.slice(0, 3).map(row => row.reason).join('; ')}</li>}
         </ul>
       )}
+      {action.kind === 'own_category_sort' && <SiteOwnSortCard summary={action.summary} moreGroups={action.more_groups} skipped={skipped} onToggle={done || busy ? undefined : toggle} />}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {done
             ? <p className="flex items-center gap-1 text-xs font-semibold text-emerald-700"><Check size={14} /> {done}</p>
             : <>
-              <Button type="button" size="sm" icon={<Check size={14} />} loading={loading} disabled={busy && !loading} onClick={onConfirm} data-site-seo-confirm>
-                {action.kind === 'product_texts' || action.kind === 'section_seo' ? `Підтвердити (${action.items.length})` : action.kind === 'forum_post' ? 'Опублікувати на форумі' : 'Підтвердити'}</Button>
+              <Button type="button" size="sm" icon={<Check size={14} />} loading={loading} disabled={(busy && !loading) || (action.kind === 'own_category_sort' && ownSortSelected(action.summary, skipped) === 0)}
+                onClick={() => onConfirm(action.kind === 'own_category_sort' ? [...skipped] : undefined)} data-site-seo-confirm>
+                {action.kind === 'product_texts' || action.kind === 'section_seo' ? `Підтвердити (${action.items.length})` : action.kind === 'own_category_sort' ? `Підтвердити (${ownSortSelected(action.summary, skipped)})`
+                  : action.kind === 'forum_post' ? 'Опублікувати на форумі' : 'Підтвердити'}</Button>
               <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={onReject}>Відхилити</Button>
               {progress && <span role="status" className="text-xs text-gray-500">{progress}</span>}
             </>}

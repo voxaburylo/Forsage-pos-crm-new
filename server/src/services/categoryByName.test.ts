@@ -27,6 +27,24 @@ describe('category by a clear name, without AI', () => {
     ['Шина 315/80R22,5 156L154M ORJAK 5 M+S', 'Шини'],
   ])('%s → %s', (name, category) => { expect(ruleCategoryName(name)).toBe(category) })
 
+  // 11.12.2026, слово власника: «те, що й так зрозуміло, — шини чи АКБ — автосортування». Назви — зі справжніх карток
+  // магазину без категорії: у них немає «Ah», і старе правило акумуляторів їх не бачило.
+  it.each([
+    'АКБ EXTREME PREMIUM (EXT600) ПРАВ [+] 12V',
+    'Автомобільний акумулятор EXIDE Excell 74Ah ЕВ (-/+) 680A (EN)',
+    'Автомобільний акумулятор EXIDE 100 R+ s',
+    'Акумуляторна батарея 80А WESTA',
+  ])('a car battery without «Ah» in the name is still a battery: %s', name => { expect(ruleCategoryName(name)).toBe('АКБ') })
+
+  it.each([
+    'Клема акумуляторна Voice BT-09 (-)',
+    'Клеммы аккумуляторные Elegant EL 100 554/2',
+    'Прикурювач акумулятора (500 А) STEEL POWER (кабель пусковий)',
+    'Зарядний пристрій для АКБ 12V s',
+    'АКБ клеми свинцеві (пара)',
+    'Акумуляторний ліхтар 20W',
+  ])('a thing FOR a battery is not a battery: %s', name => { expect(ruleCategoryName(name)).not.toBe('АКБ') })
+
   it.each([
     'Р/к гальмівної колодки ЗІЛ,ПАЗ (5 найменувань) (DETALKA)', // ремкомплект — не сама колодка
     'Ремкомплект, гальмівний супорт D41618C (вир-во ERT)',

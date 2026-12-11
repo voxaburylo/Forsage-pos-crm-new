@@ -147,6 +147,11 @@ siteAdminRouter.post('/category-sort', requireSiteSection, async (req, res, next
     res.json({ data: action === 'undo' ? await sort.undoSort(req.user!.tenant_id, req.user!.id) : await sort.setSortEnabled(req.user!.tenant_id, req.user!.id, action === 'start') })
   } catch (err) { next(err) }
 })
+// 11.12.2026: розкладка НАШИХ товарів без категорії (ownCategorySort) — що записати просто зараз, без ШІ. Лише читання:
+// записує каса після «Підтвердити» в помічнику «Сайту».
+siteAdminRouter.get('/own-category-sort', requireSiteSection, async (req, res, next) => {
+  try { res.setHeader('Cache-Control', 'no-store'); res.json({ data: await (await import('../services/ownCategorySort.js')).ownSortPlan(req.user!.tenant_id) }) } catch (err) { next(err) }
+})
 siteAdminRouter.get('/categories', requireSiteSection, async (req, res, next) => {
   try { res.json({ data: await listSiteAdminCategories(req.user!.tenant_id) }) } catch (err) { next(err) }
 })
