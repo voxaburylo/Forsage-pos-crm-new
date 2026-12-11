@@ -135,7 +135,7 @@ try {
   assert.equal(await page.getByLabel('Авто позиції 1').count(), 0, 'one car — no choice of car in a line')
   await page.getByRole('button', { name: 'Ще додати авто', exact: true }).click()
   const car2 = page.locator('[data-web-order-car="2"]')
-  await car2.getByLabel('Марка, модель, рік').fill('VW Golf 2008')
+  await car2.getByLabel('Марка авто').fill('VW'); await car2.getByLabel('Модель').fill('Golf'); await car2.getByLabel('Рік').fill('2008') // 11.12.2026: ті самі поля, що в першого авто
   await car2.getByLabel('VIN').fill('wvwzzz1kz8w000123')
   await page.getByLabel('Назва, позиція 2').fill('Колодки')
   assert.equal(await page.getByLabel('Авто позиції 2').inputValue(), await page.getByLabel('Авто позиції 2').locator('option', { hasText: 'Авто 2' }).getAttribute('value'), 'the new line goes to the car just added')

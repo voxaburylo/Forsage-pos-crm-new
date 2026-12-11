@@ -34,10 +34,36 @@ export function orderPhoneNeedle(raw: string): string {
   return key.length >= 3 ? key : ''
 }
 
+/**
+ * 11.12.2026 (незручність 8): запит ділиться на слова, і підходить замовлення, де знайшлось КОЖНЕ слово («Олег
+ * Петренко», «Петренко Megane», «колодки фільтр»); «№260» і «#260» — номер; назва й артикул позиції порівнюються ще й
+ * без пробілів і розділових знаків («GDB 1330» = «GDB1330», «W753» = «W75/3»). Запит, схожий на телефон, — цілим.
+ * Те саме правило — на касі (apps/desktop/src/repositories/orders/orderListSearch.ts): міняти разом.
+ */
+export const ORDER_SEARCH_MAX_WORDS = 6
+export function orderSearchWords(raw: string): string[] {
+  const text = raw.trim()
+  if (!text) return []
+  if (orderPhoneNeedle(text)) return [text]
+  const words = text.split(/\s+/).map(word => (word.startsWith('#') || word.startsWith('№') ? word.slice(1) : word)).filter(Boolean)
+  return (words.length ? words : [text]).slice(0, ORDER_SEARCH_MAX_WORDS)
+}
+
+/** Без пробілів і розділових знаків, малими літерами: «W75/3» → «w753». */
+export function compactSearchText(value: string | null | undefined): string {
+  return (value ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+}
+
 /** Чи підходить замовлення під рядок пошуку `sq` (уже в нижньому регістрі й без пробілів по краях). */
 export function orderMatchesListSearch(order: OrderListSearchRow, sq: string): boolean {
+  return orderSearchWords(sq).every(word => orderMatchesWord(order, word))
+}
+
+function orderMatchesWord(order: OrderListSearchRow, sq: string): boolean {
   const phone = orderPhoneNeedle(sq)
+  const compact = compactSearchText(sq)
   return Boolean(
+    (compact.length >= 3 && order.items.some(item => compactSearchText(item.name).includes(compact) || compactSearchText(item.sku).includes(compact))) ||
     order.customer?.full_name?.toLowerCase().includes(sq) ||
     order.customer?.phone?.includes(sq) ||
     (phone && order.customer?.phone && phoneKey(order.customer.phone).includes(phone)) ||
@@ -52,4 +78,12 @@ export function orderMatchesListSearch(order: OrderListSearchRow, sq: string): b
       (item.sku?.toLowerCase().includes(sq) ?? false),
     ),
   )
+}
+
+/**
+ * Який рядок пошуку йде в запит списку (11.12.2026, незручність 10). На вкладці «Чернетки» поля пошуку немає, а раніше
+ * набраний у списку запит діяв далі — і показувалось «Чернеток немає», хоча вони є. Чернетки читаються без пошуку.
+ */
+export function listSearchForTab(tab: string, chatMode: boolean, search: string): string | undefined {
+  return chatMode || tab === 'drafts' ? undefined : search
 }

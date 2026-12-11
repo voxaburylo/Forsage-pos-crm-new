@@ -44,6 +44,7 @@ describe('the order inline view (moved out of OrdersPage)', () => {
     const page = readFileSync(new URL('./OrdersPage.tsx', import.meta.url), 'utf8')
     expect(page).toContain("import { OrderInlineView } from './OrderInlineView'")
     expect(page).not.toContain('function OrderInlineView(')
-    expect(page).toContain('<OrderCardCars info={o.vehicle_info} items={o.items} />')
+    // 11.12.2026: картка телефона — у OrderPhoneCard.tsx.
+    expect(readFileSync(new URL('./OrderPhoneCard.tsx', import.meta.url), 'utf8')).toContain('<OrderCardCars info={o.vehicle_info} items={o.items} />')
   })
 })

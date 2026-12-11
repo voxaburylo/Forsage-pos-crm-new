@@ -29,10 +29,10 @@ export function OrderDocumentButtons({ order }: { order: CustomerOrder }) {
   return (
     <>
       <Button variant="secondary" icon={<FileText size={14} />} onClick={() => printOrderDocument(order, 'invoice')} title="Рахунок клієнту до оплати">
-        <span className="hidden sm:inline">Рахунок-фактура</span>
+        <span className="sm:hidden">Рахунок</span><span className="hidden sm:inline">Рахунок-фактура</span>
       </Button>
       <Button variant="secondary" icon={<Truck size={14} />} onClick={() => printOrderDocument(order, 'delivery')} title="Документ при видачі товару">
-        <span className="hidden sm:inline">Видаткова накладна</span>
+        <span className="sm:hidden">Накладна</span><span className="hidden sm:inline">Видаткова накладна</span>
       </Button>
     </>
   )

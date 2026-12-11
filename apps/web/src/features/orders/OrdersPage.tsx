@@ -5,7 +5,7 @@ import { useListViewState, useViewNavigation } from '@/hooks/useViewNavigation'
 import {
   Plus, Phone, MessageSquare, ClipboardList,
   AlertCircle, Search, Send, User, Car, ExternalLink,
-  Trash2, X, Check, Copy, Clock,
+  Trash2, X, Check,
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/authStore'
@@ -13,7 +13,7 @@ import { orderNumber, validateOrderRows, READY_ORDER_STATUSES, WORK_ORDER_STATUS
 import { SubNavTabs, ORDERS_TABS } from '@/components/SubNavTabs'
 import { orderApi } from './orderApi'
 import { OrderLanBadge, OrderLanNotice } from './OrderLanNotice'
-import { canDeleteDraftOrder, isCompletedOrderStatus, isTerminalOrderStatus } from './orderStatus'
+import { isCompletedOrderStatus, isTerminalOrderStatus } from './orderStatus'
 import { startRepeatOrder, formatOrderNo } from './orderActions'
 import { quickRegisterOrder } from './orderQuickRegister'
 import { useStaffRights } from '@/lib/staffRights'
@@ -32,7 +32,6 @@ import { BoundedCache } from '@/lib/boundedCache'
 import { createReadPoller } from '@/lib/readPoller'
 import { isDesktopAccessLocked } from '@/lib/desktopAccessState'
 import { isDraftOrder as isDraft } from './orderQueues'
-import { orderHasDebt } from './orderListDebt'
 import { OrderVinPhotoButton } from './OrderVinPhotoButton'
 import { OrderNewButton } from './OrderNewButton'
 import { DraftsGrid } from './DraftsGrid'
@@ -40,15 +39,14 @@ import { OrderStatusTabs, orderTabFromUrl } from './OrderStatusTabs'
 import { OptionSelect } from '@/components/OptionSelect'
 import { orderStageOr } from './orderStage'
 import { LoadingCards } from './OrderLoadingCards'
-import { orderItemPreview, readOrderList } from './orderConvenience'
+import { readOrderList } from './orderConvenience'
 import { OrdersDesktopList } from './OrdersDesktopList'
-import { OrderCardCars } from './OrderListCars'
-import { orderMatchesListSearch } from './orderListFilter'
+import { OrderPhoneCard } from './OrderPhoneCard'
+import { listSearchForTab, orderMatchesListSearch } from './orderListFilter'
+import { OrderSearchScopeHint, usePageTop } from './OrderListScope'
 import { itemsToMarkArrived, itemsToMarkOrdered, markOrdered } from './orderBulkOrdered'
 import { OrderReadError } from './OrderReadError'
 import { readOrderHistoryPage } from './orderHistoryPage'
-import { customerName } from './customerLabel'
-import { orderDue, orderPaidAmount, orderPayable } from './orderMoney'
 import { SOURCE_CONFIG, STATUS_CONFIG, type BadgeColor, type CustomerOrder } from './ordersPageModel'
 import { OrderInlineView } from './OrderInlineView'
 
@@ -785,6 +783,8 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
   // є у списку: після пошуку, іншої вкладки чи сторінки зайві галочки відпадають самі.
   const [pickedIds, setPicked] = useState<Set<string>>(new Set())
   const [marking, setMarking] = useState(false)
+  // 11.12.2026: нова сторінка списку відкривається згори (OrderListScope.tsx).
+  const pageTop = usePageTop<HTMLDivElement>(offset)
   const pickedOrders = useMemo(() => orders.filter(order => pickedIds.has(order.id)), [orders, pickedIds])
   const picked = useMemo(() => new Set(pickedOrders.map(order => order.id)), [pickedOrders])
   const toMark = useMemo(() => itemsToMarkOrdered(pickedOrders), [pickedOrders])
@@ -816,7 +816,7 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
   }
 
   return (
-    <div className="flex-1 p-4 md:p-6 overflow-y-auto bg-gray-50/50">
+    <div ref={pageTop} className="flex-1 p-4 md:p-6 overflow-y-auto bg-gray-50/50">
       <div className="max-w-7xl mx-auto space-y-4">
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -844,6 +844,8 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
 
         {/* Фільтр за статусом — доступний прямо у списку (раніше був лише в інбоксі чатів) */}
         <OrderStatusTabs value={statusTab} onChange={onStatusTab} className="-mt-2" />
+        {/* 11.12.2026: пошук діє лише в поточній вкладці — кажемо про це й даємо шукати в усіх активних. */}
+        <OrderSearchScopeHint search={search} tab={statusTab} onAll={() => onStatusTab('all')} />
 
         {picked.size > 0 && (
           <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm shadow-md" data-orders-bulk>
@@ -865,74 +867,12 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
               <p className="text-gray-500 text-sm font-medium">{search ? 'Нічого не знайдено' : 'Тут поки порожньо'}</p>
               <p className="text-gray-400 text-xs mt-1">{search ? 'Спробуйте інший запит — №, ім’я, телефон чи авто' : 'Створіть перше замовлення, щоб воно з’явилося тут'}</p>
             </div>
-          ) : orders.map((o: CustomerOrder) => {
-            const paid = orderPaidAmount(o)
-            const preview = orderItemPreview(o.items, search)
-            const hasDebt = orderHasDebt(o, paid)
-            // 30.11.2026 (пакет А): підпис стану — з позицій («Замовлено 1 з 2», «Прибуло — подзвонити»).
-            const conf = orderStageOr(o, STATUS_CONFIG[o.status] ?? { label: o.status, color: 'gray' as BadgeColor })
-            return (
-              <div key={o.id} onClick={() => onQuickView(o)}
-                className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-2.5 cursor-pointer active:bg-gray-50">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="-m-2 flex min-w-0 cursor-pointer items-center gap-2 p-2" onClick={(e) => e.stopPropagation()}>
-                    <input type="checkbox" className="h-[18px] w-[18px]" aria-label={'Вибрати замовлення ' + formatOrderNo(o)} checked={picked.has(o.id)}
-                      onChange={(e) => setPicked(current => { const next = new Set(current); if (e.target.checked) next.add(o.id); else next.delete(o.id); return next })} />
-                    <span className="font-bold text-gray-900 text-sm">{formatOrderNo(o)}</span>
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    {o.status === 'completed' && hasDebt && <Badge color="red">Є борг</Badge>}
-                    <Badge color={conf.color}>{conf.label}</Badge>
-                    <OrderLanBadge order={o} />
-                  </div>
-                </div>
-                <div>
-                  <p className="font-semibold text-gray-900 text-sm">{o.customer ? customerName(o.customer) : '—'}</p>
-                  {o.customer?.phone && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        navigator.clipboard.writeText(o.customer?.phone ?? '')
-                        toast.success('Телефон скопійовано')
-                      }}
-                      className="mt-0.5 inline-flex items-center gap-1 font-mono text-xs text-gray-600"
-                    >
-                      {o.customer.phone} <Copy size={11} />
-                    </button>
-                  )}
-                </div>
-                {/* Перше авто й наступні авто замовлення (OrderListCars.tsx, 10.12.2026). */}
-                <OrderCardCars info={o.vehicle_info} items={o.items} />
-                {preview.items.map((item) => (
-                  <p key={item.id} className="truncate text-xs text-gray-600">
-                    {item.name}{item.sku ? ` · ${item.sku}` : ''} × {item.qty}{item.item_status === 'canceled' ? ' · Скасовано' : ''}
-                  </p>
-                ))}
-                <p className="text-xs text-gray-500">Позицій: {preview.total}{preview.remaining > 0 ? ` · ще ${preview.remaining}` : ''}</p>
-                {o.comment && <p className="line-clamp-2 text-xs italic text-amber-700">📝 {o.comment}</p>}
-                <div className="flex items-end justify-between pt-2 border-t border-gray-50">
-                  <div className="text-xs space-y-0.5">
-                    <div className="font-bold text-gray-900 text-sm">{formatMoney(orderPayable(o))}</div>
-                    {paid > 0 && <div className="text-blue-600">Сплачено: {formatMoney(paid)}</div>}
-                    {hasDebt && <div className="text-red-500 font-semibold">Борг: {formatMoney(orderDue(o))}</div>}
-                  </div>
-                  <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                    {['lead', 'quoted'].includes(o.status) && !o.items.some((item) => item.is_draft_note) && (
-                      <Button size="sm" title="Оформити замовлення клієнта" onClick={() => onQuickOrder(o)}>Оформити</Button>
-                    )}
-                    <Button variant="secondary" size="sm" icon={<Copy size={13} />} title="Повторити" onClick={() => startRepeatOrder(o, navigate)} />
-                    {canDelete && canDeleteDraftOrder(o) && (
-                      <Button variant="danger-outline" size="sm" icon={<Trash2 size={13} />} title="Видалити замовлення" onClick={() => onDelete(o)} />
-                    )}
-                  </div>
-                </div>
-                <div className="text-[11px] text-gray-400 flex items-center justify-end gap-1">
-                  <Clock size={10} className="shrink-0" /> {formatDateTime(o.created_at)}
-                </div>
-              </div>
-            )
-          })}
+          ) : orders.map((o: CustomerOrder) => (
+            // 11.12.2026: картка замовлення на телефоні — окремим файлом і щільніша (OrderPhoneCard.tsx).
+            <OrderPhoneCard key={o.id} order={o} search={search} picked={picked.has(o.id)} canDelete={canDelete}
+              onPick={on => setPicked(current => { const next = new Set(current); if (on) next.add(o.id); else next.delete(o.id); return next })}
+              onOpen={() => onQuickView(o)} onQuickOrder={() => onQuickOrder(o)} onRepeat={() => startRepeatOrder(o, navigate)} onDelete={() => onDelete(o)} />
+          ))}
           {(offset > 0 || hasMore) && (
             <div className="flex items-center justify-between gap-2 pt-1">
               <Button variant="secondary" size="sm" disabled={offset === 0} onClick={onPrevPage} className="flex-1">← Назад</Button>
@@ -1160,12 +1100,12 @@ export default function OrdersPage() {
   // ── завантаження замовлень за вкладкою ──
   const loadOrders = useCallback(async (showLoading = true) => {
     const requestId = ++orderLoadRequestRef.current
-    const cacheKey = `${tab}:${offset}:${serverSearch}`
+    const cacheKey = `${tab}:${offset}:${listSearchForTab(tab, chatMode, serverSearch) ?? ''}`
     const cached = orderCacheRef.current.get(cacheKey)
     if (cached) setOrders(cached)
     setLoadingOrders(showLoading || !cached)
     try {
-      const response = await orderApi.list(offset, { silent: true, timeoutMs: ORDERS_READ_TIMEOUT_MS }, 50, { search: chatMode ? undefined : serverSearch, status: statusFilterForTab(tab) })
+      const response = await orderApi.list(offset, { silent: true, timeoutMs: ORDERS_READ_TIMEOUT_MS }, 50, { search: listSearchForTab(tab, chatMode, serverSearch), status: statusFilterForTab(tab) })
       if (requestId !== orderLoadRequestRef.current) return
       const next = response.data ?? []
       if (next.length === 0 && offset > 0) {

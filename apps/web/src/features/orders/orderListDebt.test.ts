@@ -19,7 +19,8 @@ describe('debt in the orders list', () => {
     const page = readFileSync(new URL('./OrdersPage.tsx', import.meta.url), 'utf8')
     // 06.12.2026: список на ПК винесено в OrdersDesktopList.tsx — картки телефона лишились у OrdersPage.tsx.
     const desktop = readFileSync(new URL('./OrdersDesktopList.tsx', import.meta.url), 'utf8')
-    expect(page.split('orderHasDebt(o, paid)').length - 1).toBe(1)
+    // 11.12.2026: картка телефона — у OrderPhoneCard.tsx.
+    expect(readFileSync(new URL('./OrderPhoneCard.tsx', import.meta.url), 'utf8').split('orderHasDebt(o, paid)').length - 1).toBe(1)
     expect(desktop.split('orderHasDebt(order, paid)').length - 1).toBe(1)
     expect(page).not.toContain("o.status !== 'canceled' && o.total_amount > paid")
   })
