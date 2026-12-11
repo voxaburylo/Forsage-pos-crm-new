@@ -97,8 +97,9 @@ try {
   // 05.12.2026: вкладки списку замовлень — випадний список.
   await orders.locator('[data-order-status-tabs]').selectOption('completed');await orders.getByPlaceholder('Пошук: № замовлення, клієнт, телефон, авто…').fill('Target')
   await waitRead(orders,'orders','search','Target');await orders.getByRole('button',{name:'Наступна сторінка',exact:true}).click();await waitRead(orders,'orders','offset',50)
-  await orders.getByRole('button',{name:'Відкрити',exact:true}).click();await orders.getByRole('button',{name:'Test back',exact:true}).waitFor();await back(orders)
-  await orders.getByRole('button',{name:'Відкрити',exact:true}).waitFor()
+  // 11.12.2026 («Так, усі 9»): кнопки «Відкрити» в рядку списку на ПК немає — замовлення відкривається кліком по рядку.
+  await orders.locator('[data-order-card]').first().click();await orders.getByRole('button',{name:'Test back',exact:true}).waitFor();await back(orders)
+  await orders.locator('[data-order-card]').first().waitFor()
   assert.equal(await orders.getByPlaceholder('Пошук: № замовлення, клієнт, телефон, авто…').inputValue(),'Target')
   assert.deepEqual(await orders.evaluate(()=>{const r=fixture.reads.filter(r=>r.kind==='orders').at(-1);return{offset:r.offset,status:r.status,search:r.search}}),{offset:50,status:'completed,archived',search:'Target'})
   await orders.evaluate(()=>fixture.go('/orders?tab=ready&search='));await waitRead(orders,'orders','status','ready,arrived,called,no_answer')
