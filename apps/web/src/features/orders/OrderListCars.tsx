@@ -4,20 +4,25 @@
 // з OrdersPage.tsx без змін (правило великих файлів).
 import { Car, Copy } from 'lucide-react'
 import { toast } from '@/components/ui/Toast'
-import { carsFromVehicleInfo } from './orderCars'
+import { carsFromVehicleInfo, visibleOrderCars } from './orderCars'
 
 type FirstCar = { make?: string; model?: string; year?: number; vin?: string } | null | undefined
 
 export type OrderListExtraCar = { number: number; car: string; vin: string }
 
 /** Наступні авто замовлення (друге, третє…) з номерами, як у бланку. */
-export function orderListExtraCars(info: unknown): OrderListExtraCar[] {
-  return carsFromVehicleInfo(info).cars.map((car, index) => ({ number: index + 2, car: car.car, vin: car.vin }))
+export function orderListExtraCars(info: unknown, items?: readonly ListItem[]): OrderListExtraCar[] {
+  // 10.12.2026: з позиціями — лише авто, для яких є позиції (після часткової видачі «по авто» не висить «+ Авто 2»
+  // без деталей; visibleOrderCars, orderCars.ts).
+  const cars = items ? visibleOrderCars(info, items).extras : carsFromVehicleInfo(info).cars.map((car, index) => ({ ...car, number: index + 2 }))
+  return cars.map(car => ({ number: car.number, car: car.car, vin: car.vin }))
 }
 
+type ListItem = { id: string }
+
 /** Рядки «+ Авто N: марка, модель · VIN» під першим авто. VIN не рветься посередині — переходить на новий рядок цілим. */
-export function OrderListExtraCars({ info, className = '' }: { info: unknown; className?: string }) {
-  const cars = orderListExtraCars(info)
+export function OrderListExtraCars({ info, items, className = '' }: { info: unknown; items?: readonly ListItem[]; className?: string }) {
+  const cars = orderListExtraCars(info, items)
   if (!cars.length) return null
   return (
     <div data-order-list-extra-cars className={'space-y-0.5 text-xs text-gray-700 ' + className}>
@@ -35,7 +40,7 @@ export function OrderListExtraCars({ info, className = '' }: { info: unknown; cl
 }
 
 /** Картка замовлення в списку на телефоні: перше авто (марка, модель, рік; VIN із копіюванням) і наступні авто. */
-export function OrderCardCars({ info }: { info: FirstCar }) {
+export function OrderCardCars({ info, items }: { info: FirstCar; items?: readonly ListItem[] }) {
   return (
     <>
       {info?.make && (
@@ -57,7 +62,7 @@ export function OrderCardCars({ info }: { info: FirstCar }) {
           VIN {info.vin} <Copy size={11} />
         </button>
       )}
-      <OrderListExtraCars info={info} />
+      <OrderListExtraCars info={info} items={items} />
     </>
   )
 }

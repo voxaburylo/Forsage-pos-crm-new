@@ -30,12 +30,14 @@ describe('order hand-over button', () => {
   })
 
   it('is shown in the orders list and the order card, and only where the till command exists', () => {
-    const list = readFileSync(new URL('./OrdersPage.tsx', import.meta.url), 'utf8')
+    // 10.12.2026: вбудований перегляд замовлення винесено з OrdersPage.tsx в OrderInlineView.tsx.
+    const list = readFileSync(new URL('./OrderInlineView.tsx', import.meta.url), 'utf8')
     const card = readFileSync(new URL('./OrderDetailPage.tsx', import.meta.url), 'utf8')
     const button = readFileSync(new URL('./HandOverOrderButton.tsx', import.meta.url), 'utf8')
     expect(list).toContain('{!draft && !terminal && <HandOverOrderButton order={order} onDone={onHandedOver} />}')
     // 05.12.2026 (огляд зручності): поруч із зеленою «Оплата / видача в касі» ця кнопка — звичайна, не друга зелена.
-    expect(card).toContain('{serverActionsReady && !terminal && <HandOverOrderButton order={order} onDone={() => { void load() }} secondary={canUseCash && canComplete} />}')
+    // 11.12.2026: чернетку не видають — як і у списку.
+    expect(card).toContain('{serverActionsReady && !terminal && !isDraft && <HandOverOrderButton order={order} onDone={() => { void load() }} secondary={canUseCash && canComplete} />}')
     expect(button).toContain("secondary ? { variant: 'secondary' as const }")
     expect(button).toContain('if (!canHandOverHere() || !arrivedIds.length) return null')
     expect(button).toContain('Boolean(desktopBridge()?.orders?.handOver)')

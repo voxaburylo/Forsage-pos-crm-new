@@ -30,6 +30,7 @@ import { allItemsReadyToIssue, allowedOrderStatusTransitions } from './orderWork
 import { itemReadyToHandOver } from './orderReadiness'
 import { isPickedStock, orderStage, stageRepeatsStatus } from './orderStage'
 import { canUseOrderCash, orderEditPath } from './orderUx'
+import { isDraftOrder } from './orderQueues'
 import { useAuthStore } from '@/stores/authStore'
 import { OrderLanBadge, OrderLanNotice } from './OrderLanNotice'
 import { SitePaidOrderNotice } from './SitePaidOrderNotice'
@@ -326,9 +327,11 @@ export default function OrderDetailPage() {
   const allHanded  = order.items.every((i) => ['handed', 'canceled', 'returned'].includes(i.item_status))
   const terminal    = isTerminalOrderStatus(order.status)
   const serverActionsReady = !order.lan_sync
-  const canComplete = serverActionsReady && allArrived && !allHanded && !terminal
+  const canComplete = serverActionsReady && allArrived && !allHanded && !terminal && !isDraftOrder(order)
   const canCancel   = serverActionsReady && !terminal
-  const isDraft     = order.status === 'quoted' || (order.status === 'lead' && (order.source === 'mobile_draft' || order.items.some((item) => (item as { is_draft_note?: boolean }).is_draft_note)))
+  // 11.12.2026: чернетка — те саме, що у списку (orderQueues.ts): будь-яке ще не оформлене замовлення. Раніше картка
+  // вважала чернеткою лише нотатку з телефона, і неоформлене замовлення мало «Зібрати», «Видати», «Замовлено постачальнику».
+  const isDraft     = isDraftOrder(order)
   // Звичайне (не чернетка, не завершене/скасоване) замовлення можна редагувати
   // напряму — раніше кнопки редагування тут не було взагалі
   const canEdit     = !isDraft && !terminal && order.lan_sync?.state !== 'blocked'
@@ -367,8 +370,8 @@ export default function OrderDetailPage() {
           )}
           {/* 25.11.2026: видає менеджер (або касир) — неоплачене одразу борг клієнта, гроші приймає каса. */}
           {/* 05.12.2026 (огляд зручності): одна зелена кнопка — на касі головна «Оплата / видача в касі». */}
-          {serverActionsReady && !terminal && <HandOverOrderButton order={order} onDone={() => { void load() }} secondary={canUseCash && canComplete} />}
-          {serverActionsReady && hasPendingWarehouseItems && !terminal && (
+          {serverActionsReady && !terminal && !isDraft && <HandOverOrderButton order={order} onDone={() => { void load() }} secondary={canUseCash && canComplete} />}
+          {serverActionsReady && hasPendingWarehouseItems && !terminal && !isDraft && (
             // 29.11.2026: одна головна кнопка в шапці — «Видати клієнту» (зелена); «Зібрати» — звичайна, поруч.
             <Button variant="secondary" onClick={() => navigate(`/inventory/picking?orderId=${id}`)} data-order-pick>
               📦<span className="hidden sm:inline">&nbsp;Зібрати</span>
@@ -656,7 +659,7 @@ export default function OrderDetailPage() {
                 </div>
               )}
               {group.items.map((item) => {
-                const actions = serverActionsReady ? (ITEM_STATUS_ACTIONS[item.item_status] ?? []).filter((action) => !(item.source_type === 'warehouse' && action.status === 'ordered')) : []
+                const actions = serverActionsReady && !isDraft ? (ITEM_STATUS_ACTIONS[item.item_status] ?? []).filter((action) => !(item.source_type === 'warehouse' && action.status === 'ordered')) : []
                 return (
                   <div key={item.id} className="flex flex-col md:flex-row md:items-center justify-between bg-gray-50 rounded-xl p-4 text-sm gap-3 shadow-sm border border-gray-100/50">
                     <div className="flex-1 min-w-0">

@@ -5,6 +5,7 @@ import { toast } from '@/components/ui/Toast'
 import { AddLineButton } from '@/components/ui/AddLineButton'
 import { ViberCopyButton } from './ViberCopyButton'
 import { carGroups, type CarRow, type OrderExtraCar } from './orderCars'
+import { OrderLineCarChoice, type OrderLineCarOption } from './OrderLineCarChoice'
 
 /**
  * Позиції бланка замовлення по авто (10.12.2026, власник: «буває, один клієнт робить замовлення на два авто — внизу, де
@@ -36,6 +37,11 @@ export function OrderCarSections({ rows, cars, activeCar, mainCar, renderLines, 
   const [form, setForm] = useState<CarForm | null>(null)
   const groups = carGroups(rows, cars)
   const shownBefore = groups.map((_, at) => groups.slice(0, at).reduce((sum, group) => sum + group.indexes.length, 0))
+  // 10.12.2026: список авто для вибору в рядку позиції — перенести позицію до іншого авто (OrderLineCarChoice.tsx).
+  const carChoice: OrderLineCarOption[] = [
+    { key: null, number: 1, title: mainCar.text?.trim() || mainCar.vin?.trim() || '' },
+    ...cars.map((car, index) => ({ key: car.key, number: index + 2, title: car.car || car.vin })),
+  ]
 
   function save() {
     if (!form) return
@@ -53,6 +59,7 @@ export function OrderCarSections({ rows, cars, activeCar, mainCar, renderLines, 
           ? <p className="px-4 py-8 text-center text-sm text-gray-400">Почніть із пошуку товару вгорі або додайте замовлену запчастину вручну кнопкою внизу.</p>
           : renderLines(groups[0].indexes, 0)
       ) : (
+        <OrderLineCarChoice.Provider value={carChoice}>
         <div data-order-cars>
           {groups.map((group, at) => {
             const car = cars.find(item => item.key === group.key)
@@ -89,11 +96,12 @@ export function OrderCarSections({ rows, cars, activeCar, mainCar, renderLines, 
                 </div>
                 {group.indexes.length
                   ? renderLines(group.indexes, shownBefore[at])
-                  : <p className="px-4 py-3 text-xs text-gray-400">Ще немає позицій для цього авто — шукайте товар угорі.</p>}
+                  : <p className="px-4 py-3 text-xs text-gray-400">Ще немає позицій для цього авто — шукайте товар угорі або перенесіть позицію (вибір авто в рядку).</p>}
               </section>
             )
           })}
         </div>
+        </OrderLineCarChoice.Provider>
       )}
 
       {totals}

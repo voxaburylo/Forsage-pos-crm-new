@@ -8,8 +8,9 @@ import { listSupplierOrderLines, type SupplierOrderLine } from './orders/supplie
 import { hasInitialStatus, initialOrderStatus, isNotebookInitialStatus, REGISTERED_INITIAL_STATUS } from './orders/orderInitialStatus'
 import { itemReadyToHandOver, orderStatusAfterSave, orderStatusFromItems, type ReadinessItem } from './orders/orderItemReadiness'
 import { ORDER_VEHICLE_SEARCH_SQL, orderPhoneNeedle } from './orders/orderListSearch'
-import { assertHandOverNotBelowCost } from './orders/orderHandOverCost'
+import { assertHandOverNotBelowCost, handOverUnitCost } from './orders/orderHandOverCost'
 import { nextOrderNumber } from './orders/orderNumber'
+import { rowsThatCanArrive, type BulkArrivalRow } from './orders/orderBulkArrival'
 import { LocalStaffRepository } from './staffRepository'
 import { addStockQuantity, stockQuantity, subtractStockQuantity } from './stockQuantity'
 import { reserveHolders, reservedStockProblem } from './pos/reservedStock'
@@ -827,19 +828,23 @@ export class LocalOrderRepository {
     if (uniqueIds.length === 0) throw new Error('Оберіть хоча б одну позицію')
     const placeholders = uniqueIds.map(() => '?').join(',')
     const ownedRows = this.db.prepare(`
-      SELECT id, order_id FROM customer_order_items
-      WHERE tenant_id = ? AND deleted_at IS NULL AND id IN (${placeholders})
-    `).all(tenantId, ...uniqueIds) as Array<{ id: string; order_id: string }>
+      SELECT i.id, i.order_id, i.item_status, o.status AS order_status FROM customer_order_items i
+      JOIN customer_orders o ON o.id = i.order_id AND o.tenant_id = i.tenant_id
+      WHERE i.tenant_id = ? AND i.deleted_at IS NULL AND i.id IN (${placeholders})
+    `).all(tenantId, ...uniqueIds) as unknown as BulkArrivalRow[]
     if (ownedRows.length !== uniqueIds.length) {
       throw new Error('Одна або кілька позицій не знайдені у вашому магазині')
     }
+    // 11.12.2026: уже видане, скасоване, повернене чи прибуле не чіпаємо (orders/orderBulkArrival.ts).
+    const rows = rowsThatCanArrive(ownedRows)
+    if (rows.length === 0) return { updated: 0 }
 
     const timestamp = nowIso()
     this.db.transaction(() => {
-      for (const row of ownedRows) this.updateOrderItemStatus(row.order_id, row.id, 'arrived', tenantId)
-      this.addOutbox(tenantId, 'customer_order', 'bulk', 'order.items_arrived', { item_ids: uniqueIds }, timestamp)
+      for (const row of rows) this.updateOrderItemStatus(row.order_id, row.id, 'arrived', tenantId)
+      this.addOutbox(tenantId, 'customer_order', 'bulk', 'order.items_arrived', { item_ids: rows.map(row => row.id) }, timestamp)
     })
-    return { updated: uniqueIds.length }
+    return { updated: rows.length }
   }
   /**
    * 22.11.2026 (етап 3 плану): довідник запчастин «під замовлення» — те, що вже замовляли клієнтам і чого
@@ -1506,7 +1511,8 @@ export class LocalOrderRepository {
           sku: item.sku || product.sku,
           qty,
           unit_price: unitPrice,
-          purchase_price: Math.round(num(item.buy_price ?? product.purchase_price)),
+          // 11.12.2026: закупка рядка, а коли її немає (0) — закупка картки (orders/orderHandOverCost.ts).
+          purchase_price: handOverUnitCost(item.buy_price, product.purchase_price),
           discount: 0,
           total: lineAmount,
           core_deposit_amount: coreDepositAmount,

@@ -140,7 +140,7 @@ export function DraftsGrid({ orders, loading, onLoad, offset, onPrevPage, onNext
                         )}
                       </div>
                     )}
-                    <OrderListExtraCars info={d.vehicle_info} className="px-1" />
+                    <OrderListExtraCars info={d.vehicle_info} items={d.items} className="px-1" />
 
                     {d.items && d.items.length > 0 && (
                       <div className="space-y-1.5">

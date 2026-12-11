@@ -126,7 +126,7 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                     {!car && <Car size={12} className="shrink-0 text-gray-400" />}<span className="truncate">{vin}</span> <Copy size={10} className="shrink-0" />
                   </button>
                 )}
-                <OrderListExtraCars info={order.vehicle_info} className="mt-0.5" />
+                <OrderListExtraCars info={order.vehicle_info} items={order.items} className="mt-0.5" />
               </div>
 
               <div className={'min-w-0 space-y-0.5 ' + AT.parts}>

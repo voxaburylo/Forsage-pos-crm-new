@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
+const shots = process.argv[2] ? path.resolve(process.argv[2]) : null
 const require = createRequire(path.join(root, 'apps/web/package.json'))
 const { createServer } = await import(pathToFileURL(require.resolve('vite')).href)
 const { chromium } = await import('playwright')
@@ -125,6 +126,29 @@ try {
   await page.getByText('Замовлення чекає касу', { exact: true }).waitFor()
   assert.equal(await page.evaluate(() => fixture.posts.length), 2)
   console.log('PASS: with the till offline the order is queued and the screen says so')
+
+  // 5а. 10.12.2026: замовлення на два авто з простого бланка — «Ще додати авто», позиції при своїх авто.
+  await page.getByRole('button', { name: 'Ще одне', exact: true }).click()
+  await page.getByLabel('Ім’я клієнта').fill('Степан')
+  await page.getByLabel('Марка авто').fill('Renault')
+  await page.getByLabel('Назва, позиція 1').fill('Фільтр')
+  assert.equal(await page.getByLabel('Авто позиції 1').count(), 0, 'one car — no choice of car in a line')
+  await page.getByRole('button', { name: 'Ще додати авто', exact: true }).click()
+  const car2 = page.locator('[data-web-order-car="2"]')
+  await car2.getByLabel('Марка, модель, рік').fill('VW Golf 2008')
+  await car2.getByLabel('VIN').fill('wvwzzz1kz8w000123')
+  await page.getByLabel('Назва, позиція 2').fill('Колодки')
+  assert.equal(await page.getByLabel('Авто позиції 2').inputValue(), await page.getByLabel('Авто позиції 2').locator('option', { hasText: 'Авто 2' }).getAttribute('value'), 'the new line goes to the car just added')
+  assert.deepEqual(await page.getByLabel('Авто позиції 1').locator('option').allInnerTexts(), ['Авто 1: Renault', 'Авто 2: VW Golf 2008'])
+  if (shots) await page.screenshot({ path: path.join(shots, 'web-order-form-two-cars-phone.png'), fullPage: true })
+  await page.getByRole('button', { name: 'Надіслати — каса забере пізніше', exact: true }).click()
+  await page.getByText('Замовлення чекає касу', { exact: true }).waitFor()
+  const twoCars = (await page.evaluate(() => fixture.posts)).at(-1).body.payload
+  assert.deepEqual(twoCars.cars, [{ vin: 'WVWZZZ1KZ8W000123', car: 'VW Golf 2008' }])
+  assert.deepEqual(twoCars.items.map(item => [item.name, item.car_no]), [['Фільтр', undefined], ['Колодки', 2]])
+  assert.equal(twoCars.car_make, 'Renault')
+  assert.equal(twoCars.comment, 'Авто 2: VW Golf 2008 · VIN WVWZZZ1KZ8W000123', 'a till of the old build keeps the car in the comment')
+  console.log('PASS: the simple form sends an order of two cars: the next car and the car of each line')
 
   // 6. Черга: відмову каси видно з причиною; бланк, який ще чекає, можна скасувати однією командою.
   await page.getByRole('alert').filter({ hasText: 'Олег' }).filter({ hasText: 'ціна нижча за закупівельну' }).waitFor()

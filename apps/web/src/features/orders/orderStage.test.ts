@@ -46,7 +46,8 @@ describe('hand-over: a reserved stock item', () => {
     expect(canIssueOrderFromPos({ status: 'ready', items: [stock] })).toBe(true)
     expect(canIssueOrderFromPos({ status: 'new', items: [stock] })).toBe(false)
     const card = readFileSync(new URL('./OrderDetailPage.tsx', import.meta.url), 'utf8')
-    const list = readFileSync(new URL('./OrdersPage.tsx', import.meta.url), 'utf8')
+    // 10.12.2026: вбудований перегляд замовлення винесено з OrdersPage.tsx в OrderInlineView.tsx.
+    const list = readFileSync(new URL('./OrderInlineView.tsx', import.meta.url), 'utf8')
     expect(card).toContain('const allArrived = allItemsReadyToIssue(order)')
     expect(list).toContain('const allArrived = allItemsReadyToIssue(order)')
     expect(card).toContain("'На складі · заброньовано'")

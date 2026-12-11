@@ -1,11 +1,26 @@
 import { formatDate } from "@/lib/utils"
 import { PrintService } from "@/lib/printService"
 import type { EnrichedCustomerOrder, EnrichedOrderItem } from "@/features/inventory/pickingApi"
+import { formatOrderNo } from "./orderActions"
+
+/**
+ * Позиції для збірочного листа (11.12.2026, перевірка вкладки замовлень; слово власника «Виправляй»).
+ * Було: друкувались усі позиції замовлення — і скасовані, і повернені, і рядок-нотатка чернетки. Комірник ішов по
+ * скасований товар. Тепер їх у листі немає (як у квитанції й бланку замовлення).
+ */
+export function pickingListLines(items: readonly EnrichedOrderItem[]): EnrichedOrderItem[] {
+  return items.filter(item => {
+    const status: string = item.item_status
+    return status !== "canceled" && status !== "returned" && !(item as { is_draft_note?: boolean }).is_draft_note
+  })
+}
 
 export function printPickingList(order: EnrichedCustomerOrder, shopName = "ФОРСАЖ") {
   const groups: Record<string, EnrichedOrderItem[]> = {}
+  // 11.12.2026: номер замовлення, як у списку («#260»), а не початок внутрішнього коду.
+  const orderNo = PrintService.escapeHtml(formatOrderNo(order))
 
-  const sortedItems = [...order.items].sort((a, b) => {
+  const sortedItems = pickingListLines(order.items).sort((a, b) => {
     if (a.source_type !== b.source_type) {
       return a.source_type === "warehouse" ? -1 : 1
     }
@@ -73,7 +88,7 @@ export function printPickingList(order: EnrichedCustomerOrder, shopName = "ФО�
       <hr style="border: none; border-top: 1px dashed #000; margin: 2mm 0;" />
       
       <div style="font-size: 10px; line-height: 1.4; margin-bottom: 3mm;">
-        <div><strong>Замовлення:</strong> #${order.id.slice(0, 8)}</div>
+        <div><strong>Замовлення:</strong> ${orderNo}</div>
         ${order.kp_number ? `<div><strong>КП:</strong> ${esc(order.kp_number)}</div>` : ""}
         <div><strong>Дата замовлення:</strong> ${formatDate(order.created_at)}</div>
         ${order.customer ? `<div><strong>Клієнт:</strong> ${esc(order.customer.full_name || "")} (${esc(order.customer.phone)})</div>` : ""}
@@ -96,7 +111,7 @@ export function printPickingList(order: EnrichedCustomerOrder, shopName = "ФО�
   const html = `
     <html>
       <head>
-        <title>Збірочний лист замовлення #${order.id.slice(0, 8)}</title>
+        <title>Збірочний лист замовлення ${orderNo}</title>
         <style>
           @page { margin: 5mm; size: A5 portrait; }
           body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 10px; color: #000; background: #fff; }

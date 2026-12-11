@@ -3,26 +3,27 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom'
 import { useListViewState, useViewNavigation } from '@/hooks/useViewNavigation'
 import {
-  Plus, Phone, MessageSquare, FilePen, ClipboardList,
+  Plus, Phone, MessageSquare, ClipboardList,
   AlertCircle, Search, Send, User, Car, ExternalLink,
   Trash2, X, Check, Copy, Clock,
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/authStore'
-import { orderNumber, validateOrderRows, READY_ORDER_STATUSES, WORK_ORDER_STATUSES, isReadyOrderStatus, isWorkOrderStatus, canUseOrderCash, orderEditPath } from './orderUx'
+import { orderNumber, validateOrderRows, READY_ORDER_STATUSES, WORK_ORDER_STATUSES, isReadyOrderStatus, isWorkOrderStatus, orderEditPath } from './orderUx'
 import { SubNavTabs, ORDERS_TABS } from '@/components/SubNavTabs'
 import { orderApi } from './orderApi'
 import { OrderLanBadge, OrderLanNotice } from './OrderLanNotice'
 import { canDeleteDraftOrder, isCompletedOrderStatus, isTerminalOrderStatus } from './orderStatus'
 import { startRepeatOrder, formatOrderNo } from './orderActions'
-import { HandOverOrderButton } from './HandOverOrderButton'
+import { quickRegisterOrder } from './orderQuickRegister'
+import { useStaffRights } from '@/lib/staffRights'
 import { customerApi } from '@/features/customers/customerApi'
 import { supplierApi } from '@/features/suppliers/supplierApi'
 import { customerVehiclesApi } from '@/features/customers/customerVehiclesApi'
 import { recognizeVehicleImage } from '@/lib/vehicleOcr'
 import { Menu } from 'lucide-react'
 import { Sidebar } from '@/components/Sidebar'
-import { Card, Badge, Button, Modal, Input } from '@/components/ui'
+import { Badge, Button, Modal, Input } from '@/components/ui'
 import { PageNumberInput } from '@/components/ui/PageNumberInput'
 import { toast } from '@/components/ui/Toast'
 import { formatMoney, formatDate, formatDateTime } from '@/lib/utils'
@@ -38,17 +39,18 @@ import { DraftsGrid } from './DraftsGrid'
 import { OrderStatusTabs, orderTabFromUrl } from './OrderStatusTabs'
 import { OptionSelect } from '@/components/OptionSelect'
 import { orderStageOr } from './orderStage'
-import { allItemsReadyToIssue } from './orderWorkflow'
 import { LoadingCards } from './OrderLoadingCards'
 import { orderItemPreview, readOrderList } from './orderConvenience'
 import { OrdersDesktopList } from './OrdersDesktopList'
-import { OrderCardCars, OrderListExtraCars } from './OrderListCars'
+import { OrderCardCars } from './OrderListCars'
 import { orderMatchesListSearch } from './orderListFilter'
 import { itemsToMarkArrived, itemsToMarkOrdered, markOrdered } from './orderBulkOrdered'
 import { OrderReadError } from './OrderReadError'
 import { readOrderHistoryPage } from './orderHistoryPage'
 import { customerName } from './customerLabel'
 import { orderDue, orderPaidAmount, orderPayable } from './orderMoney'
+import { SOURCE_CONFIG, STATUS_CONFIG, type BadgeColor, type CustomerOrder } from './ordersPageModel'
+import { OrderInlineView } from './OrderInlineView'
 
 // ───────────────────────── Constants ─────────────────────────
 
@@ -75,53 +77,6 @@ function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback
 }
 
-type BadgeColor = 'green' | 'orange' | 'red' | 'blue' | 'gray' | 'yellow'
-
-const STATUS_CONFIG: Record<string, { label: string; color: BadgeColor; hint?: string }> = {
-  lead:       { label: 'Чернетка',    color: 'blue',   hint: 'Ще не оформлене замовлення — товар не бронюється' },
-  quoted:     { label: 'Чернетка',    color: 'gray',   hint: 'Неоформлене замовлення' },
-  new:        { label: 'Нове',         color: 'gray',   hint: 'Нове замовлення, ще не опрацьоване менеджером' },
-  in_progress:{ label: 'В роботі',     color: 'yellow', hint: 'Замовлення в роботі' },
-  ordered:    { label: 'Замовлено',    color: 'yellow', hint: 'Замовлено в постачальника — очікуємо надходження' },
-  arrived:    { label: 'Прибуло',      color: 'green',  hint: 'Товар прибув на склад — можна повідомити клієнта' },
-  called:     { label: 'Повідомл.',    color: 'blue',   hint: 'Клієнта повідомлено про готовність' },
-  no_answer:  { label: 'Не відповів',  color: 'orange', hint: 'Клієнт не відповів — передзвонити' },
-  ready:      { label: 'До видачі',    color: 'green',  hint: 'Готове до видачі клієнту' },
-  completed:  { label: 'Видано',       color: 'green',  hint: 'Видано клієнту — угоду закрито' },
-  canceled:   { label: 'Скасовано',    color: 'red',    hint: 'Замовлення скасовано' },
-  archived:   { label: 'Архів',       color: 'gray',   hint: 'Закрита історична версія замовлення' },
-}
-
-// Кольорові статуси позицій замовлення (ORD-18)
-const ITEM_STATUS_CONFIG: Record<string, { label: string; cls: string }> = {
-  pending:  { label: 'Очікує',     cls: 'bg-gray-100 text-gray-600' },
-  ordered:  { label: 'Замовлено',  cls: 'bg-yellow-100 text-yellow-700' },
-  arrived:  { label: 'Прийшло',    cls: 'bg-green-100 text-green-700' },
-  handed:   { label: 'Видано',     cls: 'bg-blue-100 text-blue-700' },
-  canceled: { label: 'Скасовано',  cls: 'bg-red-100 text-red-700' },
-  returned: { label: 'Повернено',  cls: 'bg-purple-100 text-purple-700' },
-}
-
-const SOURCE_CONFIG: Record<string, { label: string; icon: React.ReactNode }> = {
-  walk_in:      { label: 'Магазин',   icon: <ClipboardList size={10} /> },
-  phone:        { label: 'Телефон',   icon: <Phone size={10} /> },
-  messenger:    { label: 'Чат',       icon: <MessageSquare size={10} /> },
-  telegram_bot: { label: 'Telegram',  icon: <MessageSquare size={10} /> },
-  mobile_draft: { label: 'Мобільний', icon: <FilePen size={10} /> },
-  site:         { label: 'Сайт',      icon: <ClipboardList size={10} /> },
-}
-
-const ITEM_STATUS_ACTIONS: Record<string, Array<{ status: string; label: string; icon: string }>> = {
-  pending: [
-    { status: 'ordered',  label: 'Замовлено постачальнику', icon: '📥' },
-    { status: 'canceled', label: 'Скасувати позицію', icon: '❌' },
-  ],
-  ordered: [
-    { status: 'arrived',  label: 'Приїхало',  icon: '📦' },
-    { status: 'canceled', label: 'Скасувати позицію', icon: '❌' },
-  ],
-}
-
 // ───────────────────────── Types ─────────────────────────
 
 interface Chat {
@@ -139,45 +94,6 @@ interface Message {
   text: string; created_at: string
 }
 
-interface OrderItem {
-  id: string
-  sku: string | null
-  name: string
-  supplier_id: string | null
-  source_type: string
-  item_status: string
-  buy_price: number
-  sell_price: number
-  qty: number
-  expected_date: string | null
-  variants?: Array<{ brand: string; price: number; is_recommended: boolean }>
-  is_draft_note?: boolean
-  core_deposit_amount?: number
-  core_return_status?: string
-}
-
-interface CustomerOrder {
-  lan_sync?: { state: 'pending' | 'blocked' | 'cached'; message: string }
-  id: string
-  order_number: number | null
-  kp_number: string | null
-  customer_id: string | null
-  manager_id: string
-  vehicle_info: { make?: string; model?: string; year?: number; vin?: string } | null
-  status: string
-  source: string
-  prepayment: number
-  prepayment_method: string | null
-  total_amount: number
-  total_paid: number
-  chat_id: string | null
-  comment: string | null
-  created_at: string
-  sent_to_telegram_at: string | null
-  pickup_deadline_at: string | null
-  customer: { id: string; phone: string; full_name: string | null } | null
-  items: OrderItem[]
-}
 
 interface CustomerSearchResult {
   id: string; phone: string; full_name: string | null
@@ -987,7 +903,7 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
                   )}
                 </div>
                 {/* Перше авто й наступні авто замовлення (OrderListCars.tsx, 10.12.2026). */}
-                <OrderCardCars info={o.vehicle_info} />
+                <OrderCardCars info={o.vehicle_info} items={o.items} />
                 {preview.items.map((item) => (
                   <p key={item.id} className="truncate text-xs text-gray-600">
                     {item.name}{item.sku ? ` · ${item.sku}` : ''} × {item.qty}{item.item_status === 'canceled' ? ' · Скасовано' : ''}
@@ -1082,6 +998,7 @@ export default function OrdersPage() {
   const [messages, setMessages] = useState<Message[]>([])
   const [loadingChats, setLoadingChats] = useState(chatMode && !offlineMode)
   const [loadingOrders, setLoadingOrders] = useState(true)
+  const canSeePurchase = useStaffRights().purchase_prices
 
   const [hasMoreOrders, setHasMoreOrders] = useState(false)
   // ui
@@ -1488,7 +1405,9 @@ export default function OrdersPage() {
   // Register the customer's order; supply progress is tracked separately per item.
   async function handleQuickOrder(order: CustomerOrder) {
     try {
-      await orderApi.updateStatus(order.id, 'new', undefined, { silent: true })
+      // 11.12.2026: те саме правило, що й у бланку, — без закупки не оформлюємо (orderQuickRegister.ts).
+      const refusal = await quickRegisterOrder(order, canSeePurchase, id => orderApi.updateStatus(id, 'new', undefined, { silent: true }))
+      if (refusal) { toast.error(refusal); return }
       toast.success(`${formatOrderNo(order)} — оформлено`)
       loadOrders()
     } catch (error) { toast.error(getErrorMessage(error, 'Не вдалося оформити в замовлення')) }
@@ -1909,180 +1828,6 @@ export default function OrdersPage() {
         </div>
       </Modal>
 
-    </div>
-  )
-}
-
-// ───────────────────────── Order inline view ─────────────────────────
-
-function OrderInlineView({
-  order, now, onOpenFull, onEditDraft, onOpenChat,
-  onChangeStatus, onItemStatus, onPay, onHandedOver, onCancel, onRepeat,
-}: {
-  order: CustomerOrder
-  now: Date
-  onOpenFull: () => void
-  onEditDraft: () => void
-  onOpenChat: (chatId: string) => void
-  onChangeStatus: (status: string) => void
-  onItemStatus: (itemId: string, status: string) => void
-  onPay: () => void
-  onHandedOver: () => void
-  onCancel: () => void
-  onRepeat: () => void
-}) {
-  const conf = STATUS_CONFIG[order.status] ?? { label: order.status, color: 'gray' as BadgeColor }
-  const srcConf = SOURCE_CONFIG[order.source] ?? { label: order.source, icon: <AlertCircle size={10} /> }
-  const draft = isDraft(order)
-  // 07.12.2026: зі знижкою, одне правило з касою (orderMoney.ts).
-  const totalPaid = orderPaidAmount(order)
-  const remaining = orderDue(order)
-  // 30.11.2026 (пакет А): товар зі складу з бронню готовий до видачі так само, як прибулий.
-  const allArrived = allItemsReadyToIssue(order)
-  const allHanded = order.items.every((i) => ['handed', 'canceled'].includes(i.item_status))
-  const terminal = isTerminalOrderStatus(order.status)
-  const canUseCash = useAuthStore((state) => canUseOrderCash(state.session?.user.app_metadata?.role))
-  const canComplete = allArrived && !allHanded && !terminal
-  const canCancel = !terminal
-  const overdue = order.pickup_deadline_at && new Date(order.pickup_deadline_at) < now
-  const coreDepositTotal = order.items
-    .filter((i) => i.item_status !== 'canceled')
-    .reduce((s, i) => s + (i.core_deposit_amount ?? 0) * i.qty, 0)
-  const allItemsCanceled = order.items.length > 0 && order.items.every((i) => i.item_status === 'canceled')
-
-  return (
-    <div className="flex-1 overflow-y-auto p-3 md:p-6 pb-safe">
-      <div className="max-w-3xl mx-auto space-y-4">
-
-        {/* шапка */}
-        <Card>
-          <OrderLanBadge order={order} />
-          <div className="flex items-start justify-between gap-4">
-            <div className="space-y-2 flex-1 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-mono text-sm font-bold text-gray-800">{formatOrderNo(order)}</span>
-                <Badge color={conf.color}>{conf.label}</Badge>
-                <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-500">
-                  {srcConf.icon}&nbsp;{srcConf.label}
-                </span>
-                {overdue && (
-                  <span className="text-[10px] bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full font-bold">
-                    ⚠️ Прострочено
-                  </span>
-                )}
-                <span className="text-xs text-gray-400">{formatDate(order.created_at)}</span>
-              </div>
-              <div className="text-sm text-gray-700">
-                {order.customer ? (
-                  <span className="font-medium">{order.customer.full_name ?? order.customer.phone}</span>
-                ) : (
-                  <span className="text-gray-400">Клієнт не вказаний</span>
-                )}
-              </div>
-              {order.vehicle_info && (
-                <p className="text-xs text-gray-500">
-                  🚗 {[order.vehicle_info.make, order.vehicle_info.model, order.vehicle_info.year].filter(Boolean).join(' ')}
-                  {order.vehicle_info.vin && <span className="ml-1 font-mono text-gray-400">{order.vehicle_info.vin}</span>}
-                </p>
-              )}
-              <OrderListExtraCars info={order.vehicle_info} />
-              {order.comment && <p className="text-xs text-gray-500 italic">{order.comment}</p>}
-            </div>
-            <div className="text-right shrink-0 space-y-1">
-              <div className="text-2xl font-bold text-gray-900">{formatMoney(orderPayable(order))}</div>
-              {orderPayable(order) < order.total_amount && <div className="text-xs text-gray-500">знижка −{formatMoney(order.total_amount - orderPayable(order))}</div>}
-              {coreDepositTotal > 0 && (
-                <div className="text-xs text-yellow-600 font-medium">у т.ч. застава: {formatMoney(coreDepositTotal)}</div>
-              )}
-              {totalPaid > 0 && <div className="text-xs text-green-600">Сплачено: {formatMoney(totalPaid)}</div>}
-              {remaining > 0 && !allHanded && <div className="text-xs text-orange-600">Залишок: {formatMoney(remaining)}</div>}
-            </div>
-          </div>
-          {allItemsCanceled && canCancel && (
-            <div className="mt-3 bg-red-50 border border-red-200 rounded-xl px-4 py-2.5 text-sm text-red-700 font-medium flex flex-wrap items-center justify-between gap-2">
-              <span>⚠️ Всі позиції скасовані — скасуйте замовлення або додайте нові позиції через редагування.</span>
-              <Button size="sm" onClick={onCancel} className="bg-red-600 hover:bg-red-700 text-white shrink-0">
-                ❌ Скасувати замовлення
-              </Button>
-            </div>
-          )}
-        </Card>
-
-        {/* кнопки дій */}
-        <div className="flex gap-2 flex-wrap">
-          {draft ? (
-            <Button icon={<FilePen size={14} />} onClick={onEditDraft}>Редагувати чернетку</Button>
-          ) : canUseCash && canComplete && (
-            <Button onClick={onPay} className="bg-green-600 hover:bg-green-700 text-white">{remaining > 0 ? '💰 Оплата / видача в касі' : '📦 Видати товар'}</Button>
-          )}
-          {/* 25.11.2026: видає менеджер (або касир) — неоплачене одразу борг клієнта, гроші приймає каса. */}
-          {!draft && !terminal && <HandOverOrderButton order={order} onDone={onHandedOver} />}
-          {order.status === 'arrived' && (
-            <>
-              <Button size="sm" variant="secondary" onClick={() => onChangeStatus('called')}>📞 Подзвонив</Button>
-              <Button size="sm" variant="secondary" onClick={() => onChangeStatus('no_answer')}>❌ Не відповів</Button>
-            </>
-          )}
-          {order.chat_id && (
-            <Button size="sm" variant="secondary" icon={<MessageSquare size={14} />} onClick={() => onOpenChat(order.chat_id!)}>
-              Чат
-            </Button>
-          )}
-          <Button size="sm" variant="secondary" icon={<ExternalLink size={14} />} onClick={onOpenFull}>
-            Відкрити повністю
-          </Button>
-          {!draft && order.items.length > 0 && (
-            <Button size="sm" variant="secondary" icon={<Copy size={14} />} onClick={onRepeat}>
-              Повторити
-            </Button>
-          )}
-          {canCancel && (
-            <Button size="sm" variant="secondary" onClick={onCancel} className="text-red-500 hover:text-red-600">
-              ❌ Скасувати
-            </Button>
-          )}
-        </div>
-
-        {/* позиції */}
-        <Card>
-          <h3 className="font-semibold text-gray-800 mb-3 text-sm">Позиції замовлення</h3>
-          {order.items.length === 0 ? (
-            <p className="text-sm text-gray-400">Позиції відсутні</p>
-          ) : (
-            <div className="space-y-1.5">
-              {order.items.map((item) => {
-                const actions = item.item_status === 'arrived' ? [] : (ITEM_STATUS_ACTIONS[item.item_status] ?? []).filter((action) => !(item.source_type === 'warehouse' && action.status === 'ordered'))
-                const itemConf = ITEM_STATUS_CONFIG[item.item_status]
-                return (
-                  <div key={item.id} className="flex flex-col sm:flex-row sm:items-center justify-between bg-gray-50 rounded-lg px-3 py-2 text-sm gap-1.5">
-                    <div className="flex-1 min-w-0">
-                      <span className="font-medium text-gray-800">{item.name}</span>
-                      {item.sku && <span className="text-gray-400 text-xs ml-1.5 font-mono">{item.sku}</span>}
-                      <span className={`ml-2 text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${itemConf?.cls ?? 'bg-gray-100 text-gray-600'}`}>
-                        {itemConf?.label ?? item.item_status}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 md:gap-2 shrink-0 ml-0 sm:ml-2 flex-wrap">
-                      <span className="text-gray-600 text-xs whitespace-nowrap">
-                        {item.qty} × {formatMoney(item.sell_price)}
-                        {(item.core_deposit_amount ?? 0) > 0 && item.item_status !== 'canceled' && (
-                          <span className="text-yellow-600"> +{formatMoney((item.core_deposit_amount ?? 0) * item.qty)} застава</span>
-                        )}
-                      </span>
-                      {actions?.map((a) => (
-                        <button key={a.status} onClick={() => onItemStatus(item.id, a.status)}
-                          className="text-[10px] px-1.5 py-0.5 rounded bg-white border border-gray-200 hover:bg-gray-100 transition-colors">
-                          {a.icon} <span className="hidden sm:inline">{a.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </Card>
-      </div>
     </div>
   )
 }

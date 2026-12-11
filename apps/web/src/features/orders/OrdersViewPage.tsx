@@ -150,7 +150,7 @@ function OrderView({ id, onBack }: { id: string; onBack: () => void }) {
             </div>
             <p><span className="text-gray-500">Клієнт:</span> {order.customer?.full_name || '—'} {order.customer?.phone && <a className="text-blue-600" href={`tel:${order.customer.phone}`}>{order.customer.phone}</a>}</p>
             {order.vehicle_info && <p><span className="text-gray-500">Авто:</span> {[order.vehicle_info.make, order.vehicle_info.model, order.vehicle_info.year].filter(Boolean).join(' ')}{order.vehicle_info.vin ? ` · VIN ${order.vehicle_info.vin}` : ''}</p>}
-            <OrderListExtraCars info={order.vehicle_info} />
+            <OrderListExtraCars info={order.vehicle_info} items={order.items} />
             <p><span className="text-gray-500">Створено:</span> {formatDateTime(order.created_at)}</p>
             {order.pickup_deadline_at && <p><span className="text-gray-500">Забрати до:</span> {formatDate(order.pickup_deadline_at)}</p>}
             {order.pickup_cell && <p><span className="text-gray-500">Комірка видачі:</span> {order.pickup_cell}</p>}

@@ -33,12 +33,15 @@ export async function claimTillCommands({ bridge, deviceId }: TillLinkContext): 
         const [{ customerApi }, { orderApi }] = await Promise.all([import('@/features/customers/customerApi'), import('@/features/orders/orderApi')])
         const cards = new Map<string, TillOrderCard | null>()
         for (const item of order.items) if (item.product_id && !cards.has(item.product_id)) cards.set(item.product_id, await bridge!.catalog.findById!(item.product_id))
+        // 11.12.2026: повтор тієї самої команди — замовлення вже збережене, повертаємо його (tillOrderReplay.ts).
+        const { orderSavedByCommand } = await import('@/features/tillCommands/tillOrderReplay')
+        const earlier = await orderSavedByCommand(bridge!.orders?.getSaveResult, command.operation_id)
         // Спершу всі перевірки каси (картки, ціни) — і лише потім створюємо клієнта: відмова не лишає сліду в базі.
-        tillOrderToCreate(order, null, command.operation_id, cards)
-        const customerId = order.customer_phone ? (await customerApi.quickCreate(order.customer_phone, order.customer_name ?? '')).data.id : null
-        const saved = await orderApi.create(tillOrderToCreate(order, customerId, command.operation_id, cards))
+        if (!earlier) tillOrderToCreate(order, null, command.operation_id, cards)
+        const customerId = !earlier && order.customer_phone ? (await customerApi.quickCreate(order.customer_phone, order.customer_name ?? '')).data.id : null
+        const saved = earlier ? { data: earlier } : await orderApi.create(tillOrderToCreate(order, customerId, command.operation_id, cards))
         // 27.11.2026: замовлення, яке на сайті вже скасували, зберігаємо й одразу скасовуємо — грошей у ньому ще немає.
-        if (order.canceled) await orderApi.cancel(saved.data.id, false, SITE_CANCEL_REASON)
+        if (order.canceled && saved.data.status !== 'canceled') await orderApi.cancel(saved.data.id, false, SITE_CANCEL_REASON)
         // 29.11.2026: замовлення з телефона чи оплачене на сайті створюється одразу оформленим (tillOrderToCreate ставить
         // initial_status 'new') — одним записом разом із бронню; окремого кроку «оформити» більше немає.
         // 27.11.2026: оплачене на сайті, а товару не вистачає — замовлення є (позиції з нестачею — «під замовлення»,
@@ -71,6 +74,10 @@ export async function claimTillCommands({ bridge, deviceId }: TillLinkContext): 
       if (command.command === 'order.append') {
         const { checkTillOrderAppend, tillOrderAppendToUpdate } = await import('@/features/tillCommands/tillOrderAppendModel')
         const append = checkTillOrderAppend(command.payload)
+        // 11.12.2026: повтор тієї самої команди — позиції вже додано, вдруге не додаємо й не відмовляємо (tillOrderReplay.ts).
+        const { orderSavedByCommand } = await import('@/features/tillCommands/tillOrderReplay')
+        const earlier = await orderSavedByCommand(bridge!.orders?.getSaveResult, command.operation_id, append.order_id)
+        if (earlier) return { status: 'done', result: { order_id: earlier.id, order_number: earlier.order_number, total_amount: earlier.total_amount, added: append.items.length } }
         const { orderApi } = await import('@/features/orders/orderApi')
         const cards = new Map<string, TillOrderCard | null>()
         for (const item of append.items) if (item.product_id && !cards.has(item.product_id)) cards.set(item.product_id, await bridge!.catalog.findById!(item.product_id))

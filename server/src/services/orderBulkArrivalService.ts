@@ -49,13 +49,15 @@ export async function markOrderItemsArrived(input: {
          AND i.order_id = o.id
          AND o.tenant_id = $2
          AND o.deleted_at IS NULL
+         AND i.item_status IN ('pending', 'ordered')
+         AND o.status NOT IN ('completed', 'canceled', 'archived')
        RETURNING i.id, i.order_id, i.product_id`,
       [itemIds, input.tenant_id],
     )
 
-    if (updated.rowCount !== itemIds.length) {
-      throw new AppError('DB_ERROR', 'Не вдалося прийняти всі вибрані позиції', 500)
-    }
+    // 11.12.2026: як і каса (orderBulkArrival.ts) — уже видане, скасоване, повернене чи прибуле не чіпаємо, позиції
+    // закритого замовлення пропускаємо. Раніше видана позиція знову ставала «прибуло».
+    if (updated.rows.length === 0) return []
     const orderIds = [...new Set(updated.rows.map((item) => item.order_id))]
     await client.query(
       `UPDATE customer_orders

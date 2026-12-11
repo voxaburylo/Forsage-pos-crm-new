@@ -1,0 +1,87 @@
+import { Trash2 } from 'lucide-react'
+import { Card, Input } from '@/components/ui'
+import { tillOrderCarNote, type TillOrderPayload } from '@/features/tillCommands/tillOrderModel'
+
+/**
+ * Кілька авто в простому бланку замовлення з телефона (WebOrderFormPage — коли головний ПК не на зв'язку).
+ * 10.12.2026, огляд після пакета 191: у простому бланку було лише одне авто, без «Ще додати авто».
+ *
+ * Перше авто — поля «Марка», «Модель», «Рік», «VIN» угорі. Наступні — картки нижче, кожна зі своїми позиціями;
+ * позицію можна перенести до іншого авто вибором у рядку. На касу йдуть `cars` і `car_no` позицій (tillOrderModel.ts).
+ */
+export type WebOrderCar = { key: number; vin: string; car: string }
+
+/** Позиції групами по авто: спершу перше авто, далі наступні в порядку додавання; невідоме авто — до першого. */
+export function webOrderRowsByCar<T extends { car?: number }>(rows: readonly T[], cars: readonly WebOrderCar[]): Array<{ car: WebOrderCar | null; number: number; rows: T[] }> {
+  const known = new Set(cars.map(car => car.key))
+  return [
+    { car: null, number: 1, rows: rows.filter(row => row.car === undefined || !known.has(row.car)) },
+    ...cars.map((car, index) => ({ car, number: index + 2, rows: rows.filter(row => row.car === car.key) })),
+  ]
+}
+
+/** Номер авто позиції для каси: 2 — перше з наступних; перше авто — без номера. */
+export function webOrderCarNo(cars: readonly WebOrderCar[], key: number | undefined): number | undefined {
+  const at = key === undefined ? -1 : cars.findIndex(car => car.key === key)
+  return at >= 0 ? at + 2 : undefined
+}
+
+/**
+ * Рядки «Авто N: …» у примітку — для каси старої збірки, яка поля `cars` не знає: авто не загубиться. Каса нової збірки
+ * ці рядки прибирає (tillOrderToCreate). Беремо вже перевірені авто (VIN великими літерами), щоб рядки збіглися.
+ */
+export function webOrderWithCarNotes(order: TillOrderPayload): TillOrderPayload {
+  if (!order.cars?.length) return order
+  const comment = [order.comment ?? '', ...order.cars.map((car, index) => tillOrderCarNote(car, index + 2))].filter(Boolean).join('\n')
+  if (comment.length > 1000) throw new Error('Коментар задовгий: разом із рядками про авто — до 1000 символів. Скоротіть коментар.')
+  return { ...order, comment }
+}
+
+function carLabel(car: { vin: string; car: string }): string {
+  const text = car.car.trim() || car.vin.trim()
+  return text.length > 24 ? text.slice(0, 23) + '…' : text
+}
+
+export function WebOrderCarCard({ car, number, busy, onChange, onRemove }: {
+  car: WebOrderCar; number: number; busy: boolean
+  onChange: (patch: Partial<Pick<WebOrderCar, 'vin' | 'car'>>) => void
+  onRemove: () => void
+}) {
+  return (
+    <Card>
+      <div className="space-y-2 p-4" data-web-order-car={number}>
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-semibold text-gray-900">Авто {number}</span>
+          <button type="button" disabled={busy} onClick={onRemove} aria-label={`Прибрати авто ${number}`} title="Прибрати авто: його позиції перейдуть до авто 1"
+            className="p-2 text-gray-400 hover:text-red-600"><Trash2 size={18} /></button>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {/* Свої id: інакше «VIN» другого авто мав би той самий id, що й VIN першого, і підпис вів би до чужого поля. */}
+          <Input id={`order-car-${car.key}-car`} label="Марка, модель, рік" value={car.car} disabled={busy} onChange={event => onChange({ car: event.target.value })} placeholder="VW Golf 2008" />
+          <Input id={`order-car-${car.key}-vin`} label="VIN" value={car.vin} disabled={busy} onChange={event => onChange({ vin: event.target.value })} />
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+/** Вибір авто в позиції — лише коли авто кілька. */
+export function WebOrderRowCarSelect({ cars, mainCar, value, index, busy, onChange }: {
+  cars: readonly WebOrderCar[]; mainCar: { vin: string; car: string }; value?: number; index: number; busy: boolean
+  onChange: (key: number | undefined) => void
+}) {
+  if (!cars.length) return null
+  const current = value !== undefined && cars.some(car => car.key === value) ? String(value) : ''
+  const main = carLabel(mainCar)
+  return (
+    <label className="block text-xs text-gray-600">
+      <span className="mb-1 block">Для авто</span>
+      <select value={current} disabled={busy} aria-label={`Авто позиції ${index + 1}`} data-web-order-row-car
+        onChange={event => onChange(event.target.value ? Number(event.target.value) : undefined)}
+        className="w-full rounded-lg border border-gray-200 bg-white px-2 py-2 text-sm text-gray-800">
+        <option value="">Авто 1{main ? ': ' + main : ''}</option>
+        {cars.map((car, at) => { const label = carLabel(car); return <option key={car.key} value={car.key}>Авто {at + 2}{label ? ': ' + label : ''}</option> })}
+      </select>
+    </label>
+  )
+}

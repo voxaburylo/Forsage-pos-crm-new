@@ -2,7 +2,7 @@ import type { Product } from '@/types/product'
 import type { SupplierCrossAnswer } from '@/features/products/SupplierCrossAnalogs'
 import { looksLikeArticle, type SupplierOffer, type SupplierOfferPick } from './SupplierOfferSuggestions'
 import { gluedNumber, isArticleQuery } from './orderArticleLookup'
-import { buildAvailability, codeKey, makerWords, type AvailabilityOurs } from './orderAvailabilityModel'
+import { buildAvailability, codeKey, makerWords, queryCodeKeys, type AvailabilityOurs } from './orderAvailabilityModel'
 import { bestWarehouse, compareOffers } from './orderSupplierRank'
 import { availableStock } from './orderUx'
 
@@ -55,11 +55,11 @@ export function lineSku(sku: string | null | undefined): string {
 /** Слова бренду постачальника (правило — orderAvailabilityModel.ts; тут лишилось ім'я для тих, хто його брав звідси). */
 export { makerWords }
 
-function oursRow(product: Product, needle: string, article: boolean): OrderSearchRow {
+function oursRow(product: Product, needle: string, article: boolean, keys: readonly string[] = []): OrderSearchRow {
   const qty = availableStock(product)
   const internal = isInternalSku(product.sku)
   const skuKey = codeKey(product.sku)
-  const exact = article && !!needle && skuKey === needle
+  const exact = article && !!needle && (skuKey === needle || keys.includes(skuKey))
   const byCross = article && !exact && !!needle && codeKey(product.matched_cross_number) === needle &&
     !skuKey.includes(needle) && !codeKey(product.name).includes(needle) && !codeKey(product.barcode).includes(needle)
   // Штрихкод менеджеру з підбору не потрібен (його шукає сканер) — у рядку лише внутрішній код з етикетки й полиця.
@@ -87,7 +87,9 @@ function withOffers(row: OrderSearchRow, offers: SupplierOffer[]): OrderSearchRo
 export function buildOrderSearchRows(input: { query: string; local: readonly Product[]; direct: readonly SupplierOffer[]; crosses: SupplierCrossAnswer | null }): OrderSearchRow[] {
   const needle = codeKey(input.query)
   const article = isArticleQuery(input.query, looksLikeArticle)
-  const rows = input.local.map(product => oursRow(product, needle, article))
+  // 10.12.2026: «ASH 44-13020» — номер і без слова-виробника (queryCodeKeys).
+  const keys = [...new Set([needle, ...queryCodeKeys(input.query)])]
+  const rows = input.local.map(product => oursRow(product, needle, article, keys))
   if (!article) return rows
 
   // Товар постачальника з номером нашої картки — у її рядок; решта — окремими рядками. Той самий номер в іншого
@@ -98,7 +100,9 @@ export function buildOrderSearchRows(input: { query: string; local: readonly Pro
     index(codeKey(row.code), at)
     // 05.12.2026: у більшості карток в артикулі — внутрішній код, а номер виробника стоїть словом у назві («… MANN W67»).
     // Така картка — той самий товар, що й у постачальника: його склади йдуть у її рядок, а не окремим рядком поруч.
-    if (!row.code && row.name.split(/\s+/).some(word => { const key = codeKey(word); return key === needle || gluedNumber(key, needle) })) index(needle, at)
+    if (!row.code) for (const code of keys) {
+      if (row.name.split(/\s+/).some(word => { const key = codeKey(word); return key === code || gluedNumber(key, code) })) index(code, at)
+    }
   })
   const sameMaker = (row: OrderSearchRow, offer: SupplierOffer) => {
     const words = makerWords(offer.brand)

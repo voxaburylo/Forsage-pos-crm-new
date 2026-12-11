@@ -7,7 +7,7 @@ import { EMPTY_SELLER, orderFormHtml } from './orderDocuments'
 import { buildOrderForDocs } from './orderFormPrint'
 import type { OrderLine } from './OrderLineRow'
 import { OrderCardCars, OrderListExtraCars, orderListExtraCars } from './OrderListCars'
-import { orderMatchesListSearch } from './orderListFilter'
+import { orderMatchesListSearch, orderPhoneNeedle } from './orderListFilter'
 import { printOrderReceipt } from './OrderReceiptPrint'
 
 // 10.12.2026, перевірка зручності після пакета 190 (власник: «Выправляй все»): у списку замовлень видно й шукаються
@@ -44,6 +44,27 @@ describe('order lists: every car of the order', () => {
     for (const sq of ['wvwzzz1k', 'golf', 'megane', 'renault', 'vf1bz0', 'петренко', 'bkr6e', '241']) expect(orderMatchesListSearch(order, sq)).toBe(true)
     expect(orderMatchesListSearch(order, 'octavia')).toBe(false)
     expect(orderMatchesListSearch(order, 'car-2')).toBe(false)
+  })
+
+  // 10.12.2026, огляд після пакета 191: каса знаходила за коментарем, карткою клієнта й телефоном із пробілами,
+  // а список це знову відкидав.
+  it('the list filter also keeps what the till found by comment, customer card or a phone typed with spaces', () => {
+    const rest = { ...order, comment: 'Залишок замовлення №12', customer: { ...order.customer, phone: '+380671234567', card_barcode: '2000000012345' } } as unknown as CustomerOrder
+    for (const sq of ['залишок замовлення №12', '2000000012345', '067 123 45 67', '(067) 123-45-67', '0671234567', '+38 067 123 45 67', '123 45'])
+      expect(orderMatchesListSearch(rest, sq), sq).toBe(true)
+    for (const sq of ['доставка', '068 123 45 67', '12 34 56 78 90 12']) expect(orderMatchesListSearch(rest, sq), sq).toBe(false)
+    expect(orderPhoneNeedle('067 123 45 67')).toBe('380671234567')
+    expect(orderPhoneNeedle('12')).toBe('')
+    expect(orderPhoneNeedle('w79 s')).toBe('')
+  })
+
+  it('a car without lines is not listed: after a hand-over by car the rest order shows only its own car', () => {
+    // Клієнт забрав деталі VW (i3) — у залишку лише Renault.
+    expect(orderListExtraCars(info, [{ id: 'i1' }])).toEqual([])
+    expect(renderToStaticMarkup(<OrderListExtraCars info={info} items={[{ id: 'i1' }]} />)).toBe('')
+    expect(orderListExtraCars(info, [{ id: 'i1' }, { id: 'i3' }])).toEqual([{ number: 2, car: 'VW Golf s 2008', vin: 'WVWZZZ1KZSW000123' }])
+    // Без позицій (старі виклики) — як раніше: усі авто.
+    expect(orderListExtraCars(info)).toHaveLength(1)
   })
 
   it('the list card shows «+ Авто 2: model · VIN» under the first car; the VIN never breaks in the middle', () => {
@@ -88,6 +109,30 @@ describe('printed documents: lines by car', () => {
     expect(html).toContain('Авто 1: Renault Megane 2012')
     expect(html).toContain('Авто 2: VW Golf s 2008</div><div>VIN: WVWZZZ1KZSW000123</div>')
     expect(html.indexOf('Авто 2: VW Golf s 2008 · WVWZZZ1KZSW000123')).toBeLessThan(html.indexOf('3. Свічка NGK BKR6E'))
+  })
+
+  // 10.12.2026, огляд після пакета 191: після часткової видачі «по авто» бланк і квитанція друкували порожнє авто.
+  it('after a hand-over by car the form and the receipt print only the cars that still have lines', () => {
+    const handed = { ...order, items: order.items.filter(item => item.id === 'i3') } as unknown as CustomerOrder
+    const rest = { ...order, items: order.items.filter(item => item.id !== 'i3') } as unknown as CustomerOrder
+    const handedForm = orderFormHtml(handed, EMPTY_SELLER)
+    expect(handedForm).toContain('<div class="cap">Автомобіль</div><div class="big">Авто 2: VW Golf s 2008</div>')
+    expect(handedForm).not.toContain('Renault')
+    const restForm = orderFormHtml(rest, EMPTY_SELLER)
+    expect(restForm).toContain('<div class="cap">Автомобіль</div><div class="big">Renault Megane 2012</div>')
+    expect(restForm).not.toContain('VW Golf')
+    expect(restForm).not.toContain('<tr class="car">')
+    vi.stubGlobal('localStorage', { getItem: () => null })
+    const printed = vi.spyOn(PrintService, 'printHtml').mockImplementation(() => undefined)
+    printOrderReceipt(rest)
+    printOrderReceipt(handed)
+    const restReceipt = String(printed.mock.calls[0]?.[0] ?? ''), handedReceipt = String(printed.mock.calls[1]?.[0] ?? '')
+    expect(restReceipt).toContain('АВТОМОБІЛЬ')
+    expect(restReceipt).not.toContain('VW Golf')
+    expect(restReceipt).not.toContain('Авто 1:')
+    expect(handedReceipt).toContain('Авто 2: VW Golf s 2008')
+    expect(handedReceipt).not.toContain('Renault')
+    expect(handedReceipt).not.toContain('АВТОМОБІЛІ')
   })
 
   it('the unsaved form prints its next cars too: a new line of car 2 keeps its car by its local number', () => {

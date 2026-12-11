@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   carGroups, carNumber, carRowId, carsFromVehicleInfo, itemsByCar, newOrderCar, rowsWithCars, rowsWithoutCar,
-  vehicleInfoWithCars, withCarForNewRows, type OrderExtraCar,
+  vehicleInfoForCopiedItems, vehicleInfoWithCars, visibleOrderCars, withCarForNewRows, type OrderExtraCar,
 } from './orderCars'
 import { formCarViberText, formOrderViberText, orderCarViberText, orderViberText, viberCarsText } from './orderViberText'
 import { abandonedFormPayload } from './orderAutoDraft'
@@ -103,7 +103,30 @@ describe('cars of an order: stored inside vehicle_info, no database change', () 
       { key: null, number: 1, title: 'Renault Megane 2012 · VF1', items: [{ id: 'i1' }, { id: 'i3' }] },
       { key: 'car-2', number: 2, title: 'VW Golf', items: [{ id: 'i2' }] },
     ])
-    expect(itemsByCar(items, { cars: [{ key: 'car-2', vin: 'WVW', item_ids: [] }] } as never)[0].title).toBe('авто не вказано')
+    expect(itemsByCar(items, { cars: [{ key: 'car-2', vin: 'WVW', item_ids: ['i3'] }] } as never)[0].title).toBe('авто не вказано')
+  })
+
+  // 10.12.2026, огляд після пакета 191: після часткової видачі «по авто» в замовленні лишався порожній «Авто 2».
+  it('a car without lines is not shown: after a hand-over by car neither order keeps an empty car', () => {
+    const info = { make: 'Renault', model: 'Megane', vin: 'VF1', cars: [{ key: 'car-2', car: 'VW Golf', vin: 'WVW', item_ids: ['i2', 'i3'] }] }
+    // Клієнт забрав деталі VW — у залишку лише Renault: один блок без заголовка, як у звичайному замовленні.
+    expect(itemsByCar([{ id: 'i1' }], info as never)).toEqual([{ key: null, number: 1, title: null, items: [{ id: 'i1' }] }])
+    // Видане замовлення — лише VW: його блок зі своїм заголовком і номером.
+    expect(itemsByCar([{ id: 'i2' }, { id: 'i3' }], info as never)).toEqual([{ key: 'car-2', number: 2, title: 'VW Golf · WVW', items: [{ id: 'i2' }, { id: 'i3' }] }])
+    expect(itemsByCar([], info as never)).toEqual([{ key: null, number: 1, title: null, items: [] }])
+    expect(visibleOrderCars(info, [{ id: 'i1' }])).toEqual({ main: true, extras: [] })
+    expect(visibleOrderCars(info, [{ id: 'i2' }])).toEqual({ main: false, extras: [{ key: 'car-2', car: 'VW Golf', vin: 'WVW', number: 2 }] })
+    expect(visibleOrderCars(info, [])).toEqual({ main: true, extras: [] })
+    expect(visibleOrderCars({ make: 'Renault' }, [{ id: 'i1' }])).toEqual({ main: true, extras: [] })
+  })
+
+  it('copied lines keep their cars: old line numbers are replaced by the new ones', () => {
+    const info = { make: 'Renault', vin: 'VF1', cars: [{ key: 'car-2', car: 'VW Golf', item_ids: ['i2', 'i3'] }, { key: 'car-3', vin: 'X', item_ids: ['i4'] }] }
+    expect(vehicleInfoForCopiedItems(info, [['i1', 'n1'], ['i2', 'n2'], ['i3', 'n3']])).toEqual({
+      make: 'Renault', vin: 'VF1', cars: [{ key: 'car-2', car: 'VW Golf', item_ids: ['n2', 'n3'] }, { key: 'car-3', vin: 'X', item_ids: [] }],
+    })
+    expect(vehicleInfoForCopiedItems({ make: 'Renault' }, [['i1', 'n1']])).toEqual({ make: 'Renault' })
+    expect(vehicleInfoForCopiedItems(null, [])).toBeNull()
   })
 })
 

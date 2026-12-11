@@ -1,7 +1,7 @@
 import { PrintService } from '@/lib/printService'
 import { formatDate } from '@/lib/utils'
 import type { CustomerOrder } from './orderApi'
-import { carsFromVehicleInfo, itemsByCar } from './orderCars'
+import { itemsByCar, visibleOrderCars } from './orderCars'
 import { orderDiscount, orderPaidAmount, orderLineAmounts } from './orderMoney'
 
 // ─────────────────────────────────────────────────────────────
@@ -335,10 +335,12 @@ export function orderFormHtml(order: CustomerOrder, seller: SellerRequisites, th
   const due = Math.max(0, total - discount - paid)
   const v = order.vehicle_info
   const car = [v?.make, v?.model, v?.year].filter(Boolean).join(' ')
-  const extraCars = carsFromVehicleInfo(v).cars
+  // 10.12.2026: лише авто, для яких у бланку є позиції (після часткової видачі «по авто» — без порожнього «Авто 2»).
+  const { main: mainShown, extras: extraCars } = visibleOrderCars(v, lines)
   const carCard = extraCars.length
-    ? `<div class="cap">Автомобілі</div><div class="big">Авто 1: ${esc(car || '—')}</div>${v?.vin ? `<div class="mono">VIN ${esc(v.vin)}</div>` : ''}${v?.engine_volume ? `<div>Двигун ${esc(v.engine_volume)}</div>` : ''}`
-      + extraCars.map((extra, index) => `<div class="big">Авто ${index + 2}: ${esc(extra.car || '—')}</div>${extra.vin ? `<div class="mono">VIN ${esc(extra.vin)}</div>` : ''}`).join('')
+    ? `<div class="cap">${mainShown || extraCars.length > 1 ? 'Автомобілі' : 'Автомобіль'}</div>`
+      + (mainShown ? `<div class="big">Авто 1: ${esc(car || '—')}</div>${v?.vin ? `<div class="mono">VIN ${esc(v.vin)}</div>` : ''}${v?.engine_volume ? `<div>Двигун ${esc(v.engine_volume)}</div>` : ''}` : '')
+      + extraCars.map(extra => `<div class="big">Авто ${extra.number}: ${esc(extra.car || '—')}</div>${extra.vin ? `<div class="mono">VIN ${esc(extra.vin)}</div>` : ''}`).join('')
     : `<div class="cap">Автомобіль</div><div class="big">${esc(car || '—')}</div>${v?.vin ? `<div class="mono">VIN ${esc(v.vin)}</div>` : ''}${v?.engine_volume ? `<div>Двигун ${esc(v.engine_volume)}</div>` : ''}`
   const shop = seller.name || 'Форсаж'
   return `
