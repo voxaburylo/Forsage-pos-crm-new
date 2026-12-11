@@ -12,8 +12,17 @@ import type { CreateOrderItemPayload, CreateOrderPayload, CustomerOrder } from '
 export function exchangeOrderParts(sourceOrder: Pick<CustomerOrder, 'items' | 'vehicle_info'>, replacementItems?: CreateOrderItemPayload[],
   newId: () => string = () => crypto.randomUUID()): Pick<CreateOrderPayload, 'items' | 'vehicle_info'> {
   const source = (sourceOrder.items ?? []).filter(item => item.item_status !== 'canceled')
+  // 11.12.2026: той самий товар під двома авто — друга заміна стає при другому авто (раніше обидві брали перший
+  // збіг і йшли під одне авто). Замін більше, ніж рядків із цим товаром, — зайві стають при останньому збігу.
+  const taken = new Set<string>()
+  const sourceFor = (productId: string) => {
+    const same = source.filter(row => row.product_id === productId)
+    const match = same.find(row => !taken.has(row.id)) ?? same[same.length - 1]
+    if (match) taken.add(match.id)
+    return match?.id
+  }
   const base: Array<{ item: CreateOrderItemPayload; from: string | undefined }> = replacementItems
-    ? replacementItems.map(item => ({ item, from: item.product_id ? source.find(row => row.product_id === item.product_id)?.id : undefined }))
+    ? replacementItems.map(item => ({ item, from: item.product_id ? sourceFor(item.product_id) : undefined }))
     : source.map(item => ({
         from: item.id,
         item: {

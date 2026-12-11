@@ -37,6 +37,21 @@ describe('exchange order: lines stay with their cars', () => {
     expect(parts.vehicle_info).toMatchObject({ cars: [{ key: 'car-2', item_ids: ['n1'] }] })
   })
 
+  it('the same product under both cars: each replacement goes to its own car', () => {
+    const twin = {
+      vehicle_info: { make: 'Renault', cars: [{ key: 'car-2', car: 'VW Golf', item_ids: ['b'] }] },
+      items: [
+        { id: 'a', name: 'Свічка', product_id: 'p1', qty: 4, sell_price: 9500, item_status: 'handed' },
+        { id: 'b', name: 'Свічка', product_id: 'p1', qty: 4, sell_price: 9500, item_status: 'handed' },
+      ],
+    } as unknown as CustomerOrder
+    const line = { name: 'Свічка', product_id: 'p1', qty: 4, sell_price: 9500 }
+    const parts = exchangeOrderParts(twin, [line, line, line], ids())
+    const groups = itemsByCar(parts.items as Array<{ id: string }>, parts.vehicle_info)
+    // Перша — при авто 1, друга — при авто 2, зайва третя — при останньому збігу (авто 2).
+    expect(groups.map(group => [group.number, group.items.map(item => item.id)])).toEqual([[1, ['n1']], [2, ['n2', 'n3']]])
+  })
+
   it('an order of one car: the car is kept as it was', () => {
     const single = { ...order, vehicle_info: { make: 'Renault', vin: 'VF1' } } as unknown as CustomerOrder
     expect(exchangeOrderParts(single, undefined, ids()).vehicle_info).toEqual({ make: 'Renault', vin: 'VF1' })
