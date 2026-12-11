@@ -15,6 +15,8 @@ import { orderApi } from './orderApi'
 import { OrderLanBadge, OrderLanNotice } from './OrderLanNotice'
 import { canDeleteDraftOrder, isCompletedOrderStatus, isTerminalOrderStatus } from './orderStatus'
 import { startRepeatOrder, formatOrderNo } from './orderActions'
+import { quickRegisterOrder } from './orderQuickRegister'
+import { useStaffRights } from '@/lib/staffRights'
 import { customerApi } from '@/features/customers/customerApi'
 import { supplierApi } from '@/features/suppliers/supplierApi'
 import { customerVehiclesApi } from '@/features/customers/customerVehiclesApi'
@@ -996,6 +998,7 @@ export default function OrdersPage() {
   const [messages, setMessages] = useState<Message[]>([])
   const [loadingChats, setLoadingChats] = useState(chatMode && !offlineMode)
   const [loadingOrders, setLoadingOrders] = useState(true)
+  const canSeePurchase = useStaffRights().purchase_prices
 
   const [hasMoreOrders, setHasMoreOrders] = useState(false)
   // ui
@@ -1402,7 +1405,9 @@ export default function OrdersPage() {
   // Register the customer's order; supply progress is tracked separately per item.
   async function handleQuickOrder(order: CustomerOrder) {
     try {
-      await orderApi.updateStatus(order.id, 'new', undefined, { silent: true })
+      // 11.12.2026: те саме правило, що й у бланку, — без закупки не оформлюємо (orderQuickRegister.ts).
+      const refusal = await quickRegisterOrder(order, canSeePurchase, id => orderApi.updateStatus(id, 'new', undefined, { silent: true }))
+      if (refusal) { toast.error(refusal); return }
       toast.success(`${formatOrderNo(order)} — оформлено`)
       loadOrders()
     } catch (error) { toast.error(getErrorMessage(error, 'Не вдалося оформити в замовлення')) }

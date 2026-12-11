@@ -8,7 +8,7 @@ import { listSupplierOrderLines, type SupplierOrderLine } from './orders/supplie
 import { hasInitialStatus, initialOrderStatus, isNotebookInitialStatus, REGISTERED_INITIAL_STATUS } from './orders/orderInitialStatus'
 import { itemReadyToHandOver, orderStatusAfterSave, orderStatusFromItems, type ReadinessItem } from './orders/orderItemReadiness'
 import { ORDER_VEHICLE_SEARCH_SQL, orderPhoneNeedle } from './orders/orderListSearch'
-import { assertHandOverNotBelowCost } from './orders/orderHandOverCost'
+import { assertHandOverNotBelowCost, handOverUnitCost } from './orders/orderHandOverCost'
 import { nextOrderNumber } from './orders/orderNumber'
 import { LocalStaffRepository } from './staffRepository'
 import { addStockQuantity, stockQuantity, subtractStockQuantity } from './stockQuantity'
@@ -1506,7 +1506,8 @@ export class LocalOrderRepository {
           sku: item.sku || product.sku,
           qty,
           unit_price: unitPrice,
-          purchase_price: Math.round(num(item.buy_price ?? product.purchase_price)),
+          // 11.12.2026: закупка рядка, а коли її немає (0) — закупка картки (orders/orderHandOverCost.ts).
+          purchase_price: handOverUnitCost(item.buy_price, product.purchase_price),
           discount: 0,
           total: lineAmount,
           core_deposit_amount: coreDepositAmount,

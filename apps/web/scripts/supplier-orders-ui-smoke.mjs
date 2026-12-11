@@ -94,6 +94,10 @@ try {
       assert.match(await vitol.locator('[data-supplier-row]').first().innerText(), /клієнтам 2[\s\S]*на склад 3[\s\S]*за останнім приходом/)
       assert.equal(await vitol.getByLabel('Замовити: Фільтр масляний MANN W712/75').inputValue(), '5')
       if (shots) await page.screenshot({ path: path.join(shots, `${label}-1-vitol.png`), fullPage: true })
+      // 11.12.2026: «Оновити» скидає введену кількість — поле показує те саме число, що піде в лист (було: у полі 9, у листі 5).
+      await vitol.getByLabel('Замовити: Фільтр масляний MANN W712/75').fill('9')
+      await page.getByRole('button', { name: 'Оновити' }).click()
+      await page.waitForFunction(() => document.querySelector('input[aria-label="Замовити: Фільтр масляний MANN W712/75"]')?.value === '5')
       // Кількість 0 — рядок не йде в лист; друк — без цін і клієнтів.
       await vitol.getByLabel('Замовити: Свічка запалювання NGK BKR6E').fill('0')
       await vitol.locator('[data-supplier-more] summary').click()

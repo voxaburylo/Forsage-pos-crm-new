@@ -16,6 +16,21 @@ export interface HandOverCostLine {
   unitCost: number
 }
 
+/**
+ * Закупка рядка для чека видачі, копійки (11.12.2026, перевірка вкладки замовлень; слово власника «Виправляй»):
+ * закупка рядка замовлення, а коли її немає — закупка картки товару.
+ *
+ * Було `item.buy_price ?? product.purchase_price`: закупка рядка зберігається числом, тож «не вказана» — це 0, а не
+ * порожнє значення, і до картки справа не доходила. Рядок без закупки перевірку «не нижче закупки» проходив завжди,
+ * а продаж записувався із собівартістю 0 — прибуток у звітах виходив завищений.
+ */
+export function handOverUnitCost(lineBuyPrice: unknown, cardPurchasePrice: unknown): number {
+  const line = Math.round(Number(lineBuyPrice))
+  if (Number.isFinite(line) && line > 0) return line
+  const card = Math.round(Number(cardPurchasePrice))
+  return Number.isFinite(card) && card > 0 ? card : 0
+}
+
 export function assertHandOverNotBelowCost(lines: HandOverCostLine[], orderDiscount: number): void {
   let goodsNet = 0
   let goodsCost = 0

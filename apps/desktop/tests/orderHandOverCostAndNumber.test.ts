@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { LocalDatabase } from '../src/db/localDatabase'
 import { DEFAULT_TENANT_ID } from '../src/db/localTypes'
 import { LocalOrderRepository } from '../src/repositories/orderRepository'
-import { assertHandOverNotBelowCost } from '../src/repositories/orders/orderHandOverCost'
+import { assertHandOverNotBelowCost, handOverUnitCost } from '../src/repositories/orders/orderHandOverCost'
 
 // 05.12.2026 (перевірка математики, слово власника «Виправ все»): видача замовлення не перевіряла «не нижче закупки»,
 // а номери нових замовлень повторювали старі червневі.
@@ -80,6 +80,40 @@ describe('order hand-over not below purchase price, order numbers without repeat
     const result = orders.completeOrder(fair.orderId, { user_id: managerId, on_debt: true })
     expect(result.data.debt_amount).toBe(2000)
     expect(qty(fair.productId)).toBe(8)
+  })
+
+  // 11.12.2026 (перевірка вкладки замовлень): рядок без закупки (0) — закупку беремо з картки товару. Раніше такий рядок
+  // перевірку проходив завжди, а продаж записувався із собівартістю 0.
+  function orderWithoutLinePurchase(cardPurchase: number, sell: number) {
+    const productId = product(cardPurchase)
+    const saved = orders.saveOrder({
+      tenant_id: DEFAULT_TENANT_ID, manager_id: managerId, customer_id: customerId,
+      items: [{ id: randomUUID(), name: 'Колодки s', sku: 'K-1', product_id: productId, buy_price: 0, sell_price: sell, qty: 2, item_status: 'arrived' }],
+    })
+    return { orderId: saved.id as string, productId }
+  }
+
+  it('the purchase price of a line: its own, and the card price when the line has none', () => {
+    expect(handOverUnitCost(900, 800)).toBe(900)
+    expect(handOverUnitCost(0, 800)).toBe(800)
+    expect(handOverUnitCost(null, 800)).toBe(800)
+    expect(handOverUnitCost(undefined, '800')).toBe(800)
+    expect(handOverUnitCost(0, 0)).toBe(0)
+    expect(handOverUnitCost('abc', -5)).toBe(0)
+  })
+
+  it('a line without its own purchase price is checked against the card: below it is not handed over', () => {
+    const { orderId, productId } = orderWithoutLinePurchase(800, 700)
+    expect(() => orders.completeOrder(orderId, { user_id: managerId, on_debt: true })).toThrow(/нижче закупівельної/)
+    expect(sales()).toBe(0)
+    expect(qty(productId)).toBe(10)
+  })
+
+  it('a line without its own purchase price is sold with the cost of the card, not with zero', () => {
+    const { orderId, productId } = orderWithoutLinePurchase(800, 1000)
+    orders.completeOrder(orderId, { user_id: managerId, on_debt: true })
+    expect(qty(productId)).toBe(8)
+    expect(db.prepare('SELECT purchase_price FROM sale_items WHERE product_id = ?').get(productId)).toEqual({ purchase_price: 800 })
   })
 
   it('a new order number is always above the largest number already in the base', () => {

@@ -29,6 +29,8 @@ export default function SupplierOrderPage() {
   const [suppliers, setSuppliers] = useState<Array<{ id: string; name: string }>>([])
   const [overrides, setOverrides] = useState<Map<string, string>>(new Map())
   const [edits, setEdits] = useState<Map<string, number>>(new Map())
+  /** Номер завантаження списку: із ним поля «Замовити» створюються заново й показують скинуту кількість. */
+  const [round, setRound] = useState(0)
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
@@ -46,6 +48,9 @@ export default function SupplierOrderPage() {
       if (stock.status === 'fulfilled') { setRestock(stock.value.data as RestockRow[]); setRestockNote('') }
       else { setRestock([]); setRestockNote(stock.reason instanceof Error ? stock.reason.message : 'Не вдалося порахувати, що закінчується') }
       setEdits(new Map())
+      // 11.12.2026 (перевірка вкладки замовлень): після «Оновити» введені кількості скидаються — поля мають показати
+      // те саме, що піде в лист. Раніше в полі лишалось набране число, а в лист, Excel і друк ішла кількість за правилом.
+      setRound(value => value + 1)
     } catch (reason) {
       setLines(null)
       setError(reason instanceof Error ? reason.message : 'Не вдалося завантажити список')
@@ -172,7 +177,7 @@ export default function SupplierOrderPage() {
                           </select>
                         : null}
                       <label className="flex items-center gap-1.5 text-xs text-gray-500">Замовити
-                        <input inputMode="decimal" aria-label={'Замовити: ' + row.name} defaultValue={show(pickedQty(row, edits))} key={row.key + ':' + bucket.key}
+                        <input inputMode="decimal" aria-label={'Замовити: ' + row.name} defaultValue={show(pickedQty(row, edits))} key={row.key + ':' + bucket.key + ':' + round}
                           onChange={event => setQty(row.key, event.target.value)}
                           className="w-20 rounded-lg border border-gray-200 px-2 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-accent" />
                       </label>
