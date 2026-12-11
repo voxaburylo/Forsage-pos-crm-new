@@ -33,8 +33,15 @@ export function openOrderLines(orders: readonly CustomerOrder[], currentOrderId?
     }))
 }
 
+/** Короткий рядок підказки для телефона. */
+export function openOrdersShort(count: number): string {
+  return count === 1 ? "У клієнта є відкрите замовлення — дописати туди" : "У клієнта є відкриті замовлення (" + count + ") — дописати туди"
+}
+
 export function CustomerOpenOrders({ customerId, currentOrderId, onOpen }: { customerId: string | null; currentOrderId?: string; onOpen: (orderId: string, edit: boolean) => void }) {
   const [orders, setOrders] = useState<OpenOrderLine[]>([])
+  // 11.12.2026 (незручність 16): на телефоні підказка займала чверть екрана — згорнута в один рядок, розгортається дотиком.
+  const [open, setOpen] = useState(false)
   useEffect(() => {
     setOrders([])
     if (!customerId) return
@@ -48,8 +55,11 @@ export function CustomerOpenOrders({ customerId, currentOrderId, onOpen }: { cus
   if (!orders.length) return null
   return (
     <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="note" data-customer-open-orders>
-      <p className="font-semibold">{orders.length === 1 ? 'У клієнта вже є відкрите замовлення' : 'У клієнта вже є відкриті замовлення'} — можна дописати позиції туди:</p>
-      <ul className="mt-1 space-y-1">
+      <button type="button" onClick={() => setOpen(value => !value)} aria-expanded={open} className="flex w-full items-center justify-between gap-2 text-left font-semibold md:hidden" data-open-orders-toggle>
+        <span>{openOrdersShort(orders.length)}</span><span aria-hidden>{open ? "▴" : "▾"}</span>
+      </button>
+      <p className="hidden font-semibold md:block">{orders.length === 1 ? 'У клієнта вже є відкрите замовлення' : 'У клієнта вже є відкриті замовлення'} — можна дописати позиції туди:</p>
+      <ul className={"mt-1 space-y-1 md:block" + (open ? "" : " hidden")}>
         {orders.map(order => (
           <li key={order.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span><b>{order.number}</b> від {order.date} · позицій: {order.lines} · {formatMoney(order.total)} · {order.stage}</span>

@@ -48,7 +48,8 @@ describe('order form header: customer and car in one line', () => {
     expect(form).not.toContain('Клієнта обрано')
     expect(form).not.toContain('border-green-100 bg-green-50/40')
     // «Специфікація замовлення» лишилась лише на телефоні (крок із кнопкою «назад»).
-    expect(form).toMatch(/\{!isDesktop && \(\s+<div className="bg-white border border-gray-100 rounded-2xl p-4 md:p-6[\s\S]{0,400}Специфікація замовлення/)
+    expect(form).toMatch(/\{!isDesktop && \(\s+<div className="bg-white border border-gray-100 rounded-2xl px-3 py-2[^\n]*data-order-phone-header>/)
+    expect(form).not.toContain("Специфікація замовлення") // 11.12.2026: заголовок прибрано, сума одним рядком
     expect(form.split('\n').length).toBeLessThan(2000)
   })
 })

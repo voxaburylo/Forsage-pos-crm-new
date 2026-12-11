@@ -1,0 +1,93 @@
+/**
+ * Замовлення у списку на телефоні (11.12.2026, перевірка вкладки «Замовлення», незручність 12; власник: «так»).
+ *
+ * Було: одне замовлення займало майже екран (44 замовлення — 21 екран): номер, клієнт, телефон, дата, сума, «сплачено»
+ * й «борг» стояли кожне окремим рядком. Тепер те саме в щільнішій картці: дата — поруч із номером, телефон — поруч з
+ * іменем, гроші — одним рядком. Нічого не прибрано. Винесено з OrdersPage.tsx (понад 1 500 рядків).
+ */
+import { Copy, Trash2 } from 'lucide-react'
+import { Badge, Button } from '@/components/ui'
+import { toast } from '@/components/ui/Toast'
+import { formatDateTime, formatMoney } from '@/lib/utils'
+import { customerName } from './customerLabel'
+import { formatOrderNo } from './orderActions'
+import { orderItemPreview } from './orderConvenience'
+import { OrderLanBadge } from './OrderLanNotice'
+import { OrderCardCars } from './OrderListCars'
+import { orderHasDebt } from './orderListDebt'
+import { orderDue, orderPaidAmount, orderPayable } from './orderMoney'
+import { orderStageOr } from './orderStage'
+import { canDeleteDraftOrder } from './orderStatus'
+import { STATUS_CONFIG, type BadgeColor, type CustomerOrder } from './ordersPageModel'
+
+export function OrderPhoneCard({ order: o, search, picked, onPick, onOpen, onQuickOrder, onRepeat, onDelete, canDelete }: {
+  order: CustomerOrder; search: string; picked: boolean; onPick: (on: boolean) => void; onOpen: () => void
+  onQuickOrder: () => void; onRepeat: () => void; onDelete: () => void; canDelete: boolean
+}) {
+  const paid = orderPaidAmount(o)
+  const preview = orderItemPreview(o.items, search)
+  const hasDebt = orderHasDebt(o, paid)
+  // 30.11.2026 (пакет А): підпис стану — з позицій («Замовлено 1 з 2», «Прибуло — подзвонити»).
+  const conf = orderStageOr(o, STATUS_CONFIG[o.status] ?? { label: o.status, color: 'gray' as BadgeColor })
+  return (
+    <div onClick={onOpen} data-order-phone-card
+      className="bg-white rounded-2xl border border-gray-100 shadow-sm p-3 space-y-1.5 cursor-pointer active:bg-gray-50">
+      <div className="flex items-center justify-between gap-2">
+        <label className="-m-2 flex min-w-0 cursor-pointer items-center gap-2 p-2" onClick={(e) => e.stopPropagation()}>
+          <input type="checkbox" className="h-[18px] w-[18px] shrink-0" aria-label={'Вибрати замовлення ' + formatOrderNo(o)} checked={picked}
+            onChange={(e) => onPick(e.target.checked)} />
+          <span className="font-bold text-gray-900 text-sm">{formatOrderNo(o)}</span>
+          <span className="truncate text-[11px] font-normal text-gray-400">{formatDateTime(o.created_at)}</span>
+        </label>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {o.status === 'completed' && hasDebt && <Badge color="red">Є борг</Badge>}
+          <Badge color={conf.color}>{conf.label}</Badge>
+          <OrderLanBadge order={o} />
+        </div>
+      </div>
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <p className="font-semibold text-gray-900 text-sm">{o.customer ? customerName(o.customer) : '—'}</p>
+        {o.customer?.phone && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              navigator.clipboard.writeText(o.customer?.phone ?? '')
+              toast.success('Телефон скопійовано')
+            }}
+            className="inline-flex items-center gap-1 font-mono text-xs text-gray-600"
+          >
+            {o.customer.phone} <Copy size={11} />
+          </button>
+        )}
+      </div>
+      {/* Перше авто й наступні авто замовлення (OrderListCars.tsx, 10.12.2026). */}
+      <OrderCardCars info={o.vehicle_info} items={o.items} />
+      <div className="space-y-0.5">
+        {preview.items.map((item) => (
+          <p key={item.id} className="truncate text-xs text-gray-600">
+            {item.name}{item.sku ? ` · ${item.sku}` : ''} × {item.qty}{item.item_status === 'canceled' ? ' · Скасовано' : ''}
+          </p>
+        ))}
+        <p className="text-xs text-gray-500">Позицій: {preview.total}{preview.remaining > 0 ? ` · ще ${preview.remaining}` : ''}</p>
+      </div>
+      {o.comment && <p className="line-clamp-1 text-xs italic text-amber-700">📝 {o.comment}</p>}
+      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-gray-50">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs">
+          <span className="font-bold text-gray-900 text-sm">{formatMoney(orderPayable(o))}</span>
+          {paid > 0 && <span className="text-blue-600">сплачено {formatMoney(paid)}</span>}
+          {hasDebt && <span className="text-red-500 font-semibold">борг {formatMoney(orderDue(o))}</span>}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          {['lead', 'quoted'].includes(o.status) && !o.items.some((item) => item.is_draft_note) && (
+            <Button size="sm" title="Оформити замовлення клієнта" onClick={onQuickOrder}>Оформити</Button>
+          )}
+          <Button variant="secondary" size="sm" icon={<Copy size={13} />} title="Повторити" onClick={onRepeat} />
+          {canDelete && canDeleteDraftOrder(o) && (
+            <Button variant="danger-outline" size="sm" icon={<Trash2 size={13} />} title="Видалити замовлення" onClick={onDelete} />
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

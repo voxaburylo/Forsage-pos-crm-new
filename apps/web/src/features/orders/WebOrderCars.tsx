@@ -9,7 +9,13 @@ import { tillOrderCarNote, type TillOrderPayload } from '@/features/tillCommands
  * Перше авто — поля «Марка», «Модель», «Рік», «VIN» угорі. Наступні — картки нижче, кожна зі своїми позиціями;
  * позицію можна перенести до іншого авто вибором у рядку. На касу йдуть `cars` і `car_no` позицій (tillOrderModel.ts).
  */
-export type WebOrderCar = { key: number; vin: string; car: string }
+/** 11.12.2026 (незручність 17): наступне авто вводять тими самими полями, що й перше — «Марка», «Модель», «Рік», «VIN»; на касу йде один рядок `car`. */
+export type WebOrderCar = { key: number; vin: string; car: string; make?: string; model?: string; year?: string }
+
+/** Рядок «марка модель рік» наступного авто з окремих полів. */
+export function webOrderCarText(parts: { make?: string; model?: string; year?: string }): string {
+  return [parts.make, parts.model, parts.year].map(part => (part ?? '').trim()).filter(Boolean).join(' ')
+}
 
 /** Позиції групами по авто: спершу перше авто, далі наступні в порядку додавання; невідоме авто — до першого. */
 export function webOrderRowsByCar<T extends { car?: number }>(rows: readonly T[], cars: readonly WebOrderCar[]): Array<{ car: WebOrderCar | null; number: number; rows: T[] }> {
@@ -44,9 +50,12 @@ function carLabel(car: { vin: string; car: string }): string {
 
 export function WebOrderCarCard({ car, number, busy, onChange, onRemove }: {
   car: WebOrderCar; number: number; busy: boolean
-  onChange: (patch: Partial<Pick<WebOrderCar, 'vin' | 'car'>>) => void
+  onChange: (patch: Partial<Pick<WebOrderCar, 'vin' | 'car' | 'make' | 'model' | 'year'>>) => void
   onRemove: () => void
 }) {
+  // Авто, введене одним рядком (без окремих полів), показуємо в «Марка» — нічого не губиться.
+  const parts = { make: car.make ?? (car.model === undefined && car.year === undefined ? car.car : ''), model: car.model ?? '', year: car.year ?? '' }
+  const part = (patch: { make?: string; model?: string; year?: string }) => { const next = { ...parts, ...patch }; onChange({ ...next, car: webOrderCarText(next) }) }
   return (
     <Card>
       <div className="space-y-2 p-4" data-web-order-car={number}>
@@ -57,7 +66,9 @@ export function WebOrderCarCard({ car, number, busy, onChange, onRemove }: {
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
           {/* Свої id: інакше «VIN» другого авто мав би той самий id, що й VIN першого, і підпис вів би до чужого поля. */}
-          <Input id={`order-car-${car.key}-car`} label="Марка, модель, рік" value={car.car} disabled={busy} onChange={event => onChange({ car: event.target.value })} placeholder="VW Golf 2008" />
+          <Input id={`order-car-${car.key}-make`} label="Марка авто" value={parts.make} disabled={busy} onChange={event => part({ make: event.target.value })} />
+          <Input id={`order-car-${car.key}-model`} label="Модель" value={parts.model} disabled={busy} onChange={event => part({ model: event.target.value })} />
+          <Input id={`order-car-${car.key}-year`} label="Рік" inputMode="numeric" value={parts.year} disabled={busy} onChange={event => part({ year: event.target.value })} />
           <Input id={`order-car-${car.key}-vin`} label="VIN" value={car.vin} disabled={busy} onChange={event => onChange({ vin: event.target.value })} />
         </div>
       </div>

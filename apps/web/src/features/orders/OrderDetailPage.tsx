@@ -31,6 +31,7 @@ import { itemReadyToHandOver } from './orderReadiness'
 import { isPickedStock, orderStage, stageRepeatsStatus } from './orderStage'
 import { canUseOrderCash, orderEditPath } from './orderUx'
 import { isDraftOrder } from './orderQueues'
+import { orderCardTitle } from './orderCardTitle'
 import { useAuthStore } from '@/stores/authStore'
 import { OrderLanBadge, OrderLanNotice } from './OrderLanNotice'
 import { SitePaidOrderNotice } from './SitePaidOrderNotice'
@@ -339,7 +340,7 @@ export default function OrderDetailPage() {
 
   return (
     <Layout
-      title={`Замовлення ${formatOrderNo(order)} від ${formatDate(order.created_at)}`}
+      title={orderCardTitle(formatOrderNo(order), formatDate(order.created_at))}
       onBack={back}
       actions={
         <div className="flex gap-1.5 md:gap-2 items-center">
@@ -350,22 +351,22 @@ export default function OrderDetailPage() {
           )}
           {canEdit && (
             <Button variant="secondary" icon={<Pencil size={15} />} onClick={() => open(`/orders/${id}/edit`)}>
-              <span className="hidden sm:inline">Редагувати</span>
+              <span>Редагувати</span>
             </Button>
           )}
           {atTill && serverActionsReady && order.status === 'completed' && order.sale_id && (
             <>
               <Button variant="secondary" onClick={() => open(`/returns?saleId=${order.sale_id}&orderId=${id}`)}>
-                ↩️ <span className="hidden sm:inline">Повернути</span>
+                ↩️ <span>Повернути</span>
               </Button>
               <Button variant="secondary" onClick={() => open(`/returns?saleId=${order.sale_id}&exchangeOrderId=${id}`)}>
-                🔁 <span className="hidden sm:inline">Обміняти</span>
+                🔁 <span>Обміняти</span>
               </Button>
             </>
           )}
           {canUseCash && canComplete && (
             <Button onClick={openOrderPaymentInPos} className="bg-green-600 hover:bg-green-700 text-white">
-              {remaining > 0 ? <>💰<span className="hidden sm:inline">&nbsp;Оплата / видача в касі</span></> : <>📦<span className="hidden sm:inline">&nbsp;Видати товар</span></>}
+              {remaining > 0 ? <>💰<span className="sm:hidden">&nbsp;Оплата</span><span className="hidden sm:inline">&nbsp;Оплата / видача в касі</span></> : <>📦<span>&nbsp;Видати товар</span></>}
             </Button>
           )}
           {/* 25.11.2026: видає менеджер (або касир) — неоплачене одразу борг клієнта, гроші приймає каса. */}
@@ -374,7 +375,7 @@ export default function OrderDetailPage() {
           {serverActionsReady && hasPendingWarehouseItems && !terminal && !isDraft && (
             // 29.11.2026: одна головна кнопка в шапці — «Видати клієнту» (зелена); «Зібрати» — звичайна, поруч.
             <Button variant="secondary" onClick={() => navigate(`/inventory/picking?orderId=${id}`)} data-order-pick>
-              📦<span className="hidden sm:inline">&nbsp;Зібрати</span>
+              🧺<span>&nbsp;Зібрати</span>
             </Button>
           )}
 
@@ -661,14 +662,14 @@ export default function OrderDetailPage() {
               {group.items.map((item) => {
                 const actions = serverActionsReady && !isDraft ? (ITEM_STATUS_ACTIONS[item.item_status] ?? []).filter((action) => !(item.source_type === 'warehouse' && action.status === 'ordered')) : []
                 return (
-                  <div key={item.id} className="flex flex-col md:flex-row md:items-center justify-between bg-gray-50 rounded-xl p-4 text-sm gap-3 shadow-sm border border-gray-100/50">
+                  <div key={item.id} className="flex flex-col md:flex-row md:items-center justify-between bg-gray-50 rounded-xl p-3 md:p-4 text-sm gap-2 md:gap-3 shadow-sm border border-gray-100/50">
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start gap-2 flex-wrap">
                         {itemPhotos[item.id] && <img src={itemPhotos[item.id]} alt="" loading="lazy" draggable={false} data-order-item-photo className="h-10 w-10 shrink-0 rounded border border-gray-100 bg-white object-contain" />}
                         <span className="font-semibold text-gray-900 leading-snug">{item.name}</span>
                         {item.sku && <span className="text-gray-400 text-xs font-mono bg-white px-1.5 py-0.5 rounded border border-gray-100">{item.sku}</span>}
                       </div>
-                      <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                      <div className="flex items-center gap-2 mt-1 md:mt-1.5 flex-wrap">
                         <Badge color={!order.lan_sync && item.item_status === 'pending' && itemReadyToHandOver(item, order.status) ? 'green' : ITEM_STATUS_COLOR[item.item_status]}>{itemStatusLabel(item, order.lan_sync, order.status)}</Badge>
                         {/* 29.11.2026 (пакет 4): постачальник рядка видно одразу. */}
                         {item.supplier_id && supplierNames.get(item.supplier_id) && <span className="text-xs text-gray-500" data-order-item-supplier>🚚 {supplierNames.get(item.supplier_id)}</span>}
@@ -679,7 +680,7 @@ export default function OrderDetailPage() {
                         )}
                       </div>
                     </div>
-                    <div className="flex items-center justify-between md:justify-end gap-3 shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-gray-200/60">
+                    <div className="flex items-center justify-between md:justify-end gap-3 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-gray-200/60">
                       <span className="text-right text-gray-950 text-sm font-semibold">{item.qty} × {formatMoney(item.sell_price)}
                         {item.returned_qty != null && item.returned_qty > 0 && (
                           <span className="block text-xs font-normal text-amber-800" data-order-item-refund>

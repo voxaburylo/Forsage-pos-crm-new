@@ -208,6 +208,8 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
               className={field + ' aria-invalid:border-red-500'} />
           </label>
         )}
+        {/* 11.12.2026 (незручність 15): у збережених рядках поля «Знижка, %» немає — на ПК тримаємо його місце, щоб «Сума» й «Постачальник» стояли в одну колонку. */}
+        {cardPct !== undefined && !discountableLine(row, cardPct) && <span className="hidden lg:order-4 lg:block lg:w-20" aria-hidden data-line-discount-gap />}
         <p className="pb-1.5 text-right text-sm text-gray-700 lg:order-5 lg:w-24" data-order-line-sum>
           <span className={caption + ' text-right'}>Сума</span>
           <span className={outOfTotal ? 'font-semibold text-gray-400 line-through' : 'font-semibold'}>{formatMoney(sum)}</span>

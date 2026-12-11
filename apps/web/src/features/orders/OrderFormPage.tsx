@@ -1653,10 +1653,9 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             {/* Телефон: заголовок кроку. На ПК клієнт і авто — у шапці бланка, сума — в нижній панелі (пакет Б).
                 03.12.2026: стрілки «назад» у заголовках кроків прибрано — їх дублюють кроки-кнопки вгорі й «Назад» унизу. */}
             {!isDesktop && (
-            <div className="bg-white border border-gray-100 rounded-2xl p-4 md:p-6 shadow-sm flex flex-wrap justify-between items-center gap-4">
+            <div className="bg-white border border-gray-100 rounded-2xl px-3 py-2 shadow-sm flex flex-wrap justify-between items-center gap-x-3 gap-y-1" data-order-phone-header>
               <div className="flex items-center gap-3">
                 <div>
-                  <h3 className="font-bold text-gray-900">Специфікація замовлення</h3>
                   <p className="text-xs text-gray-400 mt-0.5">
                     Клієнт: <span className="font-bold text-gray-700">{selectedCustomer ? (selectedCustomer.full_name ?? 'Без імені') : 'Гість'}</span>
                     {/* 02.12.2026 (власник: «не можу вибрати чи змінити клієнта»): на телефоні була лише «Назад» двічі. */}
@@ -1675,11 +1674,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   </p>
                 </div>
               </div>
-              <div className="text-right">
-                <p className="text-xs text-gray-400 uppercase tracking-wider font-semibold">Сума замовлення</p>
-                <p className="text-lg font-bold text-yellow-600">{formatMoney(totalKop - discountKop)}</p>
-                {discountKop > 0 && <p className="text-xs text-gray-500">знижка −{formatMoney(discountKop)}</p>}
-              </div>
+              {/* 11.12.2026 (незручність 16): заголовок кроку і сума великим блоком з’їдали екран — сума одним рядком. */}
+              <p className="text-sm font-bold text-yellow-600">{formatMoney(totalKop - discountKop)}{discountKop > 0 && <span className="ml-1 text-xs font-normal text-gray-500">знижка −{formatMoney(discountKop)}</span>}</p>
             </div>
             )}
 

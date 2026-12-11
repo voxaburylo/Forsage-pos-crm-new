@@ -19,7 +19,7 @@ export function ViberCopyButton({ text, disabled, size, compact, car }: { text: 
     <Button size={size} variant="secondary" icon={<MessageCircle size={14} />} disabled={disabled} onClick={() => { void copy() }}
       title={car ? `Скопіювати для Вайбера лише авто ${car}: VIN, модель, деталі з цінами й сума` : 'Скопіювати для Вайбера: VIN, авто, деталі з цінами й сума — без артикулів'}
       {...(car ? { 'data-order-car-viber': car } : { 'data-order-viber-copy': true })}>
-      <span className={compact ? 'hidden sm:inline' : undefined}>Для Вайбера</span>
+      {compact ? <><span className="sm:hidden">Вайбер</span><span className="hidden sm:inline">Для Вайбера</span></> : <span>Для Вайбера</span>}
     </Button>
   )
 }
