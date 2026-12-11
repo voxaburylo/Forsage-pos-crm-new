@@ -73,7 +73,6 @@ export function useProductSupply(items: ReadonlyArray<{ product_id?: string | nu
     }
     return () => { alive = false }
     // Підпис — це перелік товарів: перемальовування з тим самим замовленням нічого не перечитує.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, withCard, withAvailable, withBought])
 
   return state
