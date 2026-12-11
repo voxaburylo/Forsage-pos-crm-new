@@ -5,9 +5,10 @@ import { toast } from '@/components/ui/Toast'
 import { api } from '@/lib/api'
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { useAuthStore } from '@/stores/authStore'
+import { SiteOrderItemLine, useSiteOrderSupply } from './SiteOrderItemLine'
 import { SitePager } from './SitePager'
 import {
-  ORDER_STATUSES, ORDER_STATUS_TEXT, errorText, isUuid, siteCall, siteOrderToProgramOrder, uah, useSiteData,
+  ORDER_STATUSES, ORDER_STATUS_TEXT, errorText, siteCall, siteOrderToProgramOrder, uah, useSiteData,
   type SiteOrder, type SiteOrderStatus,
 } from './siteGateway'
 
@@ -77,6 +78,7 @@ function OrderCard({ order, onClose, onChanged }: { order: SiteOrder; onClose: (
   const { textOnly, payload } = siteOrderToProgramOrder(order)
   const confirmedBy = useAuthStore(store => String(store.session?.user?.user_metadata?.full_name ?? '').trim())
   const paidOnline = order.paid === true
+  const supply = useSiteOrderSupply(order.items)
 
   async function save() {
     setBusy(true)
@@ -113,7 +115,7 @@ function OrderCard({ order, onClose, onChanged }: { order: SiteOrder; onClose: (
         <ul className="divide-y divide-gray-100 rounded-lg border border-gray-100">
           {(order.items ?? []).map((item, index) => (
             <li key={index} className="flex flex-wrap items-baseline justify-between gap-x-3 px-3 py-2">
-              <span className="min-w-0 break-words">{item.title}{!isUuid(item.program_product_id) && <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600">не з програми</span>}</span>
+              <SiteOrderItemLine item={item} supply={supply} />
               <span className="shrink-0 text-gray-700">{item.qty} × {uah(item.price)}</span>
             </li>
           ))}

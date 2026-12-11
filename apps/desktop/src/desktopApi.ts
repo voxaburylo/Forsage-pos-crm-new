@@ -234,6 +234,7 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       generateInvoices: (input: unknown) => ipcRenderer.invoke('desktop:purchases:generate-invoices', input),
       supplierNeeds: () => ipcRenderer.invoke('desktop:purchases:supplier-needs'),
       restockNeeds: () => ipcRenderer.invoke('desktop:purchases:restock-needs'),
+      productSuppliers: (ids: string[]) => ipcRenderer.invoke('desktop:purchases:product-suppliers', ids),
     },
     inventory: {
       scanOperationIds: true,
