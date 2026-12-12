@@ -18,7 +18,8 @@ const mocks = {
   '@/lib/businessDate': "export const businessDateKey=()=> '2026-10-03';export const businessDateRangeUtc=(from,to)=>({from:from+'T00:00:00Z',to:to+'T23:59:59.999Z'})",
   '@/features/analytics/AnalyticsLayout': "export const AnalyticsLayout=({children,title})=><main className='analytics-content'><h1>{title}</h1>{children}</main>",
   '@/components/ui': 'export const Card=({children,className})=><div className={className}>{children}</div>;export const Button=({children,onClick})=><button onClick={onClick}>{children}</button>',
-  'react-router-dom': 'export const useNavigate=()=>()=>{}',
+  // 12.12.2026: плитки «Що потребує уваги» — посилання.
+  'react-router-dom': "import React from 'react';export const useNavigate=()=>()=>{};export const Link=({children,to,...rest})=>React.createElement('a',{href:to,...rest},children)",
 }
 const entry = `
 import React from 'react';
@@ -173,9 +174,12 @@ try {
     }));fixture.render();
   })
   await page.getByText('Працівник шиномонтажу з довгим прізвищем 19',{exact:true}).waitFor()
-  await page.getByRole('button',{name:'Переглянути →',exact:true}).last().scrollIntoViewIfNeeded()
+  // 12.12.2026: картки попереджень із кнопками «Переглянути →» стали плитками вгорі («Що потребує уваги») — низ сторінки
+  // тепер останній рядок шиномонтажу.
+  const last=page.getByText('Працівник шиномонтажу з довгим прізвищем 19',{exact:true})
+  await last.scrollIntoViewIfNeeded()
   const layout=await page.evaluate(()=>({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,
-    height:window.innerHeight,lastBottom:[...document.querySelectorAll('button')].at(-1).getBoundingClientRect().bottom}))
+    height:window.innerHeight,lastBottom:[...document.querySelectorAll('td')].filter(cell=>cell.textContent==='Працівник шиномонтажу з довгим прізвищем 19').at(-1).getBoundingClientRect().bottom}))
   assert.ok(layout.scroll<=layout.width,'statistics page must not scroll sideways on a phone')
   assert.ok(layout.lastBottom<=layout.height+1,'last report action must be reachable by vertical scrolling')
   assert.deepEqual(errors,[])

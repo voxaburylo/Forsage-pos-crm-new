@@ -165,6 +165,14 @@ try {
   await two.getByLabel('VIN', { exact: true }).fill('WVWZZZ1KZSW000999')
   await two.getByRole('button', { name: 'Зберегти', exact: true }).click()
   assert.match(await car(two, 2).innerText(), /WVWZZZ1KZSW000999/)
+  for (const width of [320, 390, 768, 1024, 1366]) {
+    await two.setViewportSize({width,height:900})
+    await two.waitForFunction(()=>[...document.querySelectorAll('[data-order-line]')].every(el=>{
+      const input=el.querySelector('input[data-order-line-name]')
+      return !input || !!el.querySelector('[data-order-line-full-name]') === (input.scrollWidth>input.clientWidth+1)
+    }))
+    assert.ok(await two.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1), 'no horizontal scroll at '+width)
+  }
   await two.setViewportSize({ width: 390, height: 900 })
   if (shots) await two.screenshot({ path: path.join(shots, 'order-two-cars-phone.png'), fullPage: true })
   await car(two, 2).locator('[data-order-car-remove]').click()

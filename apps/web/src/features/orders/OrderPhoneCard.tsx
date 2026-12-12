@@ -32,12 +32,12 @@ export function OrderPhoneCard({ order: o, search, picked, onPick, onOpen, onQui
   return (
     <div onClick={onOpen} data-order-phone-card
       className="bg-white rounded-2xl border border-gray-100 shadow-sm p-3 space-y-1.5 cursor-pointer active:bg-gray-50">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <label className="-m-2 flex min-w-0 cursor-pointer items-center gap-2 p-2" onClick={(e) => e.stopPropagation()}>
           <input type="checkbox" className="h-[18px] w-[18px] shrink-0" aria-label={'Вибрати замовлення ' + formatOrderNo(o)} checked={picked}
             onChange={(e) => onPick(e.target.checked)} />
           <span className="font-bold text-gray-900 text-sm">{formatOrderNo(o)}</span>
-          <span className="truncate text-[11px] font-normal text-gray-400">{formatDateTime(o.created_at)}</span>
+          <span className="whitespace-nowrap text-[13px] font-normal text-gray-600">{formatDateTime(o.created_at)}</span>
         </label>
         <div className="flex shrink-0 items-center gap-1.5">
           {o.status === 'completed' && hasDebt && <Badge color="red">Є борг</Badge>}
@@ -55,7 +55,7 @@ export function OrderPhoneCard({ order: o, search, picked, onPick, onOpen, onQui
               navigator.clipboard.writeText(o.customer?.phone ?? '')
               toast.success('Телефон скопійовано')
             }}
-            className="inline-flex items-center gap-1 font-mono text-xs text-gray-600"
+            className="inline-flex items-center gap-1 font-mono text-sm text-gray-600"
           >
             {o.customer.phone} <Copy size={11} />
           </button>
@@ -65,15 +65,15 @@ export function OrderPhoneCard({ order: o, search, picked, onPick, onOpen, onQui
       <OrderCardCars info={o.vehicle_info} items={o.items} />
       <div className="space-y-0.5">
         {preview.items.map((item) => (
-          <p key={item.id} className="truncate text-xs text-gray-600">
+          <p key={item.id} className="line-clamp-2 break-words text-sm text-gray-700">
             {item.name}{item.sku ? ` · ${item.sku}` : ''} × {item.qty}{item.item_status === 'canceled' ? ' · Скасовано' : ''}
           </p>
         ))}
-        <p className="text-xs text-gray-500">Позицій: {preview.total}{preview.remaining > 0 ? ` · ще ${preview.remaining}` : ''}</p>
+        <p className="text-sm text-gray-600">Позицій: {preview.total}{preview.remaining > 0 ? ` · ще ${preview.remaining}` : ''}</p>
       </div>
-      {o.comment && <p className="line-clamp-1 text-xs italic text-amber-700">📝 {o.comment}</p>}
+      {o.comment && <p className="line-clamp-1 text-sm italic text-amber-700">📝 {o.comment}</p>}
       <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-gray-50">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
           <span className="font-bold text-gray-900 text-sm">{formatMoney(orderPayable(o))}</span>
           {paid > 0 && <span className="text-blue-600">сплачено {formatMoney(paid)}</span>}
           {hasDebt && <span className="text-red-500 font-semibold">борг {formatMoney(orderDue(o))}</span>}

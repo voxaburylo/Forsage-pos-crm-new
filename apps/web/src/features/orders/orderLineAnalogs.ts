@@ -6,7 +6,7 @@ import { buildAvailability, codeKey, supplierOfferFields } from './orderAvailabi
 import { bestWarehouse, compareOffers } from './orderSupplierRank'
 import { supplierNumberOfLine } from './orderLineArticle'
 import { isInternalSku, lineSku } from './orderSearchRows'
-import { availableStock, combinedOrderQty, orderNumber } from './orderUx'
+import { availableStock, applyCardToLine, orderNumber } from './orderUx'
 
 /**
  * Аналоги в рядку замовлення (05.12.2026, слово власника: «якщо хочу змінити — натискаю стрілочку зліва на початку
@@ -94,16 +94,16 @@ export type LineAnalogPick =
  * Що стане рядком після вибору аналога. Наша картка — першою, навіть без залишку (рішення власника 04.12.2026):
  * постачальника для неї вибирають у «Де взяти». Картки немає — найдешевший постачальник, у нього найближчий склад.
  */
-export function analogPick(analog: LineAnalog): LineAnalogPick {
+export function analogPick(analog: LineAnalog, need = 1): LineAnalogPick {
   if (analog.oursId) return { kind: 'card', id: analog.oursId, product: analog.oursProduct }
   // 05.12.2026 (пакет 167): за рівної ціни — Омега, склад — де товару більше (orderSupplierRank.ts).
-  const offer = [...analog.offers].sort(compareOffers)[0]
+  const offer = analog.offers.filter(item => (bestWarehouse(item)?.qty ?? 0) >= need).sort(compareOffers)[0]
   const warehouse = offer ? bestWarehouse(offer) : null
   return offer ? { kind: 'offer', pick: { offer, warehouse } } : { kind: 'plain' }
 }
 
 /** Поля рядка, спільні для будь-якого вибору: назву більше не вважаємо введеною вручну, стару мініатюру прибираємо. */
-const fresh = { core_deposit_amount: undefined, sell_manual: false, item_type: 'product' as const, item_status: 'pending' as const, sell_auto: false, name_manual: false, photo_data_url: '' }
+const fresh = { article_warning: '', supplier_hint: '', core_deposit_amount: undefined, sell_manual: false, item_type: 'product' as const, item_status: 'pending' as const, sell_auto: false, name_manual: false, photo_data_url: '' }
 
 /**
  * Рядок став нашою карткою-аналогом. Артикул рядка — номер виробника аналога: у картці часто внутрішній код, а за
@@ -141,9 +141,7 @@ export function linesWithAnalogCard<T extends { qty: string; product_id?: string
   const row = rows[index]
   if (!row) return [...rows]
   if (row.product_id === product.id) return [...rows]
-  const twin = rows.findIndex((item, at) => at !== index && item.product_id === product.id)
-  if (twin >= 0) return rows.filter((_, at) => at !== index).map(item => item.product_id === product.id ? { ...item, qty: combinedOrderQty(item.qty, row.qty) } : item)
-  return rows.map((item, at) => at === index ? { ...item, ...analogCardPatch(product, code, item.qty) } : item)
+  return applyCardToLine(rows, index, { ...row, ...analogCardPatch(product, code, row.qty) })
 }
 
 /** Де аналог є — коротко: «у нас 2 шт», «Омега, GPL». */

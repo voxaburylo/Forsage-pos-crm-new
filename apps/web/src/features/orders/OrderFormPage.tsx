@@ -40,7 +40,7 @@ import { searchTableStatus } from './useSupplierAnswers'
 import { supplierOfferFields, type AvailabilityOurs } from './orderAvailabilityModel'
 import { useStaffRights } from '@/lib/staffRights'
 import { readOrderItemPhotos } from './orderItemPhotos'
-import { availableStock, combinedOrderQty, orderNumber, validateOrderRows, replaceOrderProduct } from './orderUx'
+import { availableStock, combinedOrderQty, sameOrderTerms, orderNumber, validateOrderRows, replaceOrderProduct } from './orderUx'
 import { useOrderProductSearch } from './useOrderProductSearch'
 import { OrderProductSearch } from './OrderProductSearch'
 import { focusSearchAfterPick, showReplaceSearch } from './orderReplaceSearch'
@@ -860,7 +860,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       }
       const base = rows
       // 10.12.2026: той самий товар додає кількість лише в межах свого авто (orderCars.ts).
-      const existingIndex = base.findIndex((row) => row.product_id === p.id && (row.car_key ?? null) === cars.activeCar)
+      const existingIndex = base.findIndex((row) => row.product_id === p.id && sameOrderTerms(row, {
+        car_key: cars.activeCar ?? undefined, qty: '1', sell_price: kopecksToHryvnia(p.retail_price),
+        source_type: stock > 0 || p.is_service ? 'warehouse' : 'supplier',
+      }))
       if (existingIndex >= 0) {
         return base.map((row, index) => index === existingIndex
           ? { ...row, qty: combinedOrderQty(row.qty, '1') }
@@ -1123,6 +1126,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   // Save a draft without advancing supply status. Only explicit registration activates it.
   async function handleSave(action: 'save' | 'order' = 'save') {
     if (savingRef.current || pendingSave || initialBackup.error) return
+    if (articleNames.checking()) { toast.warning('Перевіряємо артикул. Дочекайтеся відповіді та повторіть збереження.'); return }
     if (items.some(row => row.name.trim() && discountableLine(row, cardPct) && !validDiscount(row.discount_input))) {
       toast.error('Знижка має бути від 0 до 100% і не більше двох знаків після коми')
       setStep(3)
@@ -1706,7 +1710,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                 </button>
               )}
 
-              {replaceIndex !== null && !searchLoading && !searchError && search.trim().length >= 2 && searchResults.length === 0 && <p className="mt-2 text-sm text-gray-500">Товар не знайдено. Змініть запит або скасуйте заміну.</p>}
+              {replaceIndex !== null && !searchLoading && !searchError && search.trim().length >= 2 && searchResults.length === 0 && <p className="mt-2 text-sm text-gray-500">У наших картках збігів немає. Для пропозицій постачальників змініть артикул у рядку.</p>}
 
             </OrderProductSearch>
 

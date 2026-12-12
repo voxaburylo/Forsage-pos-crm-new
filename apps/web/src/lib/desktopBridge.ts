@@ -836,6 +836,9 @@ export interface ForsageDesktopBridge {
   }
   orders?: {
     count?: (input: { statuses: string[]; picking?: boolean }) => Promise<number>
+    /** 12.12.2026: «Аналітика → Замовлення» і плитки «Що потребує уваги» з бази головного ПК (features/analytics/orderAnalyticsModel.ts). */
+    analytics?: (input: unknown) => Promise<unknown>
+    attention?: () => Promise<unknown>
     offlineStatus?: () => Promise<{ client: boolean; connected: boolean; pending: number; blocked: number; lastError: string | null; pending_customers?: number; customer_error?: string; customer_conflicts?: Array<{ id: string; name: string; phone: string; message: string; editable: boolean; orders: number }>; copy_at?: string | null; catalog_at?: string | null }>
     discardOffline?: (id: string) => Promise<{ success: true }>
     resolveCustomer?: (input: { id: string; action: 'correct' | 'discard' | 'link' | 'retry'; phone?: string; targetId?: string }) => Promise<void>

@@ -23,6 +23,17 @@ export const isPickedStock = (item: StageItem) => isStockGoods(item) && item.ite
 
 const COMPUTED_STATUSES = new Set(['new', 'in_progress', 'ordered', 'ready'])
 
+export function mixedOrderProgress(order: { status: string; items?: readonly StageItem[] }): string {
+  if (!COMPUTED_STATUSES.has(order.status)) return ''
+  const active = (order.items ?? []).filter(item => item.item_type !== 'service'
+    && !['canceled', 'returned', 'handed'].includes(item.item_status ?? ''))
+  const stock = active.filter(isStockGoods)
+  const supply = active.filter(item => item.source_type === 'supplier')
+  if (!stock.length || !supply.length) return ''
+  return 'Зібрано зі складу ' + stock.filter(isPickedStock).length + '/' + stock.length
+    + ' · Прибуло від постачальників ' + supply.filter(item => item.item_status === 'arrived').length + '/' + supply.length
+}
+
 export function orderStage(order: { status: string; items?: readonly StageItem[] }): OrderStage | null {
   const status = String(order.status)
   if (!COMPUTED_STATUSES.has(status)) return null

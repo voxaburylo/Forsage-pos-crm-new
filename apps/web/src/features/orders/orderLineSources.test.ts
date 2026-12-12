@@ -63,12 +63,12 @@ describe('«Де взяти» in an order line', () => {
     expect(shownSources(list, 'supplier', false)).toHaveLength(3)
   })
 
-  it('choosing a supplier sets it, the date, the purchase and the selling price, and renames the supplier note', () => {
+  it('choosing a supplier sets it, the date, the purchase and the selling price, and removes a legacy supplier note for a linked supplier', () => {
     // Дешевша пропозиція оновлює закупку, ціну продажу не знижує.
     expect(sourcePatch(row, options[0], options, now)).toEqual({
       source_type: 'supplier', supplier_id: 'sup-GPL', supplier_hint: '', expected_date: '2026-12-09', buy_price: '287.00',
       // Стара примітка «(Омега, Київ 1)» замінюється короткою — лише постачальник.
-      name: 'Фільтр масляний s MANN-FILTER W 712/75 (GPL)',
+      name: 'Фільтр масляний s MANN-FILTER W 712/75',
     })
     // Підключення без картки постачальника в програмі: рядок несе назву — бланк сам знайде чи створить картку.
     expect(sourcePatch(row, { ...options[0], supplier_id: null }, options, now)).toMatchObject({ supplier_id: '', supplier_hint: 'GPL' })
@@ -132,7 +132,7 @@ describe('«Де взяти» in an order line', () => {
     const [first] = lineWithOurCard(rows, 0, product('p1', 'W 712/75', 4))
     expect(first).toMatchObject({ product_id: 'p1', source_type: 'warehouse', supplier_id: '', expected_date: '', sell_price: '310.00', buy_price: '200.00', qty: '2', stock: 4, name: 'Фільтр масляний MANN W712/75 s' })
     // Ця картка вже є в іншому рядку — кількість додається туди.
-    const merged = lineWithOurCard([row, { ...row, product_id: 'p1', qty: '1' }], 0, product('p1', 'W 712/75', 4))
+    const merged = lineWithOurCard([row, { ...row, product_id: 'p1', qty: '1', source_type: 'warehouse' as const, supplier_id: '', sell_price: '310' }], 0, product('p1', 'W 712/75', 4))
     expect(merged).toHaveLength(1)
     expect(merged[0].qty).toBe('3')
   })

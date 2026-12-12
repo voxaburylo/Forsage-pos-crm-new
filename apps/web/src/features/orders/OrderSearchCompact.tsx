@@ -1,3 +1,4 @@
+import { partTitle } from './orderAvailabilityModel'
 import type { OrderSearchRow } from './orderSearchRows'
 import { searchMoreButton, type SearchMore } from './searchMoreButton'
 
@@ -15,13 +16,7 @@ export const COMPACT_ROWS = 8
 
 /** Назва для рядка замовлення: назва + виробник + номер, без повторів («Фільтр MANN W79» не стає «… MANN W79 MANN W79»). */
 export function plainLineName(row: Pick<OrderSearchRow, 'name' | 'brand' | 'code'>): string {
-  const key = (value: string) => value.toUpperCase().replace(/[^A-ZА-ЯІЇЄҐ0-9]/g, '')
-  const name = row.name.trim()
-  const parts = [name]
-  for (const extra of [row.brand.trim(), row.code.trim()]) {
-    if (extra && !key(parts.join(' ')).includes(key(extra))) parts.push(extra)
-  }
-  return parts.filter(Boolean).join(' ').slice(0, 300)
+  return partTitle(row.name, row.brand, row.code)
 }
 
 export interface PlainLine { name: string; sku: string; price: number | null }
@@ -44,14 +39,14 @@ export function OrderSearchCompact({ rows, all, onAll, more, onPickOurs, onPickP
         {visible.map(row => {
           const ours = row.ours && (row.oursQty > 0 || row.service || row.kind === 'ours') ? row.ours : null
           const inStock = Boolean(row.ours) && (row.oursQty > 0 || row.service)
-          const head = [row.brand, row.code].filter(Boolean).join(' ')
+          const head = plainLineName(row).slice(row.name.trim().length).trim()
           return (
             <li key={row.key}>
               <button type="button" data-compact-pick={ours ? 'ours' : 'plain'}
                 onClick={() => ours ? onPickOurs(row) : onPickPlain({ name: plainLineName(row), sku: row.code, price: row.price })}
                 className="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left active:bg-yellow-50">
                 <span className="min-w-0 flex-1">
-                  <span className="line-clamp-2 break-words text-sm leading-snug text-gray-900">{row.name || head}</span>
+                  <span className="break-words text-[15px] leading-snug text-gray-900">{row.name || head}</span>
                   {head && row.name && head !== row.name && <span className="mt-0.5 block text-sm font-semibold text-gray-900">{head}</span>}
                 </span>
                 {inStock && <span data-compact-stock className="shrink-0 rounded bg-green-50 px-2 py-1 text-xs font-semibold text-green-800 ring-1 ring-green-300">є у нас{row.service ? '' : ': ' + row.oursQty}</span>}

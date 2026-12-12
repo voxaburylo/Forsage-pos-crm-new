@@ -19,6 +19,10 @@ export const ANALYTICS_GROUPS: AnalyticsGroup[] = [
     { label: 'Продані товари', to: '/analytics/sales?tab=sold', roles: REPORT },
     { label: 'P&L', to: '/analytics/sales?tab=profit', roles: ADMIN },
   ] },
+  // 12.12.2026 (слово власника «виконуй все по аналітиці»): звіт по замовленнях — рахує головний ПК.
+  { id: 'orders', label: 'Замовлення', links: [
+    { label: 'Замовлення', to: '/analytics/orders', roles: OFFICE },
+  ] },
   { id: 'products', label: 'Товари', links: [
     // 09.12.2026 (власник: «лишнее убери»): «Нижче мінімуму» прибрано з меню — мінімум не заданий у жодної картки, і список
     // був просто всіма 10 518 нулями разом із послугами. Товари, що дійшли до заданого мінімуму, і так входять у «Закінчуються».

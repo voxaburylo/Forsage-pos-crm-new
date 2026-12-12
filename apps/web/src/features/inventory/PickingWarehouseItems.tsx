@@ -3,7 +3,7 @@ import { CheckCircle, CheckSquare, ClipboardList, ImageOff } from 'lucide-react'
 import { Button, Card } from '@/components/ui'
 import { productApi } from '@/features/products/productApi'
 import type { EnrichedOrderItem } from './pickingApi'
-import { countLabel } from './pickingCount'
+import { countLabel, unitsToScan } from './pickingCount'
 
 /**
  * Позиції зі складу в збірці одного замовлення (30.11.2026; винесено з WarehousePicking.tsx разом із переробкою).
@@ -73,6 +73,7 @@ export function PickingWarehouseItems({ items, counted, photos, onPick, onPickAl
                       {item.sku && <span>Артикул: <strong className="font-mono text-gray-700">{item.sku}</strong></span>}
                       <span>Кількість: <strong className="text-base text-gray-900">{item.qty} шт</strong></span>
                       {progress && <span data-picking-progress className="rounded bg-blue-50 px-2 py-0.5 font-semibold text-blue-800">{progress}</span>}
+                      {progress && <strong className="text-amber-800">Ще {unitsToScan(item.qty) - counted[item.id]} шт.</strong>}
                     </div>
                   </div>
                 </div>
@@ -85,7 +86,7 @@ export function PickingWarehouseItems({ items, counted, photos, onPick, onPickAl
                   ) : (
                     <Button onClick={() => onPick(item, true)} data-picking-take
                       className="flex min-h-12 w-full items-center justify-center gap-1.5 bg-yellow-500 px-5 text-sm font-semibold text-black hover:bg-yellow-600 sm:w-auto">
-                      <CheckSquare size={16} /> Взято зі складу
+                      <CheckSquare size={16} /> {progress ? 'Підтвердити всі ' + item.qty + ' шт.' : 'Взято зі складу'}
                     </Button>
                   )}
                 </div>

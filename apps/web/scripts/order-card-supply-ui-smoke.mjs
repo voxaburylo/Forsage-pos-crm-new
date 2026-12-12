@@ -85,6 +85,10 @@ try {
     const label = item.name
     const row = name => page.locator('div.bg-gray-50', { has: page.getByText(name, { exact: true }) }).first()
     await row('Фільтр масляний MANN W79s').locator('[data-product-supply-part="bought"]').waitFor()
+    if (!item.closed) {
+      assert.match(await page.locator('[data-order-progress]').innerText(), /Зібрано зі складу 0\/2.*Прибуло від постачальників 1\/2/)
+      assert.equal(await page.locator('[data-order-stage]').count(), 0, 'partial supplier progress is not shown twice')
+    }
     if (!item.closed) await row('Фільтр масляний MANN W79s').locator('[data-product-supply-part="now"]').waitFor()
 
     // Назва позиції з карткою — посилання на картку товару; позиція без картки — простий текст.

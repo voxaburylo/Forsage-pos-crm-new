@@ -1,8 +1,11 @@
 import { kopecksToHryvnia, type Product } from '@/types/product'
 import { expectedDate, type SupplierOffer } from './SupplierOfferSuggestions'
+import { brandMatches } from './articleQuery'
+import { explicitMaker } from './orderMakerHint'
+import { MAKER_CODES } from './makerCodes'
 import { codeKey, makerKey } from './orderAvailabilityModel'
 import { makerWords } from './orderSearchRows'
-import { availableStock, combinedOrderQty, orderNumber } from './orderUx'
+import { availableStock, applyCardToLine, orderNumber } from './orderUx'
 import { sameSupplierName, supplierRank } from './orderSupplierRank'
 
 /**
@@ -39,6 +42,7 @@ export interface LineSourceRow {
   source_type?: 'warehouse' | 'supplier'
   name_manual?: boolean
   sell_manual?: boolean
+  article_warning?: string
 }
 
 /** Скільки пунктів постачальників показуємо одразу; решта — під «показати ще». */
@@ -50,14 +54,20 @@ const priceOrder = (price: number) => price > 0 ? price : Number.MAX_SAFE_INTEGE
  * Склади постачальників для рядка: той самий номер, товар є. Найдешевше першим, за рівної ціни — Омега, потім де більше.
  * Той самий номер в іншого виробника — інший товар: коли виробників кілька, лишаємо тих, чиє ім'я є в назві рядка.
  */
-export function lineSourceOptions(row: Pick<LineSourceRow, 'name' | 'sku'>, offers: readonly SupplierOffer[]): LineSourceOption[] {
+export function lineSourceOptions(row: Pick<LineSourceRow, 'name' | 'sku' | 'qty'>, offers: readonly SupplierOffer[]): LineSourceOption[] {
   const needle = codeKey(row.sku)
   if (needle.length < 3) return []
-  const same = offers.filter(offer => codeKey(offer.number) === needle && offer.total_qty > 0)
+  // 12.12.2026 (власник: «я спеціально поставив дефіс, щоб не підтягувало прокладку»): артикул із кодом виробника
+  // Автотехнікса («FG-71-36103-00») — це номер 713610300 саме цього виробника (FAG), а не будь-якого з таким номером.
+  // Було: список шукав номер разом із кодом, не знаходив нічого, і Автотехнікс до рядка не прикріплювався.
+  const coded = makerCodedSku(row.sku)
+  const same = offers.filter(offer => offer.total_qty > 0 && (codeKey(offer.number) === needle
+    || (!!coded && codeKey(offer.number) === codeKey(coded.number) && brandMatches(offer.brand, [coded.maker]))))
+  const named = explicitMaker(row.name)
   const nameKey = codeKey(row.name)
   const mine = same.filter(offer => makerWords(offer.brand).some(word => nameKey.includes(word)))
   const brands = new Set(same.map(offer => codeKey(offer.brand)))
-  const picked = brands.size > 1 && mine.length ? mine : same
+  const picked = named ? same.filter(offer => brandMatches(offer.brand, [named])) : brands.size > 1 && mine.length ? mine : same
   const options: LineSourceOption[] = []
   for (const offer of picked) {
     const buy = offer.purchase_price && offer.purchase_price > 0 ? offer.purchase_price : null
@@ -71,7 +81,8 @@ export function lineSourceOptions(row: Pick<LineSourceRow, 'name' | 'sku'>, offe
   }
   // 05.12.2026 (пакет 167): строк більше не вирішує — він стоїть на всіх складах Автотехнікса й лише на одному складі
   // Омеги, тож за однакової ціни Омега завжди опинялась унизу. Тепер: ціна → Омега → де більше товару.
-  const sorted = options.sort((a, b) => priceOrder(a.sell) - priceOrder(b.sell) || supplierRank(a.supplier) - supplierRank(b.supplier) || b.qty - a.qty || a.key.localeCompare(b.key))
+  const need = orderNumber(row.qty ?? '1') || 1
+  const sorted = options.sort((a, b) => Number(b.qty >= need) - Number(a.qty >= need) || priceOrder(a.sell) - priceOrder(b.sell) || supplierRank(a.supplier) - supplierRank(b.supplier) || b.qty - a.qty || a.key.localeCompare(b.key))
   // 05.12.2026 (пакет 169, власник: «вибір складу Автотехнікс, Омега чи свій — це один пункт, Київ, Дніпро додавати не
   // треба… просто ціну Омеги чи Автотехнікса»): один пункт на постачальника — його найдешевший склад. Склад програма
   // запамʼятовує сама (ключ пункту), людині показуємо лише постачальника й ціни.
@@ -125,10 +136,11 @@ export function currentSourceKey(row: Pick<LineSourceRow, 'source_type' | 'suppl
   // одразу повертався на «постачальника вкажу сам».
   // 05.12.2026 (пакет 169): пункт — постачальник, тож і хвіст назви — лише постачальник («… (Омега)»). Старі рядки
   // з містом («… (Омега, Київ 3)») теж упізнаємо.
-  const noted = notedSupplier(row.name ?? '', options.map(option => option.supplier))
+  const noted = !row.supplier_id && !supplierName && notedSupplier(row.name ?? '', options.map(option => option.supplier))
   if (noted) return options.find(option => option.supplier === noted)?.key ?? 'supplier'
   if (!row.supplier_id && !supplierName) return 'supplier'
-  const mine = options.find(option => (!!row.supplier_id && option.supplier_id === row.supplier_id) || sameSupplierName(option.supplier, supplierName))
+  const mine = options.find(option => !!row.supplier_id && option.supplier_id === row.supplier_id)
+    ?? options.find(option => sameSupplierName(option.supplier, supplierName))
   void now
   return mine?.key ?? 'supplier'
 }
@@ -143,9 +155,15 @@ function notedSupplier(name: string, suppliers: readonly string[]): string | nul
 }
 
 /** Хвіст назви «(Омега)», який програма дописала при виборі постачальника: при зміні постачальника міняємо і його. */
+export function withoutSupplierNote(name: string, options: readonly LineSourceOption[]) {
+  const base = name.trimEnd()
+  return notedSupplier(base, options.map(option => option.supplier)) ? base.slice(0, base.lastIndexOf(' (')) : name
+}
+
 function withSupplierNote(name: string, option: LineSourceOption, suppliers: readonly string[]): string {
   let base = name.trimEnd()
   if (notedSupplier(base, suppliers)) base = base.slice(0, base.lastIndexOf(' ('))
+  if (option.supplier_id) return base
   return (base + ' (' + option.supplier + ')').slice(0, 300)
 }
 
@@ -181,21 +199,24 @@ export function sourcePatch(row: LineSourceRow, option: LineSourceOption, option
  * Збережені позиції (є id), рядки з уже вписаною закупкою й вибір людини («вкажу сам») не чіпаємо.
  */
 export function autoSourceOption(row: LineSourceRow & { id?: string }, options: readonly LineSourceOption[], currentKey: string): LineSourceOption | null {
-  if (row.id || row.source_type !== 'supplier' || currentKey !== 'supplier' || row.supplier_id) return null
+  if (row.article_warning || row.id || row.source_type !== 'supplier' || currentKey !== 'supplier' || row.supplier_id) return null
   // Закупка нашої картки — від минулого приходу, а не від постачальника цього замовлення: її не вважаємо вписаною людиною.
   if (!row.product_id && (orderNumber(row.buy_price ?? '0') || 0) > 0) return null
-  return options[0] ?? null
+  if (manyMakers(options)) return null
+  const need = orderNumber(row.qty ?? '1') || 1
+  return options.find(option => option.qty >= need) ?? null
 }
 
 /**
  * Підказка біля вибраного пункту — щоб дешевший склад було видно, не відкриваючи список: «є дешевше на 40 грн: GPL ПЛТВ».
  * 05.12.2026: про строки («довше на 2 дн.», «є швидше…») не пишемо — власник: «без строків поставки, ми їх і так знаємо».
  */
-export function sourceHint(currentKey: string, options: readonly LineSourceOption[], ourStock = 0): string {
-  if (currentKey !== 'warehouse' && ourStock > 0) return 'Є на нашому складі: ' + qtyText(ourStock) + ' шт'
+export function sourceHint(currentKey: string, options: readonly LineSourceOption[], ourStock = 0, need = 1): string {
   const current = options.find(option => option.key === currentKey)
+  if (current && current.qty < need) return 'Доступно ' + qtyText(current.qty) + ' з ' + qtyText(need) + ' шт'
+  if (currentKey !== 'warehouse' && ourStock > 0) return 'Є на нашому складі: ' + qtyText(ourStock) + ' шт'
   if (!current || !(current.sell > 0)) return ''
-  const cheapest = options.find(option => option.sell > 0 && option.sell < current.sell)
+  const cheapest = options.find(option => option.qty >= need && option.sell > 0 && option.sell < current.sell)
   return cheapest ? 'Є дешевше на ' + money(current.sell - cheapest.sell) + ': ' + cheapest.supplier : ''
 }
 
@@ -213,7 +234,7 @@ export function shownSources(options: readonly LineSourceOption[], currentKey: s
 /** Рядок із нашої картки, вибраної в списку «Де взяти»: зі складу, ціни картки; кількість лишається. */
 export function warehouseCardPatch(row: Pick<LineSourceRow, 'name' | 'name_manual' | 'sell_manual'>, product: Product) {
   return {
-    product_id: product.id, core_deposit_amount: product.requires_core_return ? product.core_deposit_amount : undefined, stock: availableStock(product), source_type: 'warehouse' as const, supplier_id: '', expected_date: '',
+    product_id: product.id, core_deposit_amount: product.requires_core_return ? product.core_deposit_amount : undefined, stock: availableStock(product), article_warning: '', photo_data_url: '', supplier_hint: '', source_type: 'warehouse' as const, supplier_id: '', expected_date: '',
     item_type: 'product' as const, item_status: 'pending' as const,
     ...(row.sell_manual ? {} : { sell_price: kopecksToHryvnia(product.retail_price), sell_auto: false }),
     buy_price: product.purchase_price ? kopecksToHryvnia(product.purchase_price) : '0',
@@ -228,9 +249,7 @@ export function warehouseCardPatch(row: Pick<LineSourceRow, 'name' | 'name_manua
 export function lineWithOurCard<T extends LineSourceRow & { qty: string }>(rows: readonly T[], index: number, product: Product): T[] {
   const row = rows[index]
   if (!row) return [...rows]
-  const twin = rows.findIndex((item, at) => at !== index && item.product_id === product.id)
-  if (twin >= 0) return rows.filter((_, at) => at !== index).map(item => item.product_id === product.id ? { ...item, qty: combinedOrderQty(item.qty, row.qty) } : item)
-  return rows.map((item, at) => at === index ? { ...item, ...warehouseCardPatch(item, product) } : item)
+  return applyCardToLine(rows, index, { ...row, ...warehouseCardPatch(row, product) })
 }
 
 /* ── Завантаження: один запит на номер, відповідь тримаємо п'ять хвилин ─────────────────────────────────────── */
@@ -245,6 +264,28 @@ const CACHE_MS = 5 * 60_000
 const cache = new Map<string, { at: number; data: Promise<LineSourceData> }>()
 export function clearLineSourceCache() { cache.clear() }
 
+/**
+ * Артикул рядка з кодом виробника Автотехнікса через дефіс: «FG-71-36103-00» → FG і «71-36103-00» (12.12.2026, власник:
+ * «я спеціально поставив дефіс, щоб не підтягувало прокладку… по-іншому не міг оформити замовлення»).
+ * Лише коли після коду одразу цифра: у справжніх номерах літери через дефіс — частина номера (Moog «RE-BJ-2832»), і такі
+ * рядки лишаються як були. А «RA-32127» (Alloid) збігся б із кодом JTC лише за умови, що JTC має саме цей номер.
+ */
+export function makerCodedSku(sku: string | null | undefined): { maker: string; number: string } | null {
+  const text = String(sku ?? '').trim()
+  const at = text.indexOf('-')
+  if (at < 2 || at > 5) return null
+  const maker = text.slice(0, at).toUpperCase()
+  const number = text.slice(at + 1).trim()
+  if (!/^[A-Z]+$/.test(maker) || !Object.prototype.hasOwnProperty.call(MAKER_CODES, maker)) return null
+  return /^\d/.test(number) && codeKey(number).length >= 3 ? { maker, number } : null
+}
+
+/** Як питати постачальників за артикулом рядка: код виробника — окремим словом, як у прайсі Автотехнікса. */
+export function supplierQueryOfSku(sku: string): string {
+  const coded = makerCodedSku(sku)
+  return coded ? coded.maker + ' ' + coded.number : sku.trim()
+}
+
 /** Товари постачальників і наші картки для номера. Без зв'язку — порожньо з позначкою offline (рядок працює й так). */
 export function loadLineSources(sku: string, deps: LineSourceDeps): Promise<LineSourceData> {
   const key = codeKey(sku)
@@ -253,7 +294,8 @@ export function loadLineSources(sku: string, deps: LineSourceDeps): Promise<Line
   const known = cache.get(key)
   if (known && now - known.at < CACHE_MS) return known.data
   const data = Promise.all([
-    deps.searchOffers(sku.trim()).then(offers => ({ offers, failed: false }), () => ({ offers: [] as SupplierOffer[], failed: true })),
+    // «FG-71-36103-00» питаємо так, як пише Автотехнікс («FG 71-36103-00»): тоді сервер шукає номер без коду.
+    deps.searchOffers(supplierQueryOfSku(sku)).then(offers => ({ offers, failed: false }), () => ({ offers: [] as SupplierOffer[], failed: true })),
     deps.searchOurs(sku.trim()).catch(() => [] as Product[]),
   ]).then(([offers, ours]) => {
     // Невдалу відповідь не тримаємо: наступне відкриття списку спробує ще раз.

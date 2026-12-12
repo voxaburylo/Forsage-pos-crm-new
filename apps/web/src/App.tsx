@@ -28,6 +28,7 @@ const ReturnForm           = lazyPage(() => import('@/features/pos/ReturnForm'))
 const DailyReport          = lazyPage(() => import('@/features/reports/DailyReport'))
 const PublicPriceListPage = lazyPage(() => import('@/features/priceLinks/PublicPriceListPage'))
 const ControlReportPage = lazyPage(() => import('@/features/analytics/ControlReportPage'))
+const OrdersAnalyticsPage = lazyPage(() => import('@/features/analytics/OrdersAnalyticsPage'))
 const PayrollPage          = lazyPage(() => import('@/features/analytics/PayrollPage'))
 const SalaryPayoutPage     = lazyPage(() => import('@/features/staff/SalaryPayoutPage'))
 const NegativeStockPage    = lazyPage(() => import('@/features/analytics/NegativeStockPage'))
@@ -235,6 +236,8 @@ function Workspace() {
           <Route path="/analytics/statistics" element={<ProtectedRoute roles={OFFICE_ROLES} right="reports"><DashboardPage /></ProtectedRoute>} />
           <Route path="/analytics/sales"      element={<ProtectedRoute roles={REPORT_ROLES}><DailyReport /></ProtectedRoute>} />
           <Route path="/analytics/control"    element={<ProtectedRoute roles={OFFICE_ROLES}><ControlReportPage /></ProtectedRoute>} />
+          {/* 12.12.2026: «Аналітика → Замовлення» рахує головний ПК — у браузері через нього. */}
+          <Route path="/analytics/orders"     element={<ProtectedRoute roles={OFFICE_ROLES}><MainPcWhenOnline><OrdersAnalyticsPage /></MainPcWhenOnline></ProtectedRoute>} />
           <Route path="/analytics/recount"    element={<ProtectedRoute roles={OFFICE_ROLES}><MainPcWhenOnline><NegativeStockPage /></MainPcWhenOnline></ProtectedRoute>} />
           <Route path="/salary-payout"        element={<ProtectedRoute roles={['owner', 'admin', 'manager', 'cashier']}><SalaryPayoutPage /></ProtectedRoute>} />
           <Route path="/analytics/payroll"    element={<ProtectedRoute roles={ADMIN_ROLES}><PayrollPage /></ProtectedRoute>} />

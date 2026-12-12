@@ -1,10 +1,8 @@
 import { OptionSelect } from '@/components/OptionSelect'
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, ClipboardList, Receipt, TrendingUp } from 'lucide-react'
+import { ClipboardList, Receipt, TrendingUp } from 'lucide-react'
 import { api } from '@/lib/api'
 import { AnalyticsLayout as Layout } from '@/features/analytics/AnalyticsLayout'
-import { Card, Button } from '@/components/ui'
 import { formatMoney } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { desktopBridge } from '@/lib/desktopBridge'
@@ -15,6 +13,8 @@ import { staffApi } from '@/features/staff/staffApi'
 import { ExternalBackupReminder } from '@/features/settings/ExternalBackupReminder'
 import { RemoteShiftsCard } from '@/features/tillCommands/RemoteShiftsCard'
 import { parseDashboardData, parseDashboardTires, type DashboardData as Analytics, type DashboardTireWorker } from '@/features/analytics/dashboardData'
+import { AttentionTiles } from '@/features/analytics/AttentionTiles'
+import { CollapsibleSection } from '@/features/analytics/CollapsibleSection'
 
 
 
@@ -42,7 +42,6 @@ export function dashboardFailureReason(error: unknown): string {
 }
 
 export default function DashboardPage() {
-  const navigate = useNavigate()
   // Прибуток — тільки власнику/адміну; менеджер бачить виторг і чеки
   const role = useAuthStore((s) => (s.session?.user?.app_metadata?.role as string) ?? 'cashier')
   const canSeeProfit = ['owner', 'admin'].includes(role)
@@ -169,6 +168,9 @@ export default function DashboardPage() {
         </span>
       </div>
 
+      {/* 12.12.2026 (план аналітики, пункт 1): важливе — угорі, плитками з переходом у потрібний список. */}
+      <AttentionTiles debt={debt} overdueCount={overdueCount} loading={loading}
+        lowStock={lowStock > 0 && !(canSeeProfit && desktopBridge()) ? lowStock : null} canSeeShifts={canSeeProfit} />
       {canSeeProfit && <MorningBrief />}
       <ShiftReminder />
       {canSeeProfit && <ExternalBackupReminder />}
@@ -177,6 +179,8 @@ export default function DashboardPage() {
       {loadError ? (
         <p role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{loadError}</p>
       ) : <>
+      {/* 12.12.2026 (план аналітики, пункт 2): блоки «Огляду» згортаються; програма памʼятає, що згорнули. */}
+      <CollapsibleSection id="overview-sales" title="Продажі" summary={loading || !d ? '' : `${formatMoney(d.total_revenue ?? 0)} · чеків ${d.total_receipts ?? 0}`}>
       {canSeeProfit && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-4 mb-6">
         <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 shadow-sm"><div className="text-xs font-semibold text-indigo-700 uppercase tracking-wider">Товарів на складі</div><div className="mt-2 text-2xl font-bold text-indigo-950">{loading ? '—' : formatMoney(d?.inventory?.retail_value ?? 0)}</div><div className="text-xs text-indigo-700 mt-1">за ціною продажу</div></div>
         <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 shadow-sm"><div className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Собівартість залишків</div><div className="mt-2 text-2xl font-bold text-slate-900">{loading ? '—' : formatMoney(d?.inventory?.purchase_value ?? 0)}</div><div className="text-xs text-slate-600 mt-1">закупівельна вартість</div></div>
@@ -201,20 +205,12 @@ export default function DashboardPage() {
           </div>
         ))}
       </div>
+      </CollapsibleSection>
 
       {canSeeProfit && range.startDate === range.endDate && (
-        <Card padding="none" className="mb-6">
-          <div className="flex flex-col gap-2 border-b border-gray-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h3 className="font-bold text-gray-900">Шиномонтаж · {range.startDate}</h3>
-              <p className="text-xs text-gray-500">Роботи й зарплата кожного працівника за день</p>
-            </div>
-            <div className="flex gap-4 text-sm">
-              <span>Послуг: <strong>{tireStatus === 'ready' ? tireTotals.services_qty : '—'}</strong></span>
-              <span>Виручка: <strong>{tireStatus === 'ready' ? formatMoney(tireTotals.service_revenue) : '—'}</strong></span>
-              <span className="text-cyan-700">До виплати: <strong>{tireStatus === 'ready' ? formatMoney(tireTotals.due) : '—'}</strong></span>
-            </div>
-          </div>
+        <CollapsibleSection id="overview-tires" title={`Шиномонтаж · ${range.startDate}`}
+          summary={tireStatus === 'ready' ? `послуг ${tireTotals.services_qty} · виручка ${formatMoney(tireTotals.service_revenue)} · до виплати ${formatMoney(tireTotals.due)}` : ''}>
+          <p className="mb-2 text-xs text-gray-500">Роботи й зарплата кожного працівника за день</p>
           {tireStatus !== 'ready' ? (
             <div role={tireStatus === 'error' ? 'alert' : undefined} className="px-4 py-7 text-center text-sm text-gray-500">
               {tireStatus === 'error' ? 'Не вдалося завантажити дані шиномонтажу' : 'Завантаження даних шиномонтажу…'}
@@ -253,50 +249,8 @@ export default function DashboardPage() {
               </table>
             </div>
           )}
-        </Card>
+        </CollapsibleSection>
       )}
-      {/* Bottom row */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-
-        {/* 09.12.2026: число — ходовий товар (продавався за 90 днів, лишилось ≤ 1 шт), а не «нижче мінімуму». Для власника те саме
-            вже є плиткою «Закінчуються» в зведенні на ранок — другу картку не показуємо. */}
-        {lowStock > 0 && !(canSeeProfit && desktopBridge()) && (
-          <Card className="border-orange-200 bg-orange-50 flex items-start gap-3">
-            <AlertTriangle size={20} className="text-orange-500 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-semibold text-orange-800 text-sm">{lowStock} ходових товар{lowStock > 1 ? 'ів' : ''} закінчуються</p>
-              <p className="text-orange-600 text-xs mt-0.5">Продавались за 90 днів, лишилось 1 шт або менше</p>
-              <Button variant="ghost" size="sm" className="text-orange-700 hover:bg-orange-100 mt-2 px-0"
-                onClick={() => navigate('/analytics/control?tab=running')}>Переглянути →</Button>
-            </div>
-          </Card>
-        )}
-
-        {overdueCount > 0 && (
-          <Card className="border-red-200 bg-red-50 flex items-start gap-3">
-            <ClipboardList size={20} className="text-red-500 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-semibold text-red-800 text-sm">{overdueCount} прострочен{overdueCount > 1 ? 'их' : 'е'} замовлен{overdueCount > 1 ? 'ь' : 'ня'}</p>
-              <p className="text-red-600 text-xs mt-0.5">Минув дедлайн видачі</p>
-              <Button variant="ghost" size="sm" className="text-red-700 hover:bg-red-100 mt-2 px-0"
-                onClick={() => navigate('/needs-action')}>Переглянути →</Button>
-            </div>
-          </Card>
-        )}
-
-        {debt.count > 0 && (
-          <Card className="border-amber-200 bg-amber-50 flex items-start gap-3">
-            <Receipt size={20} className="text-amber-500 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-semibold text-amber-800 text-sm">Борги клієнтів: {formatMoney(debt.total)}</p>
-              <p className="text-amber-600 text-xs mt-0.5">{debt.count} клієнт{debt.count > 1 ? 'ів' : ''} із заборгованістю</p>
-              <Button variant="ghost" size="sm" className="text-amber-700 hover:bg-amber-100 mt-2 px-0"
-                onClick={() => navigate('/customers?has_debt=true')}>Переглянути →</Button>
-            </div>
-          </Card>
-        )}
-      </div>
-
       </>}
     </Layout>
   )

@@ -117,6 +117,7 @@ jobs:
       - run: node apps/web/scripts/lan-first-run-ui-smoke.mjs
       - run: node apps/web/scripts/lan-background-ui-smoke.mjs
       - run: node apps/web/scripts/dashboard-readiness-smoke.mjs
+      - run: node apps/web/scripts/orders-analytics-ui-smoke.mjs
       - run: node apps/web/scripts/abc-readiness-smoke.mjs
       - run: node apps/web/scripts/staff-readiness-smoke.mjs
       - run: node apps/web/scripts/sold-readiness-smoke.mjs

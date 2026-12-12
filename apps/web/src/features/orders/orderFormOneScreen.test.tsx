@@ -85,8 +85,9 @@ describe('order line: the name takes the whole width, the price follows the mark
     expect(filled).toMatch(/class="col-span-2 -order-2 lg:order-1 lg:w-36" data-order-line-sku-block/)
     expect(render(line({ name: 'Свічка NGK 7090', buy_price: '100', sell_price: '180' }))).not.toContain('data-order-line-full-name')
     const long = render(line({ name: 'Фильтр масляный MANN W79 (Омега)', buy_price: '100', sell_price: '180' }))
-    expect(long).toContain('data-order-line-full-name')
-    expect(long).toContain('lg:hidden" data-order-line-full-name="true">Фильтр масляный MANN W79 (Омега)</p>')
+    // Server rendering has no measured overflow. Browser coverage checks the actual input width.
+    expect(long).not.toContain('data-order-line-full-name')
+    expect(long).toContain('title="Фильтр масляный MANN W79 (Омега)"')
     const empty = render(line())
     expect(empty).toContain('aria-expanded="true"')
     expect(empty).toContain('Вкажіть закупку')
