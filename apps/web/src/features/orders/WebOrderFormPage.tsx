@@ -12,6 +12,9 @@ import { recognizeCartScreenshot } from './orderCartScreenshot'
 import { checkTillOrderAppend, type TillOrderAppendPayload } from '@/features/tillCommands/tillOrderAppendModel'
 import { checkTillOrder, readOrderMoney, readOrderQty, TILL_ORDER_MAX_CARS, TILL_ORDER_MAX_ITEMS, type TillOrderPayload } from '@/features/tillCommands/tillOrderModel'
 import { WebOrderCarCard, webOrderCarNo, WebOrderRowCarSelect, webOrderRowsByCar, webOrderWithCarNotes, type WebOrderCar } from './WebOrderCars'
+import { CarSuggestInput } from './CarSuggestInput'
+import { brandSuggestions, modelSuggestions } from './carCatalog'
+import { useVinAutofill } from './useVinAutofill'
 
 /** car — номер наступного авто (WebOrderCars.tsx); немає — перше авто. */
 type Row = { key: number; name: string; sku: string; qty: string; sell: string; buy: string; productId?: string; stock?: number; car?: number }
@@ -138,6 +141,13 @@ export default function WebOrderFormPage({ appendTo }: { appendTo?: { id: string
   const operation = useRef<{ id: string; body: string } | null>(null)
 
   const setField = (key: keyof typeof form) => (event: { target: { value: string } }) => setForm(prev => ({ ...prev, [key]: event.target.value }))
+  const setValue = (key: keyof typeof form) => (value: string) => setForm(prev => ({ ...prev, [key]: value }))
+  // 12.12.2026: з VIN — марка, модель, рік у порожні поля (useVinAutofill.ts).
+  useVinAutofill(form.vin, [
+    { value: form.make, set: setValue('make'), from: decoded => decoded.make },
+    { value: form.model, set: setValue('model'), from: decoded => decoded.model },
+    { value: form.year, set: setValue('year'), from: decoded => decoded.year ? String(decoded.year) : undefined },
+  ])
   // Зміна назви чи артикула вручну відв’язує рядок від картки складу: інакше каса записала б інший товар, ніж бачить людина.
   const setRow = (key: number, field: 'name' | 'sku' | 'qty' | 'sell' | 'buy', value: string) => setRows(prev => prev.map(row => row.key !== key ? row
     : field === 'name' || field === 'sku' ? { ...row, [field]: value, productId: undefined, stock: undefined } : { ...row, [field]: value }))
@@ -313,8 +323,8 @@ export default function WebOrderFormPage({ appendTo }: { appendTo?: { id: string
           <div className="grid gap-3 p-4 sm:grid-cols-2">
             <Input label="Телефон клієнта" inputMode="tel" value={form.phone} disabled={busy} onChange={setField('phone')} placeholder="0671234567" />
             <Input label="Ім’я клієнта" value={form.name} disabled={busy} onChange={setField('name')} />
-            <Input label="Марка авто" value={form.make} disabled={busy} onChange={setField('make')} />
-            <Input label="Модель" value={form.model} disabled={busy} onChange={setField('model')} />
+            <CarSuggestInput label="Марка авто" value={form.make} disabled={busy} suggest={brandSuggestions} onValueChange={setValue('make')} />
+            <CarSuggestInput label="Модель" value={form.model} disabled={busy} suggest={value => modelSuggestions(form.make, value)} onValueChange={setValue('model')} />
             <Input label="Рік" inputMode="numeric" value={form.year} disabled={busy} onChange={setField('year')} />
             <Input label="VIN" value={form.vin} disabled={busy} onChange={setField('vin')} />
             <div className="sm:col-span-2"><Input label="Коментар" value={form.comment} disabled={busy} onChange={setField('comment')} /></div>

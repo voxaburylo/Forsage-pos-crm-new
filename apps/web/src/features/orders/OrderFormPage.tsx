@@ -20,6 +20,10 @@ import { recognizeVehicleImage } from '@/lib/vehicleOcr'
 import { Layout } from '@/components/Layout'
 import { Button, Input, Card } from '@/components/ui'
 import { OrderCarSections } from './OrderCarSections'
+import { CarSuggestInput } from './CarSuggestInput'
+import { brandSuggestions, modelSuggestions } from './carCatalog'
+import { vinMake } from './vinDecode'
+import { useVinAutofill } from './useVinAutofill'
 import { useOrderCars } from './useOrderCars'
 import { carNumber, carRowId, rowsWithCars, vehicleInfoWithCars, type OrderExtraCar } from './orderCars'
 import { OrderItemsHeader } from './OrderItemsHeader'
@@ -97,19 +101,7 @@ import type { Customer, CustomerVehicle } from '@/types/customer'
 import { orderDiscount, orderPaidAmount, orderLineAmounts } from './orderMoney'
 
 // ─── Helpers ───
-const VIN_WMI: Record<string, string> = {
-  WBA: 'BMW', WBS: 'BMW', WDB: 'Mercedes-Benz', WDD: 'Mercedes-Benz',
-  WAU: 'Audi', WUA: 'Audi', WVW: 'Volkswagen', VF1: 'Renault',
-  JTD: 'Toyota', JHM: 'Honda', KMH: 'Hyundai', KNA: 'Kia',
-  SAL: 'Land Rover', YV1: 'Volvo', ZAR: 'Alfa Romeo', ZFA: 'Fiat',
-  WF0: 'Ford', W0L: 'Opel', JSA: 'Mazda', TMB: 'Škoda',
-}
-
-function vinMake(vin: string): string {
-  if (!vin) return 'Авто'
-  const cleanVin = vin.trim().toUpperCase()
-  return VIN_WMI[cleanVin.slice(0, 4)] ?? VIN_WMI[cleanVin.slice(0, 3)] ?? 'Авто'
-}
+// Марка за VIN — vinDecode.ts (12.12.2026: разом із моделлю й роком).
 
 function uniqueSuppliers(list: Supplier[]): Supplier[] {
   const seen = new Set<string>()
@@ -599,15 +591,12 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     }
   }, [customerSearch, customerReadRevision])
 
-  // A VIN hint may fill a blank brand, but must never erase a manual/OCR value.
-  useEffect(() => {
-    if (newVehVin.length >= 4) {
-      const brand = vinMake(newVehVin)
-      if (brand !== 'Авто') {
-        setNewVehBrand(current => current.trim() ? current : brand)
-      }
-    }
-  }, [newVehVin])
+  // A VIN hint may fill a blank brand/model/year, but must never erase a manual/OCR value (useVinAutofill.ts).
+  useVinAutofill(newVehVin, [
+    { value: newVehBrand, set: setNewVehBrand, from: decoded => decoded.make },
+    { value: newVehModel, set: setNewVehModel, from: decoded => decoded.model },
+    { value: newVehYear, set: setNewVehYear, from: decoded => decoded.year ? String(decoded.year) : undefined },
+  ])
 
   // Selection handlers
   useEffect(() => () => { customerVehicleRequest.current++; vehicleReadRevision.current++ }, [])
@@ -1614,17 +1603,19 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                       </div>
                     )}
                   </div>
-                    <Input
+                    <CarSuggestInput
                       label="Марка / Бренд"
                       value={newVehBrand}
-                      onChange={(e) => { invalidateVehicleRead(); setNewVehBrand(e.target.value) }}
+                      onValueChange={value => { invalidateVehicleRead(); setNewVehBrand(value) }}
+                      suggest={brandSuggestions}
                       placeholder="Kia"
                       required
                     />
-                    <Input
+                    <CarSuggestInput
                       label="Модель"
                       value={newVehModel}
-                      onChange={(e) => { invalidateVehicleRead(); setNewVehModel(e.target.value) }}
+                      onValueChange={value => { invalidateVehicleRead(); setNewVehModel(value) }}
+                      suggest={value => modelSuggestions(newVehBrand, value)}
                       placeholder="Rio"
                       required
                     />

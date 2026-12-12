@@ -6,6 +6,9 @@ import { AddLineButton } from '@/components/ui/AddLineButton'
 import { ViberCopyButton } from './ViberCopyButton'
 import { carGroups, type CarRow, type OrderExtraCar } from './orderCars'
 import { OrderLineCarChoice, type OrderLineCarOption } from './OrderLineCarChoice'
+import { CarSuggestInput } from './CarSuggestInput'
+import { carTextSuggestions } from './carCatalog'
+import { useVinAutofill, vinCarText } from './useVinAutofill'
 
 /**
  * Позиції бланка замовлення по авто (10.12.2026, власник: «буває, один клієнт робить замовлення на два авто — внизу, де
@@ -42,6 +45,11 @@ export function OrderCarSections({ rows, cars, activeCar, mainCar, renderLines, 
     { key: null, number: 1, title: mainCar.text?.trim() || mainCar.vin?.trim() || '' },
     ...cars.map((car, index) => ({ key: car.key, number: index + 2, title: car.car || car.vin })),
   ]
+
+  // 12.12.2026: з VIN другого авто — марка, модель, рік у порожнє поле (useVinAutofill.ts).
+  useVinAutofill(form?.vin ?? '', [
+    { value: form?.car ?? '', set: car => setForm(current => current && { ...current, car }), from: vinCarText },
+  ])
 
   function save() {
     if (!form) return
@@ -113,8 +121,9 @@ export function OrderCarSections({ rows, cars, activeCar, mainCar, renderLines, 
             <Input label="VIN" value={form.vin} placeholder="KNEDE241260000300" autoFocus
               onChange={event => setForm({ ...form, vin: event.target.value.toUpperCase() })}
               onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); save() } }} />
-            <Input label="Марка, модель, рік" value={form.car} placeholder="Renault Megane 2012"
-              onChange={event => setForm({ ...form, car: event.target.value })}
+            <CarSuggestInput label="Марка, модель, рік" value={form.car} placeholder="Renault Megane 2012"
+              suggest={carTextSuggestions}
+              onValueChange={car => setForm(current => current && { ...current, car })}
               onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); save() } }} />
           </div>
           <div className="flex justify-end gap-2">

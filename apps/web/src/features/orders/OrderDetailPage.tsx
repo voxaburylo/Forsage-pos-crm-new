@@ -706,12 +706,7 @@ export default function OrderDetailPage() {
               </Button>
             )}
           </div>
-          {!terminal && (
-            <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              Гроші за замовлення приймаються тільки в касі, а видача товару закривається там же: так оплата потрапляє у зміну, ПРРО, журнал і зарплатні нарахування менеджера.
-            </div>
-          )}
-
+          {/* 12.12.2026: пояснення «гроші лише в касі» прибрано — власник: «це й так зрозуміло». */}
           {payments.length === 0 ? (
             <p className="text-sm text-gray-400">{order.lan_sync ? 'Історію оплат можна перевірити після підтвердження головного ПК.' : 'Ще не було оплат'}</p>
           ) : (
