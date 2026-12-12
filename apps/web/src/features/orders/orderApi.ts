@@ -108,14 +108,15 @@ const ORDER_FINALIZE_TIMEOUT_MS = 30_000
 function requestOrderSync() {
   window.dispatchEvent(new Event('forsage:desktop-sync-requested'))
 }
-export type OrderListFilters = { search?: string; status?: string; customer_id?: string; chat_id?: string }
+/** 12.12.2026: sort і день (date_from/date_to — межі місцевого дня моментами ISO) — orderListDays.ts. */
+export type OrderListFilters = { search?: string; status?: string; customer_id?: string; chat_id?: string; sort?: string; date_from?: string; date_to?: string }
 
 
 export const orderApi = {
   list: async (offset = 0, opts: OrderRequestOptions = {}, limit = 200, filters: OrderListFilters = {}) => {
     const local = desktopBridge()?.orders?.list
     if (local) {
-      const rows = await local({ offset, limit: limit + 1, search: filters.search, status: filters.status, customer_id: filters.customer_id, chat_id: filters.chat_id }) as CustomerOrder[]
+      const rows = await local({ offset, limit: limit + 1, search: filters.search, status: filters.status, customer_id: filters.customer_id, chat_id: filters.chat_id, sort: filters.sort, date_from: filters.date_from, date_to: filters.date_to }) as CustomerOrder[]
       return { data: rows.slice(0, limit), meta: { has_more: rows.length > limit, offset, per_page: limit } }
     }
     const params = new URLSearchParams({ per_page: String(limit), offset: String(offset) })
@@ -123,6 +124,9 @@ export const orderApi = {
     if (filters.status?.trim()) params.set('status', filters.status.trim())
     if (filters.customer_id) params.set('customer_id', filters.customer_id)
     if (filters.chat_id) params.set('chat_id', filters.chat_id)
+    if (filters.sort) params.set('sort', filters.sort)
+    if (filters.date_from) params.set('date_from', filters.date_from)
+    if (filters.date_to) params.set('date_to', filters.date_to)
     return api.get<{ data: CustomerOrder[]; meta: { has_more: boolean; offset: number; per_page: number } }>(`/api/v1/customer-orders?${params.toString()}`, { timeoutMs: ORDER_READ_TIMEOUT_MS, ...opts })
   },
 

@@ -5,6 +5,7 @@ import type { LocalDatabase } from '../db/localDatabase'
 import type { LanSession } from './localNetwork'
 import { assertOrderItemAmounts, assertOrderTotal } from '../repositories/orderValidation'
 import { orderRowMatchesSearch } from '../repositories/orders/orderListSearch'
+import { orderRowInDay } from '../repositories/orders/orderListOrder'
 import type { LanCopyStore } from './copyStore'
 
 export class LanUnavailableError extends Error {}
@@ -423,6 +424,8 @@ export class LanOrderQueue {
       && (!statuses.length || statuses.includes(row.status))
       // 11.12.2026: те саме правило слів, що й у списку головного ПК (orders/orderListSearch.ts).
       && (!q || orderRowMatchesSearch(row, q))
+      // 12.12.2026: вибраний день у списку — те саме правило, що й на головному ПК (orders/orderListOrder.ts).
+      && orderRowInDay(row, input)
     const local = pending.filter(matches)
     const offset = Math.max(0, Math.trunc(Number(input.offset) || 0)), limit = Math.min(500, Math.max(1, Math.trunc(Number(input.limit) || 200)))
     const pageLocal = local.slice(offset, offset + limit)

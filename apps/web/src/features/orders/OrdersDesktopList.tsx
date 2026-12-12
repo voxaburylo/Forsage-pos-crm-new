@@ -12,6 +12,9 @@ import { isDraftOrder } from './orderQueues'
 import { canDeleteDraftOrder } from './orderStatus'
 import { OrderLanBadge } from './OrderLanNotice'
 import { OrderListExtraCars } from './OrderListCars'
+import { OrderDayHeader } from './OrderDayHeader'
+import { OrderStageMenu, type OrderStageAction } from './OrderStageMenu'
+import { groupOrdersByDay } from './orderListDays'
 
 /**
  * Список замовлень на ПК (06.12.2026, слово власника до знімка «База замовлень»: «купа вільного місця, інформація не
@@ -60,15 +63,20 @@ const AT = {
   actions: 'col-start-3 row-start-2 row-span-2 xl:col-start-auto xl:row-start-auto xl:row-span-1',
 }
 
-const copy = (text: string, done: string) => { void navigator.clipboard.writeText(text); toast.success(done) }
+// 12.12.2026: «скопійовано» — лише коли буфер справді прийняв текст; заборонений буфер — повідомлення, а не тиша.
+const copy = (text: string, done: string) => {
+  navigator.clipboard.writeText(text).then(() => toast.success(done), () => toast.error('Не вдалося скопіювати — виділіть і скопіюйте вручну'))
+}
 
-export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search, picked, onPick, onPickAll, stageOf, onOpen, onQuickOrder, onDelete, canDelete, footer }: {
+export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search, picked, onPick, onPickAll, stageOf, onOpen, onQuickOrder, onDelete, canDelete, footer, groupByDay = false, onStageAction }: {
   orders: T[]; loading: boolean; search: string
   picked: ReadonlySet<string>; onPick: (order: T, on: boolean) => void; onPickAll: (on: boolean) => void
   stageOf: (order: T) => { label: string; color: string; hint?: string }
   // 11.12.2026 («Так, усі 9»): у рядку немає «Відкрити» (рядок відкривається кліком будь-де) і «Повторити» (воно в картці → «Дії»).
   onOpen: (order: T) => void; onQuickOrder: (order: T) => void; onDelete: (order: T) => void
   canDelete: boolean; footer?: ReactNode
+  /** 12.12.2026: заголовок кожного дня (список іде за днем створення) і стан-кнопка з діями (OrderStageMenu.tsx). */
+  groupByDay?: boolean; onStageAction?: (order: T, action: OrderStageAction) => void
 }) {
   const allPicked = orders.length > 0 && orders.every(order => picked.has(order.id))
   return (
@@ -89,7 +97,10 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
             <p className="mt-1 text-xs text-gray-400">{search ? 'Спробуйте інший запит — №, ім’я, телефон чи авто' : 'Створіть перше замовлення, щоб воно з’явилося тут'}</p>
           </div>
         )}
-        {orders.map(order => {
+        {(groupByDay ? groupOrdersByDay(orders) : [{ day: '', orders }]).map(group => (
+          <div key={group.day || 'all'} className="space-y-2">
+          {group.day && <OrderDayHeader day={group.day} count={group.orders.length} />}
+          {group.orders.map(order => {
           const paid = orderPaidAmount(order)
           const preview = orderItemPreview(order.items, search)
           const hasDebt = orderHasDebt(order, paid)
@@ -138,8 +149,17 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                 {preview.items.map(item => (
                   <div key={item.id} className="flex items-baseline gap-2 text-xs" title={item.name}>
                     <span className={`line-clamp-2 min-w-0 flex-1 break-words ${item.item_status === 'canceled' ? 'text-gray-400 line-through' : 'text-gray-800'}`}>{item.name}</span>
-                    <span className="w-9 shrink-0 text-right tabular-nums text-gray-600">× {item.qty}</span>
+                    {/* 12.12.2026: «Скасовано» — перед номером, щоб номер і кількість стояли рівною колонкою. */}
                     {item.item_status === 'canceled' && <span className="shrink-0 text-[11px] text-gray-500">Скасовано</span>}
+                    {/* 12.12.2026 (власник: «каталожные номера немного крупнее и чтоб копировалось по нажатию»). */}
+                    {item.sku && (
+                      <button type="button" title="Скопіювати номер" data-order-item-sku
+                        className="shrink-0 rounded px-1 font-mono text-[13px] font-semibold text-gray-700 hover:bg-gray-100 hover:text-gray-900"
+                        onClick={event => { event.stopPropagation(); copy(item.sku ?? '', 'Номер скопійовано') }}>
+                        {item.sku}
+                      </button>
+                    )}
+                    <span className="w-9 shrink-0 text-right tabular-nums text-gray-600">× {item.qty}</span>
                   </div>
                 ))}
                 {preview.remaining > 0 && <p className="text-[11px] text-gray-500">Позицій: {preview.total} · ще {preview.remaining}</p>}
@@ -159,7 +179,9 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
 
               <div className={'flex flex-col items-end gap-1.5 ' + AT.actions}>
                 <div className="flex flex-wrap items-center justify-end gap-1">
-                  <span title={stage.hint} data-order-stage className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${stage.hint ? 'cursor-help' : ''} ${STAGE_BADGE[color]}`}>{stage.label}</span>
+                  {onStageAction
+                    ? <OrderStageMenu order={order} label={stage.label} hint={stage.hint} className={STAGE_BADGE[color]} onAction={action => onStageAction(order, action)} />
+                    : <span title={stage.hint} data-order-stage className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${stage.hint ? 'cursor-help' : ''} ${STAGE_BADGE[color]}`}>{stage.label}</span>}
                   <OrderLanBadge order={order} />
                 </div>
                 <div className="flex items-center justify-end gap-1.5" onClick={event => event.stopPropagation()}>
@@ -170,6 +192,8 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
             </div>
           )
         })}
+          </div>
+        ))}
         {footer}
       </div>
     </div>

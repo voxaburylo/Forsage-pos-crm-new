@@ -63,7 +63,10 @@ describe('customer order tenant isolation regressions', () => {
   })
 
   it('uses one search pipeline and supports ORD-prefixed numbers', () => {
-    const list = section("router.get('/',", "router.put('/:id/draft'")
+    // 12.12.2026: список винесено в customerOrdersList.ts (правка «замовлення по днях»).
+    expect(section("router.get('/',", "router.put('/:id/draft'")).toContain("router.get('/', listCustomerOrders)")
+    const list = readFileSync(new URL('../../routes/customerOrdersList.ts', import.meta.url), 'utf8')
+    expect(list).toContain(".eq('tenant_id', req.user!.tenant_id)")
     expect(list.match(/const searchRaw/g)).toHaveLength(1)
     expect(list).toContain("replace(/^(ORD-?|#)/i, '')")
     expect(list).not.toContain('const search = String(req.query.search')

@@ -24,7 +24,6 @@ import { recognizeVehicleImage } from '@/lib/vehicleOcr'
 import { Menu } from 'lucide-react'
 import { Sidebar } from '@/components/Sidebar'
 import { Badge, Button, Modal, Input } from '@/components/ui'
-import { PageNumberInput } from '@/components/ui/PageNumberInput'
 import { toast } from '@/components/ui/Toast'
 import { formatMoney, formatDate, formatDateTime } from '@/lib/utils'
 import type { CustomerVehicle } from '@/types/customer'
@@ -35,16 +34,12 @@ import { isDraftOrder as isDraft } from './orderQueues'
 import { OrderVinPhotoButton } from './OrderVinPhotoButton'
 import { OrderNewButton } from './OrderNewButton'
 import { DraftsGrid } from './DraftsGrid'
-import { OrderStatusTabs, orderTabFromUrl } from './OrderStatusTabs'
+import { orderTabFromUrl } from './OrderStatusTabs'
 import { OptionSelect } from '@/components/OptionSelect'
-import { orderStageOr } from './orderStage'
-import { LoadingCards } from './OrderLoadingCards'
 import { readOrderList } from './orderConvenience'
-import { OrdersDesktopList } from './OrdersDesktopList'
-import { OrderPhoneCard } from './OrderPhoneCard'
+import { OrdersTable } from './OrdersTable'
+import { orderDayRange, orderListSortOf, type OrderListSort } from './orderListDays'
 import { listSearchForTab, orderMatchesListSearch } from './orderListFilter'
-import { OrderSearchScopeHint, usePageTop } from './OrderListScope'
-import { itemsToMarkArrived, itemsToMarkOrdered, markOrdered } from './orderBulkOrdered'
 import { OrderReadError } from './OrderReadError'
 import { readOrderHistoryPage } from './orderHistoryPage'
 import { SOURCE_CONFIG, STATUS_CONFIG, type BadgeColor, type CustomerOrder } from './ordersPageModel'
@@ -756,171 +751,6 @@ function QuickOrderModal({ customer, vehicles, chatId, onClose, onCreated }: {
 // ───────────────────────── Main: OrdersPage ─────────────────────────
 
 
-// ─── OrdersTable Component ───
-interface OrdersTableProps {
-  orders: CustomerOrder[]
-  loading: boolean
-  search: string
-  setSearch: (s: string) => void
-  offset: number
-  onPrevPage: () => void
-  onNextPage: () => void
-  onPage: (page: number) => void
-  hasMore: boolean
-  onQuickView: (o: CustomerOrder) => void
-  onQuickOrder: (o: CustomerOrder) => void
-  onDelete: (o: CustomerOrder) => void
-  canDelete: boolean
-  statusTab: Tab
-  onStatusTab: (t: Tab) => void
-  /** Після масової дії — перечитати список. */
-  onReload: () => Promise<void> | void
-}
-
-function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, onNextPage, onPage, hasMore, onQuickView, onQuickOrder, onDelete, canDelete, statusTab, onStatusTab, onReload }: OrdersTableProps) {
-  const navigate = useNavigate()
-  // 06.12.2026 (власник: «вибираю пʼять і для всіх натискаю “замовлено постачальнику”»). Вибір живе, доки замовлення
-  // є у списку: після пошуку, іншої вкладки чи сторінки зайві галочки відпадають самі.
-  const [pickedIds, setPicked] = useState<Set<string>>(new Set())
-  const [marking, setMarking] = useState(false)
-  // 11.12.2026: нова сторінка списку відкривається згори (OrderListScope.tsx).
-  const pageTop = usePageTop<HTMLDivElement>(offset)
-  const pickedOrders = useMemo(() => orders.filter(order => pickedIds.has(order.id)), [orders, pickedIds])
-  const picked = useMemo(() => new Set(pickedOrders.map(order => order.id)), [pickedOrders])
-  const toMark = useMemo(() => itemsToMarkOrdered(pickedOrders), [pickedOrders])
-  const toArrive = useMemo(() => itemsToMarkArrived(pickedOrders), [pickedOrders])
-  async function markPickedArrived() {
-    if (marking || toArrive.length === 0) return
-    const ordersCount = new Set(toArrive.map(target => target.orderId)).size
-    if (!window.confirm(`Відмітити «приїхало» ${toArrive.length} поз. у ${ordersCount} замовл.?`)) return
-    setMarking(true)
-    try {
-      await orderApi.bulkArrival(toArrive.map(target => target.itemId), { silent: true })
-      toast.success(`Приїхало: ${toArrive.length} поз. у ${ordersCount} замовл.`)
-      setPicked(new Set())
-      await onReload()
-    } catch (error) { toast.error(getErrorMessage(error, 'Не вдалося відмітити «приїхало»')) } finally { setMarking(false) }
-  }
-  async function markPickedOrdered() {
-    if (marking || toMark.length === 0) return
-    const ordersCount = new Set(toMark.map(target => target.orderId)).size
-    if (!window.confirm(`Відмітити «замовлено постачальнику» ${toMark.length} поз. у ${ordersCount} замовл.?`)) return
-    setMarking(true)
-    try {
-      const result = await markOrdered(toMark, (orderId, itemId) => orderApi.updateItemStatus(orderId, itemId, 'ordered', { silent: true }))
-      if (result.failed) toast.error(`Відмічено ${result.updated}, не вдалося ${result.failed} — спробуйте ще раз`)
-      else toast.success(`Замовлено постачальнику: ${result.updated} поз. у ${ordersCount} замовл.`)
-      setPicked(new Set())
-      await onReload()
-    } finally { setMarking(false) }
-  }
-
-  return (
-    <div ref={pageTop} className="flex-1 p-4 md:p-6 overflow-y-auto bg-gray-50/50">
-      <div className="max-w-7xl mx-auto space-y-4">
-        {/* Header */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <h2 className="text-lg md:text-xl font-bold text-gray-900">База замовлень</h2>
-          <div className="flex items-center gap-2 w-full md:w-auto">
-            <div className="relative flex-1 md:w-85">
-              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Escape') setSearch('') }}
-                placeholder="Пошук: № замовлення, клієнт, телефон, авто…"
-                className={`w-full bg-white border border-gray-200 rounded-lg pl-9 ${search ? 'pr-9' : 'pr-4'} py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400`}
-              />
-              {search && (
-                <button type="button" onClick={() => setSearch('')}
-                  className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-gray-400 hover:bg-gray-100 hover:text-gray-700"
-                  aria-label="Очистити пошук" title="Очистити пошук (Esc)">
-                  <X size={14} />
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Фільтр за статусом — доступний прямо у списку (раніше був лише в інбоксі чатів) */}
-        <OrderStatusTabs value={statusTab} onChange={onStatusTab} className="-mt-2" />
-        {/* 11.12.2026: пошук діє лише в поточній вкладці — кажемо про це й даємо шукати в усіх активних. */}
-        <OrderSearchScopeHint search={search} tab={statusTab} onAll={() => onStatusTab('all')} />
-
-        {picked.size > 0 && (
-          <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm shadow-md" data-orders-bulk>
-            <span className="font-semibold text-gray-900">Вибрано замовлень: {picked.size}</span>
-            <span className="text-gray-600">{toMark.length || toArrive.length ? '· ' + [toMark.length ? `замовити: ${toMark.length} поз.` : '', toArrive.length ? `чекаємо: ${toArrive.length} поз.` : ''].filter(Boolean).join(' · ') : '· у вибраних нічого замовляти чи приймати'}</span>
-            <span className="flex-1" />
-            <Button size="sm" loading={marking} disabled={toMark.length === 0} onClick={() => void markPickedOrdered()} data-orders-bulk-ordered>Замовлено постачальнику{toMark.length > 0 ? ` (${toMark.length})` : ''}</Button>
-            <Button size="sm" variant="secondary" loading={marking} disabled={toArrive.length === 0} onClick={() => void markPickedArrived()} data-orders-bulk-arrived>Приїхало{toArrive.length > 0 ? ` (${toArrive.length})` : ''}</Button>
-            <Button size="sm" variant="ghost" disabled={marking} onClick={() => setPicked(new Set())}>Зняти вибір</Button>
-          </div>
-        )}
-
-        {/* Mobile card layout (ORD-12) */}
-        <div className="md:hidden space-y-3">
-          {loading && orders.length === 0 ? (
-            <LoadingCards count={2} />
-          ) : orders.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-gray-100 p-8 text-center">
-              <p className="text-gray-500 text-sm font-medium">{search ? 'Нічого не знайдено' : 'Тут поки порожньо'}</p>
-              <p className="text-gray-400 text-xs mt-1">{search ? 'Спробуйте інший запит — №, ім’я, телефон чи авто' : 'Створіть перше замовлення, щоб воно з’явилося тут'}</p>
-            </div>
-          ) : orders.map((o: CustomerOrder) => (
-            // 11.12.2026: картка замовлення на телефоні — окремим файлом і щільніша (OrderPhoneCard.tsx).
-            <OrderPhoneCard key={o.id} order={o} search={search} picked={picked.has(o.id)} canDelete={canDelete}
-              onPick={on => setPicked(current => { const next = new Set(current); if (on) next.add(o.id); else next.delete(o.id); return next })}
-              onOpen={() => onQuickView(o)} onQuickOrder={() => onQuickOrder(o)} onRepeat={() => startRepeatOrder(o, navigate)} onDelete={() => onDelete(o)} />
-          ))}
-          {(offset > 0 || hasMore) && (
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <Button variant="secondary" size="sm" disabled={offset === 0} onClick={onPrevPage} className="flex-1">← Назад</Button>
-              <PageNumberInput page={offset / 50 + 1} disabled={loading} onPage={onPage} />
-              <Button variant="secondary" size="sm" disabled={!hasMore} onClick={onNextPage} className="flex-1">Далі →</Button>
-            </div>
-          )}
-        </div>
-
-        {/* Список на ПК — картками, з галочками для масових дій (OrdersDesktopList.tsx, 06.12.2026). */}
-        <OrdersDesktopList orders={orders} loading={loading} search={search} picked={picked}
-          onPick={(order, on) => setPicked(current => { const next = new Set(current); if (on) next.add(order.id); else next.delete(order.id); return next })}
-          onPickAll={on => setPicked(on ? new Set(orders.map(order => order.id)) : new Set())}
-          stageOf={order => orderStageOr(order, STATUS_CONFIG[order.status] ?? { label: order.status, color: 'gray' as BadgeColor })}
-          onOpen={onQuickView} onQuickOrder={onQuickOrder} onDelete={onDelete} canDelete={canDelete}
-          footer={<>
-          {/* Пагінація замовлень — ховаємо, коли все вміщається на одну сторінку */}
-          {(offset > 0 || hasMore) && (
-            <div className="flex items-center justify-between rounded-xl border border-gray-200 bg-white px-4 py-3">
-              <span className="text-xs text-gray-500">
-                Показано {orders.length} замовлень
-              </span>
-              <PageNumberInput page={offset / 50 + 1} disabled={loading} onPage={onPage} />
-              <div className="flex gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={offset === 0}
-                  onClick={onPrevPage}
-                >
-                  Попередня сторінка
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={!hasMore}
-                  onClick={onNextPage}
-                >
-                  Наступна сторінка
-                </Button>
-              </div>
-            </div>
-          )}
-          </>} />
-      </div>
-    </div>
-  )
-}
 
 export default function OrdersPage() {
   const navigate = useNavigate()
@@ -942,9 +772,14 @@ export default function OrdersPage() {
 
   const [hasMoreOrders, setHasMoreOrders] = useState(false)
   // ui
-  const [view, setView] = useListViewState<{ tab: Tab; offset: number; search: string }>(chatMode ? 'chats:list' : 'orders:list',
-    () => ({ tab: chatMode ? 'bots' : 'all', offset: 0, search: '' }))
+  const [view, setView] = useListViewState<{ tab: Tab; offset: number; search: string; sort?: OrderListSort; day?: string }>(chatMode ? 'chats:list' : 'orders:list',
+    () => ({ tab: chatMode ? 'bots' : 'all', offset: 0, search: '', sort: 'created_desc', day: '' }))
   const { offset, search } = view
+  // 12.12.2026 (власник: «раздели заказы по дням, добавь сортировку, поиск заказов по дням») — orderListDays.ts.
+  const listSort = orderListSortOf(view.sort)
+  const listDay = orderDayRange(view.day ?? '') ? view.day ?? '' : ''
+  const setListSort = (sort: OrderListSort) => setView(previous => ({ ...previous, sort, offset: 0 }))
+  const setListDay = (day: string) => setView(previous => ({ ...previous, day, offset: 0 }))
   const jumpReturnOffset = useRef<number | null>(null)
   const jumpToPage = (page: number) => { jumpReturnOffset.current = offset; setOffset((page - 1) * 50) }
   const tab = chatMode ? 'bots' : view.tab
@@ -1100,12 +935,13 @@ export default function OrdersPage() {
   // ── завантаження замовлень за вкладкою ──
   const loadOrders = useCallback(async (showLoading = true) => {
     const requestId = ++orderLoadRequestRef.current
-    const cacheKey = `${tab}:${offset}:${listSearchForTab(tab, chatMode, serverSearch) ?? ''}`
+    const listOrder = chatMode ? {} : { sort: listSort, ...(orderDayRange(listDay) ?? {}) }
+    const cacheKey = `${tab}:${offset}:${listSearchForTab(tab, chatMode, serverSearch) ?? ''}:${chatMode ? '' : listSort + ':' + listDay}`
     const cached = orderCacheRef.current.get(cacheKey)
     if (cached) setOrders(cached)
     setLoadingOrders(showLoading || !cached)
     try {
-      const response = await orderApi.list(offset, { silent: true, timeoutMs: ORDERS_READ_TIMEOUT_MS }, 50, { search: listSearchForTab(tab, chatMode, serverSearch), status: statusFilterForTab(tab) })
+      const response = await orderApi.list(offset, { silent: true, timeoutMs: ORDERS_READ_TIMEOUT_MS }, 50, { search: listSearchForTab(tab, chatMode, serverSearch), status: statusFilterForTab(tab), ...listOrder })
       if (requestId !== orderLoadRequestRef.current) return
       const next = response.data ?? []
       if (next.length === 0 && offset > 0) {
@@ -1125,7 +961,7 @@ export default function OrdersPage() {
     } finally {
       if (requestId === orderLoadRequestRef.current) setLoadingOrders(false)
     }
-  }, [tab, offset, serverSearch, chatMode, setView])
+  }, [tab, offset, serverSearch, chatMode, setView, listSort, listDay])
   // 23.11.2026 (план C1): каса надіслала нові дані — перша сторінка замовлень оновлюється тихо, без «завантаження».
   const dataRevision = useWebDataRevision()
   const ordersLoadRef = useRef(loadOrders)
@@ -1631,6 +1467,7 @@ export default function OrdersPage() {
               statusTab={tab}
               onStatusTab={setTab}
               onReload={() => loadOrders(false)}
+              sort={listSort} day={listDay} onSort={setListSort} onDay={setListDay}
             />
           )}
         </div>

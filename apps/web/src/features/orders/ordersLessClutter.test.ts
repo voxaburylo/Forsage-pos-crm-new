@@ -22,8 +22,11 @@ describe('order list on the PC: fewer small details', () => {
     expect(list).not.toContain('<Clock')
     expect(list).toContain('title={formatDateTime(order.created_at)}>{formatDate(order.created_at)}')
   })
-  it('6: no grey article next to every part and no copy icons; copying by a click on the number stays', () => {
-    expect(list).not.toContain('{item.sku}')
+  // 12.12.2026 (власник: «каталожные номера немного крупнее и чтоб копировалось по нажатию») — номер повернувся,
+  // крупніший (13 px) і копіюється натиском; значків копіювання як і раніше немає.
+  it('6: no copy icons; the catalogue number is larger and copies on a click, like the phone and the VIN', () => {
+    expect(list).toContain("copy(item.sku ?? '', 'Номер скопійовано')")
+    expect(list).toContain('font-mono text-[13px] font-semibold')
     expect(list).not.toContain('<Copy')
     expect(list).toContain("copy(order.customer?.phone ?? '', 'Телефон скопійовано')")
     expect(list).toContain("copy(vin, 'VIN скопійовано')")

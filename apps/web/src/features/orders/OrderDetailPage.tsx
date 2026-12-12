@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
 import { Phone, MessageSquare, FilePen, ChevronDown, Pencil, Copy } from 'lucide-react'
 import { orderApi, type CustomerOrder, type CustomerOrderStatus, type ItemStatus } from './orderApi'
+import { applyStatusToItems } from './orderStatusItems'
 import { OrderDocumentButtons } from './OrderDocumentButtons'
 import { ViberCopyButton } from './ViberCopyButton'
 import { orderCarViberText, orderViberText } from './orderViberText'
@@ -233,6 +234,17 @@ export default function OrderDetailPage() {
     const previousOrder = order
     setOrder({ ...order, status })
     try {
+      // 12.12.2026: «Замовлено» / «Прибуло» відмічають усі позиції разом (orderStatusItems.ts).
+      const itemsResult = await applyStatusToItems(order, status, {
+        updateItemStatus: (orderId, itemId, itemStatus) => orderApi.updateItemStatus(orderId, itemId, itemStatus, { silent: true }),
+        bulkArrival: itemIds => orderApi.bulkArrival(itemIds, { silent: true }),
+      })
+      if (itemsResult) {
+        if (itemsResult.ok) toast.success(itemsResult.message)
+        else toast.error(itemsResult.message)
+        await load()
+        return
+      }
       await orderApi.updateStatus(id, status, undefined, { silent: true })
       toast.success('Статус замовлення оновлено')
       await load()

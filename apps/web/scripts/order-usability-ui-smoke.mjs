@@ -142,9 +142,28 @@ try {
     // 06.12.2026: список на ПК — картки замовлень (OrdersDesktopList.tsx), а не рядки таблиці.
     const content = width > 500 ? preview.locator('[data-order-card]').first() : preview.locator('div.md\\:hidden.space-y-3 > div').first()
     const text = await content.innerText()
-    // 11.12.2026 («Так, усі 9»): у списку на ПК артикул біля запчастини більше не показується — знайдена за артикулом
-    // позиція й далі стоїть першою; на телефоні картка не змінювалась.
-    if (width > 500) { assert.match(text, /Фільтр 29/); assert.doesNotMatch(text, /SKU-29/) } else assert.match(text, /Фільтр 29[\s·]+SKU-29/)
+    // 12.12.2026 (власник: «каталожные номера немного крупнее и чтоб копировалось по нажатию»): на ПК номер біля
+    // запчастини знову видно — крупніший і копіюється натиском; знайдена за номером позиція й далі стоїть першою.
+    if (width > 500) {
+      assert.match(text, /Фільтр 29\s+(Скасовано\s+)?SKU-29/)
+      if (process.env.ORDER_SHOTS) await preview.screenshot({ path: `${process.env.ORDER_SHOTS}/orders-list-page-${width}.png` })
+      await preview.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(base).origin })
+      await content.locator('[data-order-item-sku]').first().click()
+      await preview.waitForFunction(() => fixture.messages.includes('Номер скопійовано'))
+      assert.equal(await preview.evaluate(() => navigator.clipboard.readText()), 'SKU-29')
+      // Замовлення по днях: заголовок дня, «Нові зверху» за замовчуванням і день у запиті списку.
+      await preview.locator('[data-orders-list] [data-order-day-header]').first().waitFor()
+      assert.equal(await preview.locator('[data-order-sort]').inputValue(), 'created_desc')
+      assert.ok((await preview.evaluate(() => fixture.reads)).some(read => read.kind === 'orders' && read.sort === 'created_desc'))
+      await preview.locator('[data-order-day]').fill('2026-10-13')
+      await preview.waitForFunction(() => fixture.reads.some(read => read.kind === 'orders' && read.date_from && read.date_to))
+      await preview.locator('[data-order-day-clear]').waitFor()
+      // Стан у рядку — кнопка з діями для цього замовлення (без запису: лише відкрити й закрити меню).
+      await preview.locator('[data-order-stage-button]').first().click()
+      assert.match(await preview.locator('[data-order-stage-menu]').innerText(), /Замовлено постачальнику · 28 поз\./)
+      await preview.mouse.click(5, 5)
+      await preview.locator('[data-order-stage-menu]').waitFor({ state: 'detached' })
+    } else assert.match(text, /Фільтр 29[\s·]+SKU-29/)
     if (process.env.ORDER_SHOTS) await content.screenshot({ path: `${process.env.ORDER_SHOTS}/orders-list-row-${width}.png` })
     assert.match(text, /Скасовано/)
     assert.match(text, /Позицій: 29 · ще 26/)
