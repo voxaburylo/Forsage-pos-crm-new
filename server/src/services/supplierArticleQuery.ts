@@ -11,6 +11,8 @@
  * Не відкидаємо жодної групи цифр, навіть коли частина номера окремо є в прайсі.
  * Слова без цифр — підказка про виробника («MANN», «CTR»): збіг виробника піднімає рядок нагору, але не відсіює інші.
  */
+import { MAKER_CODES } from './supplierMakerCodes.js'
+
 const key = (value: string) => value.normalize('NFKC').toLocaleUpperCase('uk-UA').replace(/[^A-ZА-ЯІЇЄҐ0-9]/g, '')
 
 export interface ArticleQuery {
@@ -56,10 +58,18 @@ function abbreviates(value: string, hint: string): boolean {
   return at === hint.length
 }
 
-/** Чи схожий виробник рядка на підказку з запиту: «MAN» і «ман» ↔ «MANN-FILTER», «CTR» ↔ «CTR», «FG» ↔ «FAG». */
+/** Той самий виробник за ключем: однаковий, або довший починається з коротшого (від 4 знаків: MANN ↔ MANNFILTER). */
+const sameMaker = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)))
+
+/**
+ * Чи схожий виробник рядка на підказку з запиту: «MAN» і «ман» ↔ «MANN-FILTER», «CTR» ↔ «CTR», «FG» ↔ «FAG».
+ * Код Автотехнікса (MF, LK, PSH…) — лише за таблицею: «MF» — це MANN і ніщо інше, «BO» — BOSCH, а не BREMBO.
+ */
 export function brandMatches(brand: string | null | undefined, hints: readonly string[]): boolean {
   const raw = key(String(brand ?? ''))
   const value = latin(raw)
   if (!value || !hints.length) return false
-  return hints.some(hint => value.startsWith(latin(hint)) || latin(hint).startsWith(value) || abbreviates(raw, hint))
+  return hints.some(hint => Object.prototype.hasOwnProperty.call(MAKER_CODES, hint)
+    ? MAKER_CODES[hint].some(code => sameMaker(raw, code))
+    : value.startsWith(latin(hint)) || latin(hint).startsWith(value) || abbreviates(raw, hint))
 }

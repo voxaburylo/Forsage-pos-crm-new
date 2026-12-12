@@ -1,8 +1,11 @@
 import { expect, it } from 'vitest'
 import { activeAnalyticsLink, isAnalyticsPath, reportTabsInGroup, visibleAnalyticsGroups } from './analyticsNav'
 
-it('groups reports in six sections and returns ABC and staff profitability to the menu', () => {
-  expect(visibleAnalyticsGroups('owner').map(group => group.label)).toEqual(['Огляд', 'Продажі', 'Товари', 'Клієнти', 'Працівники', 'Контроль'])
+it('groups reports in seven sections and returns ABC and staff profitability to the menu', () => {
+  // 12.12.2026: додано «Замовлення» (рахує головний ПК).
+  expect(visibleAnalyticsGroups('owner').map(group => group.label)).toEqual(['Огляд', 'Продажі', 'Замовлення', 'Товари', 'Клієнти', 'Працівники', 'Контроль'])
+  expect(visibleAnalyticsGroups('manager').map(group => group.label)).toContain('Замовлення')
+  expect(isAnalyticsPath('/analytics/orders')).toBe(true)
   expect(isAnalyticsPath('/abc')).toBe(true)
   expect(isAnalyticsPath('/staff-analytics')).toBe(true)
   expect(isAnalyticsPath('/products')).toBe(false)

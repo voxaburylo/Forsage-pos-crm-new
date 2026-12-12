@@ -59,6 +59,9 @@ const EXACT_RULES = new Map<string, readonly DesktopRole[]>([
   ['desktop:warehouse:get-writeoff', ['owner', 'admin', 'manager', 'storekeeper', 'cashier']],
   ['desktop:pos:sales-period-report', ['owner', 'admin', 'manager']],
   ['desktop:pos:control-report', ['owner', 'admin', 'manager']],
+  // 12.12.2026: «Аналітика → Замовлення» і «Що потребує уваги» — лише читання; прибуток у звіті — тільки власник і адмін.
+  ['desktop:orders:analytics', ['owner', 'admin', 'manager']],
+  ['desktop:orders:attention', ['owner', 'admin', 'manager']],
   ['desktop:auth:save-server-session', ALL_ROLES],
   ['desktop:auth:restore-server-session', ALL_ROLES],
   ['desktop:staff:restore-user', OWNER_ROLES],

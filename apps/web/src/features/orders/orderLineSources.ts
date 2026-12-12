@@ -1,5 +1,7 @@
 import { kopecksToHryvnia, type Product } from '@/types/product'
 import { expectedDate, type SupplierOffer } from './SupplierOfferSuggestions'
+import { brandMatches } from './articleQuery'
+import { MAKER_CODES } from './makerCodes'
 import { codeKey, makerKey } from './orderAvailabilityModel'
 import { makerWords } from './orderSearchRows'
 import { availableStock, combinedOrderQty, orderNumber } from './orderUx'
@@ -53,7 +55,12 @@ const priceOrder = (price: number) => price > 0 ? price : Number.MAX_SAFE_INTEGE
 export function lineSourceOptions(row: Pick<LineSourceRow, 'name' | 'sku'>, offers: readonly SupplierOffer[]): LineSourceOption[] {
   const needle = codeKey(row.sku)
   if (needle.length < 3) return []
-  const same = offers.filter(offer => codeKey(offer.number) === needle && offer.total_qty > 0)
+  // 12.12.2026 (власник: «я спеціально поставив дефіс, щоб не підтягувало прокладку»): артикул із кодом виробника
+  // Автотехнікса («FG-71-36103-00») — це номер 713610300 саме цього виробника (FAG), а не будь-якого з таким номером.
+  // Було: список шукав номер разом із кодом, не знаходив нічого, і Автотехнікс до рядка не прикріплювався.
+  const coded = makerCodedSku(row.sku)
+  const same = offers.filter(offer => offer.total_qty > 0 && (codeKey(offer.number) === needle
+    || (!!coded && codeKey(offer.number) === codeKey(coded.number) && brandMatches(offer.brand, [coded.maker]))))
   const nameKey = codeKey(row.name)
   const mine = same.filter(offer => makerWords(offer.brand).some(word => nameKey.includes(word)))
   const brands = new Set(same.map(offer => codeKey(offer.brand)))
@@ -245,6 +252,28 @@ const CACHE_MS = 5 * 60_000
 const cache = new Map<string, { at: number; data: Promise<LineSourceData> }>()
 export function clearLineSourceCache() { cache.clear() }
 
+/**
+ * Артикул рядка з кодом виробника Автотехнікса через дефіс: «FG-71-36103-00» → FG і «71-36103-00» (12.12.2026, власник:
+ * «я спеціально поставив дефіс, щоб не підтягувало прокладку… по-іншому не міг оформити замовлення»).
+ * Лише коли після коду одразу цифра: у справжніх номерах літери через дефіс — частина номера (Moog «RE-BJ-2832»), і такі
+ * рядки лишаються як були. А «RA-32127» (Alloid) збігся б із кодом JTC лише за умови, що JTC має саме цей номер.
+ */
+export function makerCodedSku(sku: string | null | undefined): { maker: string; number: string } | null {
+  const text = String(sku ?? '').trim()
+  const at = text.indexOf('-')
+  if (at < 2 || at > 5) return null
+  const maker = text.slice(0, at).toUpperCase()
+  const number = text.slice(at + 1).trim()
+  if (!/^[A-Z]+$/.test(maker) || !Object.prototype.hasOwnProperty.call(MAKER_CODES, maker)) return null
+  return /^\d/.test(number) && codeKey(number).length >= 3 ? { maker, number } : null
+}
+
+/** Як питати постачальників за артикулом рядка: код виробника — окремим словом, як у прайсі Автотехнікса. */
+export function supplierQueryOfSku(sku: string): string {
+  const coded = makerCodedSku(sku)
+  return coded ? coded.maker + ' ' + coded.number : sku.trim()
+}
+
 /** Товари постачальників і наші картки для номера. Без зв'язку — порожньо з позначкою offline (рядок працює й так). */
 export function loadLineSources(sku: string, deps: LineSourceDeps): Promise<LineSourceData> {
   const key = codeKey(sku)
@@ -253,7 +282,8 @@ export function loadLineSources(sku: string, deps: LineSourceDeps): Promise<Line
   const known = cache.get(key)
   if (known && now - known.at < CACHE_MS) return known.data
   const data = Promise.all([
-    deps.searchOffers(sku.trim()).then(offers => ({ offers, failed: false }), () => ({ offers: [] as SupplierOffer[], failed: true })),
+    // «FG-71-36103-00» питаємо так, як пише Автотехнікс («FG 71-36103-00»): тоді сервер шукає номер без коду.
+    deps.searchOffers(supplierQueryOfSku(sku)).then(offers => ({ offers, failed: false }), () => ({ offers: [] as SupplierOffer[], failed: true })),
     deps.searchOurs(sku.trim()).catch(() => [] as Product[]),
   ]).then(([offers, ours]) => {
     // Невдалу відповідь не тримаємо: наступне відкриття списку спробує ще раз.

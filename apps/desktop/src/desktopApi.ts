@@ -262,6 +262,8 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       listReady: (input?: unknown) => ipcRenderer.invoke('desktop:orders:list-ready', input),
       list: (input?: unknown) => ipcRenderer.invoke('desktop:orders:list', input),
       count: (input: { statuses: string[]; picking?: boolean }) => ipcRenderer.invoke('desktop:orders:count', input),
+      analytics: (input: unknown) => ipcRenderer.invoke('desktop:orders:analytics', input),
+      attention: () => ipcRenderer.invoke('desktop:orders:attention'),
       save: (input: unknown, id?: string) => ipcRenderer.invoke('desktop:orders:save', input, id),
       getSaveResult: (operationId: string, id?: string) => ipcRenderer.invoke('desktop:orders:get-save-result', operationId, id),
       delete: (id: string, tenantId?: string) => ipcRenderer.invoke('desktop:orders:delete', id, tenantId),
