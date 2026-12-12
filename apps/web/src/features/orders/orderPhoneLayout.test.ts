@@ -9,9 +9,10 @@ const read = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf
 
 describe('orders: a denser list and card on the phone, labelled buttons', () => {
   it('the phone card of the list lives in its own file and keeps everything on fewer lines', () => {
-    const page = read('./OrdersPage.tsx'), card = read('./OrderPhoneCard.tsx')
+    // 12.12.2026: таблицю списку винесено з OrdersPage.tsx в OrdersTable.tsx.
+    const page = read('./OrdersPage.tsx') + read('./OrdersTable.tsx'), card = read('./OrderPhoneCard.tsx')
     expect(page).toContain('<OrderPhoneCard key={o.id} order={o} search={search}')
-    expect(page.split('\n').length).toBeLessThan(1800)
+    expect(read('./OrdersPage.tsx').split('\n').length).toBeLessThan(1800)
     for (const part of ['formatDateTime(o.created_at)', 'o.customer.phone', '<OrderCardCars info={o.vehicle_info}', 'Позицій: {preview.total}', 'сплачено {formatMoney(paid)}', 'борг {formatMoney(orderDue(o))}', 'title="Оформити замовлення клієнта"', 'title="Повторити"', 'title="Видалити замовлення"']) expect(card, part).toContain(part)
   })
 

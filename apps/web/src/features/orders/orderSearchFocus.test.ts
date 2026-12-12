@@ -117,3 +117,26 @@ describe('the Autotechnics code with a maker word in front (ASH 44-13020)', () =
     expect(joined.map(row => [row.kind, row.offers.length])).toEqual([['ours', 1]])
   })
 })
+
+// 12.12.2026, власник: «FG 713 6103 00 — це номери підшипників, а підтягує прокладки». Той самий номер 71-36103-00 має
+// прокладка VICTOR REINZ (дешевша), а «FG» — код FAG в Автотехніксі.
+describe('the maker code FG for FAG (FG 713 6103 00)', () => {
+  const bearing = { ...offer('Омега', '713 6103 00', 'FAG', 1, 133218), name: 'Підшипник маточини VW T4 s FAG' }
+  const bearingAd = { ...offer('Автотехнікс', '713 6103 00', 'FAG', 11, 130261), name: 'Підшипник кульковий d>30' }
+  const gasket = { ...offer('Автотехнікс', '71-36103-00', 'VICT_REINZ', 5, 15427), name: 'Прокладка колектора s металева' }
+
+  it('shows the FAG bearings, the gasket only behind «analogs»', () => {
+    const query = 'FG 713 6103 00'
+    const rows = buildOrderSearchRows({ query, local: [], direct: [gasket, bearing, bearingAd], crosses: null })
+    expect(exactSearchRows(query, rows).map(row => row.brand)).toEqual(['FAG'])
+    expect(exactSearchRows(query, rows)[0].offers.length).toBe(2)
+    const focus = focusSearchRows({ query, rows, expanded: false, waiting: false })
+    expect(focus.rows.every(row => row.brand === 'FAG')).toBe(true)
+    expect(focus.rows.length).toBeGreaterThan(0)
+  })
+
+  it('without a maker word both makers with this number stay', () => {
+    const rows = buildOrderSearchRows({ query: '713 6103 00', local: [], direct: [gasket, bearing], crosses: null })
+    expect(exactSearchRows('713 6103 00', rows).map(row => row.brand).sort()).toEqual(['FAG', 'VICT_REINZ'])
+  })
+})

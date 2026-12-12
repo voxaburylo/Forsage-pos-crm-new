@@ -83,7 +83,8 @@ describe('order stage in words, from its lines', () => {
   })
   it('is shown in the list and in the card', () => {
     const card = readFileSync(new URL('./OrderDetailPage.tsx', import.meta.url), 'utf8')
-    const list = readFileSync(new URL('./OrdersPage.tsx', import.meta.url), 'utf8')
+    // 12.12.2026: таблицю списку винесено з OrdersPage.tsx в OrdersTable.tsx.
+    const list = readFileSync(new URL('./OrdersPage.tsx', import.meta.url), 'utf8') + readFileSync(new URL('./OrdersTable.tsx', import.meta.url), 'utf8')
     expect(card).toContain('const stage = orderStage(order)')
     // 06.12.2026: список на ПК винесено в OrdersDesktopList.tsx — підпис стану йому передає OrdersPage.tsx (stageOf).
     // 11.12.2026: картка телефона — у OrderPhoneCard.tsx.
@@ -103,7 +104,8 @@ describe('orders list tabs', () => {
     expect(orderTabFromUrl('nonsense')).toBe('all')
   })
   it('the same tabs stand above the table and above the drafts', () => {
-    const list = readFileSync(new URL('./OrdersPage.tsx', import.meta.url), 'utf8')
+    // 12.12.2026: таблицю списку винесено з OrdersPage.tsx в OrdersTable.tsx.
+    const list = readFileSync(new URL('./OrdersPage.tsx', import.meta.url), 'utf8') + readFileSync(new URL('./OrdersTable.tsx', import.meta.url), 'utf8')
     const drafts = readFileSync(new URL('./DraftsGrid.tsx', import.meta.url), 'utf8')
     expect(list).toContain('<OrderStatusTabs value={statusTab} onChange={onStatusTab}')
     expect(drafts).toContain('<OrderStatusTabs value={statusTab} onChange={onStatusTab}')

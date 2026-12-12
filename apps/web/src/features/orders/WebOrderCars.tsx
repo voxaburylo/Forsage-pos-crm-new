@@ -1,6 +1,9 @@
 import { Trash2 } from 'lucide-react'
 import { Card, Input } from '@/components/ui'
 import { tillOrderCarNote, type TillOrderPayload } from '@/features/tillCommands/tillOrderModel'
+import { CarSuggestInput } from './CarSuggestInput'
+import { brandSuggestions, modelSuggestions } from './carCatalog'
+import { useVinAutofill } from './useVinAutofill'
 
 /**
  * Кілька авто в простому бланку замовлення з телефона (WebOrderFormPage — коли головний ПК не на зв'язку).
@@ -56,6 +59,12 @@ export function WebOrderCarCard({ car, number, busy, onChange, onRemove }: {
   // Авто, введене одним рядком (без окремих полів), показуємо в «Марка» — нічого не губиться.
   const parts = { make: car.make ?? (car.model === undefined && car.year === undefined ? car.car : ''), model: car.model ?? '', year: car.year ?? '' }
   const part = (patch: { make?: string; model?: string; year?: string }) => { const next = { ...parts, ...patch }; onChange({ ...next, car: webOrderCarText(next) }) }
+  // 12.12.2026: з VIN — марка, модель, рік у порожні поля одним викликом (useVinAutofill.ts).
+  useVinAutofill(car.vin, [
+    { value: parts.make, set: make => part({ make }), from: decoded => decoded.make },
+    { value: parts.model, set: model => part({ model }), from: decoded => decoded.model },
+    { value: parts.year, set: year => part({ year }), from: decoded => decoded.year ? String(decoded.year) : undefined },
+  ], ([make, model, year]) => part({ ...(make ? { make } : {}), ...(model ? { model } : {}), ...(year ? { year } : {}) }))
   return (
     <Card>
       <div className="space-y-2 p-4" data-web-order-car={number}>
@@ -66,8 +75,8 @@ export function WebOrderCarCard({ car, number, busy, onChange, onRemove }: {
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
           {/* Свої id: інакше «VIN» другого авто мав би той самий id, що й VIN першого, і підпис вів би до чужого поля. */}
-          <Input id={`order-car-${car.key}-make`} label="Марка авто" value={parts.make} disabled={busy} onChange={event => part({ make: event.target.value })} />
-          <Input id={`order-car-${car.key}-model`} label="Модель" value={parts.model} disabled={busy} onChange={event => part({ model: event.target.value })} />
+          <CarSuggestInput id={`order-car-${car.key}-make`} label="Марка авто" value={parts.make} disabled={busy} suggest={brandSuggestions} onValueChange={make => part({ make })} />
+          <CarSuggestInput id={`order-car-${car.key}-model`} label="Модель" value={parts.model} disabled={busy} suggest={value => modelSuggestions(parts.make, value)} onValueChange={model => part({ model })} />
           <Input id={`order-car-${car.key}-year`} label="Рік" inputMode="numeric" value={parts.year} disabled={busy} onChange={event => part({ year: event.target.value })} />
           <Input id={`order-car-${car.key}-vin`} label="VIN" value={car.vin} disabled={busy} onChange={event => onChange({ vin: event.target.value })} />
         </div>

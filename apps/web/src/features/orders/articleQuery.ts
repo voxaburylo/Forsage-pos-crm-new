@@ -36,9 +36,24 @@ const LATIN: Record<string, string> = { А: 'A', Б: 'B', В: 'V', Г: 'G', Ґ: 
   Н: 'N', О: 'O', П: 'P', Р: 'R', С: 'S', Т: 'T', У: 'U', Ф: 'F', Х: 'H', Ц: 'C', Ч: 'CH', Ш: 'SH', Щ: 'SCH', Ю: 'YU', Я: 'YA' }
 const latin = (value: string) => [...value].map(char => LATIN[char] ?? char).join('')
 
-/** Чи схожий виробник рядка на підказку з запиту: «MAN» і «ман» ↔ «MANN-FILTER», «CTR» ↔ «CTR». */
+/**
+ * Скорочення виробника літерами з його назви, як у кодах Автотехнікса: «FG» — FAG, «ASH» — ASHIKA. Перша літера та сама,
+ * решта — по порядку; лише латиницею з обох боків (інакше «ман» збігся б зі словом «масляний»). 12.12.2026 (власник: «FG 713 6103 00 — підшипники, а підтягує прокладки»: той самий номер
+ * 71-36103-00 має прокладка VICTOR REINZ, і без цього правила програма брала дешевшу прокладку).
+ */
+const latinOnly = (value: string) => [...value].every(char => (char >= 'A' && char <= 'Z') || (char >= '0' && char <= '9'))
+
+function abbreviates(value: string, hint: string): boolean {
+  if (hint.length < 2 || hint.length >= value.length || hint[0] !== value[0] || !latinOnly(value) || !latinOnly(hint)) return false
+  let at = 0
+  for (const char of value) if (at < hint.length && char === hint[at]) at++
+  return at === hint.length
+}
+
+/** Чи схожий виробник рядка на підказку з запиту: «MAN» і «ман» ↔ «MANN-FILTER», «CTR» ↔ «CTR», «FG» ↔ «FAG». */
 export function brandMatches(brand: string | null | undefined, hints: readonly string[]): boolean {
-  const value = latin(key(String(brand ?? '')))
+  const raw = key(String(brand ?? ''))
+  const value = latin(raw)
   if (!value || !hints.length) return false
-  return hints.map(latin).some(hint => value.startsWith(hint) || hint.startsWith(value))
+  return hints.some(hint => value.startsWith(latin(hint)) || latin(hint).startsWith(value) || abbreviates(raw, hint))
 }

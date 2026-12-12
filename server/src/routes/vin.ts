@@ -9,37 +9,12 @@ import { getAiConfig, recordAiUsage } from '../services/aiService.js'
 import { withAiExecutionBudget } from '../services/aiExecutionBudget.js'
 import { VEHICLE_OCR_INSTRUCTION, vehicleOcrInput, inlineVehiclePhoto, parseVehicleOcr } from '../services/vehicleOcr.js'
 import { logger } from '../lib/logger.js'
+import { extractVehicle, FREE_VIN_DECODER_URL } from '../services/vinDecoder.js'
 
 import { downloadProcessingUpload, removeProcessingUploads } from '../services/processingUploadService.js'
 const router = Router()
 router.use(requireAuth)
 
-
-// Best-effort витяг марки/моделі/року з різних форматів відповіді декодера
-function findKey(obj: any, key: string): any {
-  if (!obj || typeof obj !== 'object') return undefined
-  for (const k of Object.keys(obj)) {
-    if (k.toLowerCase() === key.toLowerCase() && obj[k]) return obj[k]
-  }
-  return undefined
-}
-
-function extractVehicle(data: any): { make: string; model: string; year: string } {
-  // NHTSA-подібний формат: { Results: [{ Variable, Value }] }
-  if (Array.isArray(data?.Results)) {
-    const get = (name: string) => data.Results.find((x: any) => x.Variable === name)?.Value ?? ''
-    return { make: get('Make') || '', model: get('Model') || '', year: get('Model Year') || '' }
-  }
-  const pick = (...keys: string[]) => {
-    for (const k of keys) { const v = findKey(data, k); if (v) return String(v) }
-    return ''
-  }
-  return {
-    make: pick('make', 'brand', 'manufacturer'),
-    model: pick('model'),
-    year: pick('year', 'modelYear', 'model_year'),
-  }
-}
 
 // GET /api/v1/vin/decode?vin=XXXX — декодування VIN через зовнішній API,
 // налаштований у shop_settings (vin_decoder_url / vin_decoder_api_key).
@@ -49,16 +24,18 @@ router.get('/decode', async (req, res, next) => {
     if (vin.length < 11) throw new AppError('INVALID_VIN', 'Вкажіть коректний VIN (мінімум 11 символів)', 400)
 
     const settings = (await getSettings(req.user!.tenant_id)) as any
-    const url = (settings.vin_decoder_url ?? '').trim()
-    if (!url) {
-      throw new AppError('VIN_DECODER_NOT_CONFIGURED', 'VIN-декодер не налаштовано. Додайте URL у Налаштуваннях.', 422)
-    }
-    const key = (settings.vin_decoder_api_key ?? '').trim()
+    // 12.12.2026 (власник: «все, що безкоштовно можна витягнути з VIN»): без свого декодера — безкоштовна база NHTSA
+    // (уряд США, без ключа). Туди йде лише VIN, без клієнта й замовлення.
+    const ownUrl = (settings.vin_decoder_url ?? '').trim()
+    const url = ownUrl || FREE_VIN_DECODER_URL
+    // Ключ — лише своєму декодеру, у безкоштовну базу його не передаємо.
+    const key = ownUrl ? (settings.vin_decoder_api_key ?? '').trim() : ''
 
     // VIN підставляємо у шаблон {vin} або додаємо в кінець URL
     const target = url.includes('{vin}') ? url.replace('{vin}', encodeURIComponent(vin)) : url + encodeURIComponent(vin)
     const resp = await fetch(target, {
       headers: key ? { Authorization: `Bearer ${key}`, 'X-API-Key': key } : {},
+      signal: AbortSignal.timeout(8_000),
     })
     if (!resp.ok) throw new AppError('VIN_DECODER_ERROR', `Сервіс декодера повернув ${resp.status}`, 502)
 

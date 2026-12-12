@@ -7,7 +7,8 @@ import { syncOrderReserves } from './orders/orderReserves'
 import { listSupplierOrderLines, type SupplierOrderLine } from './orders/supplierOrderLines'
 import { hasInitialStatus, initialOrderStatus, isNotebookInitialStatus, REGISTERED_INITIAL_STATUS } from './orders/orderInitialStatus'
 import { itemReadyToHandOver, orderStatusAfterSave, orderStatusFromItems, type ReadinessItem } from './orders/orderItemReadiness'
-import { orderListSearchSql, orderPhoneNeedle } from './orders/orderListSearch'
+import { orderPhoneNeedle } from './orders/orderListSearch'
+import { orderListQuery } from './orders/orderListQuery'
 import { assertHandOverNotBelowCost, handOverUnitCost } from './orders/orderHandOverCost'
 import { nextOrderNumber } from './orders/orderNumber'
 import { rowsThatCanArrive, type BulkArrivalRow } from './orders/orderBulkArrival'
@@ -101,42 +102,13 @@ export class LocalOrderRepository {
     this.pos = new LocalPosRepository(db)
   }
 
-  listOrders(input: { tenant_id?: string; offset?: number; limit?: number; search?: string; status?: string; customer_id?: string; chat_id?: string; exclude_ids?: string[] } = {}): any[] {
+  listOrders(input: { tenant_id?: string; offset?: number; limit?: number; search?: string; status?: string; customer_id?: string; chat_id?: string; exclude_ids?: string[]; date_from?: string; date_to?: string; sort?: string } = {}): any[] {
     const tenantId = input.tenant_id ?? DEFAULT_TENANT_ID
     const offset = pageInteger(input.offset ?? 0, 0, 0, Number.MAX_SAFE_INTEGER)
     const limit = pageInteger(input.limit ?? 200, 200, 1, 500)
-    const raw = String(input.search ?? '').trim()
-    const params: any[] = [tenantId]
-    let searchSql = ''
-    const statuses = String(input.status ?? '').split(',').map((status) => status.trim()).filter(Boolean)
-    let statusSql = ''
-    const excluded = Array.isArray(input.exclude_ids) ? input.exclude_ids.filter(id => typeof id === 'string').slice(0, 500) : []
-    if (excluded.length) { statusSql += ` AND o.id NOT IN (${excluded.map(() => '?').join(',')})`; params.push(...excluded) }
-    if (input.customer_id) { statusSql += ' AND o.customer_id = ?'; params.push(input.customer_id) }
-    if (input.chat_id) { statusSql += ' AND o.chat_id = ?'; params.push(input.chat_id) }
-    if (statuses.length > 0) {
-      statusSql += ` AND o.status IN (${statuses.map(() => '?').join(',')})`
-      params.push(...statuses)
-    }
-
-    if (raw) {
-      // 11.12.2026: запит за словами в будь-якому порядку — orders/orderListSearch.ts.
-      const search = orderListSearchSql(raw)
-      searchSql = search.sql
-      params.push(...search.params)
-    }
-    params.push(limit, offset)
-    const rows = this.db.prepare(`
-      SELECT o.*, EXISTS(SELECT 1 FROM app_meta m WHERE m.key = 'notebook-order:' || o.tenant_id || ':' || o.id) AS from_notebook,
-             c.id AS customer_id_join, c.phone AS customer_phone,
-             c.full_name AS customer_full_name, c.card_barcode AS customer_card_barcode,
-             COALESCE(c.bonus_balance, 0) AS customer_bonus_balance
-      FROM customer_orders o
-      LEFT JOIN customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id
-      WHERE o.tenant_id = ? AND o.deleted_at IS NULL ${statusSql} ${searchSql}
-      ORDER BY o.updated_at DESC, o.id DESC
-      LIMIT ? OFFSET ?
-    `).all(...params) as any[]
+    // 12.12.2026: вибірка (з днем і порядком) — orders/orderListQuery.ts.
+    const query = orderListQuery(tenantId, input, limit, offset)
+    const rows = this.db.prepare(query.sql).all(...query.params) as any[]
     return this.decorateOrders(rows, tenantId)
   }
 

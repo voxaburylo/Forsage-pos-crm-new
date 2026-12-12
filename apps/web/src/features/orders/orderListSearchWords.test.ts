@@ -57,7 +57,8 @@ describe('order list: drafts without a stale search, the scope hint, a new page 
   })
 
   it('the list and the drafts use them', () => {
-    const page = readFileSync(new URL('./OrdersPage.tsx', import.meta.url), 'utf8')
+    // 12.12.2026: таблицю списку винесено з OrdersPage.tsx в OrdersTable.tsx.
+    const page = readFileSync(new URL('./OrdersPage.tsx', import.meta.url), 'utf8') + readFileSync(new URL('./OrdersTable.tsx', import.meta.url), 'utf8')
     const drafts = readFileSync(new URL('./DraftsGrid.tsx', import.meta.url), 'utf8')
     expect(page).toContain('search: listSearchForTab(tab, chatMode, serverSearch)')
     expect(page).toContain("<OrderSearchScopeHint search={search} tab={statusTab} onAll={() => onStatusTab('all')} />")

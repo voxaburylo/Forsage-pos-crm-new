@@ -84,6 +84,7 @@ import { enqueuePrinterJob, setPrinterJobGuard } from './print/printerJobQueue'
 import { PrintAttemptGuard } from './print/printAttemptGuard'
 import { setPrintProcessReporter } from './print/printProcess'
 import { assertPrinterRole, type PrinterRole } from './print/printerRole'
+import { printPageSize } from './print/printPageSize'
 import { withPrintTimeout } from './print/printTimeout'
 import { loadPrintHtml } from './print/loadPrintHtml'
 import { getPrintSession, isPrintSession } from './print/printSession'
@@ -1204,13 +1205,8 @@ async function executePrintHtmlDocument(html: string, options: DesktopPrintOptio
     }
     await new Promise((resolve) => setTimeout(resolve, 250))
 
-    // Chromium приймає pageSize лише в портретній орієнтації (width <= height):
-    // альбомний розмір на кшталт 40×30 він мовчки нормалізує сам, а контент
-    // повертає поперек. Тому нормалізуємо явно і вмикаємо landscape.
-    const landscape = widthMm > heightMm
-    const pageSize = landscape
-      ? { width: Math.round(heightMm * 1000), height: Math.round(widthMm * 1000) }
-      : { width: Math.round(widthMm * 1000), height: Math.round(heightMm * 1000) }
+    // Портретна нормалізація й A4 стандартною назвою — print/printPageSize.ts.
+    const { pageSize, landscape } = printPageSize(widthMm, heightMm)
 
     // Деякі драйвери (напр. етикетковий HL80) відхиляють комбінацію
     // pageSize+landscape з «Invalid printer settings». Тому пробуємо каскадом:
