@@ -1,14 +1,18 @@
-import { useEffect } from 'react'
-import { FileText, Truck } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ChevronDown, FileText } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import type { CustomerOrder } from './orderApi'
 import { hasSellerRequisites, loadSellerRequisites, printDeliveryNote, printInvoice } from './orderDocuments'
+import { printOrderReceipt } from './OrderReceiptPrint'
+import { printPickingList } from './PickingListPrint'
 import { refreshSellerRequisites } from './sellerRequisitesShared'
 
 /**
- * 28.11.2026 (план замовлень, пакет 6; рішення власника 27.11.2026): у картці замовлення два документи на виду —
- * «Рахунок-фактура» (до оплати) і «Видаткова накладна» (при видачі). Раніше — лише в меню «Дії».
+ * Документи замовлення в картці.
+ * 28.11.2026 (план замовлень, пакет 6): «Рахунок-фактура» і «Видаткова накладна» вийшли з меню «Дії» в шапку двома кнопками.
+ * 11.12.2026 (скарга власника «багато дрібних деталей», «Так, усі 9»): у шапці одна кнопка «Документи» — у ній рахунок,
+ * накладна, бланк замовлення, збірочний лист і квитанція (останні три раніше сиділи в «Дії»).
  * Реквізити продавця — спільні для ПК каси (sellerRequisitesShared.ts).
  */
 export function printOrderDocument(order: CustomerOrder, kind: 'invoice' | 'delivery') {
@@ -23,17 +27,41 @@ export function printOrderDocument(order: CustomerOrder, kind: 'invoice' | 'deli
   }
 }
 
-export function OrderDocumentButtons({ order }: { order: CustomerOrder }) {
+function printSafely(print: () => void, what: string) {
+  try { print() } catch (err) {
+    console.error(err)
+    toast.error(`Не вдалося надрукувати ${what}. Перевірте, чи не заблоковані спливаючі вікна.`)
+  }
+}
+
+/** `onPrintForm` — бланк замовлення з мініатюрами фото (мініатюри знає сторінка картки). */
+export function OrderDocumentButtons({ order, onPrintForm }: { order: CustomerOrder; onPrintForm: () => void | Promise<void> }) {
+  const [open, setOpen] = useState(false)
   useEffect(() => { void refreshSellerRequisites() }, [])
+  useEffect(() => {
+    if (!open) return
+    const close = () => setOpen(false)
+    document.addEventListener('click', close)
+    return () => document.removeEventListener('click', close)
+  }, [open])
   if (!order.items?.length) return null
+  const item = 'flex w-full items-center gap-2 px-4 py-2 text-left text-sm font-medium text-gray-700 hover:bg-gray-50'
+  const pick = (action: () => void | Promise<void>) => () => { setOpen(false); void action() }
   return (
-    <>
-      <Button variant="secondary" icon={<FileText size={14} />} onClick={() => printOrderDocument(order, 'invoice')} title="Рахунок клієнту до оплати">
-        <span className="sm:hidden">Рахунок</span><span className="hidden sm:inline">Рахунок-фактура</span>
+    <div className="relative" data-order-documents>
+      <Button variant="secondary" icon={<FileText size={14} />} title="Рахунок, накладна, бланк, збірочний лист, квитанція" aria-expanded={open}
+        onClick={event => { event.stopPropagation(); setOpen(!open) }}>
+        Документи <ChevronDown size={14} className={`transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
       </Button>
-      <Button variant="secondary" icon={<Truck size={14} />} onClick={() => printOrderDocument(order, 'delivery')} title="Документ при видачі товару">
-        <span className="sm:hidden">Накладна</span><span className="hidden sm:inline">Видаткова накладна</span>
-      </Button>
-    </>
+      {open && (
+        <div data-order-documents-menu className="absolute right-0 z-30 mt-1.5 w-64 max-w-[calc(100vw-1.5rem)] rounded-xl border border-gray-150 bg-white py-1.5 shadow-lg">
+          <button type="button" className={item} title="Рахунок клієнту до оплати" onClick={pick(() => printOrderDocument(order, 'invoice'))}>🧾 Рахунок-фактура</button>
+          <button type="button" className={item} title="Документ при видачі товару" onClick={pick(() => printOrderDocument(order, 'delivery'))}>🚚 Видаткова накладна</button>
+          <button type="button" className={item} onClick={pick(onPrintForm)}>🖨 Бланк замовлення</button>
+          <button type="button" className={item} onClick={pick(() => printSafely(() => printPickingList(order as never), 'збірочний лист'))}>📋 Збірочний лист</button>
+          <button type="button" className={item} onClick={pick(() => printSafely(() => printOrderReceipt(order), 'квитанцію'))}>🖨 Квитанція</button>
+        </div>
+      )}
+    </div>
   )
 }

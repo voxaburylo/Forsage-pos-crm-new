@@ -887,7 +887,7 @@ function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, o
           onPick={(order, on) => setPicked(current => { const next = new Set(current); if (on) next.add(order.id); else next.delete(order.id); return next })}
           onPickAll={on => setPicked(on ? new Set(orders.map(order => order.id)) : new Set())}
           stageOf={order => orderStageOr(order, STATUS_CONFIG[order.status] ?? { label: order.status, color: 'gray' as BadgeColor })}
-          onOpen={onQuickView} onQuickOrder={onQuickOrder} onRepeat={order => startRepeatOrder(order, navigate)} onDelete={onDelete} canDelete={canDelete}
+          onOpen={onQuickView} onQuickOrder={onQuickOrder} onDelete={onDelete} canDelete={canDelete}
           footer={<>
           {/* Пагінація замовлень — ховаємо, коли все вміщається на одну сторінку */}
           {(offset > 0 || hasMore) && (

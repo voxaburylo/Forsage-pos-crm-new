@@ -27,9 +27,10 @@ describe('orders: a denser list and card on the phone, labelled buttons', () => 
     expect(card).toContain('📦<span>&nbsp;Видати товар</span>')
     expect(card).toContain('<span className="sm:hidden">&nbsp;Оплата</span>')
     expect(read('./ViberCopyButton.tsx')).toContain('<span className="sm:hidden">Вайбер</span>')
+    // 11.12.2026 («Так, усі 9»): документи — одна кнопка зі словом «Документи», пункти меню — повними назвами.
     const documents = read('./OrderDocumentButtons.tsx')
-    expect(documents).toContain('<span className="sm:hidden">Рахунок</span>')
-    expect(documents).toContain('<span className="sm:hidden">Накладна</span>')
+    expect(documents).toContain('Документи <ChevronDown')
+    for (const name of ['Рахунок-фактура', 'Видаткова накладна', 'Бланк замовлення', 'Збірочний лист', 'Квитанція']) expect(documents).toContain(name)
   })
 })
 

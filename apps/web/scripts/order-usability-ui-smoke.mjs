@@ -142,7 +142,10 @@ try {
     // 06.12.2026: список на ПК — картки замовлень (OrdersDesktopList.tsx), а не рядки таблиці.
     const content = width > 500 ? preview.locator('[data-order-card]').first() : preview.locator('div.md\\:hidden.space-y-3 > div').first()
     const text = await content.innerText()
-    assert.match(text, /Фільтр 29[\s·]+SKU-29/)
+    // 11.12.2026 («Так, усі 9»): у списку на ПК артикул біля запчастини більше не показується — знайдена за артикулом
+    // позиція й далі стоїть першою; на телефоні картка не змінювалась.
+    if (width > 500) { assert.match(text, /Фільтр 29/); assert.doesNotMatch(text, /SKU-29/) } else assert.match(text, /Фільтр 29[\s·]+SKU-29/)
+    if (process.env.ORDER_SHOTS) await content.screenshot({ path: `${process.env.ORDER_SHOTS}/orders-list-row-${width}.png` })
     assert.match(text, /Скасовано/)
     assert.match(text, /Позицій: 29 · ще 26/)
     assert.ok(text.indexOf('Фільтр 29') < text.indexOf('Фільтр 0'), 'matching final item is first')

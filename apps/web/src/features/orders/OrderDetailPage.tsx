@@ -9,8 +9,6 @@ import { orderCarViberText, orderViberText } from './orderViberText'
 import { itemsByCar } from './orderCars'
 import { OrderItemActions, useSupplierNames } from './OrderItemActions'
 import { formatOrderNo, startRepeatOrder } from './orderActions'
-import { printOrderReceipt } from './OrderReceiptPrint'
-import { printPickingList } from './PickingListPrint'
 import { Layout } from '@/components/Layout'
 import { Button, Card, Badge } from '@/components/ui'
 import { Modal } from '@/components/ui/Modal'
@@ -327,6 +325,8 @@ export default function OrderDetailPage() {
   const totalPaid = orderPaidAmount(order)
   const discount = orderDiscount(order)
   const remaining = orderDue(order)
+  // 11.12.2026 («Так, усі 9»): блок «Оплати» згорнутий, поки не було жодної оплати й передоплати (і головний ПК не чекає підтвердження).
+  const noPaymentsYet = payments.length === 0 && totalPaid <= 0 && !order.lan_sync
   // 30.11.2026 (пакет А): товар зі складу з бронню готовий до видачі так само, як прибулий.
   const allArrived = allItemsReadyToIssue(order)
   const allHanded  = order.items.every((i) => ['handed', 'canceled', 'returned'].includes(i.item_status))
@@ -386,7 +386,16 @@ export default function OrderDetailPage() {
           {/* 28.11.2026: рахунок-фактура й видаткова накладна — на виду (OrderDocumentButtons.tsx). */}
           {/* 05.12.2026 (пакет 170): текст клієнту на узгодження цін — без артикулів. */}
           {order.items?.length > 0 && <ViberCopyButton compact text={() => orderViberText(order)} />}
-          <OrderDocumentButtons order={order} />
+          {/* 11.12.2026 («Так, усі 9»): усі документи — однією кнопкою «Документи» (OrderDocumentButtons.tsx). */}
+          <OrderDocumentButtons order={order} onPrintForm={async () => {
+            const thumbnails = { ...itemPhotoThumbnails(itemPhotos), ...await loadOrderThumbnails(order, desktopBridge()?.catalog?.photoThumbnails) }
+            try {
+              printOrderForm(order, loadSellerRequisites(), thumbnails)
+            } catch (err) {
+              console.error(err)
+              toast.error('Не вдалося надрукувати бланк. Перевірте, чи не заблоковані спливаючі вікна.')
+            }
+          }} />
 
           {/* Випадаюче меню для другорядних дій */}
           <div className="relative">
@@ -406,50 +415,8 @@ export default function OrderDetailPage() {
                 >
                   🔄 Повторити замовлення
                 </button>
-                {/* 23.11.2026 (план 4.3): друкований бланк замовлення з мініатюрами — першим у списку документів. */}
-                <button
-                  onClick={async () => {
-                    setActionsOpen(false)
-                    const thumbnails = { ...itemPhotoThumbnails(itemPhotos), ...await loadOrderThumbnails(order, desktopBridge()?.catalog?.photoThumbnails) }
-                    try {
-                      printOrderForm(order, loadSellerRequisites(), thumbnails)
-                    } catch (err) {
-                      console.error(err)
-                      toast.error('Не вдалося надрукувати бланк. Перевірте, чи не заблоковані спливаючі вікна.')
-                    }
-                  }}
-                  className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2 font-semibold"
-                >
-                  🖨 Бланк замовлення
-                </button>
-                <button
-                  onClick={() => {
-                    try {
-                      printPickingList(order as any)
-                    } catch (err) {
-                      console.error(err)
-                      toast.error('Не вдалося надрукувати збірочний лист. Перевірте, чи не заблоковані спливаючі вікна.')
-                    }
-                  }}
-                  className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2 font-medium"
-                >
-                  📋 Збірочний лист
-                </button>
-                <button
-                  onClick={() => {
-                    try {
-                      printOrderReceipt(order)
-                    } catch (err) {
-                      console.error(err)
-                      toast.error('Не вдалося надрукувати квитанцію. Перевірте, чи не заблоковані спливаючі вікна.')
-                    }
-                  }}
-                  className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2 font-medium"
-                >
-                  🖨 Квитанція
-                </button>
-                {/* 30.11.2026 (пакет А): «Рахунок-фактура» і «Видаткова накладна» — лише кнопками в шапці (OrderDocumentButtons);
-                    у меню вони повторювались. 05.12.2026 (пакет 170): «Копіювати для месенджера» — кнопкою «Для Вайбера» в шапці. */}
+                {/* 11.12.2026 («Так, усі 9»): бланк, збірочний лист і квитанція — у кнопці «Документи» поруч (OrderDocumentButtons),
+                    разом із рахунком і накладною. 05.12.2026 (пакет 170): «Копіювати для месенджера» — кнопкою «Для Вайбера» в шапці. */}
                 <button
                   onClick={() => {
                     const text = [
@@ -541,7 +508,7 @@ export default function OrderDetailPage() {
                 {stage && !stageRepeatsStatus(stage.label, conf.label) && <span title={stage.hint} data-order-stage><Badge color={stage.color}>{stage.label}</Badge></span>}
                 {order.source === 'messenger' && <MessageSquare size={14} className="text-blue-400" />}
                 {order.source === 'phone' && <Phone size={14} className="text-green-400" />}
-                <span className="text-xs text-gray-400">{formatDate(order.created_at)}</span>
+                {/* 11.12.2026 («Так, усі 9»): дата створення вже є в заголовку картки — другу тут не показуємо. */}
               </div>
 
               <div className="text-sm text-gray-600 space-y-1">
@@ -707,7 +674,17 @@ export default function OrderDetailPage() {
           )}
         </Card>
 
-        {/* Платежі */}
+        {/* Платежі. 11.12.2026 (скарга власника «багато дрібних деталей», «Так, усі 9»): поки оплат немає, блок згорнутий —
+            лише кнопка каси (сума й залишок — угорі картки). Жовте пояснення, «Ще не було оплат» і повтор сум зʼявляться разом
+            із першою оплатою. */}
+        {noPaymentsYet ? (serverActionsReady && !terminal && canUseCash && (
+          <Card padding="sm" className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-semibold text-gray-800" data-order-payments-collapsed>Оплати</h3>
+            <Button size="sm" variant="secondary" onClick={openOrderPaymentInPos}>
+              {canComplete && remaining <= 0 ? 'Видати товар через касу' : 'Оплата / видача через касу'}
+            </Button>
+          </Card>
+        )) : (
         <Card>
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-semibold text-gray-800">Оплати</h3>
@@ -783,6 +760,7 @@ export default function OrderDetailPage() {
             )}
           </div>
         </Card>
+        )}
 
         {/* Журнал активності */}
         {order.activity && order.activity.length > 0 && (
