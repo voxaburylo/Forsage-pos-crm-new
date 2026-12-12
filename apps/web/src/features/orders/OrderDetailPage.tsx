@@ -27,7 +27,7 @@ import { loadSellerRequisites, loadOrderThumbnails, printOrderForm } from './ord
 import { isTerminalOrderStatus } from './orderStatus'
 import { allItemsReadyToIssue, allowedOrderStatusTransitions } from './orderWorkflow'
 import { itemReadyToHandOver } from './orderReadiness'
-import { isPickedStock, orderStage, stageRepeatsStatus } from './orderStage'
+import { isPickedStock, mixedOrderProgress, orderStage, stageRepeatsStatus } from './orderStage'
 import { canUseOrderCash, orderEditPath } from './orderUx'
 import { isDraftOrder } from './orderQueues'
 import { orderCardTitle } from './orderCardTitle'
@@ -331,7 +331,9 @@ export default function OrderDetailPage() {
   if (!order) return null
 
   const conf = STATUS_CONFIG[order.status] ?? { label: order.status, color: 'gray' as const }
-  const stage = orderStage(order)
+  const progress = mixedOrderProgress(order)
+  const summary = orderStage(order)
+  const stage = progress && summary && /^Прибуло \d+ з \d+$/.test(summary.label) ? null : summary
   // 07.12.2026: одне правило з касою — знижка віднімається (orderMoney.ts). Було «сума − сплачено»: повністю
   // оплачене замовлення зі знижкою показувало «Залишок» на суму знижки. Скасоване нічого не винне.
   const totalPaid = orderPaidAmount(order)
@@ -359,7 +361,7 @@ export default function OrderDetailPage() {
       title={orderCardTitle(formatOrderNo(order), formatDate(order.created_at))}
       onBack={back}
       actions={
-        <div className="flex gap-1.5 md:gap-2 items-center">
+        <div className="flex max-w-full flex-wrap items-center gap-1.5 md:gap-2">
           {isDraft && order.lan_sync?.state !== 'blocked' && (
             <Button icon={<FilePen size={15} />} onClick={() => open(orderEditPath(order))}>
               <span>Редагувати чернетку</span>
@@ -518,6 +520,7 @@ export default function OrderDetailPage() {
                 {/* 30.11.2026 (пакет А): що з замовленням зараз — з позицій («Замовлено 1 з 2», «Прибуло — подзвонити»). */}
                 {/* 05.12.2026 (огляд зручності): той самий напис двічі поруч не показуємо. */}
                 {stage && !stageRepeatsStatus(stage.label, conf.label) && <span title={stage.hint} data-order-stage><Badge color={stage.color}>{stage.label}</Badge></span>}
+                {progress && <span className="w-full text-sm font-medium text-gray-800" data-order-progress>{progress}</span>}
                 {order.source === 'messenger' && <MessageSquare size={14} className="text-blue-400" />}
                 {order.source === 'phone' && <Phone size={14} className="text-green-400" />}
                 {/* 11.12.2026 («Так, усі 9»): дата створення вже є в заголовку картки — другу тут не показуємо. */}
@@ -609,7 +612,7 @@ export default function OrderDetailPage() {
 
             <div className="space-y-1 border-t border-gray-100 pt-3 sm:shrink-0 sm:border-0 sm:pt-0 sm:text-right">
               <div>
-                <span className="text-xs text-gray-400">Сума замовлення</span>
+                <span className="text-sm text-gray-600">Сума замовлення</span>
                 <div className="text-2xl font-bold text-gray-900">{formatMoney(order.total_amount - discount)}</div>
               </div>
               {discount > 0 && <div className="text-xs text-gray-500">Позиції {formatMoney(order.total_amount)} · знижка −{formatMoney(discount)}</div>}
@@ -652,12 +655,12 @@ export default function OrderDetailPage() {
                         {item.product_id
                           ? <Link to={`/products/${item.product_id}`} title="Відкрити картку товару" data-order-item-product-link className="font-semibold text-gray-900 leading-snug underline decoration-gray-300 underline-offset-2 hover:decoration-gray-700">{item.name}</Link>
                           : <span className="font-semibold text-gray-900 leading-snug">{item.name}</span>}
-                        {item.sku && <span className="text-gray-400 text-xs font-mono bg-white px-1.5 py-0.5 rounded border border-gray-100">{item.sku}</span>}
+                        {item.sku && <span className="break-all text-gray-700 text-sm font-mono bg-white px-1.5 py-0.5 rounded border border-gray-100">{item.sku}</span>}
                       </div>
                       <div className="flex items-center gap-2 mt-1 md:mt-1.5 flex-wrap">
                         <Badge color={!order.lan_sync && item.item_status === 'pending' && itemReadyToHandOver(item, order.status) ? 'green' : ITEM_STATUS_COLOR[item.item_status]}>{itemStatusLabel(item, order.lan_sync, order.status)}</Badge>
                         {/* 29.11.2026 (пакет 4): постачальник рядка видно одразу. */}
-                        {item.supplier_id && supplierNames.get(item.supplier_id) && <span className="text-xs text-gray-500" data-order-item-supplier>🚚 {supplierNames.get(item.supplier_id)}</span>}
+                        {item.supplier_id && supplierNames.get(item.supplier_id) && <span className="text-sm text-gray-700" data-order-item-supplier>🚚 {supplierNames.get(item.supplier_id)}</span>}
                         {item.expected_date && (
                           <span className={`text-xs ${new Date(item.expected_date) < new Date() ? 'text-red-500 font-medium' : 'text-gray-400'}`}>
                             ⏳ Очікується: {formatDate(item.expected_date)}
@@ -666,14 +669,14 @@ export default function OrderDetailPage() {
                       </div>
                       {item.product_id && <ProductSupplyNote supply={itemSupply.get(item.product_id)} showPurchase={showPurchase} className="mt-1" />}
                     </div>
-                    <div className="flex items-center justify-between md:justify-end gap-3 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-gray-200/60">
-                      <span className="text-right text-gray-950 text-sm font-semibold">{item.qty} × {formatMoney(item.sell_price)}
+                    <div className="flex flex-wrap items-center justify-between md:justify-end gap-2 md:gap-3 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-gray-200/60">
+                      <span className="text-right text-gray-950 text-sm font-semibold"><span className="whitespace-nowrap">{item.qty} × {formatMoney(item.sell_price)}</span>
                         {item.returned_qty != null && item.returned_qty > 0 && (
                           <span className="block text-xs font-normal text-amber-800" data-order-item-refund>
                             Повернуто {item.returned_qty} · {formatMoney(item.refunded_amount ?? 0)} · у клієнта {Math.max(0, Math.round((item.qty - item.returned_qty) * 1000) / 1000)}
                           </span>
                         )}
-                        {itemPurchaseText(item, showPurchase) && <span className="block text-[11px] font-normal text-gray-500" data-order-item-purchase>{itemPurchaseText(item, showPurchase)}</span>}</span>
+                        {itemPurchaseText(item, showPurchase) && <span className="block text-[13px] font-normal text-gray-700" data-order-item-purchase>{itemPurchaseText(item, showPurchase)}</span>}</span>
                       <OrderItemActions actions={actions ?? []} onAction={status => void handleItemStatus(item.id, status as ItemStatus)}
                         onLabel={() => { setSelectedOrderItem(item); setItemLabelCopies(Math.ceil(item.qty)); setItemLabelModal(true) }} />
                     </div>

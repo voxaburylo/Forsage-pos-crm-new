@@ -1,5 +1,6 @@
 import type { Product } from '@/types/product'
 import { articleQuery, brandMatches } from './articleQuery'
+import { explicitMaker } from './orderMakerHint'
 import { codeKey } from './orderAvailabilityModel'
 import { availableStock } from './orderUx'
 import { bestOfferPick } from './orderSupplierRank'
@@ -36,9 +37,19 @@ export function articleLines(text: string): string[] | null {
 }
 
 /** Наша картка саме з цим номером (точний збіг артикула після прибирання знаків). */
+function matchesRequestedMaker(query: string, product: Product): boolean {
+  const { brands } = articleQuery(query)
+  if (!brands.length || codeKey(query) === codeKey(product.sku)) return true
+  const maker = explicitMaker(query) ?? brands[brands.length - 1]
+  const hints = [maker === 'КОРТЕКО' ? 'CORTECO' : maker]
+  if (product.brand?.name) return brandMatches(product.brand.name, hints)
+  return product.name.split(/[^\p{L}\p{N}-]+/u).some(word =>
+    codeKey(word).length >= 2 && brandMatches(word, hints))
+}
+
 export function exactOurs(query: string, products: readonly Product[]): Product | null {
   const { needles, brands } = articleQuery(query)
-  const hits = products.filter(product => { const sku = codeKey(product.sku); return sku.length >= 3 && needles.includes(sku) })
+  const hits = products.filter(product => { const sku = codeKey(product.sku); return sku.length >= 3 && needles.includes(sku) && matchesRequestedMaker(query, product) })
   if (!hits.length) return null
   // Той самий номер у кількох карток: спершу названий виробник, потім та, що є на складі.
   const rank = (product: Product) => (brandMatches(product.name, brands) || brands.some(brand => codeKey(product.name).includes(brand)) ? 2 : 0) + (availableStock(product) > 0 ? 1 : 0)
@@ -98,8 +109,9 @@ export function gluedNumber(wordKey: string, needle: string): boolean {
  * артикулом, і в рядок ставав інший товар (Elring).
  */
 export function pickOurs(query: string, products: readonly Product[]): Product | null {
-  const own = [exactOurs(query, products), nameOurs(query, products)].filter((product): product is Product => product !== null)
-  return own.find(product => availableStock(product) > 0) ?? own[0] ?? crossOurs(query, products)
+  const eligible = products.filter(product => matchesRequestedMaker(query, product))
+  const own = [exactOurs(query, eligible), nameOurs(query, eligible)].filter((product): product is Product => product !== null)
+  return own.find(product => availableStock(product) > 0) ?? own[0] ?? crossOurs(query, eligible)
 }
 
 /** Аналог на нашому складі для картки без залишку: одна інша картка, знайдена за цим номером як крос, і вона є. */
@@ -125,7 +137,7 @@ export type ArticleFill =
    * не перевірено), інакше — база постачальників. analogs — самого номера немає ніде, але постачальники знайшли за ним
    * інші товари (аналоги за номером авто): у рядок їх не підставляємо, людина вибирає сама (стрілка зліва від назви).
    */
-  | { kind: 'none'; query: string; offline?: boolean; noTill?: boolean; analogs?: boolean }
+  | { kind: 'none'; query: string; offline?: boolean; noTill?: boolean; analogs?: boolean; insufficient?: boolean }
 
 export interface ArticleLookupDeps {
   searchOurs: (query: string) => Promise<Product[]>
@@ -139,7 +151,7 @@ export interface ArticleLookupDeps {
  * постачальника замість своєї картки. Постачальника для такого рядка вибирають у списку «Де взяти».
  * Товар постачальника — лише коли нашої картки з таким номером немає. Збій пошуку не зупиняє решту списку.
  */
-export async function resolveArticle(query: string, deps: ArticleLookupDeps): Promise<ArticleFill> {
+export async function resolveArticle(query: string, deps: ArticleLookupDeps, requested = 1): Promise<ArticleFill> {
   // У нашій базі шукаємо сам номер, без слова-виробника («ман W79» → W79); без такого слова — як набрали
   // (пошук каси сам розуміє пробіли й дефіси: «0 986 452 041», «OC-90»).
   const { needles, brands } = articleQuery(query)
@@ -154,7 +166,8 @@ export async function resolveArticle(query: string, deps: ArticleLookupDeps): Pr
   let offline = false
   const offers = await deps.searchOffers(query).catch(() => { offline = true; return [] as SupplierOffer[] })
   // 05.12.2026 (пакет 167): лише товар саме з цим номером, найдешевший; за рівної ціни — Омега (orderSupplierRank.ts).
-  const pick = bestOfferPick(query, offers)
+  const pick = bestOfferPick(query, offers, requested)
+  if (pick && requested > 1 && (pick.warehouse?.qty ?? 0) < requested) return { kind: 'none', query, insufficient: true }
   if (pick) return { kind: 'offer', query, pick }
   if (offers.length) return { kind: 'none', query, analogs: true }
   // Каса не відповіла — це теж не «не знайдено»: наш склад не перевірено, запит можна повторити.
@@ -171,13 +184,13 @@ export function createArticleMemory() {
   const missed = new Set<string>(), pending = new Set<string>()
   return {
     /** mark — що шукаємо («W79» чи «sku:W79»), key — рядок бланка. null — такий пошук уже йде або номера точно немає. */
-    async find(mark: string, key: string, query: string, deps: ArticleLookupDeps): Promise<ArticleFill | null> {
+    async find(mark: string, key: string, query: string, deps: ArticleLookupDeps, requested = 1): Promise<ArticleFill | null> {
       const flight = key + '|' + mark
       if (missed.has(mark) || pending.has(flight)) return null
       pending.add(flight)
       try {
-        const fill = await resolveArticle(query, deps)
-        if (fill.kind === 'none' && !fill.offline) missed.add(mark)
+        const fill = await resolveArticle(query, deps, requested)
+        if (fill.kind === 'none' && !fill.offline && !fill.insufficient) missed.add(mark)
         return fill
       } finally { pending.delete(flight) }
     },
@@ -190,6 +203,7 @@ export function createArticleMemory() {
 
 /** Що сказати, коли за номером нічого не підставлено. bare — вписано самий номер (для «Лампа H7» про «не знайдено» мовчимо). */
 export function noneMessage(fill: { query: string; offline?: boolean; noTill?: boolean; analogs?: boolean }, where: string): string {
+  if (fill.analogs && articleQuery(fill.query).brands.length) return 'Не підтверджено виробника для «' + fill.query + '». Виберіть товар у пошуку.'
   if (fill.analogs) return `Товару з номером «${fill.query}» немає ні в нас, ні в постачальників, але є аналоги — стрілка зліва від назви рядка.`
   if (fill.noTill) return `Каса не відповіла на пошук «${fill.query}» — наш склад не перевірено. Спробуйте ще раз.`
   if (fill.offline) return `Немає зв'язку з базою постачальників — назву для «${fill.query}» не підставлено. Допишіть вручну або спробуйте пізніше.`

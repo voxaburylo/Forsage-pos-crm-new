@@ -83,7 +83,7 @@ function OurAnalogs({ product, detail, replacing, onPick }: { product: Product; 
   return (
     <span ref={root} className="block">
       {/* Один рядок під назвою: код з етикетки, полиця й посилання на аналоги — щоб у таблиці вміщалось більше товарів. */}
-      <span className="flex flex-wrap gap-x-2 text-[11px] text-gray-500">
+      <span className="flex flex-wrap gap-x-2 text-[13px] text-gray-600">
         {detail && <span className="break-words">{detail}</span>}
         {analogs && analogs.length > 0 && (
           <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="font-medium text-blue-700 hover:underline" data-search-analogs>
@@ -97,10 +97,10 @@ function OurAnalogs({ product, detail, replacing, onPick }: { product: Product; 
             const stock = availableStock(analog)
             return (
               <span key={analog.id} className="flex flex-wrap items-center gap-2 px-2 py-1.5">
-                <span className="min-w-0 flex-1 basis-40 break-words text-xs text-gray-800">{analog.name}</span>
-                <span className={`text-[11px] ${stock > 0 ? 'text-green-700' : 'text-orange-700'}`}>{stock > 0 ? `${qtyText(stock)} ${analog.unit ?? 'шт'}` : 'немає'}</span>
-                <span className="text-xs font-semibold tabular-nums">{formatMoney(analog.retail_price)}</span>
-                <button type="button" data-avail-pick onClick={() => onPick(analog)} className="rounded-lg bg-yellow-400 px-2 py-1 text-xs font-semibold hover:bg-yellow-500">{replacing ? 'Замінити' : 'Додати'}</button>
+                <span className="min-w-0 flex-1 basis-40 break-words text-sm text-gray-800">{analog.name}</span>
+                <span className={`text-[13px] ${stock > 0 ? 'text-green-700' : 'text-orange-700'}`}>{stock > 0 ? `${qtyText(stock)} ${analog.unit ?? 'шт'}` : 'немає'}</span>
+                <span className="text-sm font-semibold tabular-nums">{formatMoney(analog.retail_price)}</span>
+                <button type="button" data-avail-pick onClick={() => onPick(analog)} className="rounded-lg bg-yellow-400 px-2 py-1 text-sm font-semibold hover:bg-yellow-500">{replacing ? 'Замінити' : 'Додати'}</button>
               </span>
             )
           })}
@@ -128,10 +128,10 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
   }
   if (!list.length) {
     if (!status.article || replacing) return null
-    if (status.loading) return <p className="mt-2 text-xs text-gray-400" data-search-status>Шукаю в постачальників і аналоги…</p>
-    if (typeof status.copyAt === 'string') return <p className="mt-2 text-xs text-amber-700" data-search-status data-search-copy>У локальній копії прайсів{copyTime(status.copyAt) ? ` від ${copyTime(status.copyAt)}` : ''} такого номера немає.</p>
-    if (status.offline) return <p className="mt-2 text-xs text-gray-400" data-search-status>Постачальників зараз не видно (немає інтернету чи звʼязку з сервером).</p>
-    return status.pending ? <p className="mt-2 text-xs text-gray-400" data-search-status>Кроси для цього артикула ще завантажуються з Омеги — спробуйте за хвилину.</p> : null
+    if (status.loading) return <p className="mt-2 text-sm text-gray-400" data-search-status>Шукаю в постачальників і аналоги…</p>
+    if (typeof status.copyAt === 'string') return <p className="mt-2 text-sm text-amber-700" data-search-status data-search-copy>У локальній копії прайсів{copyTime(status.copyAt) ? ` від ${copyTime(status.copyAt)}` : ''} такого номера немає.</p>
+    if (status.offline) return <p className="mt-2 text-sm text-gray-400" data-search-status>Постачальників зараз не видно (немає інтернету чи звʼязку з сервером).</p>
+    return status.pending ? <p className="mt-2 text-sm text-gray-400" data-search-status>Кроси для цього артикула ще завантажуються з Омеги — спробуйте за хвилину.</p> : null
   }
   // Вибраний стрілками рядок завжди на виду, навіть якщо він далі за перші десять.
   const shown = all ? list.length : Math.min(list.length, Math.max(SHOWN_ROWS, activeIndex + 1))
@@ -151,8 +151,8 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
       <button type="button" data-avail-pick data-search-ours={has ? 'stock' : 'empty'} onClick={() => onPickOurs(item)}
         title={(has ? 'Додати зі складу магазину: ' : 'Картка є, на складі немає — додати під замовлення: ') + item.name}
         className={has
-          ? 'whitespace-nowrap rounded-lg bg-green-50 px-2 py-1 text-xs font-semibold text-green-800 ring-1 ring-green-300 hover:bg-green-100 focus:outline-none focus:ring-2 focus:ring-green-500'
-          : 'whitespace-nowrap rounded-lg bg-white px-2 py-1 text-xs text-orange-800 ring-1 ring-orange-300 hover:bg-orange-50 focus:outline-none focus:ring-2 focus:ring-orange-500'}>
+          ? 'whitespace-nowrap rounded-lg bg-green-50 px-2 py-1 text-sm font-semibold text-green-800 ring-1 ring-green-300 hover:bg-green-100 focus:outline-none focus:ring-2 focus:ring-green-500'
+          : 'whitespace-nowrap rounded-lg bg-white px-2 py-1 text-sm text-orange-800 ring-1 ring-orange-300 hover:bg-orange-50 focus:outline-none focus:ring-2 focus:ring-orange-500'}>
         {row.service ? 'послуга' : has ? qtyText(row.oursQty) + ' ' + (item.product?.unit ?? 'шт') : 'немає · ' + verb}{has && item.price ? ' · ' + formatMoney(item.price) : ''}
       </button>
     )
@@ -170,14 +170,14 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
         {shownChips.map(({ offer, rest }) => (
           <button key={offer.external_id} type="button" data-avail-pick onClick={() => onPickOffer({ offer, warehouse: rest })}
             title={`${supplier}: ${offer.name} — є ${qtyText(offer.total_qty)} шт. Додати під замовлення.`}
-            className="rounded-lg bg-white px-2 py-1 text-left text-xs text-emerald-900 ring-1 ring-emerald-300 hover:bg-emerald-50 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            className="rounded-lg bg-white px-2 py-1 text-left text-sm text-emerald-900 ring-1 ring-emerald-300 hover:bg-emerald-50 focus:outline-none focus:ring-2 focus:ring-emerald-500">
             {/* 05.12.2026 (пакет 169): у плашці — ціна продажу й закупка; без складу, кількості й строку. */}
             {offer.retail_price > 0 ? <span className="font-semibold" data-chip-price>{formatMoney(offer.retail_price)}</span> : 'ціну не вказано'}
-            {purchaseText(offer.purchase_price, showPurchase) && <span className="block text-[11px] text-gray-500" data-chip-purchase>{purchaseText(offer.purchase_price, showPurchase)}</span>}
+            {purchaseText(offer.purchase_price, showPurchase) && <span className="block text-[13px] text-gray-600" data-chip-purchase>{purchaseText(offer.purchase_price, showPurchase)}</span>}
           </button>
         ))}
         {chips.length > CHIPS_PER_SUPPLIER && (
-          <button type="button" onClick={() => toggle(row.key + supplier)} className="px-1 text-xs text-emerald-700 underline">
+          <button type="button" onClick={() => toggle(row.key + supplier)} className="px-1 text-sm text-emerald-700 underline">
             {open.has(row.key + supplier) ? 'менше' : `ще ${chips.length - CHIPS_PER_SUPPLIER}`}
           </button>
         )}
@@ -192,19 +192,19 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
       {!replacing && <SupplierPhotoThumb url={row.offers.find(offer => offer.image_url)?.image_url} title={row.name} />}
       <div className="min-w-0">
         <p className="break-words text-sm leading-snug">
-          {row.mark === 'exact' && <span className="mr-1 rounded bg-yellow-100 px-1 text-[11px] font-semibold text-yellow-800">шукали</span>}
-          {row.mark === 'cross' && <span className="mr-1 rounded bg-violet-50 px-1 text-[11px] font-medium text-violet-800" data-search-cross>за крос-номером {needle}</span>}
-          {row.mark === 'analog' && <span className="mr-1 rounded bg-blue-50 px-1 text-[11px] text-blue-700">аналог</span>}
+          {row.mark === 'exact' && <span className="mr-1 rounded bg-yellow-100 px-1 text-[13px] font-semibold text-yellow-800">шукали</span>}
+          {row.mark === 'cross' && <span className="mr-1 rounded bg-violet-50 px-1 text-[13px] font-medium text-violet-800" data-search-cross>за крос-номером {needle}</span>}
+          {row.mark === 'analog' && <span className="mr-1 rounded bg-blue-50 px-1 text-[13px] text-blue-700">аналог</span>}
           {head && <span className="mr-1.5 font-semibold text-gray-900">{head}</span>}
           <span className={head ? 'text-gray-700' : 'font-semibold text-gray-900'}>{row.name}</span>
         </p>
-        {row.detail && !(row.kind === 'ours' && row.ours?.product) && <p className="break-words text-[11px] text-gray-500">{row.detail}</p>}
+        {row.detail && !(row.kind === 'ours' && row.ours?.product) && <p className="break-words text-[13px] text-gray-600">{row.detail}</p>}
         {/* Категорія й опис від постачальника (GPL дає їх у прайсі). */}
         {!replacing && row.offers.filter(offer => offer.category_name || offer.description).slice(0, 1).map(offer => (
-          <p key="info" className="line-clamp-1 break-words text-[11px] text-gray-500" title={offer.description ?? undefined}>{[offer.category_name, offer.description].filter(Boolean).join(' · ')}</p>
+          <p key="info" className="line-clamp-1 break-words text-[13px] text-gray-600" title={offer.description ?? undefined}>{[offer.category_name, offer.description].filter(Boolean).join(' · ')}</p>
         ))}
         {row.kind === 'ours' && row.ours?.product && <OurAnalogs product={row.ours.product} detail={row.detail} replacing={replacing} onPick={onPickProduct} />}
-        {row.kind === 'analog' && !replacing && <button type="button" onClick={() => onSearch(row.code)} className="text-[11px] text-blue-700 hover:underline">шукати цей номер</button>}
+        {row.kind === 'analog' && !replacing && <button type="button" onClick={() => onSearch(row.code)} className="text-[13px] text-blue-700 hover:underline">шукати цей номер</button>}
       </div>
       </div>
     )
@@ -214,19 +214,19 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
   return (
     <section className="mt-3 rounded-xl border border-gray-200 bg-white" data-order-search-table onKeyDown={moveFocus} aria-label="Результати пошуку товару">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-b border-gray-100 px-3 py-1.5">
-        <p className="text-xs font-semibold text-gray-800">Знайдено: {list.length}<span className="hidden md:inline">{suppliers.length ? ' · наш склад, ' + suppliers.join(', ') : ''}</span></p>
-        <p className="text-[11px] text-gray-500">
+        <p className="text-sm font-semibold text-gray-800">Знайдено: {list.length}<span className="hidden md:inline">{suppliers.length ? ' · наш склад, ' + suppliers.join(', ') : ''}</span></p>
+        <p className="text-[13px] text-gray-600">
           {!replacing && status.loading ? 'ще шукаю в постачальників… ' : ''}{!replacing && status.offline ? 'постачальників зараз не видно. ' : ''}{!replacing && status.pending ? 'частина кросів ще завантажується з Омеги. ' : ''}
           <span className="hidden md:inline">Enter — {replacing ? 'замінити' : 'додати'} вибраний рядок · ↓↑ — вибір</span>
         </p>
         {!replacing && typeof status.copyAt === 'string' && (
-          <p className="w-full rounded-md bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800" data-search-copy>{copyNote(status.copyAt)}</p>
+          <p className="w-full rounded-md bg-amber-50 px-2 py-1 text-[13px] font-medium text-amber-800" data-search-copy>{copyNote(status.copyAt)}</p>
         )}
       </div>
 
       {/* ПК: рядок на товар, колонка на кожного постачальника. */}
       <table className="hidden w-full text-left md:table" data-search-rows>
-        <thead className="bg-gray-50 text-[11px] uppercase tracking-wide text-gray-500">
+        <thead className="bg-gray-50 text-[13px] uppercase tracking-wide text-gray-600">
           <tr>
             <th className="px-3 py-1.5 font-semibold">Товар</th>
             <th className="px-2 py-1.5 font-semibold">Наш склад</th>
@@ -241,7 +241,7 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
               <td className="px-2 py-1.5">{oursCell(row)}</td>
               {suppliers.map(supplier => <td key={supplier} className="px-2 py-1.5">{supplierCell(row, supplier)}</td>)}
               <td className="whitespace-nowrap px-3 py-1.5 text-right text-sm font-semibold tabular-nums">{row.price != null ? formatMoney(row.price) : '—'}
-                {purchaseText(rowPurchase(row), showPurchase) && <span className="block text-[11px] font-normal text-gray-500" data-search-purchase>{purchaseText(rowPurchase(row), showPurchase)}</span>}</td>
+                {purchaseText(rowPurchase(row), showPurchase) && <span className="block text-[13px] font-normal text-gray-600" data-search-purchase>{purchaseText(rowPurchase(row), showPurchase)}</span>}</td>
             </tr>
           ))}
         </tbody>
@@ -251,7 +251,7 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
       <OrderSearchCompact rows={list} all={all} onAll={showMore} more={more} onPickOurs={row => { if (row.ours) onPickOurs(row.ours) }} onPickPlain={onPickPlain} />
 
       {moreButton && (
-        <button type="button" onClick={showMore} disabled={moreButton.disabled} className="hidden w-full border-t border-gray-100 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-60 md:block" data-search-more>
+        <button type="button" onClick={showMore} disabled={moreButton.disabled} className="hidden w-full border-t border-gray-100 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-60 md:block" data-search-more>
           {moreButton.label}
         </button>
       )}

@@ -444,19 +444,19 @@ export default function WarehousePicking() {
           </div>
         }
       >
-        <div className="max-w-4xl space-y-6">
+        <div className="max-w-4xl space-y-3 sm:space-y-6">
           {/* 05.12.2026: на телефоні кроки не показуємо — одразу замовлення й сканер. */}
           <div className="max-sm:hidden"><PickingSteps active={isFinished ? 3 : 2} /></div>
 
           {/* Картка замовлення */}
           <Card>
-            <div className="flex justify-between items-start flex-wrap gap-4">
-              <div>
+            <div className="flex justify-between items-start gap-2 sm:gap-4">
+              <div className="min-w-0 break-words">
                 <h3 className="font-bold text-lg text-gray-900">
                   {formatOrderNo(currentOrder)}
                   {currentOrder.kp_number && <span className="text-gray-400 font-normal ml-2">({currentOrder.kp_number})</span>}
                 </h3>
-                <p className="text-sm text-gray-500 mt-1">
+                <p className="hidden text-sm text-gray-500 mt-1 sm:block">
                   Створено: {formatDate(currentOrder.created_at)}
                 </p>
                 {currentOrder.customer && (
@@ -471,11 +471,11 @@ export default function WarehousePicking() {
                 )}
               </div>
               <div className="text-right shrink-0">
-                <span className="text-xs text-gray-400 block mb-1">Взято зі складу</span>
+                <span className="text-[13px] text-gray-600 block mb-1">Зібрано позицій</span>
                 <div className="text-2xl font-bold text-gray-900">
                   {pickedCount} / {totalCount}
                 </div>
-                <div className="w-32 bg-gray-200 h-2 rounded-full overflow-hidden mt-2 ml-auto">
+                <div className="w-24 sm:w-32 bg-gray-200 h-2 rounded-full overflow-hidden mt-2 ml-auto">
                   <div 
                     className="bg-green-500 h-full transition-all duration-300"
                     style={{ width: `${totalCount > 0 ? (pickedCount / totalCount) * 100 : 0}%` }}

@@ -200,11 +200,11 @@ describe('an article typed or pasted into the order form brings its name from th
 
   // 05.12.2026 (пакет 167): рядок за номером отримує товар постачальника цілком — зі складом, закупкою й ціною за
   // сіткою (раніше — лише назву й орієнтовну ціну, закупка лишалась 0).
-  it('fills a line from the supplier’s row: name with the supplier (no city), number, purchase and grid price; the quantity stays', () => {
+  it('fills a line from the supplier’s row: clean name with a separate supplier, number, purchase and grid price; the quantity stays', () => {
     const now = new Date(2026, 10, 30)
     const empty = { local_key: 'k', name: 'W79', sku: '', qty: '4', sell_price: '0', supplier_id: '', buy_price: '0', source_type: 'supplier' as const }
     const filled = { ...empty, ...refillOfferPatch(offerPick([offer()])!, now) }
-    expect(filled).toMatchObject({ name: 'Фільтр оливний двигуна RENAULT LOGAN s MANN-FILTER W79 (Омега)', sku: 'W79', supplier_id: 'sup-1',
+    expect(filled).toMatchObject({ name: 'Фільтр оливний двигуна RENAULT LOGAN s MANN-FILTER W79', sku: 'W79', supplier_id: 'sup-1',
       qty: '4', sell_price: '315.00', buy_price: '220.00', source_type: 'supplier', sell_auto: true, product_id: null, expected_date: '2026-12-02' })
     // Підключення без картки постачальника: рядок несе назву постачальника — бланк сам знайде чи створить картку.
     expect(refillOfferPatch(offerPick([offer({ supplier_id: null })])!, now)).toMatchObject({ supplier_id: '', supplier_hint: 'Омега' })
@@ -250,7 +250,7 @@ describe('an article typed or pasted into the order form brings its name from th
     // Картки бракує на складі для такої кількості — рядок «під замовлення».
     expect(linesWithRefillCard(rows, 0, { ...card, qty_on_hand: 1, qty_available: 1 } as Product, 'W712/75')[0]).toMatchObject({ source_type: 'supplier' })
     // Ця картка вже є в іншому рядку: кількість додається туди, цей рядок зникає.
-    const twin = linesWithRefillCard([rows[0], { ...rows[1], product_id: 'p9', qty: '2' }], 0, card, 'W712/75')
+    const twin = linesWithRefillCard([rows[0], { ...rows[1], product_id: 'p9', qty: '2', sell_price: '365' }], 0, card, 'W712/75')
     expect(twin).toHaveLength(1)
     expect(twin[0]).toMatchObject({ local_key: 'b', qty: '6' })
     // Номера немає ніде: у рядку лишається він сам, без цін і постачальника попереднього товару.
@@ -342,7 +342,7 @@ describe('an article typed or pasted into the order form brings its name from th
   it('a line with our card found by its number becomes that card, not a hint', () => {
     const hook = readFileSync(path.join(__dirname, 'useArticleNames.ts'), 'utf8')
     // 05.12.2026: рядок стає карткою на своєму місці (раніше прибирався й додавався в кінець бланка).
-    expect(hook).toContain('linesWithRefillCard(rows, at, fill.product, query)')
+    expect(hook).toContain('linesWithRefillCard(rows, at, fill.product, query, edits(rows[at]))')
     expect(hook).not.toContain('Додайте його через пошук')
   })
 

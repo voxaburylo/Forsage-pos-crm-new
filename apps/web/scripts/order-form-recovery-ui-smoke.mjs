@@ -21,7 +21,7 @@ const mocks={
   '@/features/admin/adminApi':'export const adminApi={getSettings:async()=>({data:{quick_percents:[]}})}',
   '@/features/admin/pricingApi':'export const pricingApi={autoRetail:()=>new Promise(resolve=>fixture.resolvePrice=resolve)}',
   // 30.11.2026: таблиця «Де є» читає товари постачальників — у сценарії клавіатури вони вигадані, в решті сценаріїв порожні.
-  '@/lib/api':'export const api={get:p=>String(p).includes("/supplier-offers/search")?Promise.resolve({data:(fixture.offersFor?fixture.offersFor(decodeURIComponent(String(p).split("q=")[1]||"")):null)??fixture.offers??[]}):String(p).includes("/supplier-offers/crosses")?Promise.resolve({data:{query:"",pending:false,crosses:(fixture.crossesFor?fixture.crossesFor(decodeURIComponent(String(p).split("q=")[1]||"")):null)??[]}}):new Promise((resolve,reject)=>fixture.vinRequests.push({resolve,reject}))}',
+  '@/lib/api':'export const api={get:p=>String(p).includes("search?q=WAIT900")?new Promise(resolve=>{(fixture.waiting??=[]).push(resolve)}):String(p).includes("search?q=DOWN900")?Promise.reject(new Error("offline")):String(p).includes("/supplier-offers/search")?Promise.resolve({data:(fixture.offersFor?fixture.offersFor(decodeURIComponent(String(p).split("q=")[1]||"")):null)??fixture.offers??[]}):String(p).includes("/supplier-offers/crosses")?Promise.resolve({data:{query:"",pending:false,crosses:(fixture.crossesFor?fixture.crossesFor(decodeURIComponent(String(p).split("q=")[1]||"")):null)??[]}}):new Promise((resolve,reject)=>fixture.vinRequests.push({resolve,reject}))}',
   '@/lib/vehicleOcr':'export const recognizeVehicleImage=()=>new Promise((resolve,reject)=>fixture.photoRequests.push({resolve,reject}))',
   '@/stores/authStore':'export const useAuthStore=select=>select({session:{user:{id:"staff",app_metadata:{tenant_id:"test"}}}})',
   '@/components/ui/Toast':'export const toast={error:m=>fixture.errors.push(m),warning:m=>fixture.warnings.push(m),success:m=>fixture.messages.push(m)};export function ToastContainer(){return null}',
@@ -283,10 +283,13 @@ try{
   assert.equal(await hint.count(),0,'the cheapest source needs no hint')
   await src.selectOption({index:1})
   assert.equal(await first.getByLabel(/^Продаж, грн/).inputValue(),'450.00')
-  assert.equal((await first.locator('input[data-order-line-name]').inputValue()).endsWith(' ZZ-900 (Омега)'),true)
+  assert.equal((await first.locator('input[data-order-line-name]').inputValue()) === 'Сайлентблок тестовий ZZ-900 TESTBRAND',true)
   assert.equal(await hint.innerText(),'Є дешевше на 40 грн: GPL')
   await src.selectOption({index:0})
-  assert.equal((await first.locator('input[data-order-line-name]').inputValue()).endsWith(' ZZ-900 (GPL)'),true)
+  assert.equal((await first.locator('input[data-order-line-name]').inputValue()) === 'Сайлентблок тестовий ZZ-900 TESTBRAND',true)
+  assert.equal(await src.evaluate(el=>el.selectedOptions[0].textContent.startsWith('GPL')),true)
+  assert.equal(await first.locator('[data-order-line-supplier]').count(),0)
+  assert.match(await first.locator('[data-offer-price]').innerText(),/410.*450/)
   if(shots)await keys.screenshot({path:path.join(shots,'order-line-source-pc.png')})
   await first.locator('[data-order-line-name-clear]').first().click()
   assert.equal(await first.locator('input[data-order-line-name]').inputValue(),'')
@@ -366,7 +369,7 @@ try{
   const swap=keys.locator('[data-order-line]').nth(0), arrow=swap.locator('[data-order-line-analogs] > button')
   // 05.12.2026 (пакет 167): рядок вище очищено хрестиком; номер, вписаний в «Артикул / OEM», знову робить його товаром.
   await swap.locator('[data-order-line-sku]').fill('ZZ-900');await swap.getByLabel('Кількість',{exact:true}).focus()
-  await keys.waitForFunction(()=>document.querySelector('input[data-order-line-name]').value.endsWith(' ZZ-900 (GPL)'))
+  await keys.waitForFunction(()=>document.querySelector('input[data-order-line-name]').value === 'Сайлентблок тестовий ZZ-900 TESTBRAND')
   assert.equal(await swap.getByLabel(/^Продаж, грн/).inputValue(),'410.00','the number typed into the article field fills the cleared line again')
   await swap.getByLabel('Кількість',{exact:true}).fill('3')
   const arrowAt=await swap.evaluate(row=>{const a=row.querySelector('[data-order-line-analogs] > button').getBoundingClientRect(),n=row.querySelector('input[data-order-line-name]').getBoundingClientRect();return{right:Math.round(a.right),nameLeft:Math.round(n.left),dy:Math.round(Math.abs(a.top+a.height/2-n.top-n.height/2))}})
@@ -381,10 +384,24 @@ try{
   if(shots)await keys.screenshot({path:path.join(shots,'order-line-analogs-pc.png')})
   await analogList.locator('[data-order-line-analog]').first().click()
   assert.equal(await analogList.count(),0,'the list closes after the choice')
-  assert.equal(await swap.locator('input[data-order-line-name]').inputValue(),'Сайлентблок аналог s ANALOGBRAND YY-100 (Омега)')
+  assert.equal(await swap.locator('input[data-order-line-name]').inputValue(),'Сайлентблок аналог s ANALOGBRAND YY-100')
   assert.equal(await swap.locator('[data-order-line-sku]').inputValue(),'YY-100')
   assert.equal(await swap.getByLabel(/^Продаж, грн/).inputValue(),'380.00')
   assert.equal(await swap.getByLabel('Закупка, грн').inputValue(),'270.00')
+  assert.equal(await swap.getByLabel('Кількість',{exact:true}).inputValue(),'3')
+  // A late supplier reply must not overwrite the price entered after the article.
+  const numberField=swap.locator('[data-order-line-sku]')
+  const clientPrice=swap.getByLabel(/^Продаж, грн/)
+  await numberField.fill('WAIT900');await numberField.press('Enter')
+  await keys.waitForFunction(()=>fixture.waiting?.length)
+  await clientPrice.fill('355')
+  await keys.evaluate(()=>fixture.waiting.splice(0).forEach(resolve=>resolve({data:[{...fixture.offers[0],number:'WAIT900',name:'Повільна відповідь'}]})))
+  await keys.waitForFunction(()=>document.querySelector('[data-order-line-name]').value.startsWith('Повільна відповідь'))
+  assert.equal(await clientPrice.inputValue(),'355')
+  await numberField.fill('DOWN900');await numberField.press('Enter')
+  await swap.getByText(/Номер не перевірено/).waitFor()
+  assert.equal(await swap.locator('input[data-order-line-name]').inputValue(),'DOWN900')
+  assert.equal(await swap.getByLabel('Закупка, грн').inputValue(),'0')
   assert.equal(await swap.getByLabel('Кількість',{exact:true}).inputValue(),'3')
   assert.equal(await keys.evaluate(()=>fixture.writes.length),0);await keys.close()
   assert.deepEqual(errors,[]);assert.deepEqual(blocked,[])

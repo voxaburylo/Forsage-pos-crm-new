@@ -1,4 +1,5 @@
 import { articleQuery, brandMatches } from './articleQuery'
+import { explicitMaker } from './orderMakerHint'
 import { codeKey } from './orderAvailabilityModel'
 import type { SupplierOffer, SupplierOfferPick } from './SupplierOfferSuggestions'
 
@@ -36,14 +37,17 @@ export function bestWarehouse(offer: SupplierOffer): SupplierOffer['stock'][numb
  * Товар постачальника для рядка за номером. Лише товар саме з цим номером: раніше брався перший із залишком, і за
  * номером авто (OE) у рядок ставав чужий аналог. Спершу ті, що є в наявності, серед них — найдешевший.
  */
-export function bestOfferPick(query: string, offers: readonly SupplierOffer[]): SupplierOfferPick | null {
+export function bestOfferPick(query: string, offers: readonly SupplierOffer[], requested = 1): SupplierOfferPick | null {
   const { needles, brands } = articleQuery(query)
+  const requestedMaker = explicitMaker(query)
   for (const needle of needles) {
     const exact = offers.filter(offer => codeKey(offer.number) === needle)
     if (!exact.length) continue
-    const named = brands.length ? exact.filter(row => brandMatches(row.brand, brands)) : []
+    const named = brands.length ? exact.filter(row => brandMatches(row.brand, requestedMaker ? [requestedMaker] : brands)) : []
+    if (brands.length && needle !== codeKey(query) && !named.length) continue
+    const enough = (row: SupplierOffer) => (bestWarehouse(row)?.qty ?? 0) >= requested
     const offer = (named.length ? named : exact)
-      .sort((a, b) => Number(b.total_qty > 0) - Number(a.total_qty > 0) || compareOffers(a, b))[0]
+      .sort((a, b) => Number(enough(b)) - Number(enough(a)) || Number(b.total_qty > 0) - Number(a.total_qty > 0) || compareOffers(a, b))[0]
     return { offer, warehouse: bestWarehouse(offer) }
   }
   return null

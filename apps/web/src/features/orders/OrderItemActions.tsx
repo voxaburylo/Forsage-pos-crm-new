@@ -24,13 +24,13 @@ export function OrderItemActions({ actions, onAction, onLabel }: { actions: read
     <div className="flex items-center gap-1.5" data-order-item-actions>
       {main && (
         <button type="button" onClick={() => onAction(main.status)} data-order-item-main={main.status}
-          className="min-h-9 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium shadow-sm transition-colors hover:bg-gray-50 active:bg-gray-100">
+          className="min-h-10 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium shadow-sm transition-colors hover:bg-gray-50 active:bg-gray-100">
           {main.icon} {main.label}
         </button>
       )}
       <div className="relative" ref={box}>
         <button type="button" aria-label="Інші дії з позицією" aria-expanded={open} onClick={() => setOpen(value => !value)}
-          className="flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-600 shadow-sm hover:bg-gray-50" data-order-item-more>
+          className="flex h-10 w-10 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-600 shadow-sm hover:bg-gray-50" data-order-item-more>
           <MoreHorizontal size={16} />
         </button>
         {open && (

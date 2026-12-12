@@ -27,7 +27,8 @@ export function replaceOrderProduct<T extends { qty: string; sell_price: string;
   if (row.product_id === product.id) return row
   const stock = availableStock(product)
   return {
-    ...row, product_id: product.id, core_deposit_amount: product.requires_core_return ? product.core_deposit_amount : undefined, name: product.name, sku: product.sku ?? '', stock,
+    ...row, article_warning: '', photo_data_url: '', supplier_hint: '', name_manual: false, sell_auto: false, sell_manual: true,
+    product_id: product.id, core_deposit_amount: product.requires_core_return ? product.core_deposit_amount : undefined, name: product.name, sku: product.sku ?? '', stock,
     buy_price: kopecksToHryvnia(product.purchase_price ?? 0), supplier_id: '', expected_date: '',
     item_status: 'pending' as const,
     source_type: stock >= orderNumber(row.qty) || product.is_service ? 'warehouse' as const : 'supplier' as const,
@@ -37,6 +38,31 @@ export function replaceOrderProduct<T extends { qty: string; sell_price: string;
 
 export function orderNumber(value: string): number {
   return Number(value.trim().replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'))
+}
+
+type MergeLine = {
+  qty: string; product_id?: string | null; car_key?: string; item_status?: string; id?: string
+  sell_price?: string; discount_input?: string; supplier_id?: string; source_type?: string
+}
+
+export function sameOrderTerms(a: MergeLine, b: MergeLine): boolean {
+  return (a.car_key ?? null) === (b.car_key ?? null)
+    && (!a.item_status || a.item_status === 'pending') && (!b.item_status || b.item_status === 'pending')
+    && (a.discount_input?.trim() ?? '') === (b.discount_input?.trim() ?? '')
+    && (a.sell_price == null || b.sell_price == null || orderNumber(a.sell_price) === orderNumber(b.sell_price))
+    && (a.supplier_id || '') === (b.supplier_id || '')
+    && (!a.source_type || !b.source_type || a.source_type === b.source_type)
+}
+
+// Replace only this row. A persisted line must keep its identity and reservation.
+export function applyCardToLine<T extends MergeLine>(rows: readonly T[], index: number, next: T): T[] {
+  const previous = rows[index]
+  if (!previous || (previous.item_status && previous.item_status !== 'pending')) return [...rows]
+  const twin = previous.id || !next.product_id ? -1 : rows.findIndex((item, at) =>
+    at !== index && item.product_id === next.product_id && sameOrderTerms(item, next))
+  if (twin < 0) return rows.map((item, at) => at === index ? next : item)
+  return rows.map((item, at) => at === twin ? { ...item, qty: combinedOrderQty(item.qty, previous.qty) } : item)
+    .filter((_, at) => at !== index)
 }
 
 export function combinedOrderQty(left: string, right: string): string {

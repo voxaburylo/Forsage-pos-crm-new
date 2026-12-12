@@ -21,7 +21,7 @@ export function ProductSupplyNote({ supply, showPurchase, className = '' }: { su
   else if (supply.offline) parts.push({ key: 'now', label: 'У постачальників зараз', text: 'немає звʼязку — не перевірено' })
   if (!parts.length) return null
   return (
-    <p className={`text-xs text-gray-600 ${className}`} data-product-supply>
+    <p className={`text-[13px] leading-5 text-gray-700 ${className}`} data-product-supply>
       {parts.map((part, index) => (
         <span key={part.key} data-product-supply-part={part.key}>
           {index > 0 && ' · '}<span className="text-gray-500">{part.label}:</span> {part.text}

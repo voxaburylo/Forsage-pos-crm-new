@@ -136,12 +136,29 @@ export function supplierColumns(rows: readonly AvailabilityRow[]): string[] {
  * Поля рядка замовлення «під замовлення» з товару постачальника (винесено з OrderFormPage.addSupplierOffer за правилом
  * власника 26.11 — файл понад 1 500 рядків). На склад магазину це не потрапляє: без product_id.
  */
+// Keep complete numbers intact (W79 is not W790), including numbers split by spaces or dashes.
+export function partTitle(name: string, brand: string, number: string): string {
+  let title = name.trim()
+  for (const extra of [brand.trim(), number.trim()]) {
+    const needle = codeKey(extra)
+    if (!needle) continue
+    const words = title.split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(codeKey)
+    const included = words.some((_, at) => {
+      let part = ''
+      for (let i = at; i < words.length && part.length < needle.length; i++) part += words[i]
+      return part === needle
+    })
+    if (!included) title = (title + ' ' + extra).trim()
+  }
+  return title.slice(0, 300)
+}
+
 export function supplierOfferFields({ offer, warehouse }: SupplierOfferPick, now = new Date()) {
-  const title = [offer.name, offer.brand, offer.number].filter(Boolean).join(' ').slice(0, 300)
+  const title = partTitle(offer.name, offer.brand ?? '', offer.number)
   return {
     source_type: 'supplier' as const,
     // 05.12.2026 (пакет 169): у назві — лише постачальник («(Омега)»), без міста складу.
-    name: warehouse ? (title + ' (' + offer.supplier + ')').slice(0, 300) : title,
+    name: warehouse && !offer.supplier_id ? (title + ' (' + offer.supplier + ')').slice(0, 300) : title,
     sku: offer.number, supplier_id: offer.supplier_id ?? '',
     // 05.12.2026 (пакет 167): картки постачальника в програмі ще немає — бланк знайде або створить її за назвою.
     supplier_hint: offer.supplier_id ? '' : offer.supplier,

@@ -82,7 +82,7 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
   return (
     <div className="hidden overflow-x-auto md:block" data-orders-list>
       <div className="space-y-2">
-        <div className={`${GRID} hidden px-3 text-[11px] font-semibold uppercase tracking-wide text-gray-400 xl:grid`}>
+        <div className={`${GRID} hidden px-3 text-[13px] font-semibold uppercase tracking-wide text-gray-400 xl:grid`}>
           <label className="-m-1 flex cursor-pointer items-center p-1"><input type="checkbox" className="h-4 w-4" aria-label="Вибрати всі замовлення на сторінці" checked={allPicked} onChange={event => onPickAll(event.target.checked)} /></label>
           <span>Замовлення</span><span>Клієнт і авто</span><span>Запчастини</span><span>Сума</span><span className="text-right">Стан і дії</span>
         </div>
@@ -93,8 +93,8 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
         )}
         {!loading && orders.length === 0 && (
           <div className="rounded-xl border border-gray-200 bg-white px-5 py-12 text-center">
-            <p className="text-sm font-medium text-gray-500">{search ? 'Нічого не знайдено' : 'Тут поки порожньо'}</p>
-            <p className="mt-1 text-xs text-gray-400">{search ? 'Спробуйте інший запит — №, ім’я, телефон чи авто' : 'Створіть перше замовлення, щоб воно з’явилося тут'}</p>
+            <p className="text-sm font-medium text-gray-600">{search ? 'Нічого не знайдено' : 'Тут поки порожньо'}</p>
+            <p className="mt-1 text-sm text-gray-400">{search ? 'Спробуйте інший запит — №, ім’я, телефон чи авто' : 'Створіть перше замовлення, щоб воно з’явилося тут'}</p>
           </div>
         )}
         {(groupByDay ? groupOrdersByDay(orders) : [{ day: '', orders }]).map(group => (
@@ -120,24 +120,24 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                 <div className="flex flex-wrap items-center gap-x-1.5">
                   <span className="text-base font-bold leading-tight text-gray-900">{formatOrderNo(order)}</span>
                   {/* 11.12.2026 («Так, усі 9»): позначка лише для замовлень, що прийшли не з магазину й не з ПК, — «Сайт», «Telegram». */}
-                  {SOURCE_BADGE[order.source] && <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-500">{SOURCE_BADGE[order.source]}</span>}
-                  <span className="text-[11px] text-gray-500 xl:hidden">{formatDate(order.created_at)}</span>
+                  {SOURCE_BADGE[order.source] && <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-600">{SOURCE_BADGE[order.source]}</span>}
+                  <span className="text-[13px] text-gray-600 xl:hidden">{formatDate(order.created_at)}</span>
                 </div>
-                <div className="mt-0.5 text-[11px] text-gray-500 max-xl:hidden" title={formatDateTime(order.created_at)}>{formatDate(order.created_at)}</div>
+                <div className="mt-0.5 text-[13px] text-gray-600 max-xl:hidden" title={formatDateTime(order.created_at)}>{formatDate(order.created_at)}</div>
               </div>
 
               <div className={'min-w-0 ' + AT.client}>
                 <div className="line-clamp-2 break-words font-semibold text-gray-900" title={order.customer ? customerName(order.customer) : undefined}>{order.customer ? customerName(order.customer) : '—'}</div>
                 {/* 11.12.2026 («Так, усі 9»): без значків копіювання — копіює клік по самому номеру (підказка при наведенні). */}
                 {order.customer?.phone && (
-                  <button type="button" title="Скопіювати телефон" className="inline-flex items-center font-mono text-xs text-gray-600 hover:text-gray-900"
+                  <button type="button" title="Скопіювати телефон" className="inline-flex items-center font-mono text-sm text-gray-600 hover:text-gray-900"
                     onClick={event => { event.stopPropagation(); copy(order.customer?.phone ?? '', 'Телефон скопійовано') }}>
                     {order.customer.phone}
                   </button>
                 )}
-                {car && <div className="mt-0.5 flex items-center gap-1 text-xs text-gray-700" title={car}><Car size={12} className="shrink-0 text-gray-400" /><span className="line-clamp-2 break-words">{car}</span></div>}
+                {car && <div className="mt-0.5 flex items-center gap-1 text-sm text-gray-700" title={car}><Car size={12} className="shrink-0 text-gray-400" /><span className="line-clamp-2 break-words">{car}</span></div>}
                 {vin && (
-                  <button type="button" title="Скопіювати VIN" className="mt-0.5 flex max-w-full items-center gap-1 font-mono text-[11px] tracking-wide text-gray-500 hover:text-gray-900"
+                  <button type="button" title="Скопіювати VIN" className="mt-0.5 flex max-w-full items-center gap-1 font-mono text-[13px] tracking-wide text-gray-600 hover:text-gray-900"
                     onClick={event => { event.stopPropagation(); copy(vin, 'VIN скопійовано') }}>
                     {!car && <Car size={12} className="shrink-0 text-gray-400" />}<span className="truncate">{vin}</span>
                   </button>
@@ -147,10 +147,10 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
 
               <div className={'min-w-0 space-y-0.5 ' + AT.parts}>
                 {preview.items.map(item => (
-                  <div key={item.id} className="flex items-baseline gap-2 text-xs" title={item.name}>
+                  <div key={item.id} className="flex items-baseline gap-2 text-sm" title={item.name}>
                     <span className={`line-clamp-2 min-w-0 flex-1 break-words ${item.item_status === 'canceled' ? 'text-gray-400 line-through' : 'text-gray-800'}`}>{item.name}</span>
                     {/* 12.12.2026: «Скасовано» — перед номером, щоб номер і кількість стояли рівною колонкою. */}
-                    {item.item_status === 'canceled' && <span className="shrink-0 text-[11px] text-gray-500">Скасовано</span>}
+                    {item.item_status === 'canceled' && <span className="shrink-0 text-[13px] text-gray-600">Скасовано</span>}
                     {/* 12.12.2026 (власник: «каталожные номера немного крупнее и чтоб копировалось по нажатию»). */}
                     {item.sku && (
                       <button type="button" title="Скопіювати номер" data-order-item-sku
@@ -162,26 +162,26 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                     <span className="w-9 shrink-0 text-right tabular-nums text-gray-600">× {item.qty}</span>
                   </div>
                 ))}
-                {preview.remaining > 0 && <p className="text-[11px] text-gray-500">Позицій: {preview.total} · ще {preview.remaining}</p>}
-                {preview.total === 0 && <p className="text-xs text-gray-400">Без позицій</p>}
-                {order.comment && <p className="line-clamp-2 break-words text-xs italic text-amber-700" title={order.comment}>📝 {order.comment}</p>}
+                {preview.remaining > 0 && <p className="text-[13px] text-gray-600">Позицій: {preview.total} · ще {preview.remaining}</p>}
+                {preview.total === 0 && <p className="text-sm text-gray-400">Без позицій</p>}
+                {order.comment && <p className="line-clamp-2 break-words text-sm italic text-amber-700" title={order.comment}>📝 {order.comment}</p>}
               </div>
 
               <div className={AT.sum}>
                 {/* 07.12.2026: сума й борг — зі знижкою (orderMoney.ts), як рахує каса. */}
                 <div className="font-bold tabular-nums text-gray-900">{formatMoney(orderPayable(order))}</div>
                 {hasDebt
-                  ? <div className="mt-0.5 inline-block rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-semibold text-red-600">Борг {formatMoney(orderDue(order))}</div>
+                  ? <div className="mt-0.5 inline-block rounded bg-red-50 px-1.5 py-0.5 text-[13px] font-semibold text-red-600">Борг {formatMoney(orderDue(order))}</div>
                   : order.total_amount > 0 && orderDue(order) === 0 && !isDraftOrder(order) && order.status !== 'canceled'
-                    ? <div className="mt-0.5 inline-block rounded bg-green-50 px-1.5 py-0.5 text-[11px] font-semibold text-green-700">Оплачено</div> : null}
-                {hasDebt && paid > 0 && <div className="mt-0.5 text-[11px] text-blue-600">Сплачено {formatMoney(paid)}</div>}
+                    ? <div className="mt-0.5 inline-block rounded bg-green-50 px-1.5 py-0.5 text-[13px] font-semibold text-green-700">Оплачено</div> : null}
+                {hasDebt && paid > 0 && <div className="mt-0.5 text-[13px] text-blue-600">Сплачено {formatMoney(paid)}</div>}
               </div>
 
               <div className={'flex flex-col items-end gap-1.5 ' + AT.actions}>
                 <div className="flex flex-wrap items-center justify-end gap-1">
                   {onStageAction
                     ? <OrderStageMenu order={order} label={stage.label} hint={stage.hint} className={STAGE_BADGE[color]} onAction={action => onStageAction(order, action)} />
-                    : <span title={stage.hint} data-order-stage className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${stage.hint ? 'cursor-help' : ''} ${STAGE_BADGE[color]}`}>{stage.label}</span>}
+                    : <span title={stage.hint} data-order-stage className={`whitespace-nowrap rounded-full px-2.5 py-1 text-sm font-semibold ${stage.hint ? 'cursor-help' : ''} ${STAGE_BADGE[color]}`}>{stage.label}</span>}
                   <OrderLanBadge order={order} />
                 </div>
                 <div className="flex items-center justify-end gap-1.5" onClick={event => event.stopPropagation()}>
