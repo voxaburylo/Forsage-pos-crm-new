@@ -78,14 +78,18 @@ try {
   await one.getByLabel('VIN', { exact: true }).fill('wvwzzz1kzsw000123')
   // 12.12.2026: з VIN — марка, модель (код платформи VW) і рік; підказки марки й моделі під час введення.
   const carField = one.getByLabel('Марка, модель, рік', { exact: true })
+  // Поле заповнюється після введення VIN (ефект) — чекаємо, а не читаємо одразу (на раннері GitHub повільніше).
+  await one.waitForFunction(() => document.querySelector('[data-order-car-form] input[role=combobox]')?.value === 'Volkswagen Golf V 2025', null, { timeout: 5000 }).catch(() => {})
   assert.equal(await carField.inputValue(), 'Volkswagen Golf V 2025', 'VIN fills brand, model and year')
   await carField.fill('')
   await carField.pressSequentially('volksw')
+  await one.waitForFunction(() => document.querySelectorAll('[data-car-suggest-item]').length === 1, null, { timeout: 5000 }).catch(() => {})
   assert.deepEqual(await one.locator('[data-car-suggest-item]').allInnerTexts(), ['Volkswagen'])
   await carField.press('Enter')
   assert.equal(await carField.inputValue(), 'Volkswagen ')
   assert.equal(await one.locator('[data-order-car-form]').count(), 1, 'Enter on a suggestion does not save the car')
   await carField.pressSequentially('пас')
+  await one.waitForFunction(() => document.querySelectorAll('[data-car-suggest-item]').length === 2, null, { timeout: 5000 }).catch(() => {})
   assert.deepEqual(await one.locator('[data-car-suggest-item]').allInnerTexts(), ['Volkswagen Passat', 'Volkswagen Passat CC'])
   if (process.env.ORDER_SHOTS) await one.locator('[data-order-car-form]').screenshot({ path: process.env.ORDER_SHOTS + '/order-car-suggest.png' })
   await one.locator('[data-car-suggest-item]').first().click()
