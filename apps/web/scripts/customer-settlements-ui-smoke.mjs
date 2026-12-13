@@ -1,5 +1,6 @@
 // 25.11.2026 (власник: «долги, предоплата за заказ и выдача — в одном окне», «покупка и долг одной оплатой»).
 // Справжні вікна каси на вигаданих даних: без бази, банку, ПРРО й принтера. Усі записи — у пам'ять тесту.
+import { checkOrderScroll } from './order-scroll-check.mjs'
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -23,7 +24,10 @@ const mocks = {
     searchCustomers:async()=>({data:[]}),listDebtors:async()=>({data:fixture.debtors??[]}),
     addDeposit:async()=>{throw Error("not expected")},payOutDeposit:async()=>{throw Error("not expected")}}`,
   '@/features/pos/posOrderApi': `export const posOrderApi={
-    listReady:async()=>({data:fixture.orders}),
+    listReady:async()=>{
+      if(fixture.holdOrders)await new Promise(resolve=>window.finishRead=resolve)
+      return {data:structuredClone(fixture.orders)}
+    },
     canHandOver:()=>true,
     handOver:async(id,itemIds)=>{fixture.handOvers.push(id);fixture.handOverItems.push(itemIds??null);if(itemIds)return{data:{success:true,sale_id:'s2',sale_number:'L-2',debt_amount:0,moved_to_account:2000,rest_order_number:78}};const o=fixture.orders.find(x=>x.id===id);const debt=o.total_amount-o.total_paid;fixture.orders=fixture.orders.filter(x=>x.id!==id);fixture.customer.debt_balance+=debt;return{data:{success:true,sale_id:'s1',sale_number:'L-1',debt_amount:debt}}},
     addPayment:async(id,body)=>{fixture.orderPayments.push({id,...body});const o=fixture.orders.find(x=>x.id===id);o.total_paid+=body.amount;return{data:{}}},
@@ -32,6 +36,7 @@ const mocks = {
 }
 
 const entry = `
+import {ReadyOrdersPanel} from '/src/features/pos/ReadyOrdersPanel.tsx';
 import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter}from'react-router-dom';
 import{usePOSStore}from'/src/stores/posStore.ts';import{PaymentModal}from'/src/features/pos/PaymentModal.tsx';
 import{DebtPaymentModal}from'/src/features/pos/DebtPaymentModal.tsx';import{ToastContainer}from'/src/components/ui/Toast.tsx';import{HandOverOrderButton}from'/src/features/orders/HandOverOrderButton.tsx';import'/src/index.css';
@@ -40,7 +45,7 @@ const s=usePOSStore.getState();s.replaceOpenReceipts([]);
 s.setCustomer({id:'client-1',name:'Тест',phone:'0670000000',debtBalance:1,tierDiscountPct:0,tierName:null,vipLevel:'standard',riskProfile:'low'});
 s.addItem({productId:'part',sku:'TEST-1',name:'Тестовий товар',unit:'шт',qty:1,unitPrice:10000,discount:0,qtyOnHand:10});
 const customer={id:'client-1',full_name:'Тест',phone:'0670000000',debt_balance:fixture.customer.debt_balance,deposit_balance:fixture.customer.deposit_balance};
-createRoot(document.getElementById('root')).render(<MemoryRouter><ToastContainer/>{view==='handover'?<HandOverOrderButton order={fixture.orders[0]} onDone={()=>fixture.paid++}/>:view==='payment'
+createRoot(document.getElementById('root')).render(<MemoryRouter><ToastContainer/>{view==='orders'?<div data-order-scroll-test style={{height:'100dvh'}}><ReadyOrdersPanel isMobileInline={params.get('mode')==='mobile'}/></div>:view==='handover'?<HandOverOrderButton order={fixture.orders[0]} onDone={()=>fixture.paid++}/>:view==='payment'
   ?<PaymentModal open onClose={()=>fixture.closes++} onConfirm={async(...args)=>{fixture.sales.push(args);return true}}/>
   :<DebtPaymentModal open initialCustomer={params.get('nocustomer')?null:customer} initialMode={params.get('mode')||null} onClose={()=>fixture.closes++} onPaid={()=>fixture.paid++}/>}</MemoryRouter>);
 `
@@ -79,6 +84,7 @@ try {
     return page
   }
   const fx = (page) => page.evaluate(() => ({ ...window.fixture }))
+  await checkOrderScroll({ open, readyOrder })
 
   // 1. Покупка 100 грн + борг 500 грн готівкою: касир бере 600, продаж отримує 100, борг — окремий запис 500.
   {
