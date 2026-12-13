@@ -2,6 +2,18 @@ import { describe, expect, it } from 'vitest'
 import { isWebReadOnlyRequest } from './api'
 
 describe('web API is read-only', () => {
+  it('permits only the photo upload POST while keeping direct product writes blocked', () => {
+    const photo = '/api/v1/product-photo'
+    for (const path of [photo, photo + '/']) {
+      expect(isWebReadOnlyRequest(path, 'POST')).toBe(false)
+      for (const verb of ['PUT', 'PATCH', 'DELETE']) expect(isWebReadOnlyRequest(path, verb)).toBe(true)
+    }
+    for (const path of [photo + 's', photo + '/x', '/api/v1/products', '/api/v1/products/1']) {
+      expect(isWebReadOnlyRequest(path, 'POST')).toBe(true)
+    }
+    expect(isWebReadOnlyRequest('/api/v1/products/1', 'PUT')).toBe(true)
+  })
+
   it('allows reads and login session operations', () => {
     expect(isWebReadOnlyRequest('/api/v1/products', 'GET')).toBe(false)
     expect(isWebReadOnlyRequest('/api/v1/reports/daily', 'HEAD')).toBe(false)

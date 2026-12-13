@@ -12,11 +12,10 @@ const WEB_SESSION_PATHS = new Set([
   '/api/v1/auth/logout',
 ])
 
-/**
- * Єдиний запис, дозволений з вебу: команда на касу. Вона нічого не змінює на сервері —
- * зміну виконує програма на касі у своїй базі (або команда згорає за 30 с).
- */
+/** Команду з вебу виконує програма на касі у своїй базі. */
 const WEB_TILL_COMMAND_PATH = '/api/v1/till-commands'
+/** Сервер зберігає файл і повертає URL. Саму картку товару змінює головний ПК. */
+const WEB_PRODUCT_PHOTO_PATH = '/api/v1/product-photo'
 /** Розпізнавання фото накладної з телефона: лише читає фото; рядки далі їдуть на касу командою. */
 const WEB_INVOICE_PHOTO_PATH = '/api/v1/ai/supply-invoice-photo'
 /** 22.11.2026: запит вебу до головного ПК — виконує каса у своїй базі. */
@@ -40,6 +39,7 @@ export function isWebReadOnlyRequest(path: string, method: string | undefined): 
   if (isDesktopRuntime() || SAFE_API_METHODS.has((method ?? 'GET').toUpperCase())) return false
   if ((path === WEB_TILL_COMMAND_PATH || path === WEB_INVOICE_PHOTO_PATH || path === WEB_TILL_RPC_PATH) && (method ?? '').toUpperCase() === 'POST') return false
   const verb = (method ?? '').toUpperCase()
+  if (verb === 'POST' && (path === WEB_PRODUCT_PHOTO_PATH || path === WEB_PRODUCT_PHOTO_PATH + '/')) return false
   // 22.11.2026: PIN і пароль працівника — із вебу навіть без головного ПК; касі сервер передає лише хеш.
   if ((verb === 'POST' && path === '/api/v1/auth/set-pin') || (verb === 'PUT' && /^\/api\/v1\/admin\/users\/[0-9a-f-]{36}\/password$/.test(path))) return false
   if (SERVER_ONLY_DATA_PREFIXES.some(prefix => path === prefix || path.startsWith(prefix.endsWith('/') ? prefix : prefix + '/'))) return false

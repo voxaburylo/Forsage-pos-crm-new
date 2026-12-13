@@ -7,7 +7,9 @@ const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf
 
 const { savePhoto, runtime, upload } = vi.hoisted(() => ({ savePhoto: vi.fn(), runtime: { desktop: true }, upload: vi.fn() }))
 vi.mock('@/lib/desktopBridge', () => ({ desktopBridge: () => ({ catalog: { savePhoto } }), isDesktopRuntime: () => runtime.desktop }))
-vi.mock('@/lib/supabase', () => ({ supabase: { storage: { from: (bucket: string) => ({
+vi.mock('@/lib/supabase', () => ({ supabase: {
+  auth: { getSession: async () => ({ data: { session: { access_token: 'test-session' } } }) },
+  storage: { from: (bucket: string) => ({
   upload: (path: string, blob: Blob, options: unknown) => upload(bucket, path, blob, options),
   getPublicUrl: (path: string) => ({ data: { publicUrl: 'https://cloud.example/' + bucket + '/' + path } }),
 }) } } }))
@@ -15,6 +17,22 @@ vi.mock('@/lib/supabase', () => ({ supabase: { storage: { from: (bucket: string)
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); savePhoto.mockReset(); upload.mockReset(); runtime.desktop = true })
 
 describe('product photo uploads', () => {
+  it('sends a web photo through the real API guard with the browser session', async () => {
+    runtime.desktop = false
+    const url = 'https://cloud.example/cards/product-1.jpg'
+    const send = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({ data: { url } }))
+    vi.stubGlobal('fetch', send)
+    await expect(uploadToStorage(new Blob([new Uint8Array([1, 2, 3])]), 'product-1')).resolves.toBe(url)
+    expect(send).toHaveBeenCalledOnce()
+    const [path, init] = send.mock.calls[0]
+    expect(String(path)).toMatch(/\/api\/v1\/product-photo$/)
+    expect(init?.method).toBe('POST')
+    expect(JSON.parse(String(init?.body))).toEqual({ folder: 'product-1', data_base64: 'AQID' })
+    const headers = new Headers(init?.headers)
+    expect(headers.get('Authorization')).toBe('Bearer test-session')
+    expect(headers.has('X-Forsage-Client')).toBe(false)
+    expect(savePhoto).not.toHaveBeenCalled()
+  })
   // 30.11.2026 (власник: «у веб-версії не можу завантажити фото ні з файлу, ні з буфера»): веб, відкритий через головний
   // ПК, теж має savePhoto — фото їхало на диск ПК і поверталось адресою file:///C:/…, якої браузер не покаже.
   // 02.12.2026 (власник: «з вебу не прикріплюються фото»): з браузера в сховище за добу не дійшло жодного запиту — тепер фото
