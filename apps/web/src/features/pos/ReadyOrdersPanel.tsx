@@ -417,6 +417,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
   function renderOrderActions(order: ReadyOrder, density: 'mobile' | 'desktop') {
     const remaining = remainingDue(order)
     const isCompleting = completing === order.id
+    const refreshing = loading && !embedded
     const isActive = !['completed', 'canceled', 'archived'].includes(order.status)
     const canDeposit = isActive && (remaining > 0 || isUnpricedOrder(order))
     const canFullPay = isActive && remaining > 0
@@ -433,6 +434,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         {canDeposit && (
           <button
             onClick={() => openPayment(order, 'deposit')}
+            disabled={refreshing}
             style={minHeight}
             className={`py-2.5 text-sm ${rounded} bg-yellow-600 hover:bg-yellow-500 active:bg-yellow-700 text-white font-semibold transition-colors`}
           >
@@ -442,6 +444,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         {canFullPay && (
           <button
             onClick={() => openPayment(order, 'full', false)}
+            disabled={refreshing}
             style={minHeight}
             className={`py-2.5 text-sm ${rounded} bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-semibold transition-colors`}
           >
@@ -455,7 +458,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
               if (remaining > 0) openPayment(order, 'full', true)
               else void completeOrder(order)
             }}
-            disabled={isCompleting}
+            disabled={isCompleting || refreshing}
             style={minHeight}
             className={`py-2.5 text-sm ${rounded} font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed bg-green-600 hover:bg-green-500 active:bg-green-700 text-white ${canDeposit || canFullPay ? '' : 'col-span-2'}`}
           >
@@ -465,7 +468,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         {canIssueAction && remaining > 0 && order.customer?.id && posOrderApi.canHandOver() && (
           <button
             onClick={() => { void handOverOnDebt(order) }}
-            disabled={isCompleting}
+            disabled={isCompleting || refreshing}
             data-order-hand-over-debt
             style={minHeight}
             title="Видати зараз; неоплачене стане боргом клієнта"
@@ -479,8 +482,8 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
   }
 
   const count = orders.length
-  // Вбудований список не блимає під час фонового оновлення кожні 10 с.
-  const spinner = loading && (!embedded || orders.length === 0)
+  // Заміна рядків індикатором кожні 10 с скидала прокрутку на початок.
+  const spinner = loading && orders.length === 0
 
   if (isMobileInline) {
     return (
@@ -520,7 +523,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
             </div>
           )}
 
-          {!spinner && orders.map((order) => {
+          {orders.map((order) => {
             const remaining = remainingDue(order)
             
             let statusLabel = order.status
@@ -763,7 +766,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
           </div>
 
           <div className="max-h-[420px] overflow-y-auto">
-            {loading && (
+            {spinner && (
               <div className="flex justify-center py-8">
                 <Loader2 size={20} className="animate-spin text-gray-400" />
               </div>
@@ -775,7 +778,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
               </div>
             )}
 
-            {!loading && orders.map((order) => {
+            {orders.map((order) => {
               const remaining = remainingDue(order)
               
               // Helper to style status label
