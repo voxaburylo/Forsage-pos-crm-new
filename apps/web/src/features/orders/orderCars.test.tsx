@@ -253,7 +253,9 @@ describe('the form on screen', () => {
   it('wiring: the form saves cars and line numbers, the order card shows cars with their own copy', () => {
     const form = read('./OrderFormPage.tsx')
     expect(form).toContain("vehicle_info: withDraftList(vehicleInfoWithCars(vehicleInfo, validItems, cars.extraCars),draftHint,action==='save',customerId,manualContact,sourceLines)")
-    expect(form).toContain('id: carRowId(row), name: row.name.trim()')
+    expect(form).toMatch(/id: carRowId\(row\),\s*name: row\.source_type === 'supplier' && !row\.name_manual && !row\.product_id/)
+    expect(form).toContain('withoutSupplierNote(row.name.trim(),')
+    expect(form).toMatch(/: row\.name\.trim\(\),\s*sku: row\.sku\.trim\(\)/)
     expect(form).toContain('setRawItems(rowsWithCars(o.items.map(item => ({')
     expect(form).toContain('<OrderCarSections rows={items} cars={cars.extraCars} activeCar={cars.activeCar}')
     expect(read('./OrderDetailPage.tsx')).toContain('text={() => orderCarViberText(order, group.key)}')
