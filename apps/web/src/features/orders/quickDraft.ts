@@ -34,7 +34,11 @@ export function quickDraftVehicle(vin:string, lines:string[]) {
 }
 
 export function quickDraftList(order:NoteSource):string[]|null {
-  if (!isDraftOrder(order)) return null
+  return isDraftOrder(order) ? originalRequest(order) : null
+}
+
+// У виданому замовленні зберігаємо текст запиту для перегляду без створення ще однієї чернетки.
+export function originalRequest(order:NoteSource):string[]|null {
   const list = (order.vehicle_info as DraftFields|null)?.draft_list
   if (!Array.isArray(list) || !list.every(line=>typeof line==='string')) return null
   return list
@@ -57,12 +61,12 @@ export function draftCar<T extends DraftCar>(info:T|null|undefined) {
 }
 
 export function withDraftList<T extends DraftCar>(info:T|null, hint:NoteSource|null, keep:boolean, customerId?:string|null,
-  savedContact=orderContact({vehicle_info:hint?.vehicle_info ?? info})) {
+  savedContact=orderContact({vehicle_info:hint?.vehicle_info ?? info}), sourceLines?:string[]|null) {
   const vehicle=draftCar(info)
   const contact=unlinkedContact(customerId,savedContact.name,savedContact.phone)
   const car=contact.draft_contact ? {...vehicle,...contact} : vehicle
   const list=keep && hint ? quickDraftList(hint) : null
-  if (!list || !hint) return car
+  if (!list || !hint) return sourceLines?.length ? {...car,draft_list:sourceLines} : car
   const checked=quickDraftChecked(hint)
   return {...car,draft_list:list,...(checked.length ? {draft_checked:checked} : {})}
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { vehicleInfoWithCars } from './orderCars'
-import { draftCar, draftPreview, orderContact, quickDraftChecked, quickDraftList, quickDraftVehicle, quickDraftVin, unlinkedContact, viewedQuickDraft, withDraftList } from './quickDraft'
+import { draftCar, draftPreview, orderContact, originalRequest, quickDraftChecked, quickDraftList, quickDraftVehicle, quickDraftVin, unlinkedContact, viewedQuickDraft, withDraftList } from './quickDraft'
 import { orderFormHasInput, readOrderFormDraft, writeOrderFormDraft } from './orderFormDraft'
 
 const note = {status:'lead',vehicle_info:quickDraftVehicle(' test123 ',[' Шарова ', '', 'Наконечник','Шарова'])}
@@ -55,6 +55,15 @@ describe('the handwritten checklist belongs to one draft only',()=>{
       cars:[{key:'next',vin:'NEXT',item_ids:['part']}]})
     expect(withDraftList(saved,checked,false)).toEqual(car)
     expect(quickDraftChecked({status:'quoted',vehicle_info:saved})).toEqual([0,2])
+  })
+  it('keeps the request in the same order after activation and a further edit, outside the active checklist',()=>{
+    const source=originalRequest(note)
+    const vehicle_info=withDraftList({vin:'TEST123'},note,false,'client',undefined,source)
+    const active={status:'new',vehicle_info}
+    expect(originalRequest(active)).toEqual(source)
+    expect(quickDraftList(active)).toBeNull()
+    expect(draftCar(vehicle_info)).toEqual({vin:'TEST123'})
+    expect(withDraftList(null,null,true,null,undefined,originalRequest(active))).toEqual({draft_list:source})
   })
   it('retains a VIN on first selection and clears the previous customer’s data on a switch',()=>{
     expect(quickDraftVin(note,'test123','','a')).toBe('TEST123')

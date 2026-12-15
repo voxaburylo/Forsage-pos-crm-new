@@ -9,7 +9,7 @@ import { OrderReadError } from './OrderReadError'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
 import { Plus, Car, ChevronRight, Search, MoreHorizontal, Pencil } from 'lucide-react'
 import { DraftChecklist } from './DraftChecklist'
-import { draftCar, orderContact, quickDraftList, quickDraftVin, viewedQuickDraft, withDraftList } from './quickDraft'
+import { draftCar, orderContact, originalRequest, quickDraftList, quickDraftVin, viewedQuickDraft, withDraftList } from './quickDraft'
 import { orderApi, type CreateOrderPayload, type CustomerOrder } from './orderApi'
 import { productApi } from '@/features/products/productApi'
 import { productIdFromParam } from '@/features/products/analogModel'
@@ -158,6 +158,7 @@ interface FormBackup {
   newCustName: string; newCustPhone: string; newVehBrand: string; newVehModel: string
   newVehYear: string; newVehVin: string; showAddCustomer: boolean; showAddVehicle: boolean
   draftHint: CustomerOrder | null; draftChecks?: string[]; totalPaid: number; loadedStatus: string
+  sourceLines?:string[]|null
   manualContact?: ReturnType<typeof orderContact>
   orderDiscountKop?: number
   extraCars?: OrderExtraCar[]; activeCar?: string | null
@@ -210,6 +211,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   const [loadedStatus, setLoadedStatus] = useState('lead')
   const [draftHint, setDraftHint] = useState<CustomerOrder | null>(null)
   const [draftChecks, setDraftChecks] = useState<string[]>(() => backup?.draftChecks ?? [])
+  const [sourceLines,setSourceLines] = useState<string[]|null>(backup?.sourceLines ?? null)
   const [manualContact, setManualContact] = useState(() => orderContact())
 
   // ORD-3: на десктопі (≥1024px) показуємо всі секції на одному екрані без кроків
@@ -428,9 +430,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         if (cancelled) return
         const saved=r.data
         const note=quickDraftList(saved)
+        setSourceLines(originalRequest(saved))
         if (note!==null) setDraftHint(viewed && viewed.updated_at===saved.updated_at ? viewed : saved)
         if (!saved.customer_id && !saved.customer) setManualContact(orderContact(saved))
-        const o = note===null && !saved.vehicle_info?.draft_contact ? saved : {...saved,vehicle_info:draftCar(saved.vehicle_info)}
+        const o = !saved.vehicle_info?.draft_list && !saved.vehicle_info?.draft_contact ? saved : {...saved,vehicle_info:draftCar(saved.vehicle_info)}
         if (!o?.updated_at) throw new Error('Не отримано актуальну версію замовлення')
         const request = ++customerVehicleRequest.current
         setLoadedOrderVersion(o.updated_at)
@@ -563,7 +566,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     setFormReady(true)
   }, [backup])
 
-  const snapshot: FormBackup = { items, customerId, selectedCustomer, selectedVehicle, vehicles, loadedVehicleInfo, loadedOrderVersion, comment, isUrgent, step, manualContact,
+  const snapshot: FormBackup = { items, customerId, selectedCustomer, selectedVehicle, vehicles, loadedVehicleInfo, loadedOrderVersion, comment, isUrgent, step, manualContact, sourceLines,
     newCustName, newCustPhone, newVehBrand, newVehModel, newVehYear, newVehVin, showAddCustomer, showAddVehicle, draftHint, draftChecks, totalPaid, loadedStatus, orderDiscountKop,
     extraCars: cars.extraCars, activeCar: cars.activeCar }
   const snapshotRef = useRef(snapshot)
@@ -1215,7 +1218,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       customer_id: customerId || null,
       ...(!id ? { source: action === 'save' ? 'mobile_draft' as const : 'walk_in' as const } : {}),
       // 10.12.2026: наступні авто — у vehicle_info.cars із номерами своїх позицій (orderCars.ts).
-      vehicle_info: withDraftList(vehicleInfoWithCars(vehicleInfo, validItems, cars.extraCars),draftHint,action==='save',customerId,manualContact),
+      vehicle_info: withDraftList(vehicleInfoWithCars(vehicleInfo, validItems, cars.extraCars),draftHint,action==='save',customerId,manualContact,sourceLines),
       comment: [isUrgent ? '[ТЕРМІНОВО]' : '', comment.trim()].filter(Boolean).join(' ') || null,
       items: validItems.map((row) => ({
         id: carRowId(row), name: row.name.trim(), sku: row.sku.trim() || null,

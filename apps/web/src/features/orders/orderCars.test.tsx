@@ -252,7 +252,7 @@ describe('the form on screen', () => {
 
   it('wiring: the form saves cars and line numbers, the order card shows cars with their own copy', () => {
     const form = read('./OrderFormPage.tsx')
-    expect(form).toContain("vehicle_info: withDraftList(vehicleInfoWithCars(vehicleInfo, validItems, cars.extraCars),draftHint,action==='save',customerId,manualContact)")
+    expect(form).toContain("vehicle_info: withDraftList(vehicleInfoWithCars(vehicleInfo, validItems, cars.extraCars),draftHint,action==='save',customerId,manualContact,sourceLines)")
     expect(form).toContain('id: carRowId(row), name: row.name.trim()')
     expect(form).toContain('setRawItems(rowsWithCars(o.items.map(item => ({')
     expect(form).toContain('<OrderCarSections rows={items} cars={cars.extraCars} activeCar={cars.activeCar}')

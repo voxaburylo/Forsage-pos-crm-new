@@ -50,18 +50,19 @@ try {
  const route=page=>page.getByTestId('route').textContent()
  const settle=page=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
  const normal=await setup()
- await normal.locator('[data-sub-nav-tabs]').waitFor({timeout:5000})
+ await normal.locator('[data-order-new-draft]').waitFor()
+ assert.equal(await normal.locator('[data-sub-nav-tabs]').count(),0)
  for(const width of [320,360,393,430,768,1366]){
   await normal.setViewportSize({width,height:840});await settle(normal)
   assert.equal(await button(normal).innerText(),width<640?'VIN':'VIN з фото')
   assert.equal(await normal.locator('[data-order-new-draft]').innerText(),'Чернетка')
   assert.equal(await normal.locator('header h1').evaluate(el=>el.scrollWidth<=el.clientWidth),true)
   const bounds=await normal.evaluate(()=>{
-   const tabs=document.querySelector('[data-sub-nav-tabs]').getBoundingClientRect()
+   const header=document.querySelector('header').getBoundingClientRect()
    return [...document.querySelectorAll('header button[aria-busy],header [data-order-new-draft],header [data-order-new]')].map(el=>{
     const r=el.getBoundingClientRect()
     const atBottom=document.elementFromPoint(r.x+r.width/2,r.bottom-2)
-    return {height:r.height,gap:tabs.top-r.bottom,fits:r.left>=0&&r.right<=innerWidth&&el.scrollWidth<=el.clientWidth,clickable:el.contains(atBottom)}
+    return {height:r.height,gap:header.bottom-r.bottom,fits:r.left>=0&&r.right<=innerWidth&&el.scrollWidth<=el.clientWidth,clickable:el.contains(atBottom)}
    })
   })
   console.log(width,JSON.stringify(bounds))

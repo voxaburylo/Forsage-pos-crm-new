@@ -92,6 +92,9 @@ try{
   // The draft is a source list. Checking a line never inserts a product or attaches a contact.
   const note=await setup('note','/orders/new?draftId=order')
   const checklist=note.locator('[data-order-draft-checklist]')
+  const sourceButton=checklist.getByRole('button',{name:/Чернетка/})
+  assert.equal(await sourceButton.getAttribute('aria-expanded'),'false')
+  await sourceButton.click()
   assert.equal(await checklist.getByText('Микола · 0970000000').count(),1)
   assert.equal(await checklist.getByText('Самовивіз').count(),0)
   await checklist.getByText(/Щоб зберегти контакт/).waitFor()
@@ -104,6 +107,8 @@ try{
   await note.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.data.items.length===1,sourceKey)
   await note.reload()
   await checklist.getByText('2/2').waitFor()
+  assert.equal(await sourceButton.getAttribute('aria-expanded'),'false')
+  await sourceButton.click()
   await note.setViewportSize({width:360,height:780})
   await note.locator('[data-order-phone-header]').waitFor()
   await checklist.getByText('Самовивіз').waitFor()

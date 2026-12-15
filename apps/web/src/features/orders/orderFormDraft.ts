@@ -20,6 +20,8 @@ export function readOrderFormDraft<T>(key: string, storage?: Pick<Storage, 'getI
       if (entry.data[field] != null && !record(entry.data[field])) throw Error()
     }
     if (entry.data.draftHint && !Array.isArray(entry.data.draftHint.items)) throw Error()
+    const lines = entry.data.sourceLines
+    if (lines != null && (!Array.isArray(lines) || !lines.every(line=>typeof line==='string'))) throw Error()
     const contact = entry.data.manualContact
     if (contact !== undefined && (!record(contact) || typeof contact.name !== 'string' || typeof contact.phone !== 'string')) throw Error()
     if (!storage && localStorage.getItem(key) === null) localStorage.setItem(key, raw)

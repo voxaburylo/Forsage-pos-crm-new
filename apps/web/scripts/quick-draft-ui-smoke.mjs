@@ -110,7 +110,7 @@ try {
   const create = page.locator('[data-order-new-draft]')
   const save = page.getByRole('button', { name: 'Зберегти', exact: true })
   const cards = page.locator('[data-draft-card]')
-  const field = name => page.getByLabel(name, { exact: true })
+  const field = name => name === 'Запчастини' ? page.locator('textarea[data-quick-draft-lines]') : page.getByLabel(name, { exact: true })
   const write = () => save.evaluate(button => { button.click(); button.click() })
   const fits = async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
     [...document.querySelectorAll('main, fieldset, [data-draft-card]')].every(el => el.scrollWidth <= el.clientWidth + 1)), true)

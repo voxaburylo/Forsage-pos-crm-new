@@ -311,7 +311,7 @@ try{
       assert.equal(order.customer_id,null)
       assert.equal(order.comment,'Передзвонити о 16:00')
       assert.deepEqual(order.vehicle_info.draft_contact,free)
-      assert.equal(order.vehicle_info.draft_list,undefined)
+      assert.deepEqual(order.vehicle_info.draft_list,steering)
       assert.equal(order.vehicle_info.vin,vin)
       assert.deepEqual(await page.evaluate(()=>fixture.customersCreated),[])
     }
@@ -502,7 +502,7 @@ try{
     assert.equal(update.body.items[0].sell_price,mobile?32000:62000)
     if(mobile){
       assert.equal(update.body.vehicle_info.vin,vin)
-      assert.equal(update.body.vehicle_info.draft_list,undefined)
+      assert.deepEqual(update.body.vehicle_info.draft_list,listItems)
       assert.equal(update.body.vehicle_info.draft_checked,undefined)
       assert.deepEqual(result.activations,[{id:'draft-1',status:'new'}])
     }else{

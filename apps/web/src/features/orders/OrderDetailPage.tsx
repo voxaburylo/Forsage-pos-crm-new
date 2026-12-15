@@ -36,7 +36,7 @@ import { allItemsReadyToIssue, allowedOrderStatusTransitions, missingIssueProduc
 import { itemReadyToHandOver } from './orderReadiness'
 import { isPickedStock, mixedOrderProgress, orderStage, stageRepeatsStatus } from './orderStage'
 import { canUseOrderCash, orderEditPath } from './orderUx'
-import { orderContact, quickDraftList } from './quickDraft'
+import { orderContact, originalRequest } from './quickDraft'
 import { isDraftOrder } from './orderQueues'
 import { orderCardTitle } from './orderCardTitle'
 import { useAuthStore } from '@/stores/authStore'
@@ -426,7 +426,7 @@ export default function OrderDetailPage() {
   // 11.12.2026: чернетка — те саме, що у списку (orderQueues.ts): будь-яке ще не оформлене замовлення. Раніше картка
   // вважала чернеткою лише нотатку з телефона, і неоформлене замовлення мало «Зібрати», «Видати», «Замовлено постачальнику».
   const isDraft     = isDraftOrder(order)
-  const noteLines = quickDraftList(order)
+  const noteLines = originalRequest(order)
   const contact = orderContact(order)
   // Звичайне (не чернетка, не завершене/скасоване) замовлення можна редагувати
   // напряму — раніше кнопки редагування тут не було взагалі
@@ -719,7 +719,7 @@ export default function OrderDetailPage() {
           <UnlinkedPackages order={order} disabled={!connected || arrival.busy || loading || workBusy} onBusy={setWorkBusy} onRefresh={load}/>
 
           {noteLines!==null && noteLines.length>0 && <details className="mb-3 rounded-lg bg-amber-50 px-3 text-sm text-slate-900">
-            <summary className="cursor-pointer py-2.5 font-semibold">Чернетка · {noteLines.length}</summary>
+            <summary className="cursor-pointer py-2.5 font-semibold">{isDraft ? 'Чернетка' : 'Вихідна записка'} · {noteLines.length}</summary>
             <ol className="list-decimal space-y-1.5 pb-3 pl-5 [overflow-wrap:anywhere]">{noteLines.map((line,i)=><li key={i}>{line}</li>)}</ol>
           </details>}
           {order.items.length === 0 ? (
