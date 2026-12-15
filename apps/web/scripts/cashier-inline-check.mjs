@@ -58,6 +58,7 @@ export async function checkInlineCashier({ open, readyOrder, fx, shots }) {
     assert.equal(state.orderPayments[0].shift_id, 'shift-test')
     assert.equal(state.orderPayments[0].is_fiscal, false)
     assert.equal(state.orderPayments[0].expected_order.paid, 10000)
+    assert.equal(state.orderPayments[0].issue_after_payment, true)
     assert.equal(state.completed[0].cash_amount, 0)
     await page.close()
   }
@@ -76,6 +77,7 @@ export async function checkInlineCashier({ open, readyOrder, fx, shots }) {
     await page.waitForFunction(() => fixture.orderPayments.length === 1)
     const state = await fx(page)
     assert.equal(state.orderPayments[0].amount, 5055)
+    assert.equal(state.orderPayments[0].issue_after_payment, undefined)
     assert.equal(state.orderPayments[0].method, 'card')
     assert.equal(state.handOvers.length + state.completed.length, 0)
     await page.close()
@@ -94,6 +96,7 @@ export async function checkInlineCashier({ open, readyOrder, fx, shots }) {
     const state = await fx(page)
     assert.equal(state.completed.length + state.handOvers.length, 0)
     assert.equal(state.orderPayments[0].confirm_repeat, true)
+    assert.equal(state.orderPayments[0].issue_after_payment, undefined)
     assert.equal(state.orderPayments[0].method, 'transfer')
     await row.getByText('Сплачено повністю').waitFor()
     await row.getByText('Продовжити розрахунок').click()
@@ -103,7 +106,8 @@ export async function checkInlineCashier({ open, readyOrder, fx, shots }) {
     await page.close()
   }
   for (const received of [0, 50]) {
-    const { page, row, amount, submit, issue, shot } = await enter({ limit: 12000 }, 'mobile')
+    const afterPayment = '2026-12-10T12:00:01Z'
+    const { page, row, amount, submit, issue, shot } = await enter({ limit: 12000, afterPayment }, 'mobile')
     await amount.fill(String(received))
     assert.equal(await issue.isChecked(), false)
     if (!received) assert.ok(await submit.isDisabled())
@@ -122,6 +126,13 @@ export async function checkInlineCashier({ open, readyOrder, fx, shots }) {
     assert.equal(state.approval.confirmed, true)
     assert.equal(state.approval.amount, (200 - received) * 100)
     assert.equal(state.orderPayments.length, received ? 1 : 0)
+    if (received) {
+      assert.equal(state.orderPayments[0].issue_after_payment, true)
+      assert.equal(state.orderPayments[0].expected_order.updated_at, order.updated_at)
+      assert.deepEqual(state.approval, { ...state.orderPayments[0].debt_approval, expected_updated_at: afterPayment })
+    } else {
+      assert.equal(state.approval.expected_updated_at, order.updated_at)
+    }
     assert.equal(state.customer.debt_balance, (200 - received) * 100)
     await page.close()
   }
@@ -198,6 +209,52 @@ export async function checkInlineCashier({ open, readyOrder, fx, shots }) {
   {
     const { page, submit } = await enter({ noShift: true })
     assert.ok(await submit.isDisabled())
+    await page.close()
+  }
+  const unlinked = { ...order, items: order.items.map(i=>({...i, product_id:null})) }
+  for (const mode of ['desktop','mobile']) {
+    const { page, row, submit, issue, amount, shot } = await enter({ orders: [unlinked] }, mode)
+    assert.equal(await issue.count(), 0)
+    assert.equal(await row.locator('[data-issue-part]').count(), 0)
+    assert.equal(await row.getByRole('link',{name:'Пов’язати товар у замовленні'}).getAttribute('href'), '/orders/order-1')
+    assert.equal(await row.getByText('Без картки товару · 2 поз.').count(), 1)
+    assert.equal(await submit.isDisabled(), true)
+    await shot('cash-no-card-' + mode)
+    if (mode === 'desktop') await row.getByLabel('Лише оплата без видачі').check()
+    else await amount.fill('40')
+    await submit.click()
+    await page.waitForFunction(() => fixture.orderPayments.length === 1)
+    const state = await fx(page)
+    assert.equal(state.orderPayments[0].amount, mode === 'desktop' ? 20000 : 4000)
+    assert.equal(state.orderPayments[0].issue_after_payment, undefined)
+    assert.equal(state.completed.length + state.handOvers.length, 0)
+    await page.close()
+  }
+  {
+    const { page, row, submit, issue, amount, shot } = await enter({ orders: [{...unlinked,total_paid:30000}] }, 'mobile')
+    await row.getByText('Сплачено повністю').waitFor()
+    assert.equal(await submit.count()+await issue.count()+await amount.count(),0)
+    await shot('cash-paid-no-card')
+    await row.getByRole('link',{name:'Пов’язати товар у замовленні'}).click()
+    assert.equal((await fx(page)).orderPayments.length, 0)
+    await page.close()
+  }
+  {
+    const { page, row, submit, issue } = await enter({ orders:[order] })
+    assert.equal(await issue.isChecked(),true)
+    await page.evaluate(()=>{
+      fixture.orders[0].items[1].product_id=null
+      window.dispatchEvent(new Event('forsage:desktop-sync-completed'))
+    })
+    await row.getByText('Продовжити розрахунок').click()
+    assert.equal(await issue.count(),0)
+    assert.equal(await submit.isDisabled(),true)
+    await row.locator('[data-issue-part]').click()
+    await page.locator('[data-partial-issue]').waitFor()
+    assert.ok(await page.getByLabel('Фільтр повітряний').isDisabled())
+    assert.ok(await page.getByLabel('Фільтр оливи').isChecked())
+    const state=await fx(page)
+    assert.equal(state.completed.length+state.handOvers.length+state.orderPayments.length,0)
     await page.close()
   }
   {

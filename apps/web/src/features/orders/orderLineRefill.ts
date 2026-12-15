@@ -52,7 +52,7 @@ export function refillQuery(row: RefillRow, field: RefillField, changed: boolean
 /** Рядок очищено хрестиком: товару в ньому більше немає, кількість лишається. Назву можна ввести вручну або вписати номер. */
 export function clearedLinePatch() {
   return {
-    article_warning: '', discount_input: '', supplier_hint: '', name: '', sku: '', product_id: null, core_deposit_amount: undefined, stock: undefined, supplier_id: '', expected_date: '', buy_price: '0', sell_price: '0',
+    source_manual: false, article_warning: '', discount_input: '', supplier_hint: '', name: '', sku: '', product_id: null, core_deposit_amount: undefined, stock: undefined, supplier_id: '', expected_date: '', buy_price: '0', sell_price: '0',
     sell_manual: false, buy_manual: false, sell_auto: false, source_type: 'supplier' as const, item_type: 'product' as const, photo_data_url: '', name_manual: true,
   }
 }

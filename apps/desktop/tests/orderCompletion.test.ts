@@ -332,7 +332,7 @@ describe('LocalOrderRepository.completeOrder', () => {
       method: 'cash',
     })).toThrow(/перевищує/)
     // A manager later reduced an already-paid order; issuing must still be blocked.
-    db.prepare('UPDATE customer_orders SET total_amount=400 WHERE id=?').run(orderId)
+    db.prepare("UPDATE customer_orders SET status='ready', total_amount=400 WHERE id=?").run(orderId)
     db.prepare('UPDATE customer_order_items SET sell_price=400 WHERE order_id=?').run(orderId)
 
     expect(() => repository.completeOrder(orderId, {

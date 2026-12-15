@@ -29,6 +29,6 @@ describe('the supplier of an order line is set by the program', () => {
     expect(form).toContain('useLineSupplierHints<ItemRow>({ items, setItems, suppliers, ready: suppliersReady, create: createSupplierFromName })')
     const hook = readFileSync(new URL('./useLineSupplierHints.ts', import.meta.url), 'utf8')
     expect(hook).toContain('if (!ready) return')
-    expect(hook).toContain('if (tried.current.has(hint)) continue')
+    expect(hook).toContain('if (active) return active')
   })
 })

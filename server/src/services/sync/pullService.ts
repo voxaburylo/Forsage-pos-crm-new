@@ -692,7 +692,7 @@ export async function getBootstrapSnapshot(tenantId: string) {
     supplierCatalogSnapshot,
     shopSettings,
     secondary,
-    debtAdjustments,
+    debtAdjustments, debtPayments,
   ] = await Promise.all([
     listUsers(tenantId),
     bounded(() => db
@@ -822,6 +822,8 @@ export async function getBootstrapSnapshot(tenantId: string) {
     // Ordinary incremental copies never reapply a correction to the balance.
     bounded(() => db.from('audit_log').select('id,tenant_id,user_id,entity_id,new_value,created_at')
       .eq('tenant_id',tenantId).eq('entity_type','customers').eq('action','DEBT_ADJUSTMENT'), 'created_at'),
+    bounded(() => db.from('audit_log').select('id,tenant_id,user_id,entity_id,new_value,created_at')
+      .eq('tenant_id',tenantId).eq('entity_type','customers').eq('action','DEBT_PAYMENT'), 'created_at'),
   ])
 
   const { data: supplierCatalogCopy, parents: catalogSupplierParents } = supplierCatalogSnapshot
@@ -849,6 +851,7 @@ export async function getBootstrapSnapshot(tenantId: string) {
     customers,
     customer_vehicles: customerVehicles,
     customer_debt_adjustments: debtAdjustments,
+    customer_debt_payments: debtPayments,
     customer_orders: customerOrders,
     customer_order_items: customerOrderItems.map((row) => ({ ...row, order: undefined })),
     order_payments: orderPayments.map((row) => ({ ...row, order: undefined })),

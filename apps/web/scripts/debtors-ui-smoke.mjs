@@ -1,4 +1,9 @@
-// Browser exercise of the customer list, protected debt dialog and tab routing. Synthetic IPC only.
+async function checkPaymentColor(button){
+  await button.evaluate(el=>el.blur())
+  await button.page().mouse.move(1,1)
+  await button.page().waitForFunction(el=>getComputedStyle(el).backgroundColor==='rgb(255, 208, 0)' && getComputedStyle(el).color==='rgb(0, 0, 0)',await button.elementHandle(),{timeout:4000})
+}
+// Browser exercise of the customer list, protected debt dialog and sidebar navigation. Synthetic IPC only.
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
 import process from 'node:process'
@@ -12,14 +17,18 @@ const require = createRequire(path.join(root,'apps/web/package.json'))
 const { createServer, transformWithEsbuild } = await import(pathToFileURL(require.resolve('vite')).href)
 const { default: tailwindcss } = await import(pathToFileURL(require.resolve('@tailwindcss/vite')).href)
 const mocks = {
-  '@/stores/authStore': 'const getState=()=>({session:{user:{id:"operator",app_metadata:{role:sample.role}}}});export const useAuthStore=Object.assign(fn=>fn(getState()),{getState})',
+  '@/stores/authStore': 'const getState=()=>({session:{user:{id:"operator",app_metadata:{role:sample.role}}}});export const useAuthStore=Object.assign(fn=>fn?fn(getState()):getState(),{getState})',
   '@/stores/posStore': 'export const usePOSStore={getState:()=>({customer:null})}',
   '@/features/products/productApi':'export const requestDesktopSync=()=>{}',
   '@/lib/desktopBridge':'export const desktopBridge=()=>window.forsageDesktop;export const isDesktopRuntime=()=>!!window.forsageDesktop',
   '@/lib/staffRights':'export const useStaffRights=()=>({})',
   '@/lib/api':'export const api={get(){throw Error("External API")}}',
   '@/components/ui/Toast':'export const ToastContainer=()=>null;export const toast={error:m=>sample.errors.push(m),success:m=>sample.messages.push(m)}',
-  '@/components/Sidebar':'export const Sidebar=()=>null',
+  '@/lib/auth':'export const signOut=async()=>{throw Error("Unexpected sign out")}',
+  '@/features/site/siteGateway':'export const useSiteUnseenCount=()=>0',
+  '@/features/site/siteAccess':'export const useSiteSection=()=>({allowed:false})',
+  '@/features/inventory/pickingApi':'export const PICKING_STATUSES=[];export const inPickingQueue=()=>false',
+  '@/components/BuildBadge':'export const BuildBadge=()=>null',
   '@/components/DataFreshness':'export const DataFreshness=()=>null',
   '@/components/AnalyticsNav':'export const AnalyticsNav=()=>null',
 }
@@ -45,6 +54,7 @@ function bootstrap(role){
   rows[114].card_barcode='7712345678'
   const get=id=>rows.find(c=>c.id===id)
   window.forsageDesktop={
+    orders:{count:async()=>0},
     staff:{myRights:async()=>({order_debt:sample.role==='manager',adjust_debt:role==='owner'})},
     pos:{
       listCustomers:async({page,per_page,has_debt})=>{
@@ -74,7 +84,10 @@ function bootstrap(role){
     },
   }
 }
-const server=await createServer({cacheDir:createSmokeCache(),configFile:false,root:path.join(root,'apps/web'),logLevel:'error',esbuild:{jsx:'automatic'},resolve:{alias:{'@':path.join(root,'apps/web/src')}},server:{host:'127.0.0.1',port:0,hmr:false,watch:null},plugins:[tailwindcss(),{
+const server=await createServer({cacheDir:createSmokeCache(),configFile:false,root:path.join(root,'apps/web'),logLevel:'error',
+  // Keep the lazy debtor view and the sidebar on the same React instance throughout the run.
+  optimizeDeps:{entries:[],include:['react','react/jsx-runtime','react/jsx-dev-runtime','react-dom','react-dom/client','react-router-dom','zustand','lucide-react','@capacitor/core','@capacitor/preferences','@capacitor-mlkit/barcode-scanning']},
+  esbuild:{jsx:'automatic'},resolve:{alias:{'@':path.join(root,'apps/web/src')}},server:{host:'127.0.0.1',port:0,hmr:false,watch:null},plugins:[tailwindcss(),{
   name:'debtors-fixture',enforce:'pre',
   resolveId(id){if(id==='virtual:debtors.tsx'||Object.hasOwn(mocks,id))return '\0'+id},
   async load(id){
@@ -99,28 +112,44 @@ try{
    const page=await browser.newPage({viewport:{width,height:width>500?825:784}})
    page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
    page.on('response',r=>{if(r.status()>=400)console.error(r.status(),new URL(r.url()).pathname)})
-   page.setDefaultTimeout(10000)
+   page.setDefaultTimeout(process.env.CI ? 30000 : 10000)
    await page.route('**/*',r=>new URL(r.request().url()).origin===new URL(base).origin?r.continue():(errors.push('Unexpected request'),r.abort()))
    await page.addInitScript(bootstrap,role)
    await page.goto(base+'debtors-test')
-   await page.getByRole('link',{name:'Боржники',exact:true}).click()
+   if (width < 768) await page.getByRole('button',{name:'Меню',exact:true}).click()
+   await page.getByRole('navigation').getByRole('link',{name:'Боржники',exact:true}).click()
    await page.waitForFunction(()=>document.querySelectorAll('[data-debtor]').length===115)
+   await page.locator('[data-debtor]').first().getByRole('button',{name:'Погасити'}).waitFor()
+   if (role==='owner') await page.getByRole('button',{name:/Дії з боргом/}).first().waitFor()
+   assert.equal(await page.getByRole('heading',{name:'Боржники',exact:true}).count(),1)
+   assert.equal(await page.locator('[data-sub-nav-tabs]').count(),0)
+   assert.equal(await page.locator('nav [aria-current="page"]').textContent(),'Боржники')
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
+   assert.equal(await page.locator('[data-debt-balance]').evaluateAll(els=>new Set(els.slice(0,4).map(el=>el.getBoundingClientRect().right)).size),1)
+   assert.ok(await page.locator('[data-debtor]').first().getByRole('button',{name:'Погасити'}).evaluate((el,min)=>el.offsetHeight>=min && el.offsetWidth < el.parentNode.offsetWidth/2,width<768?44:36))
+   assert.equal(await page.getByRole('button',{name:'Скоригувати борг'}).count(),0)
    assert(await page.evaluate(()=>[...document.querySelectorAll('[data-debtor]')].every(e=>e.scrollWidth<=e.clientWidth+1)))
    return page
  }
  const page=await open('owner',1280)
  const btn=(p,name)=>p.getByRole('button',{name,exact:typeof name==='string'}).first()
  const waitClosed=p=>p.locator('[data-debt-dialog]').waitFor({state:'hidden'})
- await btn(page,'Редагувати').waitFor()
+ const more=p=>btn(p,/Дії з боргом/)
  await shot(page,'debtors')
+ await more(page).click()
+ await btn(page,'Скоригувати борг').waitFor()
+ assert.equal(await btn(page,'Скоригувати борг').evaluate(el=>el===document.activeElement),true)
+ await page.keyboard.press('Escape')
+ assert.equal(await more(page).getAttribute('aria-expanded'),'false')
+ assert.equal(await more(page).evaluate(el=>el===document.activeElement),true)
+ assert.deepEqual(await page.evaluate(()=>[window.sample.writes.length,window.sample.changes.length]),[0,0])
  const search=page.getByLabel('Пошук боржника')
  for (const term of ['7712345678','0000000115','Тестовий клієнт 115','129,00']){
    await search.fill(term)
    assert.equal(await page.locator('[data-debtor]').count(),1,term)
    await page.getByText('Тестовий клієнт 115',{exact:true}).waitFor()
    if (term==='7712345678') {
-     assert.match(await page.locator('[data-debtor-match=exact]').innerText(),/Картка ··5678/)
+     assert.match(await page.locator('[data-debtor-match=exact]').textContent(),/Картка ··5678/)
      await shot(page,'card-exact')
      await btn(page,'Погасити').click()
      await page.locator('[data-debt-dialog]').getByText('Картка ··5678').waitFor()
@@ -139,19 +168,23 @@ try{
  await search.fill('')
  await btn(page,'Погасити').click()
  const amount=page.getByLabel('Сума погашення, грн')
+ assert.equal((await amount.inputValue()).replace(/\s/g,' '),'1 450,00')
  await amount.fill('1450,01')
  assert(await btn(page,/Прийняти/).isDisabled())
  await amount.fill('600,00')
  await btn(page,'Картка').click()
+ await checkPaymentColor(btn(page,/Прийняти/))
  await shot(page,'partial')
  await btn(page,/Прийняти/).dblclick()
  await waitClosed(page)
  assert.deepEqual(await page.evaluate(()=>window.sample.writes.map(w=>[w.amount,w.method,w.expected_debt])),[[60000,'card',145000]])
- await btn(page,'Редагувати').click()
+ await more(page).click()
+ await btn(page,'Скоригувати борг').click()
  await page.getByLabel('Новий залишок боргу, грн').fill('800,25')
  assert(await btn(page,'Перевірити зміни').isDisabled())
  await page.getByLabel('Причина коригування').fill('Звірено початковий борг за актом СТО')
- await btn(page,'Перевірити зміни').click()
+ await btn(page,'Перевірити зміни').dblclick()
+ assert.equal(await page.evaluate(()=>window.sample.changes.length),0)
  await shot(page,'adjust')
  await btn(page,'Назад').click()
  assert.equal(await page.evaluate(()=>window.sample.changes.length),0)
@@ -181,13 +214,29 @@ try{
  await page.evaluate(()=>{window.sample.readFail=false})
  await btn(page,'Повторити').click()
  await page.waitForFunction(()=>document.querySelectorAll('[data-debtor]').length===114)
- await page.getByRole('link',{name:'Клієнти',exact:true}).click()
+ await page.getByRole('navigation').getByRole('link',{name:'Клієнти',exact:true}).click()
  await page.locator('[data-debtors]').waitFor({state:'detached'})
  await page.close()
+ for(const width of [320,768]){
+   const p=await open('owner',width)
+   await p.evaluate(()=>{window.sample.rows[0].debt_balance=2147483647;window.sample.rows[0].full_name='МайстерняДужеДовгаНазваБезПробілів'.repeat(2)})
+   await btn(p,'Оновити борги').click()
+   const first=p.locator('[data-debtor]').first()
+   await first.getByText(/МайстерняДужеДовгаНазва/).waitFor()
+   assert(await first.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+   assert.equal(await p.locator('[data-debt-balance]').evaluateAll(els=>new Set(els.slice(0,3).map(el=>el.getBoundingClientRect().right)).size),1)
+   await more(p).click()
+   await btn(p,'Скоригувати борг').click()
+   await p.getByLabel('Новий залишок боргу, грн').waitFor()
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width)
+   await btn(p,'Скасувати').click()
+   assert.deepEqual(await p.evaluate(()=>[window.sample.writes.length,window.sample.changes.length]),[0,0])
+   await p.close()
+ }
  for(const [role,width] of [['cashier',375],['manager',320]]){
    const p=await open(role,width)
    await btn(p,'Погасити').waitFor()
-   assert.equal(await p.getByRole('button',{name:'Редагувати'}).count(),0)
+   assert.equal(await p.getByRole('button',{name:/Дії з боргом/}).count(),0)
    if (role==='cashier')await shot(p,'phone')
    const look=p.getByLabel('Пошук боржника')
    await look.fill('0670000001')
@@ -198,12 +247,12 @@ try{
    await look.fill('')
    await btn(p,'Погасити').click()
    if(role==='manager'){
-     await btn(p,'Відкрити зміну').click()
+     await btn(p,'Відкрити зміну').dblclick()
      assert.equal(await p.evaluate(()=>window.sample.writes.length),0)
    }
    await p.getByLabel('Сума погашення, грн').fill('25,50')
    await btn(p,'Переказ').click()
-   if(role==='cashier')await shot(p,'phone-pay')
+   if(role==='cashier'){await checkPaymentColor(btn(p,/Прийняти/));await shot(p,'phone-pay')}
    await p.evaluate(()=>{window.sample.lost=true})
    await btn(p,/Прийняти/).click()
    await btn(p,'Звірити з касою').click()
@@ -213,5 +262,5 @@ try{
    await p.close()
  }
  assert.deepEqual(errors,[])
- console.log('PASS 115 debtors, 2 pages, search, access, personal shift, partial/full repayment, edit with reason, stale, lost reply, retry, 320/375/1280 px. No live writes.')
+ console.log('PASS 115 debtors, 2 pages, search, access, personal shift, partial/full repayment, edit with reason, stale, lost reply, retry, sidebar, 320/375/768/1280 px. No live writes.')
 }finally{await browser?.close();await server.close()}

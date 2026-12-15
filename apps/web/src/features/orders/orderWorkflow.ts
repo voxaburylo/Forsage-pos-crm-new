@@ -29,7 +29,16 @@ export function canManuallyChangeOrderStatus(from: CustomerOrderStatus, to: Cust
   return from === to || allowedOrderStatusTransitions(from).includes(to)
 }
 
-type IssueItem = { item_status: ItemStatus | string; source_type?: string | null }
+type IssueItem = { item_status: ItemStatus | string; source_type?: string | null; product_id?: string | null }
+
+/** «Приїхало» підтверджує доставку, але саме по собі не визначає складську картку. */
+export function hasIssueProduct(item: IssueItem): boolean {
+  return typeof item.product_id === 'string' && item.product_id.trim().length > 0
+}
+
+export function missingIssueProducts(order: { status: string; items?: IssueItem[] }): number {
+  return (order.items ?? []).filter(i => itemReadyToHandOver(i, order.status) && !hasIssueProduct(i)).length
+}
 
 /**
  * 30.11.2026 (план замовлень, пакет А): усі активні позиції готові до видачі — прибули або лежать на складі під бронню.
@@ -37,10 +46,11 @@ type IssueItem = { item_status: ItemStatus | string; source_type?: string | null
  */
 export function allItemsReadyToIssue(order: { status: string; items?: IssueItem[] }): boolean {
   const active = (order.items ?? []).filter((item) => !['canceled', 'returned'].includes(item.item_status))
-  return active.length > 0 && active.every((item) => item.item_status === 'handed' || itemReadyToHandOver(item, order.status))
+  return active.length > 0 && active.every((item) => item.item_status === 'handed' ||
+    (hasIssueProduct(item) && itemReadyToHandOver(item, order.status)))
 }
 
 export function canIssueOrderFromPos(order: { status: string; items?: IssueItem[] }): boolean {
-  if (!['ready', 'called', 'no_answer'].includes(order.status)) return false
+  if (!['arrived', 'ready', 'called', 'no_answer'].includes(order.status)) return false
   return allItemsReadyToIssue(order)
 }

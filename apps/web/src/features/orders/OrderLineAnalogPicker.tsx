@@ -90,8 +90,8 @@ export function OrderLineAnalogPicker({ row, index, onPatch, onPickCard, phoneHe
     <span ref={root} className="relative shrink-0" data-order-line-analogs>
       <button type="button" disabled={!ready} aria-expanded={open} aria-label={`Аналоги позиції ${index + 1}`}
         title={ready ? 'Аналоги: вибрати цю деталь іншого виробника' : 'Аналоги: спершу впишіть артикул'} onClick={() => setOpen(!open)}
-        className={phoneHeading ? 'flex min-h-11 items-center gap-1 text-[15px] font-medium text-blue-700 disabled:opacity-50' :
-          'flex min-h-10 items-center justify-center gap-0.5 px-1 text-xs font-semibold sm:px-2 sm:text-sm lg:min-h-9 rounded-lg border border-gray-200 bg-white text-gray-600 hover:bg-blue-50 hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-yellow-300 disabled:opacity-40'}>
+        className={phoneHeading ? 'flex min-h-11 items-center gap-1 text-sm font-medium text-gray-700 disabled:opacity-50' :
+          'flex min-h-11 items-center justify-center gap-0.5 px-1 text-sm font-medium sm:px-2 lg:min-h-9 rounded-lg border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 hover:text-gray-900 focus:outline-none focus:ring-1 focus:ring-gray-400 disabled:opacity-40'}>
         Аналоги{data && analogs.length > 0 ? ' ' + analogs.length : ''}<ChevronDown size={14} className={open ? 'rotate-180' : ''} />
       </button>
       {open && (
@@ -115,7 +115,7 @@ export function OrderLineAnalogPicker({ row, index, onPatch, onPickCard, phoneHe
             const head = [analog.brand, analog.code].filter(Boolean).join(' ')
             return (
               <button key={analog.key} type="button" role="option" aria-selected={false} data-order-line-analog onClick={() => { void choose(analog) }}
-                className={'flex w-full flex-wrap items-center gap-2 border-b sm:flex-nowrap border-gray-100 px-3 py-2 text-left last:border-b-0 hover:bg-yellow-50 focus:bg-yellow-50 focus:outline-none ' + (analog.inStock ? '' : 'opacity-60')}>
+                className={'flex w-full flex-wrap items-center gap-2 border-b sm:flex-nowrap border-gray-100 px-3 py-2 text-left last:border-b-0 hover:bg-gray-50 focus:bg-gray-100 focus:outline-none ' + (analog.inStock ? '' : 'opacity-60')}>
                 <span className="min-w-0 basis-full break-words text-left sm:flex-1">
                   {head && <span className="block text-sm font-semibold text-gray-900">{head}</span>}
                   {analog.name && <span className="line-clamp-2 break-words text-xs text-gray-600">{analog.name}</span>}
@@ -130,7 +130,7 @@ export function OrderLineAnalogPicker({ row, index, onPatch, onPickCard, phoneHe
             )
           })}
           {analogs.length > shown.length && (
-            <button type="button" onClick={() => setAll(true)} className="w-full py-2 text-xs font-medium text-blue-700 hover:bg-blue-50">Показати ще {analogs.length - shown.length}</button>
+            <button type="button" onClick={() => setAll(true)} className="min-h-11 w-full py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 lg:min-h-9">Показати ще {analogs.length - shown.length}</button>
           )}
           {data && analogs.length > 0 && (data.offline || data.pending) && (
             <p className="border-t border-gray-100 px-3 py-1.5 text-[11px] text-amber-700">

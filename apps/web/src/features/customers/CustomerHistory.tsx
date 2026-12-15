@@ -1,4 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { useLocation } from 'react-router-dom'
 import { Card, Button } from '@/components/ui'
 import { api } from '@/lib/api'
 import { desktopBridge } from '@/lib/desktopBridge'
@@ -19,6 +20,14 @@ export function CustomerHistory({ customerId, revision = 0, showRef }: { custome
   const hasLocalHistory = Boolean(desktopBridge()?.pos.customerHistory)
   const kind = view.kind === 'debt' && !hasLocalHistory ? 'sales' : view.kind
   const historySelect = useRef<HTMLSelectElement>(null)
+  const location = useLocation()
+  const shown = useRef('')
+  useEffect(() => {
+    if (!hasLocalHistory || new URLSearchParams(location.search).get('history') !== 'debt' || shown.current === location.key) return
+    shown.current = location.key
+    setView({kind:'debt',from:'',to:''})
+    historySelect.current?.scrollIntoView({block:'center'})
+  }, [location, hasLocalHistory, setView])
   useImperativeHandle(showRef, () => next => {
     setView({kind: next, from: '', to: ''})
     historySelect.current?.focus({ preventScroll: true })
@@ -71,9 +80,14 @@ export function CustomerHistory({ customerId, revision = 0, showRef }: { custome
     <div className="divide-y">{visibleRows.map(row=>kind === 'debt' ? <div key={row.id} className="space-y-1 py-3 text-sm">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2 font-semibold">
         <p>{row.event === 'issue' ? 'Видано в борг' : row.event === 'return' ? 'Повернення в рахунок боргу'
-          : row.event === 'adjustment' ? 'Коригування боргу' : row.sale_id ? 'Погашення за чеком' : 'Погашення загального боргу'}</p>
+          : row.event === 'adjustment' ? (row.amount > 0 ? 'Борг збільшено' : 'Коригування боргу') : row.sale_id ? 'Погашення за чеком' : 'Погашення загального боргу'}</p>
         <strong className={'ml-auto whitespace-nowrap tabular-nums ' + (row.amount > 0 ? 'text-red-700' : 'text-emerald-700')}>{row.amount > 0 ? '+' : '−'}{formatMoney(Math.abs(row.amount))}</strong>
       </div>
+      {row.products && <p className="break-words text-slate-700">{row.products}</p>}
+      {row.staff && <p className="text-slate-600">{row.staff}</p>}
+      {row.allocations?.map((part: {id:string;number:string;amount:number}) =>
+        <button key={part.id} type="button" className="block min-h-9 text-left text-slate-700 underline"
+          onClick={()=>setSelected({customerId,saleId:part.id})}>Чек №{part.number} · {formatMoney(part.amount)}</button>)}
       {row.event === 'adjustment' && <p className="break-words text-slate-700">{row.reason}</p>}
       {row.sale_id && <button type="button" className="flex max-w-full flex-wrap gap-x-2 text-left text-yellow-800 hover:underline"
         onClick={()=>setSelected({customerId,saleId:row.sale_id})}>

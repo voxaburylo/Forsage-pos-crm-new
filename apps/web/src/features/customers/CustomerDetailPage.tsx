@@ -53,7 +53,8 @@ export default function CustomerDetailPage() {
   const [draftState, setDraftState] = useState({ dirty: false, busy: false })
   const [historyRevision, setHistoryRevision] = useState(0)
   const debtAccess = useDebtAccess()
-  const [payingDebt,setPayingDebt] = useState(false)
+  const [debtAction,setDebtAction] = useState<'pay' | 'add' | null>(null)
+  useEffect(() => { setDebtAction(null) }, [id, role])
   const [deleteModal, setDeleteModal] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const request = useRef(0)
@@ -164,11 +165,13 @@ export default function CustomerDetailPage() {
             <CustomerBalances customer={customer} deposit={depositError ? null : deposit?.balance}
               onDebt={desktopBridge()?.pos?.customerHistory ? () => showHistory.current?.('debt') : undefined}
               onDeposit={() => showHistory.current?.('deposit')}/>
-            {customer.debt_balance > 0 && debtAccess.pay && <Button disabled={cardBusy} onClick={()=>setPayingDebt(true)}>Погасити борг</Button>}
+            {debtAccess.adjust && <button type="button" className="min-h-11 whitespace-nowrap px-2 text-sm font-medium text-gray-700 hover:underline disabled:opacity-50 md:min-h-9" disabled={cardBusy}
+              onClick={()=>setDebtAction('add')}>Додати борг</button>}
+            {customer.debt_balance > 0 && debtAccess.pay && <Button variant="secondary" className="min-h-11 md:min-h-9 !py-1.5" disabled={cardBusy} onClick={()=>setDebtAction('pay')}>Погасити борг</Button>}
             {isDesktopRuntime() && canUseOrderCash(role) && <Button size="sm" variant="secondary" disabled={draftState.busy || deleting} onClick={() => navigation.open(customerCashPath(customer.id))}>Розрахунки в касі</Button>}
           </div>
-          {payingDebt && <DebtEditor action="pay" customer={customer} onClose={()=>setPayingDebt(false)}
-            onSaved={()=>{setPayingDebt(false);setRevision(n=>n+1)}}/>}
+          {debtAction && <DebtEditor key={customer.id} action={debtAction} customer={customer} onClose={()=>setDebtAction(null)}
+            onSaved={()=>{setDebtAction(null);setRevision(n=>n+1);showHistory.current?.('debt')}}/>}
           {depositError && <p role="alert" className="mt-2 text-sm text-red-700">{depositError}</p>}
           <CustomerActiveOrders orders={activeOrders} open={navigation.open}
             payment={desktopBridge()?.orders?.addPayment ? {customerId:customer.id,refresh:refreshPayment}:undefined}

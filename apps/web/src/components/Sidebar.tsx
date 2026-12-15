@@ -21,6 +21,7 @@ import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { PICKING_STATUSES, inPickingQueue } from '@/features/inventory/pickingApi'
 import { createReadPoller } from '@/lib/readPoller'
 import { AI_ASSISTANT_ROLES } from '@/features/ai/aiAccess'
+import { debtRoles } from '@/features/customers/debtModel'
 import { confirmUnsavedDeparture } from '@/hooks/useUnsavedChanges'
 import { BrandLogo } from '@/components/BrandLogo'
 import { BuildBadge } from '@/components/BuildBadge'
@@ -86,11 +87,10 @@ const NAV_GROUPS: NavGroup[] = [
     collapsible: false,
     items: [
       { to: '/customers',           icon: <Users size={18} />,           label: 'Клієнти' },
+      { to: '/customers?has_debt=true', icon: <Wallet size={18} />,       label: 'Боржники', roles: debtRoles },
       { to: '/orders',              icon: <ClipboardList size={18} />,   label: 'Замовлення',           roles: ['owner','admin','manager'], right: 'orders' },
       // Касир і комірник можуть працювати зі складською чергою без доступу до карток замовлень.
       { to: '/inventory/picking',   icon: <ClipboardList size={18} />,   label: 'Збірка замовлень',     roles: ['cashier','storekeeper'] },
-      // 23.11.2026 (план C3): позиції замовлень, які ще не замовлено, — за постачальниками.
-      // 05.12.2026: «Замовити постачальникам» — вкладка в «Замовленнях» (ORDERS_TABS у SubNavTabs.tsx), тут пункту немає.
       // 28.11.2026 (план замовлень, пакет 6): «Очікування товару» прибрано з меню — активних записів 0, а «чекаємо товар»
       // ведеться позиціями замовлення. Сторінка лишилась (/waitlist, картка «Лист очікування» на «Потребує уваги»).
     ],
@@ -134,17 +134,15 @@ function SidebarLink({ item, badge, onClose }: { item: NavItem; badge?: number; 
       return pathMatches && paramsMatch
     }
 
+    // «Боржники» — окремий пункт меню, але використовує перевірений екран клієнтів з боргом.
+    if (item.to === '/customers' && location.pathname === '/customers' && new URLSearchParams(location.search).get('has_debt') === 'true') return false
+
     if (item.to === '/inventory') {
       // «Для потреб магазину» (/internal) — вкладка «Інвентаризації»: пункт меню лишається виділеним і там.
       return location.pathname === '/inventory' || location.pathname === '/internal'
-        || (location.pathname.startsWith('/inventory/') && location.pathname !== '/inventory/picking')
+        || (location.pathname.startsWith('/inventory/') && !/^\/inventory\/picking(?:\/|$)/.test(location.pathname))
     }
 
-    // 05.12.2026: «Замовити постачальникам» — вкладка «Замовлень»: пункт «Замовлення» лишається виділеним і там.
-    if (item.to === '/orders') {
-      return location.pathname === '/orders' || location.pathname.startsWith('/orders/') || location.pathname === '/supplier-order'
-        || location.pathname === '/inventory/picking'
-    }
     // 05.12.2026: «Дублі товарів» і «Друк етикеток» — вкладки «Товарів»; «Стан системи» — вкладка «Налаштувань».
     if (item.to === '/products') {
       return location.pathname === '/products' || location.pathname.startsWith('/products/')
@@ -153,7 +151,7 @@ function SidebarLink({ item, badge, onClose }: { item: NavItem; badge?: number; 
     if (item.to === '/settings') return location.pathname === '/settings' || location.pathname === '/system'
 
     if (item.to === '/suppliers') {
-      return location.pathname === '/suppliers'
+      return location.pathname === '/suppliers' || location.pathname === '/supplier-order' || location.pathname === '/auto-purchase'
         || (location.pathname.startsWith('/suppliers/')
           && !location.pathname.startsWith('/suppliers/invoices'))
     }

@@ -8,6 +8,7 @@ import { Badge, Card } from '@/components/ui'
 import { formatDate, formatDateTime, formatMoney } from '@/lib/utils'
 import { orderApi, type CustomerOrder } from './orderApi'
 import { formatOrderNo } from './orderActions'
+import { draftPreview, orderContact, quickDraftList } from './quickDraft'
 import { WaitingOrdersNote } from './WebOrderFormPage'
 import { OrderListExtraCars } from './OrderListCars'
 import {
@@ -92,6 +93,10 @@ function ReadOnlyNote() {
 
 function PaymentBadge({ order }: { order: CustomerOrder }) {
   if (order.status === 'canceled' || (!order.total_amount && !orderPaidAmount(order))) return null
+  if (order.status === 'archived' && !order.sale_id) return null
+  if (['lead','quoted'].includes(order.status)) return null
+  if (orderGroup(order.status) === 'done' && orderDebt(order)>0)
+    return <Badge color="gray">Видано в борг {formatMoney(orderDebt(order))}</Badge>
   const state = orderPaymentState(order)
   if (state === 'paid') return <Badge color="green">Оплачено</Badge>
   if (state === 'partial') return <Badge color="yellow">{orderBalanceLabel(order.status)} {formatMoney(orderDebt(order))}</Badge>
@@ -100,15 +105,18 @@ function PaymentBadge({ order }: { order: CustomerOrder }) {
 
 function OrderRow({ order, onOpen }: { order: CustomerOrder; onOpen: () => void }) {
   const overdue = pickupOverdue(order)
+  const {name,phone} = orderContact(order)
+  const preview = draftPreview(order)
   const car = [order.vehicle_info?.make, order.vehicle_info?.model, order.vehicle_info?.year].filter(Boolean).join(' ')
   return (
     <button type="button" onClick={onOpen} className="w-full rounded-xl bg-white p-3 text-left ring-1 ring-gray-100 hover:ring-yellow-300">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-gray-900">
-            {formatOrderNo(order)} · {order.customer?.full_name || order.customer?.phone || 'Без клієнта'}
+            {formatOrderNo(order)} · {name || phone || (preview!==null ? 'Чернетка' : 'Без клієнта')}
           </p>
-          <p className="truncate text-xs text-gray-500">{[order.customer?.phone, car, formatDate(order.created_at)].filter(Boolean).join(' · ')}</p>
+          <p className="truncate text-xs text-gray-500">{[name && name!==phone && phone, car || order.vehicle_info?.vin, formatDate(order.created_at)].filter(Boolean).join(' · ')}</p>
+          {preview && <p className="truncate text-sm text-gray-700">{preview}</p>}
         </div>
         <ChevronRight size={16} className="shrink-0 text-gray-300" />
       </div>
@@ -137,6 +145,10 @@ function OrderView({ id, onBack }: { id: string; onBack: () => void }) {
     return () => { cancelled = true }
   }, [id])
 
+  const {name,phone} = orderContact(order)
+  const lines = order && quickDraftList(order)
+  const vehicle = order?.vehicle_info
+  const car = [vehicle?.make,vehicle?.model,vehicle?.year].filter(Boolean).join(' ')
   return (
     <Layout title={order ? `Замовлення ${formatOrderNo(order)}` : 'Замовлення'} onBack={onBack}>
       <ReadOnlyNote />
@@ -150,8 +162,8 @@ function OrderView({ id, onBack }: { id: string; onBack: () => void }) {
               <PaymentBadge order={order} />
               {pickupOverdue(order) && <Badge color="red">Минув строк видачі</Badge>}
             </div>
-            <p><span className="text-gray-500">Клієнт:</span> {order.customer?.full_name || '—'} {order.customer?.phone && <a className="text-blue-600" href={`tel:${order.customer.phone}`}>{order.customer.phone}</a>}</p>
-            {order.vehicle_info && <p><span className="text-gray-500">Авто:</span> {[order.vehicle_info.make, order.vehicle_info.model, order.vehicle_info.year].filter(Boolean).join(' ')}{order.vehicle_info.vin ? ` · VIN ${order.vehicle_info.vin}` : ''}</p>}
+            {(name || phone) && <p className="[overflow-wrap:anywhere]">{name!==phone && name} {phone && <a className="text-blue-600" href={`tel:${phone.replace(/[^+0-9]/g,'')}`}>{phone}</a>}</p>}
+            {(car || vehicle?.vin) && <p>{[car, vehicle?.vin && 'VIN '+vehicle.vin].filter(Boolean).join(' · ')}</p>}
             <OrderListExtraCars info={order.vehicle_info} items={order.items} />
             <p><span className="text-gray-500">Створено:</span> {formatDateTime(order.created_at)}</p>
             {order.pickup_deadline_at && <p><span className="text-gray-500">Забрати до:</span> {formatDate(order.pickup_deadline_at)}</p>}
@@ -159,6 +171,12 @@ function OrderView({ id, onBack }: { id: string; onBack: () => void }) {
             {order.comment && <p><span className="text-gray-500">Коментар:</span> {order.comment}</p>}
           </Card>
           <Card className="divide-y divide-gray-50 p-0">
+            {lines && <div className="p-4 text-sm">
+              <p className="font-semibold">Чернетка</p>
+              <ol className="list-decimal space-y-1 pl-5 [overflow-wrap:anywhere]">
+                {lines.map((line,i)=><li key={i}>{line}</li>)}
+              </ol>
+            </div>}
             {order.items.filter(item => !item.is_draft_note).map(item => (
               <div key={item.id} className="flex items-center justify-between gap-2 px-4 py-2 text-sm">
                 <div className="min-w-0">
@@ -180,7 +198,7 @@ function OrderView({ id, onBack }: { id: string; onBack: () => void }) {
             <p className="flex justify-between"><span className="text-gray-500">Сума</span><b>{formatMoney(order.total_amount)}</b></p>
             {order.discount_amount > 0 && <p className="flex justify-between"><span className="text-gray-500">Знижка</span><span>{formatMoney(order.discount_amount)}</span></p>}
             <p className="flex justify-between"><span className="text-gray-500">Оплачено</span><span>{formatMoney(orderPaidAmount(order))}</span></p>
-            {orderDebt(order) > 0 && <p className="flex justify-between"><span className="text-gray-500">{orderBalanceLabel(order.status)}</span><b>{formatMoney(orderDebt(order))}</b></p>}
+            {orderGroup(order.status) !== 'done' && orderDebt(order) > 0 && <p className="flex justify-between"><span className="text-gray-500">{orderBalanceLabel(order.status)}</span><b>{formatMoney(orderDebt(order))}</b></p>}
             {payments.length > 0 && (
               <div className="pt-2 text-xs text-gray-500">
                 {payments.map((payment: any, index: number) => (

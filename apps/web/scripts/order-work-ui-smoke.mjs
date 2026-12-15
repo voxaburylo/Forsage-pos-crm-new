@@ -1,4 +1,9 @@
-// Збірка та видача в справжньому списку замовлень. Каса й каталог замінені тестовими даними.
+async function checkPaymentColor(button){
+  await button.evaluate(el=>el.blur())
+  await button.page().mouse.move(1,1)
+  await button.page().waitForFunction(el=>getComputedStyle(el).backgroundColor==='rgb(255, 208, 0)' && getComputedStyle(el).color==='rgb(0, 0, 0)',await button.elementHandle(),{timeout:4000})
+}
+// Повна сторінка замовлень та окремий список для керованих оновлень. Дані каси й каталогу тестові.
 /* global fixture */
 import process from 'node:process'
 import { createSmokeCache } from './ui-smoke-cache.mjs'
@@ -12,6 +17,9 @@ const require = createRequire(path.join(root, 'apps/web/package.json'))
 const { createServer, transformWithEsbuild } = await import(pathToFileURL(require.resolve('vite')).href)
 const { default: tailwindcss } = await import(pathToFileURL(require.resolve('@tailwindcss/vite')).href)
 const mocks = {
+  '@/components/Sidebar': 'export function Sidebar(){return null}',
+  '@/lib/vehicleOcr': 'export function recognizeVehicleImage(){throw Error("Unexpected OCR")}',
+  '@/features/customers/customerVehiclesApi': 'export const customerVehiclesApi={}',
   '@/components/Layout': 'export function Layout({children,title,actions}){return <main><h1>{title}</h1>{actions}{children}</main>}',
   '@/features/orders/orderApi': 'export const orderApi=fixture.orders',
   '@/features/suppliers/supplierApi': 'export const supplierApi={list:async()=>({data:[],pagination:{page:1,total_pages:1,total:0,per_page:100}})}',
@@ -29,8 +37,11 @@ import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {MemoryRouter,Routes,Route,useNavigate} from 'react-router-dom'
 import {OrdersTable} from '/src/features/orders/OrdersTable.tsx'
+import Orders from '/src/features/orders/OrdersPage.tsx'
+import {orderStatusFromItems} from '/src/features/orders/orderReadiness.ts'
 import Order from '/src/features/orders/OrderDetailPage.tsx'
 import '/src/index.css'
+fixture.statusOf=orderStatusFromItems
 function List() {
   const [rows,setRows]=useState(()=>structuredClone(fixture.rows))
   const [search,setSearch]=useState('')
@@ -46,7 +57,7 @@ function List() {
   </main>
 }
 createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/orders']}>
-  <Routes><Route path="/orders" element={<List/>}/><Route path="/orders/:id" element={<Order/>}/></Routes>
+  <Routes><Route path="/orders" element={fixture.fullPage?<Orders/>:<List/>}/><Route path="/orders/:id" element={<Order/>}/></Routes>
 </MemoryRouter>)
 `
 const bootstrap = `
@@ -64,16 +75,24 @@ const c=item('c','Фільтр повітряний','C21014',1,42000,null,'arri
 const d=item('d','Комплект гальмівних колодок','GDB1550',1,75000,null,'ordered')
 const main=order('main',225,[a,b,c,d],20000)
 const second=order('second',224,[{...b,item_status:'arrived'}])
+second.status='ready'
 second.customer={...customer,full_name:'Клієнт 2'}
 const stale=order('stale',223,[a])
 const group=order('group',222,[d,{...c,item_status:'ordered'}])
+group.status='ordered'
+const unlinked=order('unlinked',207,[{...c,product_id:null}])
+unlinked.status='ready'
+const pending=order('pending',206,[{...d,item_status:'pending'}])
+pending.status='new'
 const rows=[main,second,stale,group,...Array.from({length:14},(_,i)=>({...order('ord'+i,221-i,[i%3===0?d:i%3===1?a:{...b,item_status:'arrived'}]),customer:{...customer,full_name:'Клієнт '+(i+4)}}))]
+rows.push(unlinked)
 let v=1
 function get(id){const row=rows.find(o=>o.id===id);if(!row)throw Error('unexpected id');return structuredClone(row)}
 function update(id,version,write) {
   const row=get(id)
   if(!version || version!==row.updated_at)throw Error('Замовлення змінилося. Звірте позиції.')
   write(row)
+  row.status=fixture.statusOf(row.status,row.items)
   row.updated_at='v'+(++v)
   rows.splice(rows.findIndex(o=>o.id===id),1)
   rows.unshift(row)
@@ -83,9 +102,31 @@ window.fixture={rows,errors:[],auth:{session:{user:{id:'manager-test',app_metada
   api:{get:async()=>({data:[]})},orders:{get:async id=>({data:get(id)}),listPayments:async()=>({data:[]}),list:async()=>({data:[],meta:{has_more:false}})},order:main,
   products:{get:async()=>({data:{storage_bin:null}}),search:async sku=>({data:[a,b,c,d].filter(i=>i.sku===sku).map(i=>({id:i.product_id,sku}))})},
   calls:[],bridge:{catalog:{},purchases:{productSuppliers:async()=>[]},
-    staff:{myRights:async()=>({order_picking:!fixture.old,order_payments:true,order_issue:true,order_debt:true})},
+    staff:{myRights:async()=>({order_picking:!fixture.old,order_issue_preflight:!fixture.old,order_payments:true,order_issue:true,order_debt:true})},
     pos:{getCustomer:async()=>customer,getCustomerDeposit:async()=>({balance:0}),getOpenShift:async cashier_id=>({id:'shift',cashier_id,status:'open'})},
     orders:{get:async id=>get(id),
+      linkProduct:async()=>{throw Error('Unexpected product change')},
+      updateStatus:async(id,status)=>update(id,get(id).updated_at,o=>{
+        fixture.calls.push({id,from:o.status,to:status});o.status=status
+      }),
+      addPayment:async(id,body)=>{
+        if(!body.payment_id || !body.issue_after_payment || body.expected_picked_at!==get(id).updated_at)throw Error('Без перевірки видачі')
+        const order=update(id,body.expected_picked_at,o=>{
+          if(body.amount!==o.total_amount-o.total_paid || o.items.some(i=>i.item_status!=='arrived'||!i.product_id))throw Error('Перевірте суму й позиції')
+          o.total_paid+=body.amount
+          fixture.calls.push({id,amount:body.amount,method:body.method})
+        })
+        return {order}
+      },
+      complete:async(id,body)=>{
+        update(id,body.expected_picked_at,o=>{
+          if(o.total_paid!==o.total_amount)throw Error('Залишок не сплачено')
+          o.status='completed'
+          o.items.forEach(i=>{i.item_status='handed'})
+          fixture.calls.push({id,completed:true})
+        })
+        return {data:{sale_id:'sample',success:true}}
+      },
       updateItemStatus:async(id,line,status,_,version)=>update(id,version,o=>{
         fixture.calls.push({line,status}); Object.assign(o.items.find(i=>i.id===line),{item_status:status,can_undo_arrival:status==='arrived'})
       }),
@@ -106,18 +147,29 @@ window.fixture={rows,errors:[],auth:{session:{user:{id:'manager-test',app_metada
         const original=get(id)
         if(!body.updated_at || body.expected_picked_at!==original.updated_at) throw Error('Несвіжа версія')
         const total=body.lines.reduce((sum,line)=>sum+original.items.find(i=>i.id===line.id).sell_price*line.qty,0)
-        const rest=original.items.filter(i=>!body.lines.some(l=>l.id===i.id))
+        const units=i=>body.lines.find(l=>l.id===i.id)?.qty ?? 0
+        const rest=original.items.map(i=>({...i,qty:i.qty-units(i)})).filter(i=>i.qty>0)
         const plan={token:'part-'+original.updated_at,paid:original.total_paid,total,due:total-original.total_paid,surplus:0,
           currentDebt:0,debtLimit:500000,rest:original.total_amount-total,restCount:rest.length,bonus:0,deposit:0,discount:0}
         if(body.action==='preview')return {plan}
         if(body.token!==plan.token || !body.operation_id)throw Error('Видача без розрахунку')
         fixture.calls.push(body)
-        rows.splice(rows.findIndex(o=>o.id===id),1,order('rest',226,rest))
+        const next={...order('rest',226,rest),status:fixture.statusOf('new',rest)}
+        const issued={...original,status:'completed',total_amount:total,total_paid:original.total_paid+body.amount,
+          items:original.items.filter(units).map(i=>({...i,item_status:'handed',qty:units(i)}))}
+        rows.splice(rows.findIndex(o=>o.id===id),1,next,issued)
         return {plan,receipt:{sale_id:'sample',rest_order_id:'rest',rest_order_number:226}}
       }
     }
   }
 }
+fixture.fullPage=location.search==='?page'
+fixture.orders.updateStatus=async(id,status)=>({data:await fixture.bridge.orders.updateStatus(id,status)})
+fixture.orders.updateItemStatus=async(id,line,status)=>({data:await fixture.bridge.orders.updateItemStatus(id,line,status,null,get(id).updated_at)})
+if(fixture.fullPage) fixture.orders.list=async(offset,_,limit,scope)=>({
+  data:structuredClone(rows.filter(o=>scope.status.split(',').includes(o.status)).slice(offset,offset+limit)),meta:{has_more:false},
+})
+else rows.push(pending)
 `
 const server = await createServer({ cacheDir: createSmokeCache(), configFile: false, root: path.join(root, 'apps/web'), logLevel: 'error',
   optimizeDeps: { entries: [], include: ['react', 'react-dom', 'react-dom/client', 'react-router-dom', 'zustand', 'lucide-react'] }, esbuild: { jsx: 'automatic' },
@@ -143,14 +195,36 @@ try {
   await server.listen()
   const base=server.resolvedUrls.local[0]
   browser=await chromium.launch({headless:true})
-  page=await browser.newPage({viewport:{width:1366,height:860}})
-  page.setDefaultTimeout(process.env.CI ? 30000 : 12000)
-  page.setDefaultNavigationTimeout(45000)
-  page.on('pageerror',e=>{errors.push(e.message);console.log(e.message)})
-  page.on('dialog',d=>{errors.push(d.message());return d.dismiss()})
-  await page.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort())
+  const openBrowser=async options=>{
+    const tab=await browser.newPage(options)
+    tab.setDefaultTimeout(process.env.CI ? 30000 : 12000)
+    tab.setDefaultNavigationTimeout(45000)
+    tab.on('pageerror',e=>{errors.push(e.message);console.log(e.message)})
+    tab.on('dialog',d=>{errors.push(d.message());return d.dismiss()})
+    await tab.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort())
+    return tab
+  }
+  page=await openBrowser({viewport:{width:1366,height:860}})
   const toggle=id=>page.locator('[data-order-work-toggle="'+id+'"]:visible')
   const row=id=>page.locator('[data-work-row="'+id+'"]')
+  const stage=id=>row(id).locator('[data-order-stage-button]:visible')
+  const action=name=>page.locator('[data-order-stage-action="'+name+'"]:visible')
+  const menu=async id=>{
+    const previous=await page.locator('[data-order-work]').count()
+    await stage(id).click()
+    const options=page.locator('[data-order-stage-menu]:visible')
+    await options.waitFor()
+    assert.equal(await page.locator('[data-order-work]').count(),previous)
+    assert.ok(await options.evaluate(el=>{
+      const box=el.getBoundingClientRect()
+      return box.left>=0 && box.right<=innerWidth+1 && box.top>=0 && box.bottom<=innerHeight+1
+    }),id+' status menu outside screen')
+  }
+  const openPositions=async id=>{
+    await menu(id)
+    await action('positions').click()
+    await row(id).locator('[data-order-work]').waitFor()
+  }
   const waitPicked=(id,yes='yes')=>page.locator('[data-picking-item="'+id+'"][data-picked="'+yes+'"]').waitFor()
   const confirm=page.locator('[data-inline-issue-confirm]')
   const scan=page.locator('[data-picking-scan]')
@@ -161,10 +235,124 @@ try {
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name+' screen overflow')
     assert.equal(await page.locator('[role=dialog]').count(),0)
   }
+  const checkList=async()=>{
+    assert.equal(await page.getByRole('heading',{name:'Замовлення',exact:true}).count(),1)
+    assert.equal(await page.locator('[data-order-status-tabs] option:checked').innerText(),'Усі замовлення')
+    assert.equal(await page.locator('[data-sub-nav-tabs],a[href="/inventory/picking"],[data-order-arrival]:visible').count(),0)
+    assert.equal(await page.locator('[data-order-list-scroll]:visible').count(),1)
+    for(const id of ['main','second']){
+      assert.equal(await stage(id).count(),1)
+      assert.equal(await toggle(id).count(),1)
+      assert.match(await toggle(id).innerText(),/Видати клієнту/)
+      const [box,status,issue]=await Promise.all([row(id).boundingBox(),stage(id).boundingBox(),toggle(id).boundingBox()])
+      assert.ok(status.x+status.width/2>box.x+box.width/2 && issue.x+issue.width/2>box.x+box.width/2,id+' right side')
+      assert.ok(status.y+status.height<=issue.y+1,id+' status above handover')
+    }
+    assert.equal(await toggle('group').count(),0)
+    assert.equal((await stage('main').innerText()).trim(),'Готово 1 з 4')
+    assert.equal((await stage('ord0').innerText()).trim(),'Чекаємо')
+    assert.match(await stage('group').innerText(),/Чекаємо/)
+    assert.match(await toggle('unlinked').innerText(),/Звірити отримання/)
+  }
+  const checkPanel=async(id,items)=>{
+    const panel=row(id).locator('[data-order-work]')
+    await panel.waitFor()
+    assert.equal(await page.locator('[data-order-work]').count(),1)
+    assert.equal(await page.locator('[data-order-work-toggle][aria-expanded="true"]:visible').count(),1)
+    assert.equal(await panel.locator('[data-inline-issue-method]:visible').count(),1)
+    assert.equal(await panel.locator('[data-inline-issue-confirm]:visible').count(),1)
+    assert.equal(await panel.locator('[data-picking-item]:visible').count(),items.length)
+    for(const item of items)assert.equal(await panel.locator('[data-picking-item="'+item+'"]:visible').count(),1)
+  }
+  await page.goto(base+'order-work-test?page')
+  await toggle('main').waitFor()
+  await checkList()
+  await snap('orders-pc')
+  for(const width of [1280,1024,768,375,320]){
+    await page.setViewportSize({width,height:width<500?812:860})
+    await checkList()
+    await snap('orders-'+width)
+  }
+  await page.setViewportSize({width:390,height:844})
+  await checkList()
+  await snap('orders-phone')
+  await page.setViewportSize({width:1366,height:860})
+  await stage('second').press('ArrowDown')
+  await action('called').waitFor()
+  assert.ok(await action('called').evaluate(el=>document.activeElement===el))
+  await page.keyboard.press('ArrowDown')
+  assert.ok(await action('no_answer').evaluate(el=>document.activeElement===el))
+  await page.keyboard.press('Escape')
+  assert.ok(await stage('second').evaluate(el=>document.activeElement===el))
+  assert.equal(await page.locator('[data-order-stage-menu]').count(),0)
+  await toggle('main').click()
+  await confirm.waitFor()
+  await checkPanel('main',['a','b','c','d'])
+  await snap('orders-pc-open')
+  await page.setViewportSize({width:390,height:844})
+  await checkPanel('main',['a','b','c','d'])
+  await snap('orders-phone-open')
+  await confirm.scrollIntoViewIfNeeded()
+  await snap('orders-phone-pay')
+  await toggle('second').click()
+  await confirm.filter({hasText:'280,00'}).waitFor()
+  await checkPanel('second',['b'])
+  await toggle('second').click()
+  assert.deepEqual(await page.evaluate(()=>fixture.calls),[])
+  await menu('second')
+  await snap('status-phone')
+  await action('no_answer').click()
+  await stage('second').filter({hasText:/Недозвін/}).waitFor()
+  await menu('second')
+  await action('ready').click()
+  await page.waitForFunction(()=>fixture.calls.length===2)
+  await page.setViewportSize({width:1366,height:860})
+  await menu('second')
+  await snap('status-pc')
+  await action('called').click()
+  await stage('second').filter({hasText:'Дозвін'}).waitFor()
+  assert.deepEqual(await page.evaluate(()=>fixture.calls),[
+    {id:'second',from:'ready',to:'no_answer'},
+    {id:'second',from:'no_answer',to:'ready'},
+    {id:'second',from:'ready',to:'called'},
+  ])
+  await toggle('second').click()
+  await confirm.filter({hasText:'280,00'}).waitFor()
+  await checkPanel('second',['b'])
+  await snap('orders-ready')
+  await confirm.evaluate(button=>{button.click();button.click()})
+  await page.locator('[data-work-receipt]').filter({hasText:'№224'}).waitFor()
+  assert.deepEqual(await page.evaluate(()=>fixture.calls.slice(3)),[
+    {id:'second',amount:28000,method:'cash'},{id:'second',completed:true},
+  ])
+  assert.equal(await page.locator('[data-order-work]').count(),0)
+  await row('second').locator('[data-order-stage]:visible').filter({hasText:'Видано'}).waitFor()
+  assert.equal(await toggle('second').count(),0)
+  const filter=page.locator('[data-order-status-tabs]')
+  await filter.selectOption('open')
+  await row('second').waitFor({state:'detached'})
+  await toggle('main').waitFor()
+  await filter.selectOption('completed')
+  await row('second').waitFor()
+  assert.equal(await page.locator('[data-work-row]').count(),1)
+  await filter.selectOption('all')
+  await toggle('main').waitFor()
+  await row('second').waitFor()
+  await snap('orders-issued')
   await page.goto(base+'order-work-test')
   await toggle('main').waitFor()
-  assert.match(await toggle('main').innerText(),/Зібрати/)
+  assert.match(await toggle('main').innerText(),/Видати клієнту/)
   await snap('list')
+  await page.setViewportSize({width:390,height:844})
+  await snap('phone-list')
+  await page.setViewportSize({width:320,height:700})
+  await toggle('unlinked').click()
+  await row('unlinked').locator('[data-picking-item="c"]').waitFor()
+  assert.equal(await row('unlinked').locator('[data-order-product-link="c"]:visible').count(),1)
+  assert.equal(await confirm.count(),0)
+  assert.equal(await page.locator('[data-inline-issue-method]:visible').count(),0)
+  await snap('phone-unlinked')
+  await toggle('unlinked').click()
   await page.setViewportSize({width:390,height:844})
   const quick=row('main').locator('[data-order-more]')
   await quick.click()
@@ -221,6 +409,7 @@ try {
   assert.ok(!await review.isChecked())
   await page.locator('[data-inline-issue-credit]').uncheck()
   await page.locator('[data-inline-issue-method]').selectOption('card')
+  await checkPaymentColor(confirm)
   await snap('three')
   await page.setViewportSize({width:375,height:812})
   await confirm.scrollIntoViewIfNeeded()
@@ -228,6 +417,7 @@ try {
   await page.locator('[data-inline-issue-credit]').check()
   await page.locator('[data-inline-issue-amount]').fill('300')
   await confirm.scrollIntoViewIfNeeded()
+  await checkPaymentColor(confirm)
   await snap('phone-debt')
   await page.locator('[data-inline-issue-credit]').uncheck()
   await page.locator('[data-inline-issue-method]').selectOption('card')
@@ -245,7 +435,7 @@ try {
   await snap('phone-done')
   await page.setViewportSize({width:1366,height:860})
   await snap('done')
-  await toggle('rest').click()
+  await openPositions('rest')
   await page.locator('[data-picking-arrival="d"]').click()
   await waitPicked('d')
   const cell=page.locator('[data-picking-cell]')
@@ -267,7 +457,7 @@ try {
   await page.locator('[data-picking-message]').waitFor()
   await waitPicked('a','no')
   assert.equal(await page.evaluate(()=>fixture.calls.length),5)
-  await toggle('ord9').click()
+  await openPositions('ord9')
   await page.locator('[data-picking-arrival="d"]').waitFor()
   const index=()=>row('ord9').evaluate(el=>[...el.parentNode.children].indexOf(el))
   const before=await index()
@@ -281,7 +471,7 @@ try {
   assert.ok(await page.locator('[data-order-list-scroll]').evaluate(el=>el.scrollTop>100))
   await toggle('ord9').click()
   await row('ord9').waitFor({state:'detached'})
-  await row('stale').locator('[data-order-card]').click()
+  await row('stale').locator('[data-order-card]').getByText('СТО «Приклад»',{exact:true}).click()
   await page.locator('[data-order-pick]').click()
   await scan.waitFor()
   assert.equal(await page.locator('[data-order-work]').count(),1)
@@ -289,10 +479,12 @@ try {
   await page.locator('[data-order-work]').waitFor({state:'detached'})
   await page.reload()
   const all=page.locator('[data-order-arrival="group"]:visible')
+  await menu('group')
   await all.waitFor()
-  assert.match(await all.innerText(),/Прийняти 2 поз/)
+  assert.match(await all.innerText(),/Приїхало.*2 поз/)
+  await snap('arrival-menu-pc')
   await all.evaluate(button=>{button.click();button.click()})
-  await toggle('group').filter({hasText:'До видачі'}).waitFor()
+  await toggle('group').filter({hasText:'Видати клієнту'}).waitFor()
   assert.deepEqual(await page.evaluate(()=>fixture.calls),[{group:['d','c'],guard:{order_id:'group',expected_updated_at:'v1'}}])
   await row('group').locator('[data-order-card]').click()
   const arrived=(id,on)=>page.locator('[data-picking-arrival="'+id+'"][aria-checked="'+on+'"]')
@@ -306,17 +498,27 @@ try {
   await arrived('d',true).waitFor()
   assert.deepEqual(await page.evaluate(()=>fixture.calls.slice(1)),[{line:'d',status:'ordered'},{line:'d',status:'arrived'}])
   await page.reload()
+  await menu('group')
   await all.waitFor()
-  await toggle('group').click()
+  await snap('arrival-menu-phone')
+  await action('positions').click()
   await arrived('c',false).click()
   await arrived('c',true).waitFor()
   await arrived('d',false).waitFor()
   await confirm.waitFor()
   await snap('phone-arrival')
+  await page.setViewportSize({width:1366,height:860})
+  await snap('arrival')
+  await page.setViewportSize({width:390,height:844})
   await toggle('group').click()
+  await menu('group')
   await all.click()
-  await toggle('group').filter({hasText:'До видачі'}).waitFor()
+  await toggle('group').filter({hasText:'Видати клієнту'}).waitFor()
   assert.deepEqual(await page.evaluate(()=>fixture.calls[1].group),['d'])
+  await menu('pending')
+  await action('ordered').click()
+  await stage('pending').filter({hasText:/Чекаємо/}).waitFor()
+  assert.deepEqual(await page.evaluate(()=>fixture.calls[2]),{line:'d',status:'ordered'})
   // A single confirmed match opens picking. Enter must never receive products or take money.
   await page.setViewportSize({width:1366,height:860})
   await page.reload()
@@ -374,8 +576,49 @@ try {
   assert.equal(issues[0].amount,30000)
   assert.equal(issues[0].on_debt,true)
   assert.deepEqual(issues[0].lines,[{id:'a',qty:1},{id:'b',qty:1},{id:'c',qty:1}])
+  assert.deepEqual(await page.evaluate(()=>fixture.rows.find(o=>o.id==='rest').items.map(i=>[i.id,i.qty])),[['a',1],['d',1]])
+  // Емуляція дотиків: розгортання на телефоні не повинно викликати клавіатуру сканера.
+  await page.close()
+  page=await openBrowser({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
+  await page.goto(base+'order-work-test?page')
+  await toggle('main').waitFor()
+  await checkList()
+  await toggle('main').tap()
+  const phoneConfirm=page.locator('[data-inline-issue-confirm]')
+  await phoneConfirm.filter({hasText:'220,00'}).waitFor()
+  await checkPanel('main',['a','b','c','d'])
+  assert.equal(await page.locator('[data-picking-scan]:focus').count(),0)
+  await snap('touch-open')
+  for(const id of ['a','b']){
+    await page.locator('[data-picking-toggle="'+id+'"]').tap()
+    await waitPicked(id)
+  }
+  await phoneConfirm.filter({hasText:'800,00'}).waitFor()
+  await phoneConfirm.scrollIntoViewIfNeeded()
+  await snap('touch-partial')
+  await phoneConfirm.tap()
+  await page.locator('[data-work-receipt]').filter({hasText:'№226'}).waitFor()
+  const touchIssues=await page.evaluate(()=>fixture.calls.filter(c=>c.action==='issue'))
+  assert.equal(touchIssues.length,1)
+  assert.equal(touchIssues[0].amount,80000)
+  assert.deepEqual(touchIssues[0].lines,[{id:'a',qty:2},{id:'b',qty:1},{id:'c',qty:1}])
+  await stage('rest').filter({hasText:'Чекаємо'}).waitFor()
+  await row('main').locator('[data-order-stage]:visible').filter({hasText:'Видано'}).waitFor()
+  assert.equal(await toggle('main').count(),0)
+  await snap('touch-issued')
+  await page.locator('[data-order-list-scroll]').evaluate(el=>{el.scrollTop=0})
+  await snap('touch-rest')
+  await stage('rest').tap()
+  await action('positions').waitFor()
+  await snap('touch-arrival')
+  await action('positions').tap()
+  await page.locator('[data-picking-arrival="d"][aria-checked="false"]').waitFor()
+  assert.equal(await phoneConfirm.count(),0)
+  assert.equal(await page.evaluate(()=>fixture.calls.length),3)
+  await page.setViewportSize({width:320,height:700})
+  await snap('touch-waiting-320')
   assert.deepEqual(errors,[])
-  console.log('OK order list + card, 7 widths, scan + manual, partial 3 of 4, advance, card, remainder, pickup cell, old till, stale version, row position, arrival by order + by line, correction')
+  console.log('OK single orders page + card, right-hand status + handover, keyboard, called/no_answer, 7 widths, one open row, scan + manual, double click payment, partial 3 of 4, advance, card, debt, remainder, pickup cell, old till, stale version, row position, arrival by order + by line, correction')
 } catch(e) {
   if(page) {
     console.log((await page.locator('body').innerText({timeout:2000}).catch(()=>'' )).slice(0,850))

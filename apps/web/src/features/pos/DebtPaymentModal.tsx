@@ -472,8 +472,8 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
                   Скасувати
                 </button>
                 <button onClick={handleSubmit} disabled={saving || !amount || !!debtError} data-confirm-debt={isDebt ? true : undefined}
-                  className={`min-w-0 flex-1 py-3 rounded-xl text-white font-bold disabled:opacity-40 ${
-                    isDebt ? 'bg-red-500 hover:bg-red-400' : isPayout ? 'bg-yellow-500 hover:bg-yellow-400 text-black' : 'bg-emerald-600 hover:bg-emerald-500'
+                  className={`min-w-0 flex-1 py-3 rounded-xl font-bold disabled:opacity-40 ${
+                    isDebt ? 'bg-accent hover:bg-accent-dark text-black' : isPayout ? 'bg-yellow-500 hover:bg-yellow-400 text-black' : 'bg-emerald-600 hover:bg-emerald-500 text-white'
                   }`}>
                   {saving ? 'Обробка...' : isDebt ? !debtError && parsedDebt ? <>Погасити <span className="inline-block">{formatMoney(parsedDebt)}</span></> : 'Погасити борг' : isPayout ? (payoutReason === 'reversal' ? 'СКАСУВАТИ ПОПОВНЕННЯ' : 'ВИДАТИ КЛІЄНТУ') : 'ПОПОВНИТИ РАХУНОК'}
                 </button>

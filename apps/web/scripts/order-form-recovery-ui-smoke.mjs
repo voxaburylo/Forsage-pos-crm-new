@@ -20,7 +20,7 @@ const mocks={
   '@/features/orders/orderCartScreenshot':'export const CART_TEXT_INSTRUCTION="TEXT";export async function recognizeCartScreenshot(file,instruction){fixture.recognized.push({type:file.type,size:file.size,instruction:instruction??"IMAGE"});return{rows:[{name:"Фільтр оливи",sku:"oc-90",qty:"2",buy_price:"150"},{name:"Колодки дискові",sku:"XYZ-77",qty:"1",buy_price:"900"}],skipped:0}}',
   '@/features/customers/customerApi':'export const customerApi=window.fixture.customers',
   '@/features/customers/customerVehiclesApi':'export const customerVehiclesApi=window.fixture.vehicles',
-  '@/features/suppliers/supplierApi':'export const supplierApi={list:async()=>({data:[]})}',
+  '@/features/suppliers/supplierApi':'export const supplierApi={list:async()=>({data:fixture.suppliers??[]}),create:({name})=>new Promise(resolve=>{(fixture.creating??=[]).push(name);fixture.link=()=>resolve({data:{name,id:"technics"}})})}',
   '@/features/admin/adminApi':'export const adminApi={getSettings:async()=>({data:{quick_percents:[]}})}',
   '@/features/admin/pricingApi':'export const pricingApi={autoRetail:()=>new Promise(resolve=>fixture.resolvePrice=resolve)}',
   // 30.11.2026: таблиця «Де є» читає товари постачальників — у сценарії клавіатури вони вигадані, в решті сценаріїв порожні.
@@ -36,6 +36,17 @@ const bootstrap=`
 window.forsageDesktop={};window.fixture={recognized:[],errors:[],warnings:[],messages:[],writes:[],lookups:[],photoRequests:[],vinRequests:[],mode:window.testMode??'normal',route:window.testRoute??'/orders/new'};
 const a={id:'a',full_name:'Перший клієнт',phone:'111',debt_balance:0},b={id:'b',full_name:'Другий клієнт',phone:'222',debt_balance:0};
 fixture.base={id:'order',status:'lead',updated_at:'r1',customer_id:'a',customer:a,vehicle_info:{make:'Old',model:'Original',vin:'OLDVIN'},total:10000,total_paid:0,items:[{id:'line',name:'Фільтр тестовий',sku:'W67',qty:2,sell_price:5000,buy_price:3000,source_type:'supplier',item_status:'pending',item_type:'product'}]};
+if(fixture.mode==='supplier'){
+  fixture.suppliers=[{id:'omega',name:'Омега'}]
+  Object.assign(fixture.base.items[0],{supplier_id:'omega',name:'Фільтр тестовий (Омега)',sku:'W6789'})
+  fixture.offers=['Омега','Автотехнікс'].map((supplier,i)=>({supplier,supplier_id:i?null:'omega',number:'W6789',external_id:'w'+i,name:'Фільтр тестовий',retail_price:5000+i*500,purchase_price:3000+i*500,total_qty:9,stock:[{warehouse:'Київ',qty:9,days_to_ship:1}]}))
+  const saved=localStorage.getItem('test:saved')
+  if(saved){fixture.base=JSON.parse(saved);fixture.suppliers.push({id:'technics',name:'Автотехнікс'})}
+}
+if(fixture.mode==='note'){
+  Object.assign(fixture.base,{customer_id:null,customer:null,order_number:122,vehicle_info:{vin:'WVWZZZ1JZXW000001',draft_note:{name:'Микола',phone:'0970000000'}},
+    comment:'Самовивіз',items:[{id:'lamp',name:'Лампа',qty:1},{id:'filter',name:'Фільтр',qty:1}]})
+}
 if(fixture.mode==='deposit'){
   Object.assign(fixture.base,{ total_amount:40000, discount_amount:2000, total_paid:5000 })
   Object.assign(fixture.base.items[0], {name:'Стартер QA',product_id:'warehouse-qa',sell_price:15000,core_deposit_amount:5000,source_type:'warehouse'})
@@ -68,11 +79,38 @@ try{
     await page.route('**/*',r=>new URL(r.request().url()).origin===new URL(base).origin?r.continue():(blocked.push(r.request().url()),r.abort()))
     await page.addInitScript(({mode,route,corrupt})=>{window.testMode=mode;window.testRoute=route;window.testCorrupt=corrupt},{mode,route,corrupt})
     await page.goto(base+'order-recovery-test')
-    if(corrupt)await page.getByRole('alert').waitFor();else await page.getByLabel('Кількість',{exact:true}).waitFor()
+    if(corrupt)await page.getByRole('alert').waitFor()
+    else if(mode==='note')await page.locator('[data-order-draft-checklist]').waitFor()
+    else await page.getByLabel('Кількість',{exact:true}).waitFor()
     return page
   }
   const save=p=>p.getByRole('button',{name:/^(Зберегти чернетку|Зберегти зміни)$/})
   const waitSaved=p=>p.waitForFunction(()=>document.querySelector('[data-testid=location]').textContent==='/orders/created'||document.querySelector('[data-testid=location]').textContent==='/orders/order')
+  const changed=await setup('supplier','/orders/order/edit')
+  const choice=changed.getByLabel('Джерело позиції 1')
+  await choice.locator('option').filter({hasText:'Автотехнікс'}).waitFor({state:'attached'})
+  assert.match(await choice.inputValue(),/Омега/)
+  await choice.selectOption({index:await choice.evaluate(el=>[...el.options].findIndex(o=>o.text.includes('Автотехнікс')))})
+  await changed.keyboard.press('Control+s')
+  await changed.waitForFunction(()=>!!fixture.link)
+  assert.equal(await changed.evaluate(()=>fixture.writes.length),0)
+  await changed.evaluate(()=>fixture.link())
+  await waitSaved(changed)
+  assert.deepEqual(await changed.evaluate(()=>fixture.creating),['Автотехнікс'])
+  assert.equal(await changed.evaluate(()=>fixture.writes.length),1)
+  const savedLine=await changed.evaluate(()=>fixture.writes[0].body.items[0])
+  assert.equal(savedLine.supplier_id,'technics')
+  assert.equal(savedLine.name,'Фільтр тестовий')
+  await changed.reload()
+  await choice.locator('option').filter({hasText:'Автотехнікс'}).waitFor({state:'attached'})
+  assert.match(await choice.inputValue(),/Автотехнікс/)
+  await choice.selectOption('supplier')
+  await changed.locator('[data-order-line-supplier] input').first().fill('Техникс')
+  await changed.waitForFunction(()=>document.querySelector('[data-order-line-source] select').value.includes('Автотехнікс'))
+  await save(changed).click()
+  await waitSaved(changed)
+  assert.equal(await changed.evaluate(()=>fixture.writes[0].body.items[0].supplier_id),'technics')
+  await changed.close()
   const deposit=await setup('deposit','/orders/order/edit')
   await deposit.locator('[data-order-line-sum]').filter({hasText:/застава/}).first().waitFor()
   const rendered=await deposit.locator('body').innerText()
@@ -83,6 +121,43 @@ try{
   assert.match(await deposit.locator('[data-order-lines-title]').innerText(), /1 поз\. · к-сть 2/)
   if(shots)await deposit.screenshot({path:path.join(shots,'order-with-deposit.png')})
   await deposit.close()
+  // The draft is a source list. Checking a line never inserts a product or attaches a contact.
+  const note=await setup('note','/orders/new?draftId=order')
+  const checklist=note.locator('[data-order-draft-checklist]')
+  const sourceButton=checklist.getByRole('button',{name:/Чернетка/})
+  assert.equal(await sourceButton.getAttribute('aria-expanded'),'false')
+  await sourceButton.click()
+  assert.equal(await checklist.getByText('Микола · 0970000000').count(),1)
+  assert.equal(await checklist.getByText('Самовивіз').count(),0)
+  await checklist.getByText(/Щоб зберегти контакт/).waitFor()
+  await checklist.getByRole('checkbox',{name:'Лампа'}).check()
+  assert.equal(await note.locator('[data-order-line]').count(),0)
+  await checklist.getByRole('button',{name:'Додати до замовлення: Фільтр'}).click()
+  assert.equal(await checklist.getByRole('button',{name:'Фільтр у замовленні'}).isDisabled(),true)
+  assert.equal(await note.locator('[data-order-line]').count(),1)
+  const sourceKey=await note.evaluate(()=>fixture.key+'draftId=order')
+  await note.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.data.items.length===1,sourceKey)
+  await note.reload()
+  await checklist.getByText('2/2').waitFor()
+  assert.equal(await sourceButton.getAttribute('aria-expanded'),'false')
+  await sourceButton.click()
+  await note.setViewportSize({width:360,height:780})
+  await note.locator('[data-order-phone-header]').waitFor()
+  await checklist.getByText('Самовивіз').waitFor()
+  assert.ok(await checklist.evaluate(panel=>panel.getBoundingClientRect().bottom<=document.querySelector('[data-order-phone-header]').getBoundingClientRect().top))
+  assert.ok(await note.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
+  if(shots)await note.screenshot({path:path.join(shots,'order-note-phone.png')})
+  await checklist.getByRole('button',{name:/Чернетка/}).click()
+  assert.equal(await checklist.getByRole('checkbox').count(),0)
+  await note.setViewportSize({width:1400,height:900})
+  await note.locator('[data-order-form-total]').waitFor()
+  await checklist.getByRole('button',{name:/Чернетка/}).click()
+  if(shots)await note.screenshot({path:path.join(shots,'order-note-desktop.png')})
+  await save(note).click();await waitSaved(note)
+  assert.deepEqual(await note.evaluate(()=>fixture.writes.map(({id,body})=>[id??null,body.customer_id,body.parent_draft_id,body.vehicle_info,body.items.map(row=>row.name)])),
+    [[null,null,'order',{vin:'WVWZZZ1JZXW000001'},['Фільтр']]])
+  await note.close()
+  console.log('PASS: draft checklist survives reload, stays above the phone editor, and saves only added lines')
   const durable=await setup()
   await durable.getByLabel('Кількість',{exact:true}).fill('98')
   await durable.waitForFunction(()=>JSON.parse(localStorage.getItem(fixture.key)).data.items[0].qty==='98')
@@ -245,7 +320,8 @@ try{
   // 30.11.2026 (план замовлень, пакет А): новий бланк без миші. Курсор — у пошуку клієнта; Enter вибирає єдиного знайденого;
   // на складі порожньо — Enter бере перший рядок «Де є»; «Новий рядок» ставить курсор у назву; панель «Оформити» видно одразу.
   // Після ущільнення форма вміщується на більшості моніторів. Починаємо з низького вікна для перевірки прокрутки.
-  const keys=await browser.newPage({viewport:{width:1400,height:520}})
+  // Empty comments and controls are now a single row. Keep the viewport shorter than the compact form.
+  const keys=await browser.newPage({viewport:{width:1400,height:300}})
   keys.on('pageerror',error=>{errors.push(error.message);console.error(error.message)})
   await keys.route('**/*',r=>new URL(r.request().url()).origin===new URL(base).origin?r.continue():(blocked.push(r.request().url()),r.abort()))
   await keys.addInitScript(()=>{window.testMode='keys';window.testRoute='/orders/new'})
@@ -356,10 +432,12 @@ try{
   assert.equal(await manual.getByLabel(/^Продаж, грн/).inputValue(),'175')
   assert.equal(await manual.locator('[data-sell-auto]').count(),0)
   // Панель лишається на місці посеред довгої сторінки й не виходить за екран у її кінці.
+  await keys.setViewportSize({width:1400,height:480})
   await keys.evaluate(()=>document.getElementById('app-main-scroll').scrollTo(0,300));const middle=await barInView()
   assert.ok(middle.scroll>0&&middle.bottom<=middle.view&&middle.bottom>=middle.view-2,'the bar sticks to the bottom while scrolling: '+JSON.stringify(middle))
   await keys.evaluate(()=>{const sc=document.getElementById('app-main-scroll');sc.scrollTo(0,sc.scrollHeight)});const end=await barInView()
   assert.ok(end.top>=0&&end.bottom<=end.view,'the bar is inside the screen at the end: '+JSON.stringify(end))
+  await keys.setViewportSize({width:1400,height:800})
   // Підказка «вкажіть закупку» стоїть під рядком і не зсуває його кнопки.
   // Третій рядок — без закупки: на ньому видно підказку.
   await keys.getByRole('button',{name:'Новий рядок'}).click();await keys.keyboard.type('Пильник s')

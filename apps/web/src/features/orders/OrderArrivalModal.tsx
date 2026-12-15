@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { OrderContactAction, contactOutcomeLabel, type ContactOutcome } from './OrderContactAction'
 import { Button, Modal } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { desktopBridge } from '@/lib/desktopBridge'
@@ -28,26 +29,32 @@ const quantity = (value: number) => Number.isInteger(value) ? String(value) : va
 /** Вікно «Прибуло для замовлень — кому подзвонити». Живе поруч із маршрутами, тож переживає перехід зі сторінки накладної. */
 export function OrderArrivalModal() {
   const [arrival, setArrival] = useState<Arrival | null>(null)
-  const [called, setCalled] = useState<Record<string, boolean>>({})
+  const [outcomes, setOutcomes] = useState<Record<string, ContactOutcome>>({})
+  const [messageFor, setMessageFor] = useState('')
   const [busy, setBusy] = useState('')
+  const lock = useRef(false)
 
   useEffect(() => {
-    const show = (event: Event) => { setArrival((event as CustomEvent<Arrival>).detail); setCalled({}) }
+    const show = (event: Event) => { setArrival((event as CustomEvent<Arrival>).detail); setOutcomes({}); setMessageFor('') }
     window.addEventListener(EVENT, show)
     return () => window.removeEventListener(EVENT, show)
   }, [])
 
-  async function markCalled(orderId: string) {
-    if (busy) return
+  async function markContact(orderId: string, status: ContactOutcome) {
+    if (lock.current || !desktopBridge()?.orders?.updateStatus) return
+    lock.current = true
     setBusy(orderId)
     try {
       // Модуль замовлень підвантажуємо лише тут: вікно живе поруч із маршрутами і не має гальмувати старт.
       const { orderApi } = await import('./orderApi')
-      await orderApi.updateStatus(orderId, 'called')
-      setCalled(prev => ({ ...prev, [orderId]: true }))
+      const { data } = await orderApi.updateStatus(orderId, status, undefined, { silent: true, expected_updated_at:arrival?.orders.find(row=>row.order_id===orderId)?.updated_at })
+      if (data?.id !== orderId || data.status !== status) throw new Error('Не отримано підтвердження дзвінка. Перевірте стан замовлення.')
+      setArrival(prev=>prev && {...prev,orders:prev.orders.map(row=>row.order_id===orderId?{...row,updated_at:data.updated_at}:row)})
+      setOutcomes(prev => ({ ...prev, [orderId]: status }))
+      toast.success(contactOutcomeLabel(status))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Не вдалося позначити дзвінок')
-    } finally { setBusy('') }
+    } finally { lock.current = false; setBusy('') }
   }
 
   async function copyMessage(text: string) {
@@ -57,7 +64,8 @@ export function OrderArrivalModal() {
 
   // 23.11.2026 (план C3): наклейка на пришедший товар — чий він. Розмір — як у цінника.
   async function printLabels() {
-    if (!arrival?.orders.length || busy) return
+    if (!arrival?.orders.length || lock.current) return
+    lock.current = true
     setBusy('labels')
     try {
       const { loadProductLabelSettings, printLabelDocument } = await import('@/features/labels/LabelDesigner')
@@ -65,43 +73,46 @@ export function OrderArrivalModal() {
       await printLabelDocument(buildOrderLabelDocument(arrival.orders, size as { width_mm?: number; height_mm?: number }))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Не вдалося надрукувати наклейки')
-    } finally { setBusy('') }
+    } finally { lock.current = false; setBusy('') }
   }
 
   if (!arrival) return null
   return (
-    <Modal open onClose={() => setArrival(null)} title="Прибуло для замовлень">
+    <Modal open onClose={() => { if (!lock.current) setArrival(null) }} title="Прибуло для замовлень">
       <div className="space-y-3 text-sm">
-        {arrival.orders.length > 0 && <p className="text-gray-600">Позиції відмічено «прибуло». Подзвоніть клієнтам:</p>}
-        <ul className="divide-y divide-gray-100">
-          {arrival.orders.map(order => (
-            <li key={order.order_id} className="flex flex-wrap items-start gap-3 py-3">
-              <div className="min-w-0 flex-1">
-                <div className="font-semibold text-gray-900">№ {order.order_number} · {order.customer_name || 'Клієнт без імені'}</div>
-                {order.customer_phone
-                  ? <a href={`tel:${order.customer_phone}`} className="font-mono text-base font-bold text-blue-700">{order.customer_phone}</a>
-                  : <span className="text-gray-400">телефон не вказано</span>}
-                <div className="mt-1 text-gray-600">{order.items.map(item => `${item.name} × ${quantity(item.qty)}`).join('; ')}</div>
-                <div className={`mt-1 text-xs font-semibold ${order.complete ? 'text-emerald-700' : 'text-amber-700'}`}>
-                  {order.complete ? 'Усе замовлення прибуло — можна видавати' : 'Прибула частина замовлення'}
+        <ul className="divide-y divide-slate-200">
+          {arrival.orders.map(order => {
+            const message = arrivalMessage(order)
+            const links = arrivalLinks(order.customer_phone, message)
+            const expanded = messageFor === order.order_id
+            const action = 'inline-flex min-h-11 items-center rounded-lg border border-slate-200 px-2 font-medium text-slate-700 hover:bg-slate-50 md:min-h-9'
+            return (
+              <li key={order.order_id} className="min-w-0 py-3 first:pt-0 [overflow-wrap:anywhere]">
+                <div className="flex flex-wrap items-center justify-between gap-x-3">
+                  <span className="text-base font-semibold text-slate-900">№ {order.order_number} · {order.customer_name || 'Клієнт без імені'}</span>
+                  {order.customer_phone
+                    ? <a href={`tel:${order.customer_phone}`} className="inline-flex min-h-11 items-center tabular-nums text-slate-700 md:min-h-9">{order.customer_phone}</a>
+                    : <span className="text-slate-500">Телефон не вказано</span>}
                 </div>
-                {(() => {
-                  const message = arrivalMessage(order)
-                  const links = arrivalLinks(order.customer_phone, message)
-                  return (
-                    <div className="mt-2 flex flex-wrap gap-2 text-xs" data-arrival-message={order.order_id}>
-                      <button type="button" className="rounded-md border border-gray-300 px-2 py-1 font-semibold text-gray-700 hover:bg-gray-50" onClick={() => void copyMessage(message)}>Скопіювати повідомлення</button>
-                      {links && <a href={links.viber} className="rounded-md border border-violet-300 px-2 py-1 font-semibold text-violet-700 hover:bg-violet-50">Viber</a>}
-                      {links && <a href={links.sms} className="rounded-md border border-gray-300 px-2 py-1 font-semibold text-gray-700 hover:bg-gray-50">SMS</a>}
-                    </div>
-                  )
-                })()}
-              </div>
-              {order.complete && (called[order.order_id]
-                ? <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">Подзвонили ✓</span>
-                : <Button size="sm" variant="secondary" loading={busy === order.order_id} disabled={Boolean(busy)} onClick={() => void markCalled(order.order_id)}>Подзвонили</Button>)}
-            </li>
-          ))}
+                <p className="text-slate-600">{order.items.map(item => `${item.name} × ${quantity(item.qty)}`).join(' · ')}</p>
+                <p className={order.complete ? 'font-medium text-emerald-800' : 'font-medium text-amber-800'}>
+                  {order.complete ? 'Усе прибуло' : 'Прибула частина замовлення'}
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  {order.complete && <OrderContactAction order={{ status: outcomes[order.order_id] ?? 'ready' }}
+                    disabled={Boolean(busy) || !desktopBridge()?.orders?.updateStatus} onChange={status => void markContact(order.order_id, status)} />}
+                  <button type="button" className={action} aria-expanded={expanded} title="Повідомлення клієнту"
+                    onClick={() => setMessageFor(expanded ? '' : order.order_id)}>{expanded ? 'Сховати' : 'Текст'}</button>
+                </div>
+                {expanded && <div className="mt-2 flex flex-wrap gap-2" data-arrival-message={order.order_id}>
+                  <p className="w-full text-slate-600">{message}</p>
+                  <button type="button" className={action} onClick={() => void copyMessage(message)}>Скопіювати</button>
+                  {links && <a href={links.viber} className={action}>Viber</a>}
+                  {links && <a href={links.sms} className={action}>SMS</a>}
+                </div>}
+              </li>
+            )
+          })}
         </ul>
         {arrival.shortages.length > 0 && (
           <div className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">
@@ -114,8 +125,8 @@ export function OrderArrivalModal() {
           </div>
         )}
         <div className="flex flex-wrap justify-end gap-2">
-          {arrival.orders.length > 0 && <Button variant="secondary" loading={busy === 'labels'} disabled={Boolean(busy)} onClick={() => void printLabels()}>Наклейки на товар ({arrival.orders.length})</Button>}
-          <Button onClick={() => setArrival(null)}>Зрозуміло</Button>
+          {arrival.orders.length > 0 && <Button className="min-h-11 md:min-h-9 md:!py-1.5" variant="secondary" loading={busy === 'labels'} disabled={Boolean(busy)} onClick={() => void printLabels()}>Наклейки на товар ({arrival.orders.length})</Button>}
+          <Button className="min-h-11 md:min-h-9 md:!py-1.5" variant="secondary" disabled={Boolean(busy)} onClick={() => setArrival(null)}>Зрозуміло</Button>
         </div>
       </div>
     </Modal>

@@ -103,11 +103,11 @@ describe('the form on screen', () => {
     // 28.11.2026: панель документів — OrderFormActions.tsx; рахунок-фактура й видаткова накладна на виду, бланк — у «Ще».
     const actions = read('./OrderFormActions.tsx')
     expect(form).toContain('onPrint={printDoc}')
-    expect(actions).toContain("onClick={() => onPrint('form')}>Бланк замовлення</Button>")
-    expect(actions).toContain("onClick={() => onPrint('invoice')}")
-    expect(actions).toContain("onClick={() => onPrint('delivery')}")
+    expect(actions).toContain("onClick={() => print('form')}>Бланк замовлення</Button>")
+    expect(actions).toContain("onClick={() => print('invoice')}")
+    expect(actions).toContain("onClick={() => print('delivery')}")
     // 11.12.2026 («Так, усі 9»): у картці всі документи — однією кнопкою «Документи», бланк теж там.
-    expect(read('./OrderDocumentButtons.tsx')).toContain('🖨 Бланк замовлення')
+    expect(read('./OrderDocumentButtons.tsx')).toContain('onClick={pick(onPrintForm)}>Бланк замовлення</button>')
     expect(read('./OrderDetailPage.tsx')).toContain('<OrderDocumentButtons order={order} onPrintForm=')
     expect(read('./OrderDetailPage.tsx')).not.toContain('🖨 Бланк замовлення')
   })

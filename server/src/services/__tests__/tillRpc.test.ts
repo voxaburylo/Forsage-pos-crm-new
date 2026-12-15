@@ -39,6 +39,17 @@ describe('web works through the main PC', () => {
     expect(query.mock.calls[1][1]).toEqual(['t', 'u', 'desktop:supply:post-invoice', JSON.stringify([{ id: id(2) }])])
   })
 
+  it('keeps intent to issue and debt approval intact when sending a payment to the main till', async () => {
+    const channel = 'desktop:orders:add-payment'
+    const args = [id(2), { payment_id: id(3), amount: 1000, method: 'transfer', issue_after_payment: true,
+      expected_picked_at: '2026-12-15T12:00:00Z', debt_approval: { customerId: id(4), amount: 500, balance: 0, limit: 0 } }]
+    const request = rpcRequestSchema.parse({ channel, args })
+    query.mockResolvedValueOnce(online(true)).mockResolvedValueOnce({ rows: [{ id: id(1) }] })
+      .mockResolvedValueOnce({ rows: [{ status: 'failed', error: 'Оплату не записано. Перевірте картку товару.' }] })
+    await expect(callTill('t', 'u', request, noWake)).rejects.toMatchObject({ status: 422, message: 'Оплату не записано. Перевірте картку товару.' })
+    expect(query.mock.calls[1][1]).toEqual(['t', 'u', channel, JSON.stringify(args)])
+  })
+
   it('passes the refusal of the main PC to the web', async () => {
     query.mockResolvedValueOnce(online(true)).mockResolvedValueOnce({ rows: [{ id: id(1) }] })
       .mockResolvedValueOnce({ rows: [{ status: 'failed', error: 'Недостатньо прав' }] })

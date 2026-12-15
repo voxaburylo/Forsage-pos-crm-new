@@ -18,11 +18,11 @@ const mocks = {
   '@/features/pos/saleApi': 'export const saleApi={get:async id=>{fixture.saleReads.push(id);if(fixture.failSale){fixture.failSale=false;throw Error("Synthetic receipt read failure")}return{data:fixture.sale}}}',
   '@/features/pos/ReceiptPrint': 'export const printReceipt=()=>fixture.prints++;export function ReceiptPrint(){return null}',
   '@/features/customers/customerGroupsApi': 'export const customerGroupsApi={list:async()=>({data:[]})}',
-  '@/features/pos/posCustomerMoneyApi': 'export const posCustomerMoneyApi={payDebt:async(id,body)=>{if(id!==fixture.customer.id||body.expected_debt!==fixture.customer.debt_balance||body.shift_id!=="personal")throw Error("Unexpected payment"); fixture.writes.push({kind:"pay",id,body});fixture.customer.debt_balance-=body.amount;return {data:{...fixture.customer}}},getDeposit:async()=>{fixture.loadCounts.balance++;return{data:{balance:3000}}}}',
+  '@/features/pos/posCustomerMoneyApi': 'export const posCustomerMoneyApi={adjustDebt:async(id,body)=>{if(id!==fixture.customer.id||body.expected_debt!==fixture.customer.debt_balance)throw Error("Unexpected adjustment");fixture.writes.push({kind:"adjust",id,body});fixture.customer.debt_balance=body.debt_balance;return {data:{...fixture.customer}}},payDebt:async(id,body)=>{if(id!==fixture.customer.id||body.expected_debt!==fixture.customer.debt_balance||body.shift_id!=="personal")throw Error("Unexpected payment"); fixture.writes.push({kind:"pay",id,body});fixture.customer.debt_balance-=body.amount;return {data:{...fixture.customer}}},getDeposit:async()=>{fixture.loadCounts.balance++;return{data:{balance:3000}}}}',
   '@/features/admin/pricingApi': 'export const pricingApi={listTiers:async()=>({data:[{id:"tier",name:"Гурт",discount_pct:10}]})}',
   '@/features/orders/orderApi': 'export const orderApi={list:(offset,opts,limit,filters)=>fixture.readOrders(offset,limit,filters)}',
   '@/features/orders/orderActions': 'export const formatOrderNo=o=>o.order_number;export const startRepeatOrder=()=>{throw new Error("Unexpected repeat")}',
-  '@/lib/desktopBridge': 'export const desktopBridge=()=>({pos:{payDebt:()=>{},getCustomer:async()=>({...fixture.customer}),getOpenShift:async()=>({cashier_id:"synthetic-owner",id:"personal",status:"open"}),customerHistory:async(id,kind)=>({data:kind==="debt"?[{id:"change",event:"adjustment",amount:-100,balance_after:1000,reason:"Тестова звірка суми",created_at:"2026-10-01T12:00:00Z"}]:kind==="sales"?[{id:"sale",sale_number:"SYNTHETIC-SALE",completed_at:"2026-10-01T12:00:00Z",total:12000,payment_method:"cash"}]:[{id:"deposit",amount:3000,balance_after:3000,created_at:"2026-10-01T12:00:00Z",method:"cash"}],has_more:false})}});export const isDesktopRuntime=()=>true',
+  '@/lib/desktopBridge': 'export const desktopBridge=()=>({staff:{myRights:async()=>({adjust_debt:fixture.role==="owner"})},pos:{adjustDebt:()=>{},payDebt:()=>{},getCustomer:async()=>({...fixture.customer}),getOpenShift:async()=>({cashier_id:"synthetic-owner",id:"personal",status:"open"}),customerHistory:async(id,kind)=>({data:kind==="debt"?[{id:"change",event:"adjustment",amount:-100,balance_after:1000,reason:"Тестова звірка суми",created_at:"2026-10-01T12:00:00Z"}]:kind==="sales"?[{id:"sale",sale_number:"SYNTHETIC-SALE",completed_at:"2026-10-01T12:00:00Z",total:12000,payment_method:"cash"}]:[{id:"deposit",amount:3000,balance_after:3000,created_at:"2026-10-01T12:00:00Z",method:"cash"}],has_more:false})}});export const isDesktopRuntime=()=>true',
   '@/lib/offlineDB': 'export const searchCustomersOffline=async()=>[]',
   '@/lib/api': 'export const api={get:()=>{throw new Error("Unexpected remote read")},post:()=>{throw new Error("Unexpected remote write")}}',
   '@/stores/authStore': 'const getState=()=>({session:{user:{id:"synthetic-owner",app_metadata:{role:fixture.role}}},offlineMode:false}); export const useAuthStore=Object.assign(select=>select(getState()),{getState})',
@@ -39,6 +39,7 @@ const bootstrap = `
 window.fixture={role:window.testRole??'owner',route:window.testRoute??'/customers/a',orderScenario:window.testOrders,orderReads:[],errors:[],messages:[],writes:[],reads:[],saved:[],selected:[],cars:[],pauseWrites:false};
 fixture.observers=[];window.IntersectionObserver=class{constructor(callback){this.callback=callback;fixture.observers.push(this)}observe(){}disconnect(){}};
 fixture.customer={id:'a',phone:'00123456',full_name:'Client A',email:'',birth_date:'1990-01-02',notes:'',tags:['VIP','Власний тег'],card_barcode:'000123',discount_pct:5,client_status:'client',loyalty_mode:'discount',bonus_balance:2000,debt_balance:1000,deposit_balance:3000,price_tier_id:null,price_tier:null,vip_level:'standard',risk_profile:'low',updated_at:'v1',created_at:'2026-01-01T00:00:00Z',primary_vin:null};
+if(fixture.route.includes('addDebt=1'))fixture.customer.debt_balance=0;
 fixture.saleReads=[];fixture.prints=0;fixture.sale={id:'sale',sale_number:'SYNTHETIC-SALE',completed_at:'2026-10-01T12:00:00Z',total:12000,discount:0,status:'completed',payment_method:'cash',cashier_id:'cashier',manager_id:'manager',is_order_sale:true,cashier:{id:'cashier',full_name:'Касир чека'},manager:{id:'manager',full_name:'Менеджер замовлення',is_active:false},sale_items:[{id:'line',qty:1,unit_price:12000,total:12000,product:{name:'Історичний товар'}},{id:'third',qty:1,unit_price:0,total:0,product:{name:'Третя позиція для перевірки'}}]};
 fixture.finish=async(kind,body,result)=>{fixture.writes.push({kind,body});if(fixture.pauseWrites)await new Promise(resolve=>fixture.release=resolve);if(fixture.failNext){fixture.failNext=false;throw Error('Synthetic save failure')}return result()};
 fixture.customers={get:async id=>{fixture.loadCounts.contact++;return{data:{...fixture.customer,id}}},list:async p=>{fixture.reads.push(p);const page=p.page??1;return{data:page===1?[{...fixture.customer}]:[{...fixture.customer,id:'b',full_name:'Client B'}],pagination:{total:2,total_pages:2,page,per_page:50}}},update:async(id,body)=>fixture.finish('customer',{id,...body},()=>({data:fixture.customer={...fixture.customer,...body,updated_at:'v2'}})),create:async body=>fixture.finish('create',body,()=>({data:fixture.customer={...fixture.customer,...body}})),delete:async()=>{throw new Error('Unexpected delete')}};
@@ -82,6 +83,23 @@ try {
   await debtor.getByText('Тестова звірка суми').waitFor()
   assert.equal(await debtor.evaluate(()=>fixture.writes.length),1)
   await debtor.close()
+  const manual = await setup('/customers/a?addDebt=1')
+  for (const [width,amount,balance] of [[360,300,30000],[1280,50,35000]]) {
+    await manual.setViewportSize({width,height:800})
+    await manual.getByRole('button',{name:'Додати борг',exact:true}).click()
+    await manual.getByLabel('Додати до боргу, грн').fill(String(amount))
+    const review=manual.getByRole('button',{name:'Перевірити зміни'})
+    assert.ok(await review.isDisabled())
+    await manual.getByLabel('За що виник борг').fill('Тестовий залишок')
+    await review.click()
+    if(process.env.CUSTOMER_SHOTS)await manual.screenshot({path:process.env.CUSTOMER_SHOTS+'/manual-'+width+'.png'})
+    assert.ok(await manual.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    await manual.getByRole('button',{name:'Підтвердити борг'}).click()
+    await manual.waitForFunction(n=>fixture.customer.debt_balance===n,balance)
+    await manual.getByRole('button',{name:'Погасити борг',exact:true}).waitFor()
+  }
+  assert.deepEqual(await manual.evaluate(()=>fixture.writes.map(w=>[w.kind,w.body.expected_debt,w.body.debt_balance])),[['adjust',0,30000],['adjust',30000,35000]])
+  await manual.close()
   const card = await setup()
   await card.getByRole('button', { name: 'Зберегти картку', exact: true }).waitFor()
   await card.getByRole('heading', { name: 'Автомобілі (0)' }).waitFor()

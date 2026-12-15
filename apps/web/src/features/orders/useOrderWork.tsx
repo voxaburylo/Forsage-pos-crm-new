@@ -5,8 +5,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { useWritesToMainPc } from '@/lib/mainPcData'
 import { desktopBridge } from '@/lib/desktopBridge'
 import type { CustomerOrder } from './ordersPageModel'
-import { itemsToMarkArrived } from './orderBulkOrdered'
-import { keepWorkPosition, needsSeparateStage, orderWorkState, type IssueResult, type WorkControl } from './orderWorkState'
+import { keepWorkPosition, orderWorkState, type IssueResult, type WorkControl } from './orderWorkState'
 
 export const WorkPanel = lazy(()=>import('./OrderWorkPanel'))
 export function IssuedNotice({result, close}: {result:IssueResult;close:()=>void}) {
@@ -19,7 +18,7 @@ export function IssuedNotice({result, close}: {result:IssueResult;close:()=>void
   </div>
 }
 
-export function useOrderWork(orders:CustomerOrder[], scroller:RefObject<HTMLDivElement|null>, view:string, marking:boolean, reload:()=>void, onArrival:(order:CustomerOrder)=>void) {
+export function useOrderWork(orders:CustomerOrder[], scroller:RefObject<HTMLDivElement|null>, view:string, marking:boolean, reload:()=>void) {
   const user=useAuthStore(s=>s.session?.user)
   const scope=JSON.stringify([user?.app_metadata?.tenant_id,user?.id,user?.app_metadata?.role,view])
   const connected=useWritesToMainPc()
@@ -59,9 +58,8 @@ export function useOrderWork(orders:CustomerOrder[], scroller:RefObject<HTMLDivE
     if(!expanded && (!allowed || !state))return
     return {
       id:order.id, expanded, verified:expanded ? current?.verified : undefined,
-      keepStage:needsSeparateStage(order), outsidePage:expanded && !found,
-      waiting:expanded ? 0 : itemsToMarkArrived([order]).length, arrive:()=>onArrival(order),
-      state:state ?? {label:'Згорнути',ready:0,pending:0,count:0},disabled:busy || marking,
+      outsidePage:expanded && !found,
+      state:state ?? {ready:0,pending:0,missing:false,waiting:false,toOrder:false},disabled:busy || marking,
       toggle:()=>{
         if(busy || marking)return
         setResult(undefined)
@@ -70,7 +68,7 @@ export function useOrderWork(orders:CustomerOrder[], scroller:RefObject<HTMLDivE
     }
   }
   const panel=(order:CustomerOrder)=>order.id===selectedId ?
-    <Suspense fallback={<div role="status" className="bg-white p-3">Відкриваємо збірку…</div>}>
+    <Suspense fallback={<div role="status" className="bg-white p-3">Відкриваємо замовлення…</div>}>
       <WorkPanel inList key={order.id} id={order.id} version={found ? found.updated_at : 'outside-page'} onBusy={setBusy} disabled={marking}
         onVerified={verified=>select(previous=>previous?.id===verified.id && previous.scope===scope
           ? {...previous,verified} : previous)}

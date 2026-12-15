@@ -4,6 +4,7 @@ import { durableLocalRequest } from '@/lib/durableLocalRequest'
 import { useAuthStore } from '@/stores/authStore'
 import { moneyOnlyAtTill } from '@/lib/moneyOnlyAtTill'
 import { exchangeOrderParts } from './orderExchange'
+import type { DraftFields } from './quickDraft'
 
 // ---------- Типи ----------
 
@@ -42,7 +43,7 @@ export interface CustomerOrder {
   customer_id: string | null
   chat_id: string | null
   manager_id: string
-  vehicle_info: { make?: string; model?: string; year?: number; vin?: string; engine_volume?: string } | null
+  vehicle_info: ({ make?: string; model?: string; year?: number; vin?: string; engine_volume?: string } & DraftFields) | null
   status: CustomerOrderStatus
   prepayment: number
   prepayment_method: string | null
@@ -87,7 +88,7 @@ export interface CreateOrderPayload {
   initial_status?: 'ordered' | 'arrived' | 'called' | 'archived' | 'new'
   customer_id?: string | null
   chat_id?: string | null
-  vehicle_info?: { make?: string; model?: string; year?: number; vin?: string } | null
+  vehicle_info?: ({ make?: string; model?: string; year?: number; vin?: string } & DraftFields) | null
   comment?: string | null
   source?: OrderSource
   prepayment?: number
@@ -194,14 +195,14 @@ export const orderApi = {
     return api.delete<{ data: { success: boolean } }>('/api/v1/customer-orders/' + id, { timeoutMs: ORDER_WRITE_TIMEOUT_MS, ...opts })
   },
 
-  updateStatus: async (id: string, status: CustomerOrderStatus, callback_at?: string | null, opts: OrderRequestOptions = {}) => {
+  updateStatus: async (id: string, status: CustomerOrderStatus, callback_at?: string | null, opts: OrderRequestOptions & {expected_updated_at?:string} = {}) => {
     const local = desktopBridge()?.orders?.updateStatus
     if (local) {
-      const data = await local(id, status)
+      const data = await local(id, status, undefined, opts.expected_updated_at)
       requestOrderSync()
       return { data: data as CustomerOrder }
     }
-    return api.patch<{ data: CustomerOrder }>(`/api/v1/customer-orders/${id}/status`, { status, callback_at }, { timeoutMs: ORDER_WRITE_TIMEOUT_MS, ...opts })
+    return api.patch<{ data: CustomerOrder }>(`/api/v1/customer-orders/${id}/status`, { status, callback_at, expected_updated_at:opts.expected_updated_at }, { timeoutMs: ORDER_WRITE_TIMEOUT_MS, ...opts })
   },
 
   updateItemStatus: async (orderId: string, itemId: string, item_status: ItemStatus, opts: OrderRequestOptions = {}) => {

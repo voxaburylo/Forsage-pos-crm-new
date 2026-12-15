@@ -12,6 +12,7 @@ export type AddOrderPaymentInput = {
   amount: number
   method: OrderPaymentMethod
   is_fiscal: boolean
+  issue_after_payment?: boolean
   shift_id?: string | null
   notes?: string | null
   created_at?: string
@@ -87,6 +88,11 @@ export async function addOrderPayment(input: AddOrderPaymentInput): Promise<AddO
         order_after: order,
         replayed: true,
       }
+    }
+
+    // Перевірити фактичні залишки та резерви може лише головна каса. З вебу такий запит іде через till-rpc.
+    if (input.issue_after_payment) {
+      throw new AppError('ISSUE_REQUIRES_TILL', 'Оплату не записано. Для оплати з видачею підключіться до головної каси.', 409)
     }
 
     if (order.status === 'completed') {

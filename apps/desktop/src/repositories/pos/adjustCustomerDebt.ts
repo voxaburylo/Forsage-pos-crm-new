@@ -41,7 +41,7 @@ export function adjustCustomerDebt(db: LocalDatabase, input: DebtAdjustmentInput
     const timestamp = new Date().toISOString(), event = randomUUID()
     const previous = JSON.stringify({debt_balance:before})
     let json: string
-    return idempotentMutation(db, 'customer-adjustment:' + tenant, request, change, () => {
+    const result = idempotentMutation(db, 'customer-adjustment:' + tenant, request, change, () => {
       const debt_holds = after < before ? debtCorrectionHolds(db,tenant,customer,after) : undefined
       json = JSON.stringify({...change, created_at: timestamp, debt_holds})
       const updated = db.prepare(`UPDATE customers SET debt_balance=?,dirty_at=?,updated_at=?
@@ -65,5 +65,9 @@ export function adjustCustomerDebt(db: LocalDatabase, input: DebtAdjustmentInput
         .get(customer,tenant,after,timestamp,event,db.deviceId,user,previous,json,timestamp)
       if (!verified) throw failed()
     })
+    const live = db.prepare('SELECT debt_balance FROM customers WHERE tenant_id=? AND id=? AND deleted_at IS NULL').get(tenant,customer) as {debt_balance:number}|undefined
+    if (live?.debt_balance !== result.data.debt_balance)
+      throw Error('Попередню операцію вже проведено. Баланс змінився. Звірте історію перед новою дією.')
+    return result
   })
 }

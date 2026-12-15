@@ -230,13 +230,15 @@ export async function applyCustomerDebtPaid(tenantId: string, userId: string, op
     if (!operation.balance_mirrored && Number(customer.debt_balance ?? 0) <= 0) return
     const paid = operation.balance_mirrored ? amount : Math.min(amount, Number(customer.debt_balance ?? 0))
     const balanceAfter = Number(customer.debt_balance ?? 0) - paid
-    if (payload.shift_id) {
+    if (payload.shift_id || payload.event_id) {
       // Same transaction and idempotency claim as the balance/cash copy.
       await client.query(
         `INSERT INTO audit_log (tenant_id,user_id,user_name,action,entity_type,entity_id,new_value,created_at)
          VALUES ($1,$2,'Каса','DEBT_PAYMENT','customers',$3,$4::jsonb,$5)`,
         [tenantId, payload.created_by ?? userId, customerId,
-          JSON.stringify({ amount: paid, method, shift_id: payload.shift_id, operation_id: operation.operation_id }), createdAt],
+          JSON.stringify({ amount: paid, method, shift_id: payload.shift_id, operation_id: operation.operation_id,
+            ...(paid === amount ? { sale_id: payload.sale_id, allocations: payload.allocations,
+              debt_balance: payload.debt_balance, event_id: payload.event_id } : {}) }), createdAt],
       )
     }
     if (!operation.balance_mirrored) await client.query(

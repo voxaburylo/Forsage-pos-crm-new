@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ReceiptText, Search, X } from 'lucide-react'
-import { canIssueOrderFromPos } from '@/features/orders/orderWorkflow'
+import { canIssueOrderFromPos, missingIssueProducts } from '@/features/orders/orderWorkflow'
 import { formatMoney } from '@/lib/utils'
 import { cashierMoney, checkoutMatches, type Payer, type SearchOrder } from './cashierSearch'
 
@@ -62,9 +62,11 @@ export function CashierOrderList<T extends SearchOrder>({ orders, debtors, searc
         const expanded = selected === order.id || (exact && !selected)
         const c = order.customer
         const ready = canIssueOrderFromPos(order)
+        const missing = missingIssueProducts(order)
         const arrived = items.filter(i => i.item_status === 'arrived').length
         const partial = !ready && arrived > 0 && arrived < items.length
-        const state = partial ? 'Надійшло ' + arrived + ' з ' + items.length
+        const state = missing ? 'Без картки товару · ' + missing + ' поз.'
+          : partial ? 'Надійшло ' + arrived + ' з ' + items.length
           : items.some(i => i.source_type === 'warehouse' && i.item_status === 'pending') ? 'Взяти зі складу'
           : statusText[order.status] || order.status
         return <article key={order.id} data-checkout-order={order.order_number} className={expanded ? 'bg-[#1d2129]' : ''}>
@@ -74,7 +76,7 @@ export function CashierOrderList<T extends SearchOrder>({ orders, debtors, searc
             <span className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
               <span className="min-w-0 flex-1 break-words font-semibold">#{order.order_number ?? order.id.slice(0,8)} · {c?.full_name?.trim() || 'Без імені'}</span>
               {expanded
-                ? <span className={ready ? 'font-semibold text-emerald-300' : 'text-sky-300'}>{state}</span>
+                ? <span className={missing ? 'font-medium text-amber-200' : ready ? 'font-semibold text-emerald-300' : 'text-sky-300'}>{state}</span>
                 : <span className={'font-bold tabular-nums ' + (due ? 'text-yellow-300' : 'text-emerald-300')}>
                     {due ? <><span className="sr-only">До сплати </span>{cashierMoney(due)}</> : amount ? 'Сплачено' : 'Без ціни'}
                   </span>}
@@ -89,7 +91,7 @@ export function CashierOrderList<T extends SearchOrder>({ orders, debtors, searc
               {expanded && order.pickup_cell && <span className="break-all">Комірка {order.pickup_cell}</span>}
               {!expanded && due < amount && <span>{due ? 'із ' : ''}{cashierMoney(amount)}</span>}
             </span>
-            {!expanded && (!ready || state === 'Взяти зі складу') && <span className="text-sm text-sky-300">{state}</span>}
+            {!expanded && (!ready || state === 'Взяти зі складу') && <span className={missing ? 'text-sm text-amber-200' : 'text-sm text-sky-300'}>{state}</span>}
           </button>
           {c && debt > 0 && <button type="button" disabled={locked} onClick={() => openDebt(c.id)}
             className="mb-2 ml-4 rounded bg-red-950 px-2 py-1.5 text-sm font-medium text-red-200 hover:underline">Загальний борг клієнта {formatMoney(debt)}</button>}

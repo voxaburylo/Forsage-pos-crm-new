@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { keepWorkPosition, needsSeparateStage, orderWorkState } from './orderWorkState'
+import { keepWorkPosition, orderWorkState } from './orderWorkState'
+import { stageActions } from './OrderStageMenu'
+import { rowStage } from './OrderWorkToggle'
 
 const stock = { source_type:'warehouse', product_id:'part', item_status:'pending' }
 const ready = { ...stock, item_status:'arrived' }
@@ -19,20 +21,45 @@ describe('order work in the list',()=>{
       expect(orderWorkState({...order,items:[stock,{...stock,item_status}]})).toBeNull()
   })
   it('prioritises picking, then allows three arrivals out of four to be issued',()=>{
-    expect(orderWorkState({...order,items:[ready,stock,waiting]})).toEqual({label:'Зібрати',ready:1,count:3,pending:1})
-    expect(orderWorkState({...order,items:[waiting]})?.label).toBe('Чекаємо')
-    expect(orderWorkState({...order,items:[{...waiting,product_id:null}]})?.label).toBe('Чекаємо')
-    expect(orderWorkState({...order,items:[{...waiting,product_id:null,item_status:'arrived'}]})?.label).toBe('Без картки')
+    expect(orderWorkState({...order,items:[ready,stock,waiting]})).toMatchObject({ready:1,pending:1,waiting:true})
+    expect(orderWorkState({...order,items:[waiting]})?.waiting).toBe(true)
+    expect(orderWorkState({...order,items:[{...waiting,product_id:null}]})?.waiting).toBe(true)
+    expect(orderWorkState({...order,items:[{...waiting,product_id:null,item_status:'arrived'}]})?.missing).toBe(true)
     expect(orderWorkState({...order,items:[ready,ready,ready,waiting,{...stock,item_type:'service'},{...stock,item_status:'canceled'}]}))
-      .toEqual({label:'Видати частину',ready:3,count:4,pending:0})
-    expect(orderWorkState({...order,items:[ready]})?.label).toBe('До видачі')
+      .toMatchObject({ready:3,pending:0,waiting:true})
+    expect(orderWorkState({...order,items:[ready]})?.ready).toBe(1)
   })
-  it('only retains an extra stage for distinct tasks',()=>{
-    expect(needsSeparateStage(order)).toBe(false)
-    expect(needsSeparateStage({...order,items:[ready,waiting]})).toBe(false)
-    expect(needsSeparateStage({...order,items:[ready,{...waiting,product_id:null}]})).toBe(false)
-    expect(needsSeparateStage({...order,items:[ready,{...waiting,item_status:'pending'}]})).toBe(true)
-    expect(needsSeparateStage({...order,status:'called'})).toBe(true)
+  it('offers contact outcomes in the same menu only after the goods are verified',()=>{
+    const row={id:'o',status:'ready',items:[{...ready,id:'i'}]}
+    expect(stageActions(row).map(a=>a.action)).toEqual(['called','no_answer'])
+    expect(stageActions({...row,status:'no_answer'}).map(a=>a.action)).toEqual(['called','ready'])
+    expect(stageActions({...row,status:'called'}).map(a=>a.action)).toEqual(['no_answer','ready'])
+    expect(stageActions({...row,items:[{...stock,id:'i'}]})).toEqual([])
+    expect(stageActions({...row,items:[{...ready,id:'i',product_id:null}]})).toEqual([])
+    expect(stageActions({...row,items:[...row.items,{...waiting,id:'j'}]}).map(a=>a.action)).toEqual(['arrived'])
+    for (const patch of [{sale_id:'issued'},{lan_sync:{state:'cached'}},{status:'completed'},{status:'lead'}])
+      expect(stageActions({...row,...patch})).toEqual([])
+  })
+  it('counts the entire mixed order and shows waiting, arrival, call and history without a second status',()=>{
+    const fallback={label:'В роботі',color:'gray'}
+    const label=(items:Array<typeof stock>,status='in_progress')=>rowStage({
+      id:'o',status,items:items.map((i,n)=>({...i,id:String(n)})),
+    },fallback).label
+    const arrived={...waiting,item_status:'arrived'}
+    expect(label([stock,stock,waiting,arrived])).toBe('Готово 1 з 4')
+    expect(label([waiting])).toBe('Чекаємо')
+    expect(label([waiting,arrived])).toBe('Приїхало 1 з 2')
+    expect(label([arrived],'ready')).toBe('Приїхало')
+    expect(label([arrived],'called')).toBe('Дозвін')
+    expect(label([ready],'ready')).toBe('Зібрано')
+    expect(label([ready],'completed')).toBe(fallback.label)
+  })
+  it('keeps the waiting menu distinct from the link action for an old package',()=>{
+    const items=[{...waiting,id:'i'},{...waiting,id:'j',item_status:'arrived',product_id:null}]
+    const current={id:'o',items,status:'ordered'}
+    expect(rowStage(current,{label:'Звірити отримання',color:'orange'}).label).toBe('Чекаємо')
+    expect(orderWorkState(current)).toMatchObject({missing:true,waiting:true,ready:0})
+    expect(stageActions(current).map(a=>a.action)).toEqual(['arrived'])
   })
   it('keeps the open row in place without reinstating missing rows or mutating the query result',()=>{
     const rows=[{id:'changed',version:3},{id:'b'},{id:'c'}]

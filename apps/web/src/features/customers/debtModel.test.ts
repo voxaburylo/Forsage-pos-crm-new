@@ -51,6 +51,13 @@ describe('customer debts',()=>{
   it.each(['', '1e2','0','-1','852.51','2.345','9007199254740992'])('refuses invalid payment %s',q=>{
     expect(debtEntry('pay',85250,q,'').error).toBeTruthy()
   })
+  it('allows only a reasoned addition from zero and adds to existing debt',()=>{
+    expect(debtEntry('add',0,'300','акт').balance).toBe(30000)
+    expect(debtEntry('add',30000,'300','акт').balance).toBe(60000)
+    for(const [balance,value,reason] of [[0,'0','акт'],[0,'20','  '],[maxDebt,'1','акт']] as const)
+      expect(debtEntry('add',balance,value,reason).error).toBeTruthy()
+  })
+
   it('blocks unreasoned, unchanged, overflowing and stale adjustments',()=>{
     for(const [current,text,note] of [[123,'2',' '],[123,'1.23','акт'],[123,'3','X'.repeat(501)],[0,'1','акт'],[123,String(maxDebt),'акт']] as const){
       expect(debtEntry('adjust',current,text,note).error).toBeTruthy()

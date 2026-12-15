@@ -28,17 +28,17 @@ export function OrderFormHeader({ customerName, customerPhone, debtKop, vehicle,
   const name = customerName?.trim() || null
   const phone = customerPhone?.trim() || null
   const title = name ?? phone ?? 'Гість'
-  const change = 'flex min-h-10 items-center gap-2 rounded px-2 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-yellow-400'
+  const change = 'flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-2 enabled:hover:bg-gray-100 focus:outline-none focus:ring-1 focus:ring-gray-400 lg:min-h-9'
   return (
     <div className="max-w-full" data-order-form-header>
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
         <p className="flex min-w-0 items-center gap-1.5" data-order-form-customer>
           <button type="button" disabled={!onChangeCustomer} onClick={onChangeCustomer} aria-label={onChangeCustomer ? 'Змінити клієнта' : 'Є оплата'} className={change}>
-            <b className="max-w-48 truncate text-gray-900" title={name || undefined}>{title}</b>
-            {name && phone && name !== phone && <span className="whitespace-nowrap text-gray-600">{phone}</span>}
-            {onChangeCustomer ? <ChevronDown size={15} /> : <span className="text-emerald-800">Є оплата</span>}
+            <b className="max-w-48 truncate text-base font-semibold text-gray-900" title={name || undefined}>{title}</b>
+            {name && phone && name !== phone && <span className="whitespace-nowrap tabular-nums text-gray-600">{phone}</span>}
+            {onChangeCustomer ? <ChevronDown size={15} /> : <span className="text-gray-600">Є оплата</span>}
           </button>
-          {debtKop > 0 && <span className="whitespace-nowrap rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-bold text-red-700" title="У клієнта є непогашений борг">⚠ Борг: {formatMoney(debtKop)}</span>}
+          {debtKop > 0 && <span className="whitespace-nowrap text-sm font-medium tabular-nums text-red-800" title="У клієнта є непогашений борг">Борг: {formatMoney(debtKop)}</span>}
         </p>
         {vehicle && (
           <p className="flex min-w-0 items-center gap-1.5" data-order-form-vehicle>
@@ -46,7 +46,7 @@ export function OrderFormHeader({ customerName, customerPhone, debtKop, vehicle,
             {vehicleChoosing ? <span className="text-gray-500">виберіть нижче</span> : <>
               <button type="button" aria-label="Змінити авто" onClick={onChangeVehicle} className={change}>
               <span className="max-w-52 truncate text-gray-900" title={vehicle.text}>{vehicle.text}</span>
-              {vehicle.vin && <span className="whitespace-nowrap font-mono text-xs text-gray-500">{vehicle.vin}</span>}
+              {vehicle.vin && <span className="whitespace-nowrap font-mono text-sm text-gray-600">{vehicle.vin}</span>}
               <ChevronDown size={15} />
               </button>
             </>}

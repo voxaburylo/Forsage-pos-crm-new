@@ -46,7 +46,13 @@ describe('text for Viber: VIN, car, parts with prices, sum — without articles'
   })
 
   it('wiring: the button is in the order card and on the form bar; the old hidden copy is gone', () => {
-    expect(read('./OrderDetailPage.tsx')).toContain('<ViberCopyButton compact text={() => orderViberText(order)} />')
+    const details = read('./OrderDetailPage.tsx')
+    expect(details).toContain('<OrderCustomerMessages key={order.id} order={order} />')
+    expect(details).toContain('copy(orderViberText(order))')
+    expect(details).toContain('copy(notice.message)')
+    expect(details).toContain('href={links.sms}')
+    expect(details).toContain('href={links.viber}')
+    expect(details).not.toContain('<ViberCopyButton compact text={() => orderViberText(order)} />')
     expect(read('./OrderDetailPage.tsx')).not.toContain('💬 Копіювати для месенджера')
     expect(read('./OrderFormActions.tsx')).toContain('<ViberCopyButton size="sm" disabled={!hasValidItems} text={viberText} />')
     expect(read('./orderDocuments.ts')).not.toContain('ИТОГ')

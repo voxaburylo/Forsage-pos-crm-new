@@ -42,7 +42,7 @@ fixture.worker={id:'worker',full_name:'Test Worker',phone:'+380674444444',email:
 fixture.admin={listUsers:async()=>({data:[fixture.worker]}),createUser:body=>fixture.defer('staff-create',body),saveUserSettings:(id,body,rules)=>fixture.defer('staff-settings',{id,body,rules}),resetPassword:(id,password)=>fixture.defer('password',{id,password}),deleteUser:id=>fixture.defer('archive',{id}),restoreUser:id=>fixture.defer('restore',{id})};
 fixture.staff={summary:async period=>{fixture.salaryReads.push({kind:'summary',period});return {data:[]}},listSalary:async period=>{fixture.salaryReads.push({kind:'history',period});return {data:fixture.salaryPayments}},dailySummary:async date=>{fixture.salaryReads.push({kind:'daily',date});return {data:[{employee_id:'worker',earned:12600,paid:0,balance:12600}]}},setPin:(id,pin)=>fixture.defer('pin',{id,pin}),createSalary:body=>fixture.defer('salary',body),dailyPayout:body=>fixture.defer('payout',body),deleteSalary:id=>fixture.defer('salary-delete',{id})};
 `
-const server=await createServer({cacheDir:createSmokeCache(),configFile:false,root:path.join(root,'apps/web'),logLevel:'error',esbuild:{jsx:'automatic'},resolve:{alias:{'@':path.join(root,'apps/web/src')}},server:{host:'127.0.0.1',port:0},plugins:[tailwindcss(),{
+const server=await createServer({cacheDir:createSmokeCache(),configFile:false,root:path.join(root,'apps/web'),logLevel:'error',optimizeDeps:{entries:[],noDiscovery:true,include:['react','react/jsx-runtime','react/jsx-dev-runtime','react-dom','react-dom/client','react-router-dom','lucide-react','zustand']},esbuild:{jsx:'automatic'},resolve:{alias:{'@':path.join(root,'apps/web/src')}},server:{host:'127.0.0.1',port:0,hmr:false,watch:null},plugins:[tailwindcss(),{
   name:'customer-staff-actions',enforce:'pre',resolveId(id){if(id==='virtual:actions.tsx'||Object.hasOwn(mocks,id))return '\0'+id},
   async load(id){if(id==='\0virtual:actions.tsx')return transformWithEsbuild(entry,'fixture.tsx',{loader:'tsx',jsx:'automatic'});let source=id.startsWith('\0')?mocks[id.slice(1)]:undefined;for(const[name,mock]of Object.entries(mocks))if(id.replaceAll('\\','/').replace(/\.tsx?$/,'').endsWith('/src/'+name.slice(2)))source=mock;if(source)return transformWithEsbuild(source,'mock.tsx',{loader:'tsx',jsx:'automatic'})},
   configureServer(server){server.middlewares.use('/actions-test',async(_req,res)=>{res.setHeader('content-type','text/html; charset=utf-8');res.end(await server.transformIndexHtml('/actions-test','<html><body><div id="root"></div><script>'+bootstrap+'</script><script type="module" src="/@id/__x00__virtual:actions.tsx"></script></body></html>'))})},
@@ -56,7 +56,7 @@ try{
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});page.on('dialog',d=>d.accept())
     await page.route('**/*',r=>new URL(r.request().url()).origin===new URL(base).origin?r.continue():(blocked.push(r.request().url()),r.abort()))
     await page.addInitScript(({mode,route,salaryPayments})=>{window.testMode=mode;window.testRoute=route;window.testSalaryPayments=salaryPayments},{mode,route,salaryPayments})
-    await page.goto(base+'actions-test');await page.waitForFunction(()=>typeof fixture.go==='function')
+    await page.goto(base+'actions-test',{timeout:60000});await page.waitForFunction(()=>typeof fixture.go==='function'||!!document.querySelector('vite-error-overlay'));assert.equal(await page.locator('vite-error-overlay').count(),0)
     return page
   }
   const double=locator=>locator.evaluate(element=>{element.click();element.click()})

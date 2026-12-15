@@ -17,7 +17,7 @@ export function OrderSearchScopeHint({ search, tab, day }: { search: string; tab
   const label = searchScopeLabel(search, tab)
   if (!label) return null
   return (
-    <p className="text-sm text-slate-600" role="status" data-order-search-scope>
+    <p className="min-w-0 flex-1 text-sm text-slate-600 md:flex-auto" role="status" data-order-search-scope>
       <strong className="text-slate-900">Пошук за всі дні</strong>
       {(tab!=='all'||day) && <span> · Після очищення «{label}»{day && ' · ' + orderDayLabel(day)}</span>}
     </p>

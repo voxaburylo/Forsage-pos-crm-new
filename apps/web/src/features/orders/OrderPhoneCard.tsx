@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { CheckSquare, Copy, MoreHorizontal, Trash2 } from 'lucide-react'
-import { Badge, Button } from '@/components/ui'
+import { Button } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { formatDateTime, formatMoney } from '@/lib/utils'
 import { customerName } from './customerLabel'
@@ -14,10 +14,14 @@ import { orderStageOr } from './orderStage'
 import { canDeleteDraftOrder } from './orderStatus'
 import { isDraftOrder } from './orderQueues'
 import { STATUS_CONFIG, type BadgeColor, type CustomerOrder } from './ordersPageModel'
-import { OrderArrivalAction, OrderWorkToggle } from './OrderWorkToggle'
+import { OrderRowActions, OrderWorkToggle } from './OrderWorkToggle'
+import type { OrderStageAction } from './OrderStageMenu'
 import type { WorkControl } from './orderWorkState'
+import { draftPreview, orderContact } from './quickDraft'
 
 type Props = {
+  onStageAction?:(action:OrderStageAction)=>void
+  busy?:boolean
   work?: WorkControl
   order: CustomerOrder; search: string; picked: boolean; canDelete: boolean
   grouped: boolean; selecting: boolean
@@ -57,12 +61,14 @@ export function OrderPhoneCard(props: Props) {
   const [showAll,setShowAll] = useState(false)
   const preview = orderItemPreview(o.items,search,showAll ? Infinity : 2)
   const hasDebt = orderHasDebt(o, paid)
-  const openOrder = !isDraftOrder(o) && o.status!=='canceled'
+  const openOrder = !isDraftOrder(o) && o.status!=='canceled' && (o.status!=='archived' || !!o.sale_id)
   const due = orderDue(o)
   const conf = orderStageOr(o, STATUS_CONFIG[o.status] ?? { label: o.status, color: 'gray' as BadgeColor })
   const number = formatOrderNo(o)
   const date = formatDateTime(o.created_at)
   const current = work?.verified ?? o
+  const note = draftPreview(o)
+  const contact = orderContact(current)
   return <div onClick={onOpen} data-order-phone-card
     data-work-context={work?.expanded || undefined}
     className={'cursor-pointer border-b border-slate-200 px-4 py-1 text-sm text-slate-900 active:bg-slate-50 '+(picked?'bg-amber-50': 'bg-white')}>
@@ -72,7 +78,7 @@ export function OrderPhoneCard(props: Props) {
           aria-label={'Вибрати замовлення '+number} onChange={e=>onPick(e.target.checked)} />
       </label>}
       <button className="shrink-0 font-semibold text-slate-600" title={date} type="button" aria-label={'Відкрити '+number}>{number}</button>
-      <span className="min-w-0 flex-1 truncate text-base font-semibold">{current.customer ? customerName(current.customer) : 'Без клієнта'}</span>
+      <span className="min-w-0 flex-1 truncate text-base font-semibold">{current.customer ? customerName(current.customer) : contact.name || (contact.phone ? 'Без імені' : 'Без клієнта')}</span>
       <OrderLanBadge order={o}/>
       {work?.expanded && <b className="shrink-0 tabular-nums" aria-label={'Всього '+formatMoney(orderPayable(current))}>{formatMoney(orderPayable(current))}</b>}
       {work?.expanded ? <OrderWorkToggle work={work}/> : <PhoneActions {...props}/>}
@@ -80,11 +86,11 @@ export function OrderPhoneCard(props: Props) {
     {!grouped && !work?.expanded && <span className="text-sm text-slate-600">{date}</span>}
     {!work?.expanded && <>
       <div className="flex flex-wrap items-center justify-between gap-x-2 text-slate-600 empty:hidden">
-        {o.customer?.phone && <button type="button" className="min-h-7 tabular-nums" title="Скопіювати телефон" onClick={async e=>{
+        {contact.phone && <button type="button" className="min-h-10 break-all tabular-nums" title="Скопіювати телефон" onClick={async e=>{
           e.stopPropagation()
-          try {await navigator.clipboard.writeText(o.customer?.phone ?? '');toast.success('Телефон скопійовано')}
+          try {await navigator.clipboard.writeText(contact.phone);toast.success('Телефон скопійовано')}
           catch {toast.error('Не вдалося скопіювати телефон')}
-        }}>{o.customer.phone}</button>}
+        }}>{contact.phone}</button>}
         <OrderCardCars info={o.vehicle_info} items={o.items} />
       </div>
       {preview.total>0 && <div className="my-0.5 flex flex-wrap items-center gap-x-2 text-slate-700" data-order-preview>
@@ -96,19 +102,22 @@ export function OrderPhoneCard(props: Props) {
           aria-label={showAll?'Згорнути позиції':'Показати ще '+preview.remaining+' із '+preview.total}
           onClick={e=>{e.stopPropagation();setShowAll(!showAll)}}>{showAll?'Згорнути':'+'+preview.remaining}</button>}
       </div>}
+      {note && <p className="line-clamp-2 text-slate-700 [overflow-wrap:anywhere]">{note}</p>}
       {o.comment && <p className="line-clamp-1 break-words text-amber-800">{o.comment}</p>}
-      <div className="my-0.5 flex flex-wrap items-center justify-between gap-1">
-        {(!work || work.keepStage || conf.label==='Прибуло — подзвонити') && <Badge color={conf.color}>{conf.label}</Badge>}
-        {work && <><OrderWorkToggle work={work}/><OrderArrivalAction work={work}/></>}
-        {['lead','quoted'].includes(o.status) && !o.items.some(i=>i.is_draft_note) && <Button size="sm" title="Оформити замовлення клієнта"
-          onClick={e=>{e.stopPropagation();onQuickOrder()}}>Оформити</Button>}
-      </div>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-2 pb-1 tabular-nums">
-        {paid>0 && (hasDebt || !openOrder) && <span className="text-slate-600">Внесено {formatMoney(paid)}</span>}
-        <span className={'ml-auto '+(hasDebt && ['completed','archived'].includes(o.status)?'text-red-800':'text-slate-600')}>
-          {openOrder ? due>0 ? orderBalanceLabel(o.status) : 'Оплачено' : 'Сума'}{' '}
-          <b className="ml-1 text-base text-slate-950">{formatMoney(openOrder && due>0 ? due : orderPayable(o))}</b>
-        </span>
+      <div className="flex items-center justify-between gap-2 py-1">
+        <div className="min-w-0 text-slate-600 tabular-nums">
+          {paid>0 && (hasDebt || !openOrder) && <div>Внесено {formatMoney(paid)}</div>}
+          {note!==null && !o.total_amount && !paid ? <span>{!note?'Порожня чернетка':''}</span> : <div className={hasDebt && ['completed','archived'].includes(o.status)?'font-semibold text-red-800':''}>
+            {openOrder ? due>0 ? orderBalanceLabel(o.status) : 'Оплачено' : 'Сума'}{' '}
+            <b className="inline-block text-base text-slate-950">{formatMoney(openOrder && due>0 ? due : orderPayable(o))}</b>
+          </div>}
+        </div>
+        <div className="flex max-w-[55%] shrink-0 flex-col items-end gap-1">
+          <OrderRowActions order={o} stage={conf} work={work} onAction={props.onStageAction} disabled={props.busy}/>
+          {['lead','quoted'].includes(o.status) && !o.items.some(i=>i.is_draft_note) && (note===null
+            ? <Button size="sm" title="Оформити замовлення клієнта" disabled={!!o.lan_sync} onClick={e=>{e.stopPropagation();onQuickOrder()}}>Оформити</Button>
+            : <Button size="sm" disabled={!!o.lan_sync} onClick={e=>{e.stopPropagation();onQuickOrder()}}>Дозамовлення</Button>)}
+        </div>
       </div>
     </>}
   </div>

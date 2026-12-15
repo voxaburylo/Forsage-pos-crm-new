@@ -15,6 +15,15 @@ describe('abandoned new order form becomes a draft', () => {
     vi.stubGlobal('sessionStorage', fake())
   })
 
+  it('preserves the local draft until the manual supplier has a card',async()=>{
+    const create = vi.fn()
+    const item = line('Фільтр',{source_type:'supplier',supplier_hint:'Автотехнікс'})
+    localStorage.setItem('draft','original')
+    await expect(saveAbandonedForm('draft',{items:[item]},create)).rejects.toThrow(/Постачальника/)
+    expect(create).not.toHaveBeenCalled()
+    expect(localStorage.getItem('draft')).toBe('original')
+  })
+
   it('lines typed by hand become a draft as they are, without prices', () => {
     const payload = abandonedFormPayload({ items: [line('Шарова'), line('Наконечник'), line('Стійка стаба ліва'), line('Пильовик'), line('  ')], comment: ' ' })
     expect(payload?.source).toBe('mobile_draft')

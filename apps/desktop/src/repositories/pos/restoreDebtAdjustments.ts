@@ -29,3 +29,37 @@ export function restoreDebtAdjustments(db: LocalDatabase, tenant: string, rows?:
     if (!existing || !isDeepStrictEqual(JSON.parse(existing.after_json),JSON.parse(after))) throw conflict()
   }
 }
+
+// Keep the journal entry, not a second payment. Historical payments without
+// allocation evidence stay on the account and must never authorize a payout.
+export function restoreDebtPayments(db: LocalDatabase, tenant: string, rows?: any[]) {
+  for (const row of rows ?? []) {
+    const p = row?.new_value
+    const event = p?.event_id ?? p?.operation_id ?? row?.id
+    if (!p || row.tenant_id !== tenant || !id(event) || !id(row.entity_id)
+      || !valid(p.amount) || !p.amount || !['cash','card','transfer'].includes(p.method)
+      || (p.debt_balance != null && !valid(p.debt_balance)) || (p.sale_id && !id(p.sale_id))
+      || typeof row.created_at !== 'string' || !Number.isFinite(Date.parse(row.created_at)))
+      throw Error('Некоректна історія погашень боргу.')
+    if (p.allocations != null) {
+      if (typeof p.allocations !== 'object' || Array.isArray(p.allocations) || p.sale_id)
+        throw Error('Некоректний розподіл платежу.')
+      let total = 0
+      for (const [sale,amount] of Object.entries<number>(p.allocations)) {
+        if (!id(sale) || !valid(amount) || !amount) throw Error('Некоректна частка платежу.')
+        total += amount
+      }
+      if (total > p.amount) throw Error('Розподілено більше, ніж сплачено.')
+    }
+    const timestamp = new Date(row.created_at).toISOString()
+    const after = JSON.stringify({amount:p.amount,method:p.method,debt_balance:p.debt_balance,
+      shift_id:p.shift_id ?? null,sale_id:p.sale_id ?? null,allocations:p.allocations})
+    db.prepare(`INSERT INTO audit_log(event_id,tenant_id,device_id,user_id,action,entity_type,entity_id,after_json,created_at)
+      VALUES(?,?,'restored',?,'customer.debt_paid','customer',?,?,?) ON CONFLICT(event_id) DO NOTHING`)
+      .run(event,tenant,row.user_id ?? 'local',row.entity_id,after,timestamp)
+    const saved = db.prepare(`SELECT after_json FROM audit_log WHERE event_id=? AND tenant_id=? AND entity_id=?
+      AND action='customer.debt_paid'`).get(event,tenant,row.entity_id) as {after_json:string}|undefined
+    if (!saved || !isDeepStrictEqual(JSON.parse(saved.after_json),JSON.parse(after)))
+      throw Error('Не вдалося підтвердити історію погашення боргу.')
+  }
+}

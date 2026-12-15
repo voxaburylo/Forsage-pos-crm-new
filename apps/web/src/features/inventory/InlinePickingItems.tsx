@@ -7,6 +7,7 @@ import { countLabel } from './pickingCount'
 import { activePickItem, pickingOpen, pickingSummary } from './inlinePickingModel'
 import { useInlinePicking, type InlinePickingProps } from './useInlinePicking'
 import { SupplierArrivalToggle } from './SupplierArrivalToggle'
+import { OrderProductLink, UnlinkedPackages } from '@/features/orders/OrderProductLink'
 
 /** У старих картках замовлення є лише ID товару. Полиці дочитуємо один раз на картку,
  * кількома запитами одночасно, не затримуючи появу рядків та сканування. */
@@ -69,7 +70,7 @@ function OrderPicking(props: InlinePickingProps) {
   return <section data-inline-picking={order.id} aria-label="Позиції замовлення" className="min-w-0 bg-white text-sm text-slate-800">
     <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pb-2 pt-1">
       {props.issueHeading ?? <h3 className="text-base font-semibold text-slate-900">
-        {total ? <>Збірка <span className={ready ? 'text-emerald-700' : 'text-slate-600'}>{picked} з {total}</span></> : 'Позиції'}
+        {total ? <>Готово <span className={ready ? 'text-emerald-700' : 'text-slate-600'}>{picked} з {total}</span></> : 'Позиції'}
       </h3>}
       {active && hasStock && <label className="flex min-h-10 min-w-0 flex-[1_1_15rem] items-center gap-2 rounded-lg border border-slate-300 px-2.5 focus-within:border-amber-500 focus-within:ring-1 focus-within:ring-amber-400 sm:max-w-xs">
         <Barcode size={19} aria-hidden="true" className="shrink-0 text-slate-500" />
@@ -89,6 +90,7 @@ function OrderPicking(props: InlinePickingProps) {
     </div>
     {message.text && !order.items.some(row => row.id === message.itemId) && <p data-picking-message role={message.error ? 'alert' : 'status'}
       className={'pb-2 font-medium [overflow-wrap:anywhere] ' + (message.error ? 'text-red-700' : 'text-emerald-700')}>{message.text}</p>}
+    <UnlinkedPackages order={order} disabled={locked} onBusy={props.onBusy} onRefresh={props.onRefresh}/>
     <ul className="divide-y divide-slate-100 border-y border-slate-200">
       {order.items.map(item => {
         const stock = isPickLine(item)
@@ -107,7 +109,7 @@ function OrderPicking(props: InlinePickingProps) {
                 onChange={() => toggle(item, done ? 'pending' : 'arrived')}
                 className="h-5 w-5 cursor-pointer accent-emerald-700 disabled:cursor-wait" />
             </label>
-            : <span className="flex w-10 shrink-0 justify-center">{done && <Check aria-hidden="true" size={20} className="text-emerald-700" />}</span>}
+            : (hasStock || picked>0) && <span className="flex w-10 shrink-0 justify-center">{done && <Check aria-hidden="true" size={20} className="text-emerald-700" />}</span>}
           <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-semibold text-slate-900">{item.name}</span>
@@ -119,7 +121,9 @@ function OrderPicking(props: InlinePickingProps) {
               <span className="ml-auto max-w-full">{arrival
                 ? <SupplierArrivalToggle item={item} disabled={locked} onChange={status => toggle(item, status)} />
                 : <span className={done ? 'font-medium text-emerald-700' : ''}>{stateText(item)}</span>}</span>
-              {needed && <span className="font-medium text-amber-800">Без картки товару</span>}
+              {needed && (active && item.source_type==='supplier' && item.item_type!=='service'
+                ? <OrderProductLink order={order} item={item} disabled={locked} onBusy={props.onBusy} onRefresh={props.onRefresh}/>
+                : <span className="font-medium text-amber-800">Без картки товару</span>)}
               {progress && <span data-picking-progress className="font-semibold text-blue-800">{progress}</span>}
             </div>
             {props.issueNotes?.[item.id] && <p data-picking-issue data-inline-issue-rest className="mt-0.5 font-medium text-blue-800">{props.issueNotes[item.id]}</p>}

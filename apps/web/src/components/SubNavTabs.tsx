@@ -1,8 +1,9 @@
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useStaffRights, type StaffRight } from '@/lib/staffRights'
 import { useAuthStore } from '@/stores/authStore'
 import { isDesktopRuntime } from '@/lib/desktopBridge'
 import { navigationAllowed } from '@/lib/navigationAccess'
+import { OptionSelect } from './OptionSelect'
 
 interface TabItem {
   label: string
@@ -10,6 +11,8 @@ interface TabItem {
   roles?: string[]
   /** Право з картки працівника відкриває вкладку понад роль. */
   right?: StaffRight
+  /** Споріднені адреси займають один пункт у навігації розділу. */
+  menu?: string
   serverOnly?: boolean
   /** Лише у вебі (на касі для цього є свій екран). */
   webOnly?: boolean
@@ -22,12 +25,12 @@ interface SubNavTabsProps {
 
 export function SubNavTabs({ tabs, currentRole }: SubNavTabsProps) {
   const location = useLocation()
+  const navigate = useNavigate()
   const offlineMode = useAuthStore((state) => state.offlineMode)
   const rights = useStaffRights()
 
   const visibleTabs = tabs.filter(
-    (tab) => !(location.pathname === '/orders' && tab.to === '/inventory/picking')
-      && navigationAllowed(tab.to.split('?')[0], isDesktopRuntime())
+    (tab) => navigationAllowed(tab.to.split('?')[0], isDesktopRuntime())
       && (!tab.serverOnly || !offlineMode) && (!tab.webOnly || !isDesktopRuntime()) && (!tab.roles || !currentRole || tab.roles.includes(currentRole) || Boolean(tab.right && rights[tab.right]))
   )
 
@@ -47,12 +50,19 @@ export function SubNavTabs({ tabs, currentRole }: SubNavTabsProps) {
   return (
     // max-w-none (29.11.2026): смуга вкладок на всю ширину — загальне правило .app-main > * (max-width: 100%) разом із
     // від'ємними відступами обрізало її на 48 px до правого краю.
-    // 07.12.2026 (фото власника «верхні кнопки обрізані»): від'ємні відступи — лише в робочій області сторінки
-    // (index.css, .app-main > [data-sub-nav-tabs]). У «Замовленнях» смуга стоїть одразу під власною шапкою, і -mt-6
-    // насували її на 24 px поверх шапки — низ кнопок «Фото VIN / техпаспорта» й «Нове замовлення» ховався під нею.
     <div className="flex border-b border-gray-100 px-4 md:px-6 max-w-none bg-white shrink-0" data-sub-nav-tabs>
       <div className="flex flex-wrap gap-x-5 gap-y-0">
         {visibleTabs.map((tab) => {
+          const choices = tab.menu ? visibleTabs.filter(item => item.menu === tab.menu) : []
+          if (tab.menu && choices.length > 1) {
+            if (choices[0] !== tab) return null
+            const selected = choices.find(item => item.to === location.pathname)?.to ?? ''
+            return (
+              <OptionSelect key={tab.menu} label={tab.menu} value={selected} onChange={to => navigate(to)}
+                className={`my-1 self-center text-sm ${selected ? 'border-yellow-400 font-semibold' : ''}`}
+                options={[{ id: '', label: tab.menu, disabled: true }, ...choices.map(item => ({ id: item.to, label: item.label }))]} />
+            )
+          }
           const isActive = (() => {
             if (tab.to.includes('?')) {
               const [path, search] = tab.to.split('?')
@@ -83,8 +93,7 @@ export function SubNavTabs({ tabs, currentRole }: SubNavTabsProps) {
                   : 'border-transparent text-gray-500 hover:text-gray-900 hover:border-gray-200'
               }`}
             >
-              {location.pathname==='/orders' && tab.to==='/orders' ? 'Клієнтам'
-                : location.pathname==='/orders' && tab.to==='/supplier-order' ? 'Постачальникам' : tab.label}
+              {tab.label}
             </Link>
           )
         })}
@@ -93,24 +102,11 @@ export function SubNavTabs({ tabs, currentRole }: SubNavTabsProps) {
   )
 }
 
-export const CUSTOMERS_TABS = [
-  { to: '/customers', label: 'Клієнти' },
-  { to: '/customers?has_debt=true', label: 'Боржники', roles: ['owner', 'admin', 'manager', 'cashier'] },
-]
-
 // 05.12.2026 (власник: «роби всі рекомендації» щодо меню): «Дублі товарів» і «Друк етикеток» — вкладки «Товарів», не пункти меню.
 export const PRODUCTS_TABS = [
   { to: '/products', label: 'Товари' },
   { to: '/admin/catalog-cleanup', label: 'Дублі товарів', roles: ['owner', 'admin', 'manager', 'cashier'] },
   { to: '/labels', label: 'Друк етикеток', roles: ['owner', 'admin'] },
-]
-
-// 05.12.2026 (власник: «Замовити постачальнику — роби»): «Замовити постачальникам» — вкладка «Замовлень», а не окремий пункт меню.
-// У списку збирають просто під замовленням. Старе посилання й окрема черга складу лишаються доступними.
-export const ORDERS_TABS = [
-  { to: '/orders', label: 'Замовлення', roles: ['owner', 'admin', 'manager'], right: 'orders' as const },
-  { to: '/inventory/picking', label: 'Збірка замовлень', roles: ['owner', 'admin', 'manager', 'cashier', 'storekeeper'] },
-  { to: '/supplier-order', label: 'Замовити постачальникам', roles: ['owner', 'admin', 'manager'], right: 'orders' as const },
 ]
 
 export const FINANCE_TABS = [
@@ -121,8 +117,9 @@ export const FINANCE_TABS = [
 ]
 
 export const SUPPLIERS_TABS = [
-  { to: '/suppliers', label: 'Постачальники', roles: ['owner', 'admin', 'manager', 'cashier'] },
-  { to: '/suppliers/pos', label: 'Замовлення постачальникам', serverOnly: true },
+  { to: '/suppliers', label: 'Постачальники', roles: ['owner', 'admin', 'manager', 'cashier', 'storekeeper'] },
+  { to: '/supplier-order', label: 'Замовити постачальникам', menu: 'Замовлення постачальникам', roles: ['owner', 'admin', 'manager'], right: 'orders' as const },
+  { to: '/suppliers/pos', label: 'Переглянути замовлення', menu: 'Замовлення постачальникам', serverOnly: true, roles: ['owner', 'admin', 'manager'], right: 'orders' as const },
   // 24.11.2026: раніше окремий пункт меню; правила «коли товару мало — підготувати накладну постачальнику».
   // 03.12.2026 (власник): касир і менеджер теж замовляють товар, тож «Автозакупівля» відкрита й їм.
   { to: '/auto-purchase', label: 'Автозакупівля', roles: ['owner', 'admin', 'manager', 'cashier'] },

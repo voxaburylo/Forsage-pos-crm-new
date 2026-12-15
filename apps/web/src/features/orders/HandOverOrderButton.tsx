@@ -11,6 +11,7 @@ import { itemReadyToHandOver } from './orderReadiness'
 
 type HandOverItem = { id: string; name: string; sku?: string | null; product_id?: string | null; qty: number; sell_price: number; core_deposit_amount?: number | null; item_status?: string | null; source_type?: string | null }
 type HandOverOrder = {
+  updated_at?: string
   id: string; status?: string | null; order_number?: number | null; kp_number?: string | null
   total_amount: number; discount_amount?: number | null; total_paid?: number | null; prepayment?: number | null
   customer_id?: string | null; customer?: { id: string; phone: string; full_name: string | null } | null
@@ -138,7 +139,7 @@ export function HandOverOrderButton({ order, onDone, size, secondary: secondaryS
       const approval = await orderDebtApproval(order.customer_id || order.customer?.id || null, plan.debt,
         plan.debt > 0 ? [checkPick, handOverConfirmText({ number, customer, remaining: plan.debt })].filter(Boolean).join('\n\n') : undefined)
       if (!approval) return
-      const result = await posOrderApi.handOver(order.id, plan.whole ? undefined : [...selected], approval)
+      const result = await posOrderApi.handOver(order.id, plan.whole ? undefined : [...selected], { ...approval, expected_updated_at:order.updated_at })
       const debt = Number(result?.data?.debt_amount ?? 0)
       const toAccount = Number(result?.data?.moved_to_account ?? 0)
       const rest = result?.data?.rest_order_number
@@ -157,41 +158,42 @@ export function HandOverOrderButton({ order, onDone, size, secondary: secondaryS
   return (
     <>
       <Button size={size} onClick={start} data-order-hand-over title="Видати товар клієнту; неоплачене стане боргом клієнта"
-        {...(secondary ? { variant: 'secondary' as const } : { className: 'bg-emerald-600 hover:bg-emerald-700 text-white' })}>
+        {...(secondary ? { variant: 'secondary' as const } : {})}
+        className="min-h-11 text-sm md:min-h-9 md:py-1.5">
         {arrivedIds.length < openItems.length ? 'Видати частину' : handOverDue(order) > 0 ? 'Видати в борг' : 'Видати клієнту'}
       </Button>
       <Modal open={open} onClose={() => { if (!busy) setOpen(false) }} title={`Видача замовлення ${number}${customer ? ' — ' + customer : ''}`} size="md">
         <div className="space-y-3 text-sm" data-hand-over-dialog>
           <p className="text-gray-600">Позначте, що клієнт забирає зараз. Те, що ще не приїхало, лишається в новому замовленні.</p>
-          <div className="divide-y rounded-lg border">
+          <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
             {openItems.map(item => {
               const state = handOverItemState(item, orderStatus)
               return (
                 <label key={item.id} className={`flex items-center gap-3 px-3 py-2 ${state.ready ? 'cursor-pointer' : 'opacity-60'}`} data-hand-over-item={state.ready ? 'ready' : 'waiting'}>
-                  <input type="checkbox" disabled={!state.ready || busy} checked={selected.has(item.id)} onChange={() => toggle(item.id)} className="h-4 w-4" />
+                  <input type="checkbox" disabled={!state.ready || busy} checked={selected.has(item.id)} onChange={() => toggle(item.id)} className="h-4 w-4 shrink-0 accent-slate-800" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-gray-800">{item.name}</span>
-                    <span className="text-xs text-gray-500">{item.sku ? item.sku + ' · ' : ''}{item.qty} шт · {formatMoney(lineTotal(item))}</span>
+                    <span className="block break-words font-medium text-gray-800">{item.name}</span>
+                    <span className="break-words text-sm tabular-nums text-gray-600">{item.sku && !item.name.includes(item.sku) ? item.sku + ' · ' : ''}{item.qty} шт · {formatMoney(lineTotal(item))}</span>
                   </span>
-                  <span className={`text-xs ${state.ready ? 'text-green-600' : 'text-orange-600'}`}>{state.label}{state.ready && item.source_type === 'warehouse' && item.item_status !== 'arrived' ? ' · перевірте збірку' : ''}</span>
+                  <span className={`max-w-[40%] text-right text-sm ${state.ready ? 'text-slate-700' : 'text-amber-800'}`}>{state.label}{state.ready && item.source_type === 'warehouse' && item.item_status !== 'arrived' ? ' · перевірте збірку' : ''}</span>
                 </label>
               )
             })}
           </div>
-          <div className="space-y-1 rounded-lg bg-gray-50 px-3 py-2" data-hand-over-plan>
+          <div className="space-y-1 rounded-lg bg-gray-50 px-3 py-2 tabular-nums [&_b]:text-base [&_b]:whitespace-nowrap [&>div]:gap-2" data-hand-over-plan>
             <div className="flex justify-between"><span>Видається на суму</span><b>{formatMoney(plan.handed)}</b></div>
             <div className="flex justify-between"><span>Внесено за замовлення</span><span>{formatMoney(plan.paid)}</span></div>
-            {plan.debt > 0 && <div className="flex justify-between text-red-700"><span>Стане боргом клієнта</span><b>{formatMoney(plan.debt)}</b></div>}
+            {plan.debt > 0 && <div className="flex justify-between text-red-900"><span>Стане боргом клієнта</span><b>{formatMoney(plan.debt)}</b></div>}
             {plan.toAccount > 0 && <div className="flex justify-between text-emerald-700"><span>Зайве — на рахунок клієнта</span><b>{formatMoney(plan.toAccount)}</b></div>}
             {plan.restCount > 0 && <div className="text-gray-600">Ще {plan.restCount} поз. переходять у нове замовлення того ж клієнта.</div>}
             {plan.debt > 0 && <div className="text-xs text-gray-500">Погашення — у розрахунках клієнта або на касі у вкладці «Борг».</div>}
             {plan.toAccount > 0 && <div className="text-xs text-gray-500">Видати ці гроші готівкою — на касі: «Розрахунки клієнта» → «Зняти з рахунку».</div>}
           </div>
           {(blocked || error) && <p role="alert" className="text-sm text-red-700">{blocked || error}</p>}
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2 [&>button]:min-h-11 md:[&>button]:min-h-9 md:[&>button]:py-1.5">
             <Button variant="secondary" onClick={() => setOpen(false)} disabled={busy}>Скасувати</Button>
             <Button onClick={handOver} disabled={busy || Boolean(blocked)} data-hand-over-confirm
-              className={plan.debt > 0 ? 'bg-red-700 hover:bg-red-800 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white'}>
+              className={plan.debt > 0 ? 'border border-gray-300 bg-white text-red-900 hover:bg-gray-50' : ''}>
               {busy ? 'Видача…' : plan.debt > 0 ? `Видати в борг · ${formatMoney(plan.debt)}` : 'Видати'}
             </Button>
           </div>

@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { sameSupplierName } from './orderSupplierRank'
 import { Plus } from 'lucide-react'
 import { toast } from '@/components/ui/Toast'
 
@@ -26,6 +27,10 @@ export function SupplierQuickPicker({
   placeholder?: string
 }) {
   const [text, setText] = useState('')
+  const request = useRef(0)
+  useEffect(() => () => { request.current++ }, [value])
+  const match = (name:string) => suppliers.find(s => normalizeSupplierName(s.name) === normalizeSupplierName(name))
+    ?? suppliers.find(s => sameSupplierName(s.name, name))
   const [creating, setCreating] = useState(false)
   const reactListId = useId()
   const listId = `supplier-list-${reactListId.replace(/:/g, '')}`
@@ -37,8 +42,9 @@ export function SupplierQuickPicker({
   }, [value, suppliers])
 
   function applyText(nextText: string) {
+    request.current++
     setText(nextText)
-    const exact = suppliers.find((supplier) => normalizeSupplierName(supplier.name) === normalizeSupplierName(nextText))
+    const exact = match(nextText)
     onChange(exact?.id ?? '')
   }
 
@@ -48,16 +54,17 @@ export function SupplierQuickPicker({
       toast.error('Вкажіть назву постачальника')
       return
     }
-    const exact = suppliers.find((supplier) => normalizeSupplierName(supplier.name) === normalizeSupplierName(name))
+    const exact = match(name)
     if (exact) {
       onChange(exact.id)
       setText(exact.name)
       return
     }
+    const current = ++request.current
     setCreating(true)
     try {
       const created = await onCreate(name)
-      if (created) {
+      if (created && current === request.current) {
         onChange(created.id)
         setText(created.name)
       }
@@ -73,17 +80,17 @@ export function SupplierQuickPicker({
         list={listId}
         onChange={(event) => applyText(event.target.value)}
         placeholder={placeholder}
-        className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300"
+        className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-base focus:outline-none focus:ring-1 focus:ring-gray-400 lg:min-h-9"
       />
       <datalist id={listId}>
         {suppliers.map((supplier) => <option key={supplier.id} value={supplier.name} />)}
       </datalist>
-      {text.trim() && !suppliers.some((supplier) => normalizeSupplierName(supplier.name) === normalizeSupplierName(text)) && <button
+      {text.trim() && !match(text) && <button
         type="button"
         onClick={handleCreate}
         disabled={creating}
         title="Додати постачальника"
-        className="shrink-0 rounded-lg border border-gray-200 bg-white px-3 text-sm font-bold text-gray-600 hover:border-yellow-300 hover:bg-yellow-50 hover:text-yellow-700 disabled:opacity-60"
+        className="min-h-11 min-w-11 shrink-0 rounded-lg border border-gray-200 bg-white px-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60 lg:min-h-9 lg:min-w-9"
       >
         {creating ? '...' : <Plus size={16} />}
       </button>}

@@ -45,16 +45,16 @@ export function OrderProductStepFooter({lineCount,hasItems,missing,toPay,next,sa
     })
     return ()=>cancelAnimationFrame(frame)
   },[lineCount])
-  return <div ref={footer} className="sticky bottom-0 z-10 mt-auto border-t border-gray-200 bg-white py-3">
-    <div className="mb-3 flex items-center justify-between gap-2 text-base font-medium">
-      До сплати <strong className="text-lg tabular-nums">{formatMoney(toPay)}</strong>
+  return <div ref={footer} className="sticky bottom-0 z-10 mt-auto border-t border-gray-200 bg-white py-2">
+    <div className="mb-2 flex items-center justify-between gap-2 text-sm font-medium">
+      До сплати <strong className="text-base tabular-nums">{formatMoney(toPay)}</strong>
     </div>
     {missing && <div className="flex flex-wrap items-center justify-between gap-x-2 text-sm" data-purchase-required>
       <span role="status" className="font-medium text-amber-900">Для оформлення вкажіть закупку.</span>
-      <button type="button" className="min-h-10 font-semibold text-blue-800 underline" onClick={saveDraft}>Зберегти чернетку</button>
+      <button type="button" className="min-h-11 font-medium text-gray-800 underline underline-offset-4" onClick={saveDraft}>Зберегти чернетку</button>
     </div>}
     <div className="flex items-center justify-between gap-2">
-      <Button className="min-h-12 w-full text-base" disabled={!hasItems} onClick={missing ? focusOrderPurchase : next}>
+      <Button className="min-h-11 w-full bg-slate-800 !py-1 text-sm text-white hover:bg-slate-900" disabled={!hasItems} onClick={missing ? focusOrderPurchase : next}>
         {missing ? 'До закупки' : 'Далі'}<ArrowRight size={18} />
       </Button>
     </div>

@@ -5,6 +5,7 @@ import { partialIssueRequest as issue, confirmPartialIssue } from './partialIssu
 import { formatMoney } from '@/lib/utils'
 import { parseCustomerMoney } from '@/features/customers/customerUi'
 import { itemReadyToHandOver } from '@/features/orders/orderReadiness'
+import { hasIssueProduct } from '@/features/orders/orderWorkflow'
 import { requestDesktopSync } from '@/features/products/productApi'
 import { useDialogEscape } from '@/hooks/useDialogEscape'
 
@@ -22,7 +23,7 @@ export function canIssuePart(order:Order) {
   if (!desktopBridge()?.orders?.partialIssue || !order.customer?.id || !order.updated_at ||
       !['new','ordered','in_progress','arrived','called','no_answer','ready'].includes(order.status)) return false
   const items = openLines(order)
-  return items.some(i => i.product_id && itemReadyToHandOver(i, order.status) && (items.length > 1 || divisible(i)))
+  return items.some(i => hasIssueProduct(i) && itemReadyToHandOver(i, order.status) && (items.length > 1 || divisible(i)))
 }
 const methods = { cash:'Готівка', card:'Термінал', transfer:'Переказ', account:'З рахунку клієнта' }
 type Method = keyof typeof methods
@@ -32,7 +33,7 @@ type Props = {
 }
 export function PartialIssueDialog({order,shiftId,close,done}:Props) {
   const items = useMemo(() => openLines(order),[order])
-  const available = (i:Line) => !!i.product_id && itemReadyToHandOver(i,order.status)
+  const available = (i:Line) => hasIssueProduct(i) && itemReadyToHandOver(i,order.status)
   const [quantities,setQuantities] = useState<Record<string,string>>(() =>
     Object.fromEntries(items.filter(available).map(i => [i.id,String(i.qty)])))
   const [method,setMethod] = useState<Method>('cash')
@@ -127,7 +128,7 @@ export function PartialIssueDialog({order,shiftId,close,done}:Props) {
         <fieldset disabled={saving} className="min-w-0 divide-y divide-gray-700">
           {items.map(i => {
             const checked = quantities[i.id] !== undefined
-            const label = !itemReadyToHandOver(i,order.status) ? 'Ще не надійшло' : !i.product_id ? 'Немає картки товару'
+            const label = !itemReadyToHandOver(i,order.status) ? 'Ще не надійшло' : !hasIssueProduct(i) ? 'Немає картки товару'
               : i.item_status === 'pending' ? 'Взяти зі складу' : 'Надійшло'
             return <div key={i.id} className="flex items-center gap-2 py-3">
               <label className="flex min-w-0 flex-1 items-center gap-3">
@@ -183,7 +184,7 @@ export function PartialIssueDialog({order,shiftId,close,done}:Props) {
         <div className="flex gap-2">
           <button type="button" disabled={saving} onClick={cancel} className="rounded-lg border border-gray-500 px-3 py-3 text-sm">Скасувати</button>
           <button type="button" data-issue-part-confirm disabled={!valid || saving} onClick={submit}
-            className="flex-1 rounded-lg bg-emerald-700 px-2 py-3 font-semibold text-white disabled:opacity-40">
+            className="flex-1 rounded-lg bg-accent px-2 py-3 font-semibold text-black hover:bg-accent-dark disabled:opacity-40">
             {saving ? 'Видаємо…' : debt > 0 ? 'Видати з боргом' : amount ? 'Оплатити й видати' : 'Видати вибране'}
           </button>
         </div>

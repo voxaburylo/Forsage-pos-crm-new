@@ -11,8 +11,15 @@ function payments(db: LocalDatabase, tenant: string, field: 'shift_id' | 'sale_i
   const rows = db.prepare(`
     SELECT json_extract(after_json,'$.method') method, json_extract(after_json,'$.amount') amount
     FROM audit_log WHERE tenant_id=? AND action='customer.debt_paid' AND entity_type='customer'
+      ${field==='sale_id' ? 'AND entity_id=(SELECT customer_id FROM sales WHERE tenant_id=audit_log.tenant_id AND id=?)' : ''}
       AND json_extract(CASE WHEN json_valid(after_json) THEN after_json END, '$.${field}')=?
-  `).all(tenant, id) as Array<{method: keyof Amounts; amount: number}>
+    ${field === 'sale_id' ? `UNION ALL
+      SELECT json_extract(a.after_json,'$.method'), part.value
+      FROM audit_log a JOIN json_each(a.after_json,'$.allocations') part
+      WHERE a.tenant_id=? AND a.action='customer.debt_paid' AND a.entity_type='customer'
+        AND json_extract(a.after_json,'$.sale_id') IS NULL AND part.key=?
+        AND a.entity_id=(SELECT customer_id FROM sales WHERE tenant_id=a.tenant_id AND id=part.key)` : ''}
+  `).all(tenant, id, ...(field === 'sale_id' ? [id,tenant,id] : [])) as Array<{method: keyof Amounts; amount: number}>
   const paid = { cash: 0, card: 0, transfer: 0 }
   for (const row of rows) {
     if (!Object.hasOwn(paid, row.method) || !Number.isSafeInteger(row.amount) || row.amount <= 0)
@@ -64,7 +71,7 @@ function receipt(db: LocalDatabase, tenant: string, sale: Pick<DebtSale, 'id' | 
 function outstanding(db: LocalDatabase, tenant: string, customer: string) {
   const prior = holds(db, tenant, customer)
   const rows = db.prepare(`SELECT id,debt_amount FROM sales WHERE tenant_id=? AND customer_id=?
-    AND status='completed' AND deleted_at IS NULL AND debt_amount>0`).all(tenant, customer) as DebtSale[]
+    AND status='completed' AND deleted_at IS NULL AND debt_amount>0 ORDER BY completed_at, rowid`).all(tenant, customer) as DebtSale[]
   return rows.map(sale => ({id:sale.id, unpaid:receipt(db, tenant, sale, prior.get(sale.id) ?? 0).unpaid})).filter(row => row.unpaid > 0)
 }
 
@@ -78,11 +85,22 @@ export function debtCorrectionHolds(db: LocalDatabase, tenant: string, customer:
   return Object.fromEntries(rows.map(row=>[row.id,Math.min(row.unpaid,unresolved)]))
 }
 
-// A customer-level payment may cover several receipts. Link it only when one
-// outstanding receipt accounts for the entire balance before this payment.
-export function singleDebtReceipt(db: LocalDatabase, tenant: string, customer: string, balance: number) {
+// One payment per shift. Record its per-receipt shares at payment time only.
+// Do not guess when imported balances and recorded sales disagree.
+export function allocateDebtPayment(db: LocalDatabase, tenant: string, customer: string, balance: number, amount: number) {
   const rows = outstanding(db, tenant, customer)
-  return rows.length === 1 && rows[0].unpaid === balance ? rows[0].id : null
+  const total = rows.reduce((n,row)=>cashSum(n,row.unpaid),0)
+  if (!rows.length || total > balance || (total !== balance && amount !== balance)) return {sale_id:null}
+  if (rows.length === 1 && total === balance) return {sale_id:rows[0].id}
+  const allocations: Record<string,number> = {}
+  let left = amount
+  for (const row of rows) {
+    if (!left) break
+    const share = Math.min(row.unpaid,left)
+    allocations[row.id] = share
+    left -= share
+  }
+  return {sale_id:null, allocations}
 }
 
 export function receiptDebt(db: LocalDatabase, tenant: string, sale: DebtSale, balance: number) {

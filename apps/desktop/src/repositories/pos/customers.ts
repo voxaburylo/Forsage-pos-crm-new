@@ -10,7 +10,7 @@ import { DEFAULT_TENANT_ID } from '../../db/localTypes'
 import { money, nowIso } from './posShared'
 import { randomUUID } from 'node:crypto'
 import { readDebtTerms } from './debtGuard'
-import { singleDebtReceipt } from './debtReceipts'
+import { allocateDebtPayment } from './debtReceipts'
 import { adjustCustomerDebt, type DebtAdjustmentInput } from './adjustCustomerDebt'
 import { LocalPosShifts } from './shifts'
 import { customerPhoneKey, normalizeCustomerBarcode, validateCustomerChanges } from './customerValidation'
@@ -474,7 +474,16 @@ export class LocalPosCustomers extends LocalPosShifts {
     user_id?: string | null
     notes?: string | null
   }): { data: any } {
-    if (input.operation_id) return idempotentMutation(this.db, 'customer-debt:' + (input.tenant_id ?? DEFAULT_TENANT_ID), input.operation_id, input, () => this.payDebt({ ...input, operation_id: undefined }))
+    if (input.operation_id) {
+      const tenant = input.tenant_id ?? DEFAULT_TENANT_ID
+      return this.db.transaction(() => {
+        const result = idempotentMutation(this.db, 'customer-debt:' + tenant, input.operation_id!, input,
+          () => this.payDebt({ ...input, operation_id: undefined }))
+        if (input.expected_debt !== undefined && this.getCustomerForMoney(input.customer_id,tenant).debt_balance !== result.data.debt_balance)
+          throw Error('Попередню операцію вже проведено. Баланс змінився. Звірте історію перед новою оплатою.')
+        return result
+      })
+    }
     const tenantId = input.tenant_id ?? DEFAULT_TENANT_ID
     if (!Number.isSafeInteger(input.amount) || !['cash', 'card', 'transfer'].includes(input.method)) throw new Error('Некоректна сума або спосіб оплати')
     const amount = money(input.amount)
@@ -491,7 +500,8 @@ export class LocalPosCustomers extends LocalPosShifts {
         throw new Error('Борг клієнта змінився. Відкрийте розрахунки знову та звірте суму.')
       }
       const timestamp = nowIso()
-      const saleId = singleDebtReceipt(this.db, tenantId, customer.id, customer.debt_balance)
+      const allocation = allocateDebtPayment(this.db, tenantId, customer.id, customer.debt_balance, amount)
+      const eventId = randomUUID()
       const balanceAfter = customer.debt_balance - amount
       this.db.prepare(`
         UPDATE customers
@@ -505,7 +515,7 @@ export class LocalPosCustomers extends LocalPosShifts {
       }
 
       this.addOutbox(tenantId, 'customer', customer.id, 'customer.debt_paid', {
-        customer_id: customer.id, sale_id: saleId,
+        customer_id: customer.id, ...allocation, debt_balance: balanceAfter, event_id: eventId,
         amount,
         method: input.method,
         shift_id: input.shift_id ?? null,
@@ -514,7 +524,7 @@ export class LocalPosCustomers extends LocalPosShifts {
         created_by: input.user_id ?? null,
         created_at: timestamp,
       }, timestamp)
-      this.addAudit(tenantId, input.user_id ?? 'local', 'customer.debt_paid', 'customer', customer.id, { amount, method: input.method, debt_balance: balanceAfter, shift_id: input.shift_id ?? null, sale_id: saleId }, timestamp)
+      this.addAudit(tenantId, input.user_id ?? 'local', 'customer.debt_paid', 'customer', customer.id, { amount, method: input.method, debt_balance: balanceAfter, shift_id: input.shift_id ?? null, ...allocation }, timestamp, eventId)
       return { data: { ...customer, debt_balance: balanceAfter } }
     })
   }

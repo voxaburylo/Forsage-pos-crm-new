@@ -5,13 +5,17 @@ import { allItemsReadyToIssue, canIssueOrderFromPos } from './orderWorkflow'
 import { handOverItemState, hasArrivedOpenItems, hasNoProductCard, readyToHandOverIds } from './HandOverOrderButton'
 import { orderTabFromUrl } from './OrderStatusTabs'
 
-const stock = { id: 's', name: 'Олива s', qty: 1, sell_price: 1000, item_status: 'pending', source_type: 'warehouse' }
+const stock = { id: 's', name: 'Олива s', qty: 1, sell_price: 1000, item_status: 'pending', source_type: 'warehouse', product_id: 'oil' }
 const toOrder = { id: 'p', name: 'Колодки s', qty: 1, sell_price: 2000, item_status: 'pending', source_type: 'supplier' }
 const ordered = { ...toOrder, id: 'o', item_status: 'ordered' }
 const arrived = { ...toOrder, id: 'a', item_status: 'arrived' }
 
 // 30.11.2026 (план замовлень, пакет А) — тестова робота в меню замовлень.
 describe('hand-over: a reserved stock item', () => {
+  it('does not invite the customer to collect an unlinked delivery', () => {
+    expect(orderStage({status:'ready',items:[{...arrived,product_id:null}]})).toMatchObject({label:'Звірити отримання',color:'orange'})
+    expect(orderStage({status:'ready',items:[{...arrived,product_id:'linked'}]})?.color).toBe('green')
+  })
   it('is ready together with arrived parts; before it was «ще не прибуло» with a disabled checkbox', () => {
     const order = { id: '1', status: 'ordered', total_amount: 5000, items: [stock, ordered, arrived] }
     expect(readyToHandOverIds(order)).toEqual(['s', 'a'])
@@ -40,7 +44,7 @@ describe('hand-over: a reserved stock item', () => {
   })
 
   it('the till and the card use the same rule', () => {
-    expect(allItemsReadyToIssue({ status: 'ready', items: [stock, arrived] })).toBe(true)
+    expect(allItemsReadyToIssue({ status: 'ready', items: [stock, { ...arrived, product_id: 'pads' }] })).toBe(true)
     expect(allItemsReadyToIssue({ status: 'ordered', items: [stock, ordered] })).toBe(false)
     expect(allItemsReadyToIssue({ status: 'ready', items: [] })).toBe(false)
     expect(canIssueOrderFromPos({ status: 'ready', items: [stock] })).toBe(true)
@@ -112,6 +116,7 @@ describe('orders list tabs', () => {
     expect(drafts).toContain('<OrderStatusTabs value={statusTab} onChange={onStatusTab}')
     expect(list).toContain("const urlTab: Tab = orderTabFromUrl(searchParams.get('tab'))")
     // На порожньому екрані чернеток більше немає трьох кнопок «Нове замовлення».
-    expect(drafts.match(/Нове замовлення/g)?.length).toBe(2)
+    expect(drafts).not.toContain('Нове замовлення')
+    expect(list).toContain('data-order-new-draft')
   })
 })

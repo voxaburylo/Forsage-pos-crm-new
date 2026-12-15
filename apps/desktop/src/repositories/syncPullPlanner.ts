@@ -79,6 +79,7 @@ export function createPullChangeChunks(
   pushArray('product_cross_numbers', changes.product_cross_numbers)
   pushArray('customers', changes.customers)
   pushArray('customer_debt_adjustments', changes.customer_debt_adjustments)
+  pushArray('customer_debt_payments', changes.customer_debt_payments)
   pushArray('customer_vehicles', changes.customer_vehicles)
   pushArray('shifts', changes.shifts)
 

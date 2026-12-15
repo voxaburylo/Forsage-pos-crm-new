@@ -254,12 +254,15 @@ export async function applyOrderStatusUpdated(tenantId: string, userId: string, 
   }
   await runTransaction(async (client) => {
     const current = await client.query(
-      `SELECT status FROM customer_orders WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL FOR UPDATE`,
+      `SELECT status,customer_id FROM customer_orders WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL FOR UPDATE`,
       [operation.aggregate_id, tenantId],
     )
     if (!current.rowCount || ['completed', 'canceled', 'archived'].includes(String(current.rows[0].status))) {
       throw new AppError('SYNC_ORDER_IMMUTABLE', 'Замовлення не знайдено або його вже закрито', 409)
     }
+    if (['called','no_answer'].includes(status) && operation.payload?.customer_id !== undefined &&
+        current.rows[0].customer_id !== operation.payload.customer_id)
+      throw new AppError('ORDER_CHANGED','Змінився клієнт замовлення. Звірте дзвінок.',409)
     const from = String(current.rows[0].status)
     if (from !== status && !(ORDER_STATUS_TRANSITIONS[from] ?? []).includes(status)) {
       throw new AppError('SYNC_ORDER_STATUS_TRANSITION_INVALID', 'Недоступний перехід статусу замовлення', 409)

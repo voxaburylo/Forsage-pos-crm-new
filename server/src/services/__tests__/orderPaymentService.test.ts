@@ -165,6 +165,19 @@ describe('addOrderPayment idempotency', () => {
     })
   })
 
+  it('never converts payment with issue into a server-only deposit, but still replays a saved payment', async () => {
+    const state = createState()
+    installFakeTransaction(state)
+    const issue = { ...baseInput, issue_after_payment: true }
+    await expect(addOrderPayment(issue)).rejects.toMatchObject({ code: 'ISSUE_REQUIRES_TILL', status: 409 })
+    expect(state.payments.size).toBe(0)
+    expect(state.cashOperations.size).toBe(0)
+    await addOrderPayment({ ...baseInput, issue_after_payment: false })
+    await expect(addOrderPayment(issue)).resolves.toMatchObject({ replayed: true })
+    expect(state.payments.size).toBe(1)
+    expect(state.cashOperations.size).toBe(1)
+  })
+
   it('requires an open shift for a cash payment', async () => {
     const state = createState()
     state.shiftOpen = false

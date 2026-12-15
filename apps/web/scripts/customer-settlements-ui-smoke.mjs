@@ -55,6 +55,7 @@ const mocks = {
       if(fixture.delayPayment)await new Promise(done=>window.finishPayment=done)
       const o=fixture.orders.find(x=>x.id===id)
       o.total_paid+=body.amount
+      if(fixture.afterPayment)o.updated_at=fixture.afterPayment
       if(fixture.lostReply)throw Error("Втрачено відповідь після запису платежу")
       return{data:{},order:structuredClone(o)}
     },

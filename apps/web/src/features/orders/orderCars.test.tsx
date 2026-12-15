@@ -238,8 +238,8 @@ describe('the form on screen', () => {
 
   it('several cars — a heading per car with its own «Для Вайбера», the chosen car is marked', () => {
     const html = renderToStaticMarkup(<OrderCarSections {...props} activeCar="car-2" rows={[{}, { car_key: 'car-2' }]} cars={[CAR2, CAR3]} />)
-    expect(html).toContain('Авто 1: <span class="font-normal" data-order-car-title="true">Renault Megane (2012) · <span class="whitespace-nowrap font-mono text-[13px]" data-order-car-vin="true">VF1ABC</span></span>')
-    expect(html).toContain('Авто 2: <span class="font-normal" data-order-car-title="true">VW Golf 2008 · <span class="whitespace-nowrap font-mono text-[13px]" data-order-car-vin="true">WVWZZZ1KZSW000123</span></span>')
+    expect(html).toContain('Авто 1: <span class="font-normal" data-order-car-title="true">Renault Megane (2012) · <span class="whitespace-nowrap font-mono text-sm" data-order-car-vin="true">VF1ABC</span></span>')
+    expect(html).toContain('Авто 2: <span class="font-normal" data-order-car-title="true">VW Golf 2008 · <span class="whitespace-nowrap font-mono text-sm" data-order-car-vin="true">WVWZZZ1KZSW000123</span></span>')
     expect(html).toContain('Авто 3: <span class="font-normal" data-order-car-title="true">Skoda Fabia</span>')
     expect(html.match(/data-order-car-viber/g)).toHaveLength(3)
     expect(html.match(/data-order-car-active/g)).toHaveLength(1)
@@ -252,8 +252,10 @@ describe('the form on screen', () => {
 
   it('wiring: the form saves cars and line numbers, the order card shows cars with their own copy', () => {
     const form = read('./OrderFormPage.tsx')
-    expect(form).toContain('vehicle_info: vehicleInfoWithCars(vehicleInfo, validItems, cars.extraCars)')
-    expect(form).toContain('id: carRowId(row), name: row.name.trim()')
+    expect(form).toContain("vehicle_info: withDraftList(vehicleInfoWithCars(vehicleInfo, validItems, cars.extraCars),draftHint,action==='save',customerId,manualContact,sourceLines)")
+    expect(form).toMatch(/id: carRowId\(row\),\s*name: row\.source_type === 'supplier' && !row\.name_manual && !row\.product_id/)
+    expect(form).toContain('withoutSupplierNote(row.name.trim(),')
+    expect(form).toMatch(/: row\.name\.trim\(\),\s*sku: row\.sku\.trim\(\)/)
     expect(form).toContain('setRawItems(rowsWithCars(o.items.map(item => ({')
     expect(form).toContain('<OrderCarSections rows={items} cars={cars.extraCars} activeCar={cars.activeCar}')
     expect(read('./OrderDetailPage.tsx')).toContain('text={() => orderCarViberText(order, group.key)}')

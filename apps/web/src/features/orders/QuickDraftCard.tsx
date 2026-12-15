@@ -1,0 +1,58 @@
+import { Pencil, Trash2 } from 'lucide-react'
+import { formatDateTime } from '@/lib/utils'
+import { orderContact, quickDraftChecked } from './quickDraft'
+import type { DraftOrderCard } from './DraftsGrid'
+
+type Props = {
+  busy:boolean
+  canDelete:boolean
+  draft:DraftOrderCard
+  lines:string[]
+  onOpen:()=>void
+  onEdit:()=>void
+  onDelete:()=>void
+}
+
+export function QuickDraftCard({draft,lines,busy,canDelete,onOpen,onEdit,onDelete}:Props) {
+  const number=draft.order_number ? '№'+draft.order_number : ''
+  const {name,phone}=orderContact(draft)
+  const checked=quickDraftChecked(draft)
+  const vin=draft.vehicle_info?.vin
+  const disabled=busy || !!draft.lan_sync
+  return <article data-draft-card data-quick-draft-card className="flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <button type="button" disabled={disabled} className="min-w-0 flex-1 rounded-t-2xl p-4 text-left text-sm hover:bg-slate-50"
+      onClick={onOpen} aria-label={'Відкрити чернетку '+number}>
+      <span className="flex flex-wrap items-center justify-between gap-1 text-slate-600">
+        <span className="font-medium">Чернетка {number}</span>
+        <span>{formatDateTime(draft.updated_at || draft.created_at)}</span>
+      </span>
+      {(name || phone) && <span className="mt-2 flex flex-wrap items-baseline gap-x-2">
+        {name && <span className="truncate text-base font-semibold">{name}</span>}
+        {phone && <span className="break-all tabular-nums text-slate-700">{phone}</span>}
+      </span>}
+      {vin && <span className="mt-1 block break-all font-mono text-slate-700">{vin}</span>}
+      <span className="mt-3 block space-y-1.5">
+        {lines.slice(0,5).map((line,i)=><span key={i} className="flex items-start gap-2">
+          <span className="text-slate-500">{i+1}.</span>
+          <span className={'line-clamp-2 min-w-0 [overflow-wrap:anywhere] '+(checked.includes(i)?'text-slate-500 line-through':'font-medium text-slate-900')}>{line}</span>
+        </span>)}
+        {lines.length>5 && <span className="block text-slate-600">Ще {lines.length-5}</span>}
+        {!lines.length && !draft.items.length && <span className="block text-slate-500">Список порожній</span>}
+      </span>
+      {draft.items.length>0 && <span className="mt-2 block font-medium text-emerald-800">У замовленні · {draft.items.length} поз.</span>}
+      {draft.lan_sync && <span className="mt-2 block text-amber-800">{draft.lan_sync?.message}</span>}
+    </button>
+    <div className="flex flex-wrap items-center justify-between gap-1 border-t border-slate-100 px-3 py-2">
+      <div className="flex">
+        {!draft.items.length && <button type="button" aria-label="Редагувати список" title="Редагувати список" disabled={disabled}
+          className="grid size-11 md:size-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100" onClick={onEdit}><Pencil size={16}/></button>}
+        {canDelete && <button type="button" aria-label="Видалити чернетку" title="Видалити чернетку" disabled={disabled}
+          className="grid size-11 md:size-9 place-items-center rounded-lg text-red-700 hover:bg-red-50" onClick={onDelete}><Trash2 size={16}/></button>}
+      </div>
+      <button type="button" data-draft-continue disabled={disabled} onClick={onOpen}
+        className="min-h-11 md:min-h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 hover:bg-slate-50 disabled:opacity-50">
+        Дозамовлення
+      </button>
+    </div>
+  </article>
+}

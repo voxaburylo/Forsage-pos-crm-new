@@ -1,4 +1,5 @@
 import { carsFromVehicleInfo } from './orderCars'
+import { draftCar } from './quickDraft'
 
 /**
  * Людський номер замовлення (ORD-8): #1043 якщо є order_number,
@@ -43,7 +44,7 @@ export function startRepeatOrder(
   const { carOf } = carsFromVehicleInfo(order.vehicle_info)
   const payload = {
     customer_id: order.customer_id ?? null,
-    vehicle_info: order.vehicle_info ?? null,
+    vehicle_info: draftCar(order.vehicle_info as Parameters<typeof draftCar>[0]),
     items: (order.items ?? []).filter(it => !['canceled', 'returned'].includes(it.item_status ?? '')).map((it) => ({
       ...(it.id && carOf.get(it.id) ? { car_key: carOf.get(it.id) } : {}),
       name: it.name,

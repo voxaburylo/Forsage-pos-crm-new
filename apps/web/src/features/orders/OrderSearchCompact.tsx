@@ -53,7 +53,7 @@ export function OrderSearchCompact({ rows, all, onAll, more, onPickRow, onPickPl
                 onClick={() => {
                   if (!onPickRow(row)) onPickPlain({ name: plainLineName(row), sku: row.code, price: row.price })
                 }}
-                className={'flex min-h-14 w-full items-center gap-3 px-2 py-2 text-left active:bg-yellow-50 ' + (index === activeIndex ? 'rounded-xl border-l-4 border-yellow-400 bg-amber-50' : '')}>
+                className={'flex min-h-14 w-full items-center gap-3 px-2 py-2 text-left active:bg-gray-50 ' + (index === activeIndex ? 'rounded-lg border-l-4 border-slate-500 bg-slate-50' : '')}>
                 {item ? <>
                   <span className="min-w-0 flex-1 break-words">
                     <strong className="block font-semibold">{item.head}</strong>
@@ -74,7 +74,7 @@ export function OrderSearchCompact({ rows, all, onAll, more, onPickRow, onPickPl
         })}
       </ul>
       {moreButton && (
-        <button type="button" onClick={onAll} disabled={moreButton.disabled} data-compact-more className="min-h-11 w-full border-t border-gray-100 text-sm font-medium text-blue-700 active:bg-blue-50 disabled:opacity-60">
+        <button type="button" onClick={onAll} disabled={moreButton.disabled} data-compact-more className="min-h-11 w-full border-t border-gray-100 text-sm font-medium text-slate-700 active:bg-slate-50 disabled:opacity-60">
           {moreButton.label}
         </button>
       )}

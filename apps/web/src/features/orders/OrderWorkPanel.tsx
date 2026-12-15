@@ -59,7 +59,7 @@ export default function OrderWorkPanel({id,version,disabled,onBusy,onReload,onIs
       const [answer, rights]=await Promise.all([pickingApi.getOrderDetails(id),pc.staff?.myRights?.()])
       if(n!==ticket.current)return
       const order=answer.data
-      if (rights?.order_picking!==true) throw Error('Оновіть програму на головному ПК для збірки в замовленні.')
+      if (rights?.order_picking!==true) throw Error('Оновіть програму на головному ПК для роботи з позиціями.')
       if (order.id!==id || order.lan_sync || !order.updated_at) throw Error('Не вдалося звірити замовлення з касою.')
       if (!orderWorkState(order)) throw Error('Стан замовлення змінився. Перевірте його в картці.')
       setRights(rights)
@@ -103,7 +103,7 @@ export default function OrderWorkPanel({id,version,disabled,onBusy,onReload,onIs
   },[])
   const locked=Boolean(disabled || !online || error || checking)
   const paid=detail && orderPaidAmount(detail)
-  return <section aria-label="Збірка й видача" id={'order-work-'+id} data-order-work={id}
+  return <section aria-label="Позиції та оплата" id={'order-work-'+id} data-order-work={id}
     className="min-w-0 border-b border-slate-300 bg-white px-4 pb-3 text-left text-slate-900 lg:px-5 lg:pt-3">
     {(error || !online) && <p role="alert" className="mb-2 rounded-lg bg-red-50 p-3 text-sm text-red-800">
       {online?error:'З’єднання втрачено. Звірте замовлення перед продовженням.'}{' '}
@@ -122,7 +122,7 @@ export default function OrderWorkPanel({id,version,disabled,onBusy,onReload,onIs
       </div>
       <div className="min-w-0 pt-3 lg:border-l lg:border-slate-200 lg:pl-4 lg:pt-0">
         <div className="flex flex-wrap justify-between gap-x-2 text-sm tabular-nums text-slate-600">
-          <span className="hidden lg:inline">Замовлення <strong className="text-slate-900">{formatMoney(orderPayable(detail))}</strong></span>
+          {!!paid && <span className="hidden lg:inline">Замовлення <strong className="text-slate-900">{formatMoney(orderPayable(detail))}</strong></span>}
           {!!paid && <span className="flex flex-1 justify-between gap-1 lg:flex-none">Внесено <strong className="text-slate-900">{formatMoney(paid)}</strong></span>}
         </div>
         <InlineOrderIssue order={detail} displayRights={rights} selection={{value:selection,set:setSelection}}

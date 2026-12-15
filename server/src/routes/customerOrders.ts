@@ -15,6 +15,8 @@ import { markOrderItemsArrived } from '../services/orderBulkArrivalService.js'
 import { cancelOrderSafely } from '../services/orderCancellationService.js'
 import { runTransaction } from '../db/pg.js'
 import { listCustomerOrders } from './customerOrdersList.js'
+import { orderStatusAfterSave, orderStatusFromItems } from '../services/sync/orderReadiness.js'
+import { orderVehicleSchema } from './customerOrderVehicle.js'
 import { assertPaidOrderCustomer } from '../services/paidOrderEdit.js'
 
 const router = Router()
@@ -143,13 +145,7 @@ async function auditOrder(
 const createOrderSchema = z.object({
   customer_id:           z.string().guid().optional().nullable(),
   chat_id:               z.string().guid().optional().nullable(),
-  vehicle_info:          z.object({
-    make: z.string().optional(),
-    model: z.string().optional(),
-    year: z.number().optional(),
-    engine_volume: z.string().optional(),
-    vin: z.string().optional(),
-  }).optional().nullable(),
+  vehicle_info:          orderVehicleSchema,
   comment:               z.string().max(2000).optional().nullable(),
   source:                z.enum(['walk_in', 'messenger', 'telegram_bot', 'mobile_draft', 'phone', 'site']).default('walk_in'),
   prepayment:            z.number().int().min(0).default(0),
@@ -704,6 +700,7 @@ router.post('/:id/payments', requireRole('owner', 'admin', 'cashier'), async (re
       amount:     z.number().int().min(1),
       method:     z.enum(['cash', 'card', 'transfer', 'account']),
       is_fiscal:  z.boolean().default(false),
+      issue_after_payment: z.boolean().optional(),
       shift_id:   z.string().guid().optional().nullable(),
       notes:      z.string().max(500).optional().nullable(),
     })
@@ -763,28 +760,12 @@ export async function updateOrderStatus(orderId: string, tenantId: string, userI
     .eq('tenant_id', tenantId)
     .is('deleted_at', null)
     .maybeSingle()
-  if (!currentOrder || ['completed', 'canceled', 'archived'].includes(currentOrder.status)) return
-
-  // Parent is tenant-scoped above; customer_order_items has no tenant_id column.
-  const { data: items } = await db
-    .from('customer_order_items')
-    .select('item_status')
-    .eq('order_id', orderId)
-
-  const activeItems = (items ?? []).filter((item) => item.item_status !== 'canceled')
-  if (activeItems.length === 0) return
-
-  const allReady = activeItems.every((item) => ['arrived', 'handed'].includes(item.item_status))
-  const hasPending = activeItems.some((item) => item.item_status === 'pending')
-  const hasOrdered = activeItems.some((item) => item.item_status === 'ordered')
-
-  let newStatus: string
-  // Even if every line was manually marked handed, only complete_customer_order may
-  // set completed because it creates the receipt and writes off stock atomically.
-  if (allReady) newStatus = 'ready'
-  else if (hasOrdered) newStatus = 'ordered'
-  else if (hasPending) newStatus = 'new'
-  else newStatus = 'new'
+  if (!currentOrder || ['lead','quoted','completed','canceled','archived'].includes(currentOrder.status)) return
+  const { data: items, error: itemsError } = await db
+    .from('customer_order_items').select('item_status,source_type').eq('order_id',orderId)
+  if (itemsError) throw new AppError('DB_ERROR',itemsError.message,500)
+  if (!items?.some(item=>!['canceled','returned','handed'].includes(item.item_status))) return
+  const newStatus = orderStatusFromItems(currentOrder.status,items)
 
   if (currentOrder.status === newStatus) {
     const { error: touchError } = await db.from('customer_orders')
@@ -819,10 +800,8 @@ export async function updateOrderStatus(orderId: string, tenantId: string, userI
     return
   }
 
-  // Сповіщення в Telegram про зміну статусу
-  notifyStatusUpdate(orderId, newStatus, tenantId).catch(() => {})
-
-  // Авто-Telegram при готовності
+  // One delivery path per transition. Never retry a send with an unknown outcome.
+  let sending = false
   if (newStatus === 'ready') {
     try {
       const { data: order } = await db
@@ -844,11 +823,12 @@ export async function updateOrderStatus(orderId: string, tenantId: string, userI
           const chatData = chat as any
           const channel = Array.isArray(chatData.channel) ? chatData.channel[0] : chatData.channel
           if (channel?.platform === 'telegram' && channel?.credentials?.token) {
-            const remaining = order.total_amount - (order.discount_amount ?? 0) - (order.total_paid ?? order.prepayment ?? 0)
+            const remaining = order.total_amount - (order.discount_amount ?? 0) - Math.max(order.total_paid ?? 0, order.prepayment ?? 0)
             const msg = `✅ Доброго дня${order.customer.full_name ? ', ' + order.customer.full_name : ''}! Ваше замовлення прибуло в магазин!${remaining > 0 ? ' Залишок до доплати: ' + (remaining / 100).toFixed(2) + ' грн.' : ''} Чекаємо на вас!`
 
             const { Telegraf } = await import('telegraf')
             const bot = new Telegraf(channel.credentials.token)
+            sending = true
             await bot.telegram.sendMessage(chatData.platform_chat_id, msg)
 
             await db.from('order_activity_log').insert({
@@ -858,8 +838,9 @@ export async function updateOrderStatus(orderId: string, tenantId: string, userI
           }
         }
       }
-    } catch {}
+    } catch (error) { logger.warn({orderId, sending}, 'Не вдалося підтвердити повідомлення клієнту') }
   }
+  if (!sending) await notifyStatusUpdate(orderId, newStatus, tenantId).catch(() => {})
 }
 
 // PATCH /api/v1/customer-orders/:id/items/:itemId/status — змінити статус позиції
@@ -978,6 +959,7 @@ router.patch('/:id/status', requireRole('owner', 'admin', 'manager'), async (req
   try {
     const schema = z.object({
       status: z.enum(['lead', 'new', 'in_progress', 'ordered', 'arrived', 'called', 'no_answer', 'ready']),
+      expected_updated_at: z.string().datetime({ offset:true }).optional(),
     })
     const parsed = schema.safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Невірний статус', 422)
@@ -995,11 +977,22 @@ router.patch('/:id/status', requireRole('owner', 'admin', 'manager'), async (req
     }
 
     assertManualOrderTransition(String(oldOrder.status), parsed.data.status)
-    const { data: order, error } = await db.rpc('update_customer_order_status', {
-      p_tenant_id: req.user!.tenant_id,
-      p_order_id: req.params.id,
-      p_status: parsed.data.status,
-      p_user_id: req.user!.id
+    const status = parsed.data.status
+    const expected = parsed.data.expected_updated_at
+    const contact = status === 'called' || status === 'no_answer'
+    const {data:order,error} = contact ? await runTransaction(async client=>{
+      if (!expected) throw new AppError('VERSION_REQUIRED','Оновіть замовлення перед дзвінком.',409)
+      const params = [req.user!.tenant_id,String(req.params.id)]
+      const locked = await client.query(`SELECT status FROM customer_orders WHERE tenant_id=$1 AND id=$2
+        AND updated_at=$3::timestamptz AND deleted_at IS NULL FOR UPDATE`,[...params,expected])
+      if (!locked.rowCount) throw new AppError('ORDER_CHANGED','Замовлення змінилося. Перевірте клієнта.',409)
+      assertManualOrderTransition(locked.rows[0].status,status)
+      const items = await client.query('SELECT item_status,source_type FROM customer_order_items WHERE order_id=$1 FOR UPDATE',[req.params.id])
+      if (orderStatusFromItems('new',items.rows)!=='ready') throw new AppError('NOT_READY','Не всі позиції готові.',409)
+      const result = await client.query('SELECT update_customer_order_status($1,$2,$3,$4) AS updated',[...params,status,req.user!.id])
+      return {data:result.rows[0].updated,error:null}
+    }) : await db.rpc('update_customer_order_status', {
+      p_tenant_id:req.user!.tenant_id, p_order_id:req.params.id, p_status:status, p_user_id:req.user!.id,
     })
 
     if (error) {
@@ -1263,13 +1256,7 @@ router.put('/:id', requireRole('owner', 'admin', 'manager'), async (req, res, ne
   try {
     const schema = z.object({
       comment:               z.string().max(2000).optional().nullable(),
-      vehicle_info:          z.object({
-        make: z.string().optional(),
-        model: z.string().optional(),
-        year: z.number().optional(),
-        engine_volume: z.string().optional(),
-        vin: z.string().optional(),
-      }).optional().nullable(),
+      vehicle_info:          orderVehicleSchema,
       customer_id:           z.string().guid().optional().nullable(),
       prepayment:            z.number().int().min(0).optional(),
       prepayment_method:     z.enum(['cash', 'card', 'transfer']).optional().nullable(),
@@ -1313,7 +1300,11 @@ router.put('/:id', requireRole('owner', 'admin', 'manager'), async (req, res, ne
     const updateFields: Record<string, unknown> = { updated_at: new Date().toISOString() }
     if (parsed.data.comment !== undefined) updateFields.comment = parsed.data.comment
     if (parsed.data.vehicle_info !== undefined) updateFields.vehicle_info = parsed.data.vehicle_info
-    if (parsed.data.customer_id !== undefined) updateFields.customer_id = parsed.data.customer_id
+    if (parsed.data.customer_id !== undefined) {
+      updateFields.customer_id = parsed.data.customer_id
+      if (parsed.data.customer_id !== order.customer_id && ['called','no_answer'].includes(order.status))
+        updateFields.status = orderStatusFromItems('new',order.items ?? [])
+    }
     if ((parsed.data.prepayment ?? 0) > 0) {
       throw new AppError(
         'PAYMENT_IN_POS_ONLY',
@@ -1384,6 +1375,10 @@ router.put('/:id', requireRole('owner', 'admin', 'manager'), async (req, res, ne
         throw new AppError('ITEM_NOT_FOUND', 'Позиція не належить цьому замовленню', 404)
       }
 
+      const current = String(updateFields.status ?? order.status)
+      updateFields.status = orderStatusAfterSave(current, parsed.data.items.map(item => ({
+        source_type: item.source_type, item_status: item.item_status ?? (item.id ? oldByIdMap.get(item.id)?.item_status : null) ?? 'pending',
+      })), order.items ?? [])
       // Видаляємо старі позиції тільки після tenant-scoped перевірки батьківського замовлення.
 
       if (parsed.data.items.length > 0) {

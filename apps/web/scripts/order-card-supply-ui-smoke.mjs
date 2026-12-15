@@ -91,7 +91,7 @@ if(MODE.has('manager') || MODE.has('role')){
     if (MODE.has('none')) fixture.order.items=fixture.order.items.map(i=>({...i,item_status:'pending'}))
   }
   if (MODE.has('cached')) fixture.order.lan_sync={state:'cached',message:'Без зв’язку'}
-  fixture.bridge.staff={myRights:async()=>role==='manager'?({order_payments:!MODE.has('noPay'),order_debt:!MODE.has('depositOnly'),order_issue:!MODE.has('depositOnly')}):{}}
+  fixture.bridge.staff={myRights:async()=>role==='manager'?({order_issue_preflight:true,order_payments:!MODE.has('noPay'),order_debt:!MODE.has('depositOnly'),order_issue:!MODE.has('depositOnly')}):{order_issue_preflight:true}}
   fixture.shiftOpen=!MODE.has('noShift')
   fixture.bridge.pos={getOpenShift:async cashier_id=>fixture.shiftOpen?({id:role+'-shift',cashier_id:MODE.has('foreign')?'another':cashier_id,status:'open'}):null,
     openShift:async body=>{fixture.calls.shifts.push(body);fixture.shiftOpen=true},
@@ -169,7 +169,7 @@ try {
     const errors = []; page.on('pageerror', error => errors.push(error.message)); page.on('dialog', dialog => dialog.accept())
     await page.goto(base + 'order-card-supply-test' + item.query)
     const label = item.name
-    const row = name => page.locator('div.bg-gray-50', { has: page.getByText(name, { exact: true }) }).first()
+    const row = name => page.locator('[data-order-line]', { has: page.getByText(name, { exact: true }) }).first()
     await row('Фільтр масляний MANN W79s').locator('[data-product-supply-part="bought"]').waitFor()
     if (!item.closed) {
       assert.match(await page.locator('[data-order-progress]').innerText(), /Зібрано зі складу 0\/2.*Прибуло від постачальників 1\/2/)
@@ -208,7 +208,41 @@ try {
     // Сторінка не їде вбік.
     const fit = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, view: window.innerWidth }))
     assert.ok(fit.doc <= fit.view, `${label}: сторінка ширша за екран (${JSON.stringify(fit)})`)
+    assert.equal(await page.locator('[data-order-totals]').count(), 1)
+    const prices = await page.locator('[data-order-line-price]').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().right)))
+    assert.equal(prices.length, 4)
+    assert.equal(new Set(prices).size, 1, label + ': ціни вирівняні праворуч')
     if (shots) await page.screenshot({animations:'disabled',  path: path.join(shots, `order-card-${item.name}.png`), fullPage: true })
+
+    if (item.phone) {
+      const docs = page.locator('[data-order-documents-menu]')
+      await page.getByRole('button', { name: 'Документи', exact: true }).click()
+      await docs.waitFor()
+      assert.ok(await docs.evaluate(el => el.getBoundingClientRect().left >= 0 && el.getBoundingClientRect().right <= window.innerWidth))
+      await page.getByRole('button', { name: 'Дії', exact: true }).click()
+      const actions = page.locator('[data-order-actions-menu]')
+      await actions.waitFor()
+      assert.equal(await docs.count(), 0)
+      assert.ok(await actions.evaluate(el => el.getBoundingClientRect().left >= 0 && el.getBoundingClientRect().right <= window.innerWidth))
+      await page.keyboard.press('Escape')
+      await actions.waitFor({state:'detached'})
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { fixture.copied = text } }, configurable: true })
+      })
+      const messages = page.getByRole('button', { name: 'Клієнту', exact: true })
+      await messages.click()
+      const menu = page.locator('[data-order-arrival-actions]')
+      const sms = await menu.locator('a[href^="sms:"]').getAttribute('href')
+      assert.match(decodeURIComponent(sms), /Частина вашого замовлення № 251 прибула/)
+      assert.equal(await menu.locator('a[href^="viber:"]').count(), 1)
+      await menu.getByRole('button', { name: 'Скопіювати текст про часткове прибуття' }).click()
+      await menu.waitFor({state:'detached'})
+      assert.equal(await page.evaluate(() => fixture.copied), decodeURIComponent(sms.split('?body=')[1]))
+      await messages.click()
+      await menu.locator('[data-order-viber-copy]').click()
+      await menu.waitFor({state:'detached'})
+      assert.match(await page.evaluate(() => fixture.copied), /365 грн/)
+    }
 
     if (item.manager) {
       const button = name => page.getByRole('button', { name, exact: true })
@@ -248,6 +282,7 @@ try {
     await context.close()
   }
   const actions = [
+    ['order-contact', 'manager&ready'],
     ['manager-partial','manager&advance'],
     ['manager-partial-debt','manager&advance&web'],
     ['owner-credit','owner&ready&advance'],
@@ -286,7 +321,35 @@ try {
       if (shots) await page.screenshot({animations:'disabled', path:path.join(shots,label+'.png')})
     }
     await page.goto(base+'order-card-supply-test?role='+query)
-    if (name === 'manager-compact-payment' || name==='manager-compact-error') {
+    if (name === 'order-contact') {
+      const selector = page.locator('[data-order-contact]')
+      await selector.waitFor()
+      assert.equal(await selector.count(), 1)
+      assert.deepEqual(await selector.locator('option').allInnerTexts(), ['До видачі', 'Дозвін', 'Недозвін'])
+      await page.evaluate(() => {
+        fixture.orders.updateStatus = async (id, status) => {
+          if (fixture.refuse) return { data: fixture.order }
+          fixture.order = { ...fixture.order, status }
+          return { data: { id, status } }
+        }
+      })
+      for (const outcome of ['no_answer', 'called']) {
+        await selector.selectOption(outcome)
+        await page.waitForFunction(state => {
+          const select = document.querySelector('[data-order-contact]')
+          return !select?.disabled && select?.value === state && fixture.order.status === state
+        }, outcome)
+      }
+      await page.evaluate(() => { fixture.refuse = true })
+      await selector.selectOption('no_answer')
+      await page.waitForFunction(() => fixture.errors.length === 1)
+      assert.match(await page.evaluate(() => fixture.errors.shift()), /результат дзвінка/)
+      assert.equal(await selector.inputValue(), 'called')
+      await page.getByRole('button', { name: 'Клієнту', exact: true }).click()
+      const messages = page.locator('[data-order-arrival-actions]')
+      assert.match(await messages.innerText(), /Можна забирати/)
+      assert.doesNotMatch(await messages.innerText(), /Частина вашого замовлення/)
+    } else if (name === 'manager-compact-payment' || name==='manager-compact-error') {
       const summary=page.locator('[aria-label="Активні замовлення"]')
       const button=summary.getByRole('button',{name:'Оплата й видача'})
       await button.waitFor()
@@ -472,7 +535,7 @@ try {
         assert.match(confirmations[0],/понад ліміт/)
         const calls = await receipt()
         assert.equal(calls.handOver.length,1)
-        assert.deepEqual(calls.handOver[0].approval,{customerId:'customer-a',amount:126000,balance:50000,limit:150000,confirmed:true})
+        assert.deepEqual(calls.handOver[0].approval,{customerId:'customer-a',amount:126000,balance:50000,limit:150000,confirmed:true,expected_updated_at:'v1'})
         assert.equal(calls.payments.length,0)
       } else if (name==='cashier-full') {
         await snapshot('cashier-inline')
@@ -489,6 +552,7 @@ try {
         assert.equal(calls.payments[0].amount,126000)
         assert.equal(calls.payments[0].method,'card')
         assert.equal(calls.payments[0].user_id,'cashier-1')
+        assert.equal(calls.payments[0].issue_after_payment,true)
         assert.equal(calls.completed[0].shift_id,'cashier-shift')
         assert.equal(calls.completed[0].user_id,'cashier-1')
       } else if (name==='manager-shift') {
@@ -643,7 +707,10 @@ try {
         }
         assert.equal(c.payments.length,['debt','restricted','paid','partial','partial-qty'].includes(name)?0:1,name)
         if(c.payments.length) assert.equal(c.payments[0].amount,['some-now','recover-debt','lost'].includes(name)?76000:126000)
-        if(name==='full') assert.equal(c.payments[0].method,'card')
+        if(name==='full') {
+          assert.equal(c.payments[0].method,'card')
+          assert.equal(c.payments[0].issue_after_payment,true)
+        }
         if(name==='account' || name==='bonus') assert.equal(c.payments[0].method,name)
         if(name==='repeat') assert.equal(c.payments[0].confirm_repeat,true)
       }

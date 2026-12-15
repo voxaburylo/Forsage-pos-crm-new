@@ -35,9 +35,9 @@ export function OrderProductSearch({ search, onSearch, inputRef, onKeyDown, repl
   }, [typing, inputRef])
   return (
     <div ref={boxRef} className="scroll-mt-3" data-order-product-search>
-        {replaceIndex !== null && <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-blue-50 p-2 text-sm text-blue-800">
+        {replaceIndex !== null && <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-gray-50 p-2 text-sm text-gray-800">
           <span>Заміна позиції {replaceIndex + 1}. Кількість і ціна продажу залишаться вашими.</span>
-          <button type="button" className="underline" onClick={onCancelReplace}>Скасувати заміну</button>
+          <button type="button" className="min-h-11 underline lg:min-h-9" onClick={onCancelReplace}>Скасувати заміну</button>
         </div>}
         <div className="flex items-center gap-2.5">
         <div className="relative min-w-0 flex-1">
@@ -51,17 +51,17 @@ export function OrderProductSearch({ search, onSearch, inputRef, onKeyDown, repl
             placeholder="Артикул, OEM, назва…"
             title="Артикул, OEM, назва або штрихкод"
             autoFocus
-            className="h-12 w-full rounded-xl border border-gray-200 pl-10 pr-10 text-base placeholder:text-gray-600 focus:border-yellow-500 focus:outline-none focus:ring-1 focus:ring-yellow-300 max-md:bg-gray-100! md:bg-white"
+            className="h-11 w-full rounded-lg border border-gray-300 bg-white pl-10 pr-11 text-base placeholder:text-gray-500 focus:border-gray-400 focus:!outline-none focus:ring-1 focus:ring-gray-400 lg:h-9"
           />
           {search && <button type="button" aria-label="Очистити пошук товару" onClick={() => { onSearch(''); inputRef.current?.focus() }}
-            className="absolute right-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-lg hover:bg-gray-100"><X size={18} /></button>}
+            className="absolute right-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-lg hover:bg-gray-100 lg:size-9"><X size={18} /></button>}
         </div>
         {tools}
-        {manual && replaceIndex === null && <button type="button" className="hidden min-h-11 items-center gap-1.5 rounded-lg bg-gray-100 px-3 text-sm font-medium hover:bg-gray-200 lg:flex"
+        {manual && replaceIndex === null && <button type="button" className="hidden min-h-11 items-center gap-1.5 rounded-lg bg-gray-100 px-3 text-sm font-medium hover:bg-gray-200 lg:flex lg:min-h-9"
           onClick={manual}><Plus size={18} />Ручна позиція</button>}
         </div>
-        {loading && <p className="mt-3 text-xs text-gray-400">Шукаю у власній базі…</p>}
-        {!loading && error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">{error}</p>}
+        {loading && <p className="mt-3 text-sm text-gray-600">Шукаю у власній базі…</p>}
+        {!loading && error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700">{error}</p>}
         {children}
     </div>
   )

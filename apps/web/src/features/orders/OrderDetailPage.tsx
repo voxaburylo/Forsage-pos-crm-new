@@ -10,8 +10,10 @@ import { Phone, MessageSquare, FilePen, ChevronDown, Pencil, Copy } from 'lucide
 import { orderApi, type CustomerOrder, type CustomerOrderStatus, type ItemStatus } from './orderApi'
 import { applyStatusToItems } from './orderStatusItems'
 import { OrderDocumentButtons } from './OrderDocumentButtons'
+import { canRecordOrderContact, contactOutcomeLabel } from './OrderContactAction'
+import { customerName } from './customerLabel'
 import { ViberCopyButton } from './ViberCopyButton'
-import { orderCarViberText, orderViberText } from './orderViberText'
+import { copyViberText, orderCarViberText, orderViberText } from './orderViberText'
 import { itemsByCar } from './orderCars'
 import { OrderItemActions, useSupplierNames } from './OrderItemActions'
 import { formatOrderNo, startRepeatOrder } from './orderActions'
@@ -26,14 +28,15 @@ import { customerApi } from '@/features/customers/customerApi'
 import type { Customer } from '@/types/customer'
 import type { Product } from '@/types/product'
 import { loadProductLabelSettings, printLabels, printLabelDocument } from '@/features/labels/LabelDesigner'
-import { arrivalLinks, arrivalMessage, buildOrderLabelDocument } from './orderArrivalNotice'
+import { arrivalLinks, orderArrivalNotice, buildOrderLabelDocument } from './orderArrivalNotice'
 import { itemPhotoThumbnails, useOrderItemPhotos } from './orderItemPhotos'
 import { loadSellerRequisites, loadOrderThumbnails, printOrderForm } from './orderDocuments'
 import { isTerminalOrderStatus } from './orderStatus'
-import { allItemsReadyToIssue, allowedOrderStatusTransitions } from './orderWorkflow'
+import { allItemsReadyToIssue, allowedOrderStatusTransitions, missingIssueProducts } from './orderWorkflow'
 import { itemReadyToHandOver } from './orderReadiness'
 import { isPickedStock, mixedOrderProgress, orderStage, stageRepeatsStatus } from './orderStage'
 import { canUseOrderCash, orderEditPath } from './orderUx'
+import { orderContact, originalRequest } from './quickDraft'
 import { isDraftOrder } from './orderQueues'
 import { orderCardTitle } from './orderCardTitle'
 import { useAuthStore } from '@/stores/authStore'
@@ -45,6 +48,7 @@ import { ManagerOrderPayment } from './ManagerOrderPayment'
 import { useStaffRights } from '@/lib/staffRights'
 import { ProductSupplyNote } from './ProductSupplyNote'
 import { useOrderItemSupply } from './useOrderItemSupply'
+import { OrderProductLink, UnlinkedPackages } from './OrderProductLink'
 import { itemPurchaseText } from './orderPriceView'
 import { orderDiscount, orderDue, orderPaidAmount, orderPayable } from './orderMoney'
 import { orderBalanceLabel } from './orderListDebt'
@@ -104,8 +108,8 @@ const STATUS_CONFIG: Record<CustomerOrderStatus, { label: string; color: BadgeCo
   in_progress:{ label: 'В роботі',   color: 'yellow' },
   ordered:    { label: 'Замовлено',  color: 'yellow' },
   arrived:    { label: 'Прибуло',    color: 'green'  },
-  called:     { label: 'Повідомл.',  color: 'blue'   },
-  no_answer:  { label: 'Не відповів', color: 'orange' },
+  called:     { label: 'Дозвін',     color: 'green'  },
+  no_answer:  { label: 'Недозвін',   color: 'orange' },
   ready:      { label: 'До видачі',  color: 'green'  },
   completed:  { label: 'Видано',     color: 'green'  },
   canceled:   { label: 'Скасовано',  color: 'red'    },
@@ -142,10 +146,45 @@ function itemStatusLabel(item: CustomerOrder['items'][number], localState?: Cust
   return ITEM_STATUS_LABEL[item.item_status]
 }
 
-const ITEM_STATUS_ACTIONS: Record<string, Array<{ status: ItemStatus; label: string; icon: string }>> = {
-  pending:  [{ status: 'ordered', label: 'Замовлено постачальнику', icon: '📥' }, { status: 'canceled', label: 'Скасувати', icon: '❌' }],
-  ordered:  [{ status: 'arrived', label: 'Приїхало', icon: '📦' }, { status: 'canceled', label: 'Скасувати', icon: '❌' }],
+const ITEM_STATUS_ACTIONS: Record<string, Array<{ status: ItemStatus; label: string }>> = {
+  pending:  [{ status: 'ordered', label: 'Замовлено постачальнику' }, { status: 'canceled', label: 'Скасувати' }],
+  ordered:  [{ status: 'arrived', label: 'Приїхало' }, { status: 'canceled', label: 'Скасувати' }],
   // Issuing stock is intentionally absent here: it must create a receipt in POS.
+}
+
+function OrderCustomerMessages({ order }: { order: CustomerOrder }) {
+  const [open, setOpen] = useState(false)
+  const notice = orderArrivalNotice(order)
+  const links = arrivalLinks(orderContact(order).phone, notice?.message ?? '')
+  const hasPrices = order.items.some(item => !item.is_draft_note && !['canceled', 'returned'].includes(item.item_status) && item.name.trim())
+  const itemClass = 'flex min-h-11 md:min-h-9 w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-medium text-slate-800 hover:bg-slate-50'
+  async function copy(message: string) {
+    if (!await copyViberText(message)) {
+      toast.error('Не вдалося скопіювати повідомлення.')
+      return
+    }
+    toast.success('Текст скопійовано')
+    setOpen(false)
+  }
+  if (!hasPrices && !notice) return null
+  return <>
+    <Button variant="secondary" icon={<MessageSquare size={15} />} aria-haspopup="dialog"
+      className="min-h-11 md:min-h-9 md:py-1.5" onClick={() => setOpen(true)}>Клієнту</Button>
+    <Modal open={open} onClose={() => setOpen(false)} title={'Повідомлення · ' + formatOrderNo(order)} size="sm">
+      <div data-order-arrival-actions className="divide-y divide-slate-100">
+        {hasPrices && <button type="button" data-order-viber-copy className={itemClass}
+          onClick={() => void copy(orderViberText(order))}>Скопіювати ціни та склад замовлення</button>}
+        {notice && <div className="py-2">
+          <p className="px-2 pb-2 text-sm text-slate-600">{notice.message}</p>
+          <button type="button" className={itemClass} onClick={() => void copy(notice.message)}>
+            Скопіювати текст про {notice.complete ? 'прибуття' : 'часткове прибуття'}
+          </button>
+          {links && <a className={itemClass} href={links.sms}>Відкрити SMS із текстом про прибуття</a>}
+        </div>}
+        {links && <a className={itemClass} href={links.viber}>Відкрити чат у Viber</a>}
+      </div>
+    </Modal>
+  </>
 }
 
 export default function OrderDetailPage() {
@@ -168,6 +207,8 @@ export default function OrderDetailPage() {
 
   const [order, setOrder]     = useState<CustomerOrder | null>(null)
   const [loading, setLoading] = useState(true)
+  const [statusBusy, setStatusBusy] = useState(false)
+  const statusLock = useRef(false)
   const [now]                 = useState(() => new Date())
 
   const [itemLabelModal, setItemLabelModal] = useState(false)
@@ -184,6 +225,7 @@ export default function OrderDetailPage() {
   const [canceling, setCanceling]     = useState(false)
 
   const [payments, setPayments] = useState<Payment[]>([])
+  const [readingPayments, setReadingPayments] = useState(true)
   const [actionsOpen, setActionsOpen] = useState(false)
   // 24.11.2026 (план C2): мініатюри позицій (зі скриншота кошика чи з довідника) — зберігає головний ПК.
   const itemPhotos = useOrderItemPhotos(id, order?.updated_at)
@@ -198,21 +240,25 @@ export default function OrderDetailPage() {
     return () => window.removeEventListener('click', handleClick)
   }, [actionsOpen])
 
+  const request=useRef(0)
   const load = useCallback(async () => {
     if (!id) return
+    const latest=++request.current
     setLoading(true)
     try {
       const result = await orderApi.get(id, { silent: true })
+      if (latest!==request.current) return
       setOrder((result as { data: CustomerOrder }).data)
     } catch (error) {
+      if (latest!==request.current) return
       toast.error(getErrorMessage(error, 'Замовлення не знайдено'))
       back()
     } finally {
-      setLoading(false)
+      if (latest===request.current) setLoading(false)
     }
   }, [id, back])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => { void load(); return ()=>{request.current++} }, [load])
   useEffect(() => {
     const refresh = () => { void load() }
     window.addEventListener('forsage:lan-orders-changed', refresh)
@@ -234,9 +280,11 @@ export default function OrderDetailPage() {
     if (!id) return
     let active = true
     setPayments([])
+    setReadingPayments(true)
     orderApi.listPayments(id, { silent: true, timeoutMs: ORDER_DETAIL_READ_TIMEOUT_MS })
       .then((r) => { if (active) setPayments((r.data ?? []) as Payment[]) })
       .catch(() => {})
+      .finally(() => { if (active) setReadingPayments(false) })
     return () => { active = false }
   }, [id, order?.updated_at, order?.total_paid, order?.prepayment])
 
@@ -250,9 +298,10 @@ export default function OrderDetailPage() {
   }
 
   async function handleOrderStatus(status: CustomerOrderStatus) {
-    if (!id || !order) return
-    const previousOrder = order
-    setOrder({ ...order, status })
+    if (!id || !order || order.id !== id || status === order.status || statusLock.current ||
+        loading || workBusy || arrival.busy || order.lan_sync) return
+    statusLock.current = true
+    setStatusBusy(true)
     try {
       // 12.12.2026: «Замовлено» / «Прибуло» відмічають усі позиції разом (orderStatusItems.ts).
       const itemsResult = await applyStatusToItems(order, status, {
@@ -265,13 +314,17 @@ export default function OrderDetailPage() {
         await load()
         return
       }
-      await orderApi.updateStatus(id, status, undefined, { silent: true })
-      toast.success('Статус замовлення оновлено')
+      const result = await orderApi.updateStatus(id, status, undefined, { silent: true, expected_updated_at:order.updated_at })
+      const contact = status === 'called' || status === 'no_answer'
+      if (contact && (result.data?.id !== id || result.data.status !== status)) {
+        throw new Error('Не вдалося підтвердити результат дзвінка. Перевірте замовлення.')
+      }
+      toast.success(contact ? contactOutcomeLabel(status) : 'Статус замовлення оновлено')
       await load()
     } catch (error) {
-      setOrder(previousOrder)
       toast.error(getErrorMessage(error, 'Не вдалося змінити статус'))
-    }
+      await load()
+    } finally { statusLock.current = false; setStatusBusy(false) }
   }
 
   function openOrderPaymentInPos() {
@@ -350,10 +403,12 @@ export default function OrderDetailPage() {
   if (loading && order?.id !== id) return <Layout title="Замовлення"><div className="text-center py-20 text-gray-400">Завантаження...</div></Layout>
   if (!order) return null
 
-  const conf = STATUS_CONFIG[order.status] ?? { label: order.status, color: 'gray' as const }
+  const unlinked = missingIssueProducts(order)>0
+  const conf = order.status==='ready' && unlinked ? {label:'Приїхало',color:'yellow' as const}
+    : STATUS_CONFIG[order.status] ?? { label: order.status, color: 'gray' as const }
   const progress = mixedOrderProgress(order)
   const summary = orderStage(order)
-  const stage = progress && summary && /^Прибуло \d+ з \d+$/.test(summary.label) ? null : summary
+  const stage = (unlinked && summary?.color==='green') || (progress && summary && /^Прибуло \d+ з \d+$/.test(summary.label)) ? null : summary
   // 07.12.2026: одне правило з касою — знижка віднімається (orderMoney.ts). Було «сума − сплачено»: повністю
   // оплачене замовлення зі знижкою показувало «Залишок» на суму знижки. Скасоване нічого не винне.
   const totalPaid = orderPaidAmount(order)
@@ -371,21 +426,25 @@ export default function OrderDetailPage() {
   // 11.12.2026: чернетка — те саме, що у списку (orderQueues.ts): будь-яке ще не оформлене замовлення. Раніше картка
   // вважала чернеткою лише нотатку з телефона, і неоформлене замовлення мало «Зібрати», «Видати», «Замовлено постачальнику».
   const isDraft     = isDraftOrder(order)
+  const noteLines = originalRequest(order)
+  const contact = orderContact(order)
   // Звичайне (не чернетка, не завершене/скасоване) замовлення можна редагувати
   // напряму — раніше кнопки редагування тут не було взагалі
   const canEdit     = !isDraft && !terminal && order.lan_sync?.state !== 'blocked'
   const workOpen = pickingId === order.id && !terminal && !isDraft && serverActionsReady
   const hasPendingWarehouseItems = workOpen || (connected && !!desktopBridge()?.orders?.get && !!orderWorkState(order)?.pending)
+  const labelItems = atTill && !terminal && !isDraft
+    ? order.items.filter(item => item.item_status === 'arrived' && item.item_type !== 'service') : []
 
   return (
     <Layout
       title={orderCardTitle(formatOrderNo(order), formatDate(order.created_at))}
       onBack={back}
       actions={
-        <div className="flex max-w-full flex-wrap items-center gap-1.5 md:gap-2">
+        <div className="relative flex max-w-full flex-wrap items-center gap-1.5 md:gap-2 [&>button]:min-h-11 md:[&>button]:min-h-9 md:[&>button]:py-1.5">
           {isDraft && order.lan_sync?.state !== 'blocked' && (
-            <Button icon={<FilePen size={15} />} onClick={() => open(orderEditPath(order))}>
-              <span>Редагувати чернетку</span>
+            <Button variant="secondary" icon={<FilePen size={15} />} onClick={() => open(orderEditPath(order))}>
+              <span>{noteLines===null?'Редагувати чернетку':'Дозамовлення'}</span>
             </Button>
           )}
           {canEdit && (
@@ -396,28 +455,26 @@ export default function OrderDetailPage() {
           {atTill && serverActionsReady && order.status === 'completed' && order.sale_id && (
             <>
               <Button variant="secondary" onClick={() => open(`/returns?saleId=${order.sale_id}&orderId=${id}`)}>
-                ↩️ <span>Повернути</span>
+                <span>Повернути</span>
               </Button>
               <Button variant="secondary" onClick={() => open(`/returns?saleId=${order.sale_id}&exchangeOrderId=${id}`)}>
-                🔁 <span>Обміняти</span>
+                <span>Обміняти</span>
               </Button>
             </>
           )}
           {canUseCash && canComplete && (
-            <Button onClick={openOrderPaymentInPos} className="bg-green-600 hover:bg-green-700 text-white">
-              {remaining > 0 ? <>💰<span className="sm:hidden">&nbsp;Оплата</span><span className="hidden sm:inline">&nbsp;Оплата / видача в касі</span></> : <>📦<span>&nbsp;Видати товар</span></>}
+            <Button onClick={openOrderPaymentInPos}>
+              {remaining > 0 ? <><span className="sm:hidden">Оплата</span><span className="hidden sm:inline">Оплата / видача в касі</span></> : <span>Видати товар</span>}
             </Button>
           )}
           {serverActionsReady && hasPendingWarehouseItems && !terminal && !isDraft && (
-            <Button variant="secondary" disabled={workBusy} aria-expanded={workOpen} data-order-pick
+            <Button variant="secondary" disabled={workBusy || statusBusy} aria-expanded={workOpen} data-order-pick
               onClick={() => setPickingId(workOpen ? undefined : order.id)}>
-              {workOpen ? 'Згорнути' : <>🧺<span>&nbsp;Зібрати</span></>}
+              {workOpen ? 'Згорнути' : <span>Звірити товар</span>}
             </Button>
           )}
 
-          {/* 28.11.2026: рахунок-фактура й видаткова накладна — на виду (OrderDocumentButtons.tsx). */}
-          {/* 05.12.2026 (пакет 170): текст клієнту на узгодження цін — без артикулів. */}
-          {order.items?.length > 0 && <ViberCopyButton compact text={() => orderViberText(order)} />}
+          <OrderCustomerMessages key={order.id} order={order} />
           {/* 11.12.2026 («Так, усі 9»): усі документи — однією кнопкою «Документи» (OrderDocumentButtons.tsx). */}
           <OrderDocumentButtons order={order} onPrintForm={async () => {
             const thumbnails = { ...itemPhotoThumbnails(itemPhotos), ...await loadOrderThumbnails(order, desktopBridge()?.catalog?.photoThumbnails) }
@@ -430,25 +487,38 @@ export default function OrderDetailPage() {
           }} />
 
           {/* Випадаюче меню для другорядних дій */}
-          <div className="relative">
+          <div className="md:relative"
+            onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setActionsOpen(false) }}
+            onKeyDown={event => {
+              if (actionsOpen && event.key === 'Escape') {
+                setActionsOpen(false)
+                event.currentTarget.querySelector('button')?.focus()
+              }
+            }}>
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); setActionsOpen(!actionsOpen); }}
-              className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl hover:bg-gray-100 transition-colors text-sm font-semibold flex items-center gap-1 text-gray-700 shadow-sm"
+              className="min-h-11 md:min-h-9 px-3 py-1.5 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors text-sm font-medium flex items-center gap-1 text-gray-700"
+              aria-expanded={actionsOpen}
             >
               Дії <ChevronDown size={14} className={`transition-transform duration-200 ${actionsOpen ? 'rotate-180' : ''}`} />
             </button>
 
             {actionsOpen && (
-              <div data-order-actions-menu className="absolute right-0 mt-1.5 w-64 max-w-[calc(100vw-1.5rem)] bg-white border border-gray-150 rounded-xl shadow-lg py-1.5 z-30 focus:outline-none animate-in fade-in slide-in-from-top-1 duration-100">
+              <div data-order-actions-menu className="absolute right-0 top-full mt-1.5 w-64 max-w-[calc(100vw-1.5rem)] bg-white border border-gray-200 rounded-lg shadow-lg py-1.5 z-30 [&>button]:min-h-11 md:[&>button]:min-h-9">
                 <button
                   onClick={() => startRepeatOrder(order, navigate)}
                   className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2 font-medium"
                 >
-                  🔄 Повторити замовлення
+                  Повторити замовлення
                 </button>
-                {/* 11.12.2026 («Так, усі 9»): бланк, збірочний лист і квитанція — у кнопці «Документи» поруч (OrderDocumentButtons),
-                    разом із рахунком і накладною. 05.12.2026 (пакет 170): «Копіювати для месенджера» — кнопкою «Для Вайбера» в шапці. */}
+                {labelItems.length > 0 && <button type="button" className="w-full px-4 py-2 text-left text-sm font-medium text-gray-700 hover:bg-gray-50"
+                  onClick={() => {
+                    void loadProductLabelSettings().catch(() => ({}))
+                      .then(size => printLabelDocument(buildOrderLabelDocument([{ order_number: order.order_number ?? 0, customer_name: order.customer?.full_name ?? null,
+                        customer_phone: order.customer?.phone ?? null, items: labelItems.map(item => ({ name: item.name, qty: Number(item.qty) || 0 })) }], size as { width_mm?: number; height_mm?: number })))
+                      .catch(error => toast.error(error instanceof Error ? error.message : 'Не вдалося надрукувати наклейку'))
+                  }}>Наклейка на товар</button>}
                 <button
                   onClick={() => {
                     const text = [
@@ -467,14 +537,14 @@ export default function OrderDetailPage() {
                   }}
                   className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2 font-medium"
                 >
-                  📋 Копіювати реквізити
+                  Копіювати реквізити
                 </button>
                 {order.chat_id && (
                   <button
                     onClick={() => navigate(`/orders?tab=bots&chat_id=${order.chat_id}`)}
                     className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2 font-medium"
                   >
-                    💬 Чат
+                    Чат
                   </button>
                 )}
                 {canCancel && (
@@ -483,9 +553,9 @@ export default function OrderDetailPage() {
                 {canCancel && (
                   <button
                     onClick={() => setCancelModal(true)}
-                    className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 flex items-center gap-2 font-semibold"
+                    className="w-full text-left px-4 py-2 text-sm text-red-900 hover:bg-gray-50 flex items-center gap-2 font-medium"
                   >
-                    ❌ Скасувати замовлення
+                    Скасувати замовлення
                   </button>
                 )}
               </div>
@@ -494,7 +564,7 @@ export default function OrderDetailPage() {
         </div>
       }
     >
-      <div data-order-detail className="mx-auto max-w-[1400px] space-y-5">
+      <div data-order-detail className="mx-auto max-w-[1400px] space-y-4 [&>div]:shadow-none">
         <OrderLanNotice />
         <SitePaidOrderNotice comment={order.comment} />
         {order.lan_sync && <Card className="space-y-2 border-amber-200 bg-amber-50">
@@ -520,21 +590,23 @@ export default function OrderDetailPage() {
         </Card>}
 
         {/* Шапка */}
-        <Card>
+        <Card padding="sm">
           {/* 07.12.2026: на телефоні блок суми — під даними клієнта (раніше виходив за правий край екрана). */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <div className="flex items-center gap-3 flex-wrap">
                 {canCancel && !isDraft ? (
                   <select
                     value={order.status}
-                      disabled={arrival.busy || workBusy || loading}
+                    disabled={arrival.busy || workBusy || loading || statusBusy}
+                    data-order-contact={canRecordOrderContact(order) || undefined}
+                    title={canRecordOrderContact(order) ? 'Позначте результат дзвінка клієнту про прибуття' : undefined}
                     onChange={(e) => handleOrderStatus(e.target.value as CustomerOrderStatus)}
-                    className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm font-semibold text-gray-800 outline-none focus:ring-2 focus:ring-yellow-400"
+                    className="min-h-11 md:min-h-9 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm font-medium text-gray-800 outline-none focus:ring-2 focus:ring-slate-400"
                     aria-label="Загальний статус замовлення"
                   >
-                    {[order.status, ...allowedOrderStatusTransitions(order.status)].map((status) => (
-                      <option key={status} value={status}>{STATUS_CONFIG[status]?.label ?? status}</option>
+                    {[order.status, ...allowedOrderStatusTransitions(order.status).filter(next=>!['called','no_answer'].includes(next) || canRecordOrderContact(order))].map((status) => (
+                      <option key={status} value={status}>{status===order.status ? conf.label : STATUS_CONFIG[status]?.label ?? status}</option>
                     ))}
                   </select>
                 ) : <Badge color={conf.color}>{conf.label}</Badge>}
@@ -542,8 +614,8 @@ export default function OrderDetailPage() {
                 {/* 05.12.2026 (огляд зручності): той самий напис двічі поруч не показуємо. */}
                 {stage && !stageRepeatsStatus(stage.label, conf.label) && <span title={stage.hint} data-order-stage><Badge color={stage.color}>{stage.label}</Badge></span>}
                 {progress && <span className="w-full text-sm font-medium text-gray-800" data-order-progress>{progress}</span>}
-                {order.source === 'messenger' && <MessageSquare size={14} className="text-blue-400" />}
-                {order.source === 'phone' && <Phone size={14} className="text-green-400" />}
+                {order.source === 'messenger' && <MessageSquare size={14} className="text-slate-500" />}
+                {order.source === 'phone' && <Phone size={14} className="text-slate-500" />}
                 {/* 11.12.2026 («Так, усі 9»): дата створення вже є в заголовку картки — другу тут не показуємо. */}
               </div>
 
@@ -551,63 +623,40 @@ export default function OrderDetailPage() {
                 {order.customer ? (
                   <div className="flex flex-wrap items-center gap-x-2">
                     <button onClick={openCustomerEditor}
-                      className="font-medium text-blue-600 hover:underline" title="Швидко змінити ім’я або телефон">
-                      {order.customer.full_name ?? order.customer.phone}
+                      className="inline-flex min-h-11 max-w-full items-center gap-1.5 break-words text-left text-base font-semibold text-gray-900 hover:underline md:min-h-9" title="Швидко змінити ім’я або телефон">
+                      <span className="min-w-0 break-words">{customerName(order.customer)}</span>
+                      <Pencil size={14} aria-hidden className="shrink-0 text-gray-500"/>
                     </button>
-                    {order.customer.full_name && order.customer.phone && (
+                    {order.customer.phone && (
                       <span className="inline-flex items-center gap-1">
-                        <a href={`tel:${order.customer.phone}`} className="inline-flex items-center gap-1 font-mono text-gray-600 hover:text-gray-900">
+                        <a href={`tel:${order.customer.phone}`} className="inline-flex min-h-11 items-center gap-1 font-mono text-gray-700 hover:text-gray-900 md:min-h-9">
                           <Phone size={13} /> {order.customer.phone}
                         </a>
                         <button type="button" onClick={() => {
-                          navigator.clipboard.writeText(order.customer?.phone ?? '')
-                          toast.success('Телефон скопійовано')
-                        }} className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700" title="Скопіювати телефон">
-                          <Copy size={12} />
-                        </button>
-                        <button type="button" onClick={openCustomerEditor} className="text-xs font-medium text-blue-600 hover:underline">
-                          змінити
+                          navigator.clipboard.writeText(order.customer?.phone ?? '').then(() => toast.success('Телефон скопійовано'), () => toast.error('Не вдалося скопіювати телефон'))
+                        }} className="inline-flex size-11 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 md:size-9" aria-label="Скопіювати телефон" title="Скопіювати телефон">
+                          <Copy size={15} />
                         </button>
                       </span>
                     )}
+                  </div>
+                ) : contact.name || contact.phone ? (
+                  <div className="flex flex-wrap gap-x-2 [overflow-wrap:anywhere]">
+                    {contact.name && <span className="font-medium text-gray-900">{contact.name}</span>}
+                    {contact.phone && <span className="tabular-nums">{contact.phone}</span>}
                   </div>
                 ) : (
                   <div className="text-gray-400">Клієнт не вказаний</div>
                 )}
 
-                {/* 23.11.2026 (план C3): товар прибув — повідомлення клієнту й наклейка «чий товар». */}
-                {['arrived', 'ready', 'called', 'no_answer'].includes(order.status) && (() => {
-                  const arrived = (order.items ?? []).filter(item => item.item_status === 'arrived')
-                  const message = arrivalMessage({ order_number: order.order_number ?? 0, customer_name: order.customer?.full_name, complete: order.status !== 'arrived' })
-                  const links = arrivalLinks(order.customer?.phone, message)
-                  return (
-                    <div className="flex flex-wrap gap-2 pt-1 text-xs" data-order-arrival-actions>
-                      <button type="button" className="rounded-md border border-gray-300 px-2 py-1 font-semibold text-gray-700 hover:bg-gray-50" onClick={() => {
-                        navigator.clipboard.writeText(message).then(() => toast.success('Текст скопійовано — вставте в Viber чи SMS'), () => toast.error('Не вдалося скопіювати текст'))
-                      }}>Скопіювати «прибуло»</button>
-                      {links && <a href={links.viber} className="rounded-md border border-violet-300 px-2 py-1 font-semibold text-violet-700 hover:bg-violet-50">Viber</a>}
-                      {links && <a href={links.sms} className="rounded-md border border-gray-300 px-2 py-1 font-semibold text-gray-700 hover:bg-gray-50">SMS</a>}
-                      {isDesktopRuntime() && arrived.length > 0 && (
-                        <button type="button" className="rounded-md border border-gray-300 px-2 py-1 font-semibold text-gray-700 hover:bg-gray-50" onClick={() => {
-                          void loadProductLabelSettings().catch(() => ({}))
-                            .then(size => printLabelDocument(buildOrderLabelDocument([{ order_number: order.order_number ?? 0, customer_name: order.customer?.full_name ?? null,
-                              customer_phone: order.customer?.phone ?? null, items: arrived.map(item => ({ name: item.name, qty: Number(item.qty) || 0 })) }], size as { width_mm?: number; height_mm?: number })))
-                            .catch(error => toast.error(error instanceof Error ? error.message : 'Не вдалося надрукувати наклейку'))
-                        }}>Наклейка на товар</button>
-                      )}
-                    </div>
-                  )
-                })()}
-
                 {/* Автомобіль замовлення */}
                 {order.vehicle_info && (
                   <div className="space-y-1">
-                    <div>🚗 {[order.vehicle_info.make, order.vehicle_info.model, order.vehicle_info.year].filter(Boolean).join(' ') || 'Автомобіль'}</div>
+                    <div>{[order.vehicle_info.make, order.vehicle_info.model, order.vehicle_info.year].filter(Boolean).join(' ') || 'Автомобіль'}</div>
                     {order.vehicle_info.vin && (
                       <button type="button" onClick={() => {
-                        navigator.clipboard.writeText(order.vehicle_info?.vin ?? '')
-                        toast.success('VIN скопійовано')
-                      }} className="inline-flex items-center gap-1.5 rounded-lg bg-gray-100 px-2.5 py-1.5 font-mono text-sm font-bold tracking-wider text-gray-900 hover:bg-gray-200">
+                        navigator.clipboard.writeText(order.vehicle_info?.vin ?? '').then(() => toast.success('VIN скопійовано'), () => toast.error('Не вдалося скопіювати VIN'))
+                      }} className="inline-flex min-h-11 max-w-full items-center gap-1.5 break-all rounded-lg bg-gray-50 px-2.5 py-1.5 font-mono text-sm font-medium text-gray-900 hover:bg-gray-100 md:min-h-9">
                         VIN {order.vehicle_info.vin} <Copy size={13} />
                       </button>
                     )}
@@ -615,35 +664,33 @@ export default function OrderDetailPage() {
                 )}
 
                 {order.comment ? (
-                  <div className="rounded-lg border border-amber-100 bg-amber-50 px-3 py-2 italic text-amber-900">📝 {order.comment}</div>
+                  <div className="break-words border-l-2 border-gray-200 pl-2 text-gray-700">{order.comment}</div>
                 ) : null}
                 {order.pickup_deadline_at && (
-                  <div className={`text-xs mt-2 ${new Date(order.pickup_deadline_at) < now ? 'text-red-600 font-bold' : 'text-gray-500'}`}>
-                    📅 Дедлайн видачі: {formatDate(order.pickup_deadline_at)}
+                  <div className={`text-sm mt-2 ${new Date(order.pickup_deadline_at) < now ? 'text-red-800 font-semibold' : 'text-gray-600'}`}>
+                    Термін видачі: {formatDate(order.pickup_deadline_at)}
                     {new Date(order.pickup_deadline_at) < now && ` (прострочено на ${Math.floor((now.getTime() - new Date(order.pickup_deadline_at).getTime()) / 86400000)} дн.)`}
                   </div>
                 )}
                 {order.pickup_cell && (
-                  <div className="text-xs mt-2 text-green-700 font-bold">
-                    📦 Комірка зберігання: {order.pickup_cell}
+                  <div className="text-sm mt-2 text-gray-800 font-semibold">
+                    Комірка зберігання: {order.pickup_cell}
                   </div>
                 )}
               </div>
             </div>
 
-            <div className="space-y-1 border-t border-gray-100 pt-3 sm:shrink-0 sm:border-0 sm:pt-0 sm:text-right">
-              <div>
+            {!workOpen && <div className="space-y-1 border-t border-gray-100 pt-3 text-right tabular-nums sm:max-w-[48%] sm:shrink-0 sm:border-0 sm:pt-0" data-order-totals>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 sm:justify-end">
                 <span className="text-sm text-gray-600">Сума замовлення</span>
-                <div className="text-2xl font-bold text-gray-900">{formatMoney(order.total_amount - discount)}</div>
+                <b className="whitespace-nowrap text-base text-gray-900">{formatMoney(orderPayable(order))}</b>
               </div>
-              {discount > 0 && <div className="text-xs text-gray-500">Позиції {formatMoney(order.total_amount)} · знижка −{formatMoney(discount)}</div>}
-              {totalPaid > 0 && (
-                <div className="text-base font-medium text-green-700">Сплачено: {formatMoney(totalPaid)}</div>
+              {discount > 0 && <div className="text-sm text-gray-600">Позиції {formatMoney(order.total_amount)} · знижка −{formatMoney(discount)}</div>}
+              {totalPaid > 0 && <div className="text-sm font-medium text-emerald-800">Сплачено: {formatMoney(totalPaid)}</div>}
+              {remaining > 0 && (terminal || allHanded || totalPaid > 0) && (
+                <div className="text-base font-semibold text-slate-900">{terminal || allHanded ? orderBalanceLabel(order.status) : 'Залишок'}: {formatMoney(remaining)}</div>
               )}
-              {remaining > 0 && !terminal && !allHanded && (
-                <div className="text-base text-orange-700 font-semibold">Залишок: {formatMoney(remaining)}</div>
-              )}
-            </div>
+            </div>}
           </div>
           {!workOpen && <ManagerOrderPayment order={order} onChanged={() => { void load() }}>
             {serverActionsReady && !terminal && !isDraft && <HandOverOrderButton order={order} onDone={() => { void load() }} secondary={canUseCash && canComplete} />}
@@ -653,7 +700,7 @@ export default function OrderDetailPage() {
         {/* Позиції */}
         {(workOpen || receipt) && <div className="scroll-mt-3" ref={workArea}>
           {receipt && <IssuedNotice result={receipt} close={() => setReceipt(undefined)} />}
-          {workOpen && <Suspense fallback={<p role="status">Відкриваємо збірку…</p>}>
+          {workOpen && <Suspense fallback={<p role="status">Відкриваємо позиції…</p>}>
             <WorkPanel key={order.id} id={order.id} version={order.updated_at}
               onBusy={setWorkBusy} onReload={() => void load()}
               onIssued={result => {
@@ -665,21 +712,26 @@ export default function OrderDetailPage() {
           </Suspense>}
         </div>}
         {!workOpen && (
-        <Card>
+        <Card padding="sm">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-semibold text-gray-800">Позиції замовлення</h3>
           </div>
+          <UnlinkedPackages order={order} disabled={!connected || arrival.busy || loading || workBusy} onBusy={setWorkBusy} onRefresh={load}/>
 
+          {noteLines!==null && noteLines.length>0 && <details className="mb-3 rounded-lg bg-amber-50 px-3 text-sm text-slate-900">
+            <summary className="cursor-pointer py-2.5 font-semibold">{isDraft ? 'Чернетка' : 'Вихідна записка'} · {noteLines.length}</summary>
+            <ol className="list-decimal space-y-1.5 pb-3 pl-5 [overflow-wrap:anywhere]">{noteLines.map((line,i)=><li key={i}>{line}</li>)}</ol>
+          </details>}
           {order.items.length === 0 ? (
-            <p className="text-sm text-gray-400">Позиції відсутні</p>
+            !noteLines?.length && <p className="text-sm text-slate-500">Позиції відсутні</p>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               {/* 10.12.2026: замовлення на кілька авто — позиції по авто й «Для Вайбера» під кожним (orderCars.ts). */}
               {itemsByCar(order.items, order.vehicle_info).map(group => (
-              <div key={group.key ?? 'main'} className="space-y-2.5" data-order-car={group.title ? group.number : undefined}>
+              <div key={group.key ?? 'main'} className="divide-y divide-slate-100" data-order-car={group.title ? group.number : undefined}>
               {group.title && (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b-2 border-yellow-300 pb-1.5 pt-1">
-                  <span className="min-w-0 flex-1 text-sm font-bold text-gray-900">🚗 Авто {group.number}: <span className="font-normal break-words">{group.title}</span></span>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pb-1.5 pt-1 [&>button]:min-h-11 md:[&>button]:min-h-9 [&>button]:text-sm">
+                  <span className="min-w-0 flex-1 text-sm font-semibold text-gray-900">Авто {group.number}: <span className="font-normal break-words">{group.title}</span></span>
                   <ViberCopyButton size="sm" compact car={group.number} text={() => orderCarViberText(order, group.key)} />
                 </div>
               )}
@@ -688,38 +740,40 @@ export default function OrderDetailPage() {
                 const actions = !terminal && serverActionsReady && !isDraft ? (ITEM_STATUS_ACTIONS[item.item_status] ?? []).filter(action =>
                   action.status==='canceled' || (!toggleArrival && item.source_type==='supplier' && item.item_type!=='service')) : []
                 return (
-                  <div key={item.id} className="flex flex-col md:flex-row md:items-center justify-between bg-gray-50 rounded-xl p-3 md:p-4 text-sm gap-2 md:gap-3 shadow-sm border border-gray-100/50">
+                  <div key={item.id} className="flex flex-col gap-2 py-3 text-sm lg:flex-row lg:items-center lg:gap-4" data-order-line>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start gap-2 flex-wrap">
                         {itemPhotos[item.id] && <img src={itemPhotos[item.id]} alt="" loading="lazy" draggable={false} data-order-item-photo className="h-10 w-10 shrink-0 rounded border border-gray-100 bg-white object-contain" />}
                         {item.product_id
-                          ? <Link to={`/products/${item.product_id}`} title="Відкрити картку товару" data-order-item-product-link className="font-semibold text-gray-900 leading-snug underline decoration-gray-300 underline-offset-2 hover:decoration-gray-700">{item.name}</Link>
-                          : <span className="font-semibold text-gray-900 leading-snug">{item.name}</span>}
-                        {item.sku && <span className="break-all text-gray-700 text-sm font-mono bg-white px-1.5 py-0.5 rounded border border-gray-100">{item.sku}</span>}
+                          ? <Link to={`/products/${item.product_id}`} title="Відкрити картку товару" data-order-item-product-link className="min-w-0 break-words font-semibold text-gray-900 leading-snug underline decoration-gray-300 underline-offset-2 hover:decoration-gray-700">{item.name}</Link>
+                          : <span className="min-w-0 break-words font-semibold text-gray-900 leading-snug">{item.name}</span>}
+                        {item.sku && !item.name.includes(item.sku) && <span className="break-all text-gray-700 text-sm font-mono bg-white px-1.5 py-0.5 rounded border border-gray-100">{item.sku}</span>}
                       </div>
                       <div className="flex items-center gap-2 mt-1 md:mt-1.5 flex-wrap">
                         {toggleArrival
                           ? <SupplierArrivalToggle item={item} disabled={arrival.busy || loading}
                             onChange={status=>void arrival.change(order,item,status,load)} />
                           : <Badge color={!order.lan_sync && item.item_status === 'pending' && itemReadyToHandOver(item, order.status) ? 'green' : ITEM_STATUS_COLOR[item.item_status]}>{itemStatusLabel(item, order.lan_sync, order.status)}</Badge>}
+                        {!item.product_id && <OrderProductLink order={order} item={item}
+                          disabled={!connected || arrival.busy || loading || workBusy} onBusy={setWorkBusy} onRefresh={load}/>}
                         {/* 29.11.2026 (пакет 4): постачальник рядка видно одразу. */}
-                        {item.supplier_id && supplierNames.get(item.supplier_id) && <span className="text-sm text-gray-700" data-order-item-supplier>🚚 {supplierNames.get(item.supplier_id)}</span>}
+                        {item.supplier_id && supplierNames.get(item.supplier_id) && <span className="text-sm text-gray-700" data-order-item-supplier>{supplierNames.get(item.supplier_id)}</span>}
                         {item.expected_date && (
-                          <span className={`text-xs ${new Date(item.expected_date) < new Date() ? 'text-red-500 font-medium' : 'text-gray-400'}`}>
-                            ⏳ Очікується: {formatDate(item.expected_date)}
+                          <span className={`text-sm ${new Date(item.expected_date) < new Date() ? 'text-red-800 font-medium' : 'text-gray-600'}`}>
+                            Очікується: {formatDate(item.expected_date)}
                           </span>
                         )}
                       </div>
                       {item.product_id && <ProductSupplyNote supply={itemSupply.get(item.product_id)} showPurchase={showPurchase} className="mt-1" />}
                     </div>
-                    <div className="flex flex-wrap items-center justify-between md:justify-end gap-2 md:gap-3 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-gray-200/60">
-                      <span className="text-right text-gray-950 text-sm font-semibold"><span className="whitespace-nowrap">{item.qty} × {formatMoney(item.sell_price)}</span>
+                    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 md:grid-cols-[1fr_16rem] lg:grid-cols-[12rem_16rem] lg:gap-4">
+                      <span data-order-line-price className="min-w-0 text-right text-base font-semibold tabular-nums text-gray-950"><span>{item.qty} × {formatMoney(item.sell_price)}</span>
                         {item.returned_qty != null && item.returned_qty > 0 && (
-                          <span className="block text-xs font-normal text-amber-800" data-order-item-refund>
+                          <span className="block text-sm font-normal text-amber-800" data-order-item-refund>
                             Повернуто {item.returned_qty} · {formatMoney(item.refunded_amount ?? 0)} · у клієнта {Math.max(0, Math.round((item.qty - item.returned_qty) * 1000) / 1000)}
                           </span>
                         )}
-                        {itemPurchaseText(item, showPurchase) && <span className="block text-[13px] font-normal text-gray-700" data-order-item-purchase>{itemPurchaseText(item, showPurchase)}</span>}</span>
+                        {itemPurchaseText(item, showPurchase) && <span className="block text-sm font-normal text-gray-700" data-order-item-purchase>{itemPurchaseText(item, showPurchase)}</span>}</span>
                       <OrderItemActions actions={actions ?? []} onAction={status => void handleItemStatus(item.id, status as ItemStatus)}
                         onLabel={() => { setSelectedOrderItem(item); setItemLabelCopies(Math.ceil(item.qty)); setItemLabelModal(true) }} />
                     </div>
@@ -733,31 +787,29 @@ export default function OrderDetailPage() {
         </Card>
 
         )}
-        {/* Платежі. 11.12.2026 (скарга власника «багато дрібних деталей», «Так, усі 9»): поки оплат немає, блок згорнутий —
-            лише кнопка каси (сума й залишок — угорі картки). Жовте пояснення, «Ще не було оплат» і повтор сум зʼявляться разом
-            із першою оплатою. */}
+        {/* Підсумки — в шапці. Історія показує лише окремі платежі та спосіб передоплати. */}
         {noPaymentsYet ? (serverActionsReady && !terminal && canUseCash && !canComplete && (
           <Card padding="sm" className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold text-gray-800" data-order-payments-collapsed>Оплати</h3>
-            <Button size="sm" variant="secondary" onClick={openOrderPaymentInPos}>
-              {canComplete && remaining <= 0 ? 'Видати товар через касу' : 'Оплата / видача через касу'}
-            </Button>
+            <Button className="min-h-11 md:min-h-9 md:py-1.5" variant="secondary" onClick={openOrderPaymentInPos}>Оплата / видача через касу</Button>
           </Card>
         )) : (
-        <Card>
-          <div className="flex items-center justify-between mb-3">
+        <Card padding="sm">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold text-gray-800">Оплати</h3>
             {serverActionsReady && !terminal && canUseCash && !canComplete && (
-              <Button size="sm" variant="secondary" onClick={openOrderPaymentInPos}>
-                {canComplete && remaining <= 0 ? 'Видати товар через касу' : 'Оплата / видача через касу'}
-              </Button>
+              <Button className="min-h-11 md:min-h-9 md:py-1.5" variant="secondary" onClick={openOrderPaymentInPos}>Оплата / видача через касу</Button>
             )}
           </div>
           {/* 12.12.2026: пояснення «гроші лише в касі» прибрано — власник: «це й так зрозуміло». */}
           {payments.length === 0 ? (
-            <p className="text-sm text-gray-400">{order.lan_sync ? 'Історію оплат можна перевірити після підтвердження головного ПК.' : 'Ще не було оплат'}</p>
+            <p className="text-sm text-gray-600" role="status">
+              {readingPayments ? 'Звіряємо платежі…' : totalPaid > 0
+                ? `Внесено ${formatMoney(totalPaid)}. Історія недоступна. Не повторюйте платіж.`
+                : 'Історію оплат можна перевірити після підтвердження головного ПК.'}
+            </p>
           ) : (
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto"><table className="w-full text-sm tabular-nums">
               <thead>
                 <tr className="text-xs text-gray-500 uppercase border-b border-gray-100">
                   <th className="text-left px-2 py-1.5">Дата</th>
@@ -776,50 +828,28 @@ export default function OrderDetailPage() {
                         {p.method === 'cash' ? 'Готівка' : p.method === 'card' ? 'Картка' : p.method === 'bonus' ? 'Бонуси' : p.method === 'account' ? 'З рахунку' : 'Переказ'}
                       </Badge>
                     </td>
-                    <td className="px-2 py-1.5 text-center">{p.is_fiscal ? '✅' : '—'}</td>
+                    <td className="px-2 py-1.5 text-center">{p.is_fiscal ? 'Так' : '—'}</td>
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
 
-          <div className="mt-3 pt-3 border-t border-gray-100 space-y-1 text-sm">
-            <div className="flex justify-between text-gray-600">
-              <span>{discount > 0 ? 'Сума позицій:' : 'Загальна сума:'}</span>
-              <span className="font-semibold">{formatMoney(order.total_amount)}</span>
+          {order.prepayment > 0 && order.prepayment_method && (
+            <div className="mt-3 flex flex-wrap justify-between gap-x-3 border-t border-gray-100 pt-3 text-sm text-gray-600">
+              <span>Тип передоплати</span>
+              <span className="font-medium">
+                {order.prepayment_method === 'cash' ? 'Готівка' : order.prepayment_method === 'card' ? 'Картка' : 'Переказ'}
+              </span>
             </div>
-            {discount > 0 && (
-              <>
-                <div className="flex justify-between text-gray-600"><span>Знижка:</span><span className="font-semibold">−{formatMoney(discount)}</span></div>
-                <div className="flex justify-between text-gray-900"><span>До оплати:</span><span className="font-semibold">{formatMoney(order.total_amount - discount)}</span></div>
-              </>
-            )}
-            <div className="flex justify-between text-green-600">
-              <span>Сплачено:</span>
-              <span className="font-semibold">{formatMoney(totalPaid)}</span>
-            </div>
-            {order.prepayment > 0 && order.prepayment_method && (
-              <div className="flex justify-between text-gray-500">
-                <span>Тип передоплати:</span>
-                <span className="font-medium">
-                  {order.prepayment_method === 'cash' ? 'Готівка' : order.prepayment_method === 'card' ? 'Картка' : 'Переказ'}
-                </span>
-              </div>
-            )}
-            {remaining > 0 && (
-              <div className="flex justify-between text-orange-600 font-bold">
-                <span>{orderBalanceLabel(order.status)}</span>
-                <span>{formatMoney(remaining)}</span>
-              </div>
-            )}
-          </div>
+          )}
         </Card>
         )}
 
         {/* Журнал активності */}
         {order.activity && order.activity.length > 0 && (
-          <Card>
-            <h3 className="font-semibold text-gray-800 mb-3">Журнал дій</h3>
+          <details className="rounded-lg border border-gray-100 bg-white p-4">
+            <summary className="cursor-pointer text-sm font-medium text-gray-700">Журнал дій</summary>
             <div className="space-y-2">
               {[...order.activity]
                 .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
@@ -827,7 +857,7 @@ export default function OrderDetailPage() {
                   const e = entry as ActivityEntry
                   return (
                     <div key={e.id} className="flex gap-3 items-start text-sm">
-                      <div className="w-2 h-2 rounded-full bg-yellow-400 mt-1.5 shrink-0" />
+                      <div className="w-2 h-2 rounded-full bg-slate-300 mt-1.5 shrink-0" />
                       <div className="flex-1">
                         <div className="flex items-center gap-2">
                           <span className="text-gray-700 font-medium">
@@ -842,7 +872,7 @@ export default function OrderDetailPage() {
                         </div>
                         {e.action === 'payment_added' && e.details?.amount && (
                           <div className="text-xs text-green-600">
-                            💰 {formatMoney(e.details.amount)} ({e.details.method})
+                            {formatMoney(e.details.amount)} ({e.details.method})
                           </div>
                         )}
                         {e.action === 'status_changed' && e.details?.new_status && (
@@ -855,7 +885,7 @@ export default function OrderDetailPage() {
                   )
                 })}
             </div>
-          </Card>
+          </details>
         )}
       </div>
 
@@ -867,10 +897,10 @@ export default function OrderDetailPage() {
               {cancellationText(order)}
             </div>
             <div className="flex gap-3">
-              <Button onClick={handleCancel} loading={canceling} className="flex-1 bg-red-600 hover:bg-red-700 text-white">
+              <Button variant="danger-outline" onClick={handleCancel} loading={canceling} className="min-h-11 flex-1 md:min-h-9 md:py-1.5">
                 Скасувати замовлення
               </Button>
-              <Button variant="secondary" disabled={canceling} onClick={() => setCancelModal(false)}>Назад</Button>
+              <Button variant="secondary" className="min-h-11 md:min-h-9 md:py-1.5" disabled={canceling} onClick={() => setCancelModal(false)}>Назад</Button>
             </div>
           </div>
         )}
@@ -902,11 +932,12 @@ export default function OrderDetailPage() {
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent"
               />
             </div>
-            <div className="flex justify-end gap-2 pt-3 border-t border-gray-100">
+            <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-gray-100 [&>button]:min-h-11 md:[&>button]:min-h-9 md:[&>button]:py-1.5">
               <Button variant="secondary" onClick={() => setItemLabelModal(false)}>
                 Скасувати
               </Button>
               <Button
+                className="min-h-11 bg-slate-800 text-white hover:bg-slate-900 md:min-h-9 md:py-1.5"
                 onClick={handlePrintItemLabelConfirm}
                 loading={printingLabel}
               >
@@ -936,4 +967,3 @@ export default function OrderDetailPage() {
     </Layout>
   )
 }
-

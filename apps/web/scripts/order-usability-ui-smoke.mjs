@@ -44,7 +44,7 @@ if(fixture.start.includes('scrollTest')) fixture.orders.list=async()=>({data:Arr
 if (fixture.start.includes('allDates')) {
   const customer={id:'sample',full_name:'СТО Маяк',phone:'+380000111222',card_barcode:'2000123400001'}
   const build=(n,status,at,who,name,sku)=>({
-    ...fixture.order,id:'test-'+n,customer:who,customer_id:who.id,order_number:n,status,created_at:at,updated_at:at,
+    ...fixture.order,id:'test-'+n,customer:who,customer_id:who?.id??null,order_number:n,status,created_at:at,updated_at:at,
     total_amount:36500, total_paid:status==='completed'||status==='archived'?36500:0,
     items:[{...fixture.order.items[0],name,sku,sell_price:36500,product_id:'part-'+n,item_status:status==='ready'?'arrived':status==='completed'||status==='archived'?'handed':'ordered'}],
   })
@@ -55,6 +55,8 @@ if (fixture.start.includes('allDates')) {
     ...Array.from({length:56},(_,i)=>build(7000+i,statuses[i%5],new Date(Date.UTC(2026,8,29-Math.floor(i/2),10)).toISOString(),customer,...goods[i%5])),
     build(8000,'lead','2026-09-29T08:01:00Z',customer,'Чернетка','DRAFT-1'),
     build(8001,'quoted','2026-09-29T08:02:00Z',customer,'Пропозиція','DRAFT-2'),
+    {...build(8002,'lead','2026-09-29T08:03:00Z',null,'',''),total_amount:0,items:[],
+      vehicle_info:{vin:'TEST112',draft_contact:{name:'Андрій',phone:'000 123-45-67'},draft_list:['Шарова опора','Фільтр W11/27']}},
   ]
   fixture.orders.list=async(offset=0,opts={},limit=200,filters={})=>{
     fixture.reads.push({kind:'orders',offset,limit,...filters})
@@ -183,7 +185,7 @@ try {
       for(const row of reads){
         assert.equal(row.date_from,undefined)
         assert.equal(row.date_to,undefined)
-        assert.equal(row.status,'new,in_progress,ordered,arrived,called,no_answer,ready,completed,archived,canceled')
+        assert.equal(row.status,'lead,quoted,new,in_progress,ordered,arrived,called,no_answer,ready,completed,archived,canceled')
         assert.equal(row.limit,50)
       }
     }
@@ -205,12 +207,21 @@ try {
     await pickPage(2)
     await readPage('СТО Маяк',50)
     await rows.first().filter({hasText:'7050'}).waitFor()
-    assert.equal(await rows.count(),6)
+    assert.equal(await rows.count(),8)
+    for(const id of ['8000','8001'])assert.ok((await rows.allInnerTexts()).some(text=>text.includes(id)))
     if(width>500){
       await rows.first().click()
       await page.getByRole('button',{name:'Back',exact:true}).click()
       await rows.first().filter({hasText:'7050'}).waitFor()
       assert.equal(await input.inputValue(),'СТО Маяк')
+    }
+    for(const query of ['Андрій','000 123 45 67','TEST112','Шарова','W1127']){
+      await input.fill(query)
+      await readPage(query,0)
+      await rows.first().filter({hasText:'8002'}).waitFor()
+      assert.equal(await rows.count(),1)
+      const line=await rows.first().innerText()
+      for(const value of ['Андрій','000 123-45-67','Шарова'])assert.ok(line.includes(value),line)
     }
     await input.fill('Старий пошук')
     await page.waitForFunction(()=>!!fixture.late)
@@ -235,9 +246,24 @@ try {
     const last=await page.evaluate(()=>fixture.reads.filter(r=>r.kind==='orders').at(-1))
     assert.ok(last.date_from&&last.date_to&&!last.search&&last.offset===50&&last.status.includes('ready')&&!last.status.includes('completed'))
     assert.equal(await page.evaluate(()=>fixture.writes.length),0)
+    const statusFilter=page.locator('[data-order-status-tabs]')
+    await statusFilter.selectOption('drafts')
+    const draftCards=page.locator('[data-draft-card]')
+    await draftCards.nth(1).waitFor()
+    assert.equal(await draftCards.count(),3)
+    const draftSearch=page.getByRole('textbox').first()
+    await draftSearch.fill('DRAFT-2')
+    await page.waitForFunction(()=>fixture.reads.some(r=>r.search==='DRAFT-2'&&r.status==='lead,quoted'&&!r.date_from&&!r.date_to))
+    await draftCards.filter({hasText:'8001'}).waitFor()
+    assert.equal(await draftCards.count(),1)
+    if(process.env.ORDER_SHOTS) await page.screenshot({path:path.join(process.env.ORDER_SHOTS,'drafts-'+width+'.png'),animations:'disabled'})
+    await statusFilter.selectOption('ready')
+    await rows.first().filter({hasText:'5000'}).waitFor()
+    assert.equal(await input.inputValue(),'')
+    assert.equal(await page.locator('[data-order-day]').inputValue(),'2026-10-13')
     await page.close()
   }
-  console.log('PASS: all-date order search, 56 matches on 2 pages, phone, customer, order number, SKU, stale read, restored day/status/page on desktop and phone')
+  console.log('PASS: all-date order search, 58 matches on 2 pages, handwritten draft contact and parts, phone, customer, order number, SKU, stale read, restored day/status/page on desktop and phone')
   for (const width of [1440, 390]) {
     const scrollPage = await setup('/orders?scrollTest=1', false, width)
     const cards = scrollPage.locator(width > 500 ? '[data-order-card]' : '[data-order-phone-card]')
@@ -271,7 +297,7 @@ try {
       assert.equal(await preview.locator('[data-order-day]').count(),0)
       await preview.locator('[data-order-search-scope]').waitFor()
       // Стан у рядку — кнопка з діями для цього замовлення (без запису: лише відкрити й закрити меню).
-      await preview.locator('[data-order-stage-button]').first().click()
+      await preview.locator('[data-order-stage-button]:visible').first().click()
       assert.match(await preview.locator('[data-order-stage-menu]').innerText(), /Замовлено постачальнику · 28 поз\./)
       await preview.mouse.click(5, 5)
       await preview.locator('[data-order-stage-menu]').waitFor({ state: 'detached' })

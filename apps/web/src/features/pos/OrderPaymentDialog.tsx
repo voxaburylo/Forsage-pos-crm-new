@@ -8,7 +8,7 @@ type Props = {
   full: boolean; amount: string; amountCents: number; unpriced: boolean; setAmount: (value: string) => void
   method: Method; setMethod: (value: Method) => void; account: number; bonus: number
   fiscalAvailable: boolean; fiscal: boolean; setFiscal: (value: boolean) => void
-  canIssue: boolean; issue: boolean; setIssue: (value: boolean) => void; shelf: boolean
+  canIssue: boolean; issue: boolean; setIssue: (value: boolean) => void; shelf: boolean; missingProducts?: number
   error: string; invalid: boolean; saving: boolean; cancel: () => void; submit: () => void
 }
 
@@ -16,8 +16,8 @@ export function OrderPaymentDialog(p: Props) {
   const field = useId()
   const issue = p.full && p.canIssue && p.issue
   const title = !p.full ? 'Передоплата' : issue ? 'Оплата й видача' : 'Лише оплата'
-  const validAmount = !p.invalid && p.amountCents > 0
-  const accept = !p.full ? 'Внести передоплату' : issue ? 'Оплатити і видати товар' : 'Прийняти оплату'
+  const validAmount = !p.invalid && p.amountCents > 0 && (!p.issue || issue)
+  const accept = !p.full ? 'Внести передоплату' : issue ? 'Оплатити і видати товар' : p.missingProducts ? 'Прийняти без видачі' : 'Прийняти оплату'
   const available = (Object.keys(orderPaymentMethods) as Method[]).filter(key =>
     key === 'account' ? p.account > 0 : key === 'bonus' ? p.bonus > 0 : true)
   return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-2">
@@ -65,11 +65,13 @@ export function OrderPaymentDialog(p: Props) {
             checked={issue} onChange={e => p.setIssue(e.target.checked)} />
           {p.shelf ? 'Взято з полиці, кількість перевірено — видати після оплати' : 'Оплатити і одразу видати товар'}
         </label>}
-        {!issue && <p className="text-sm text-gray-200" data-without-issue>Без видачі товару · замовлення залишиться відкритим</p>}
+        {!issue && (p.missingProducts && p.full
+          ? <p role="status" className="text-sm font-medium text-amber-200" data-without-issue>Без картки товару · {p.missingProducts} поз. Для видачі пов’яжіть товар у замовленні.</p>
+          : <p className="text-sm text-gray-200" data-without-issue>Без видачі товару · замовлення залишиться відкритим</p>)}
         <div className="flex gap-2">
           <button type="button" disabled={p.saving} onClick={p.cancel} className="rounded-lg bg-gray-700 px-3 py-3 text-sm">Скасувати</button>
           <button type="button" data-confirm-order-payment disabled={p.saving || !validAmount} onClick={p.submit}
-            className="min-h-12 min-w-0 flex-1 rounded-lg bg-emerald-700 px-2 py-2 font-semibold hover:bg-emerald-600 disabled:opacity-50">
+            className="min-h-12 min-w-0 flex-1 rounded-lg bg-accent px-2 py-2 font-semibold text-black hover:bg-accent-dark disabled:opacity-50">
             {p.saving ? 'Обробка…' : <>{accept}{validAmount && <> · <span className="inline-block">{formatMoney(p.amountCents)}</span></>}</>}
           </button>
         </div>

@@ -267,12 +267,16 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       save: (input: unknown, id?: string) => ipcRenderer.invoke('desktop:orders:save', input, id),
       getSaveResult: (operationId: string, id?: string) => ipcRenderer.invoke('desktop:orders:get-save-result', operationId, id),
       delete: (id: string, tenantId?: string) => ipcRenderer.invoke('desktop:orders:delete', id, tenantId),
-      updateStatus: (id: string, status: string, tenantId?: string) => ipcRenderer.invoke('desktop:orders:update-status', id, status, tenantId),
+      updateStatus: (id: string, status: string, tenantId?: string, expected?: string) => ipcRenderer.invoke('desktop:orders:update-status', id, status, tenantId, expected),
       updateItemStatus: (orderId: string, itemId: string, status: string, tenantId?: string, expectedUpdatedAt?: string) =>
         ipcRenderer.invoke('desktop:orders:update-item-status', orderId, itemId, status, tenantId,
           ...(expectedUpdatedAt === undefined ? [] : [expectedUpdatedAt])),
       setPickupCell: (orderId: string, cell: string, expectedUpdatedAt: string) =>
         ipcRenderer.invoke('desktop:orders:set-pickup-cell', orderId, cell, expectedUpdatedAt),
+      linkProduct: (orderId: string, itemId: string, input: unknown) =>
+        ipcRenderer.invoke('desktop:orders:link-product', orderId, itemId, input),
+      confirmPackages: (orderId: string, expectedUpdatedAt: string) =>
+        ipcRenderer.invoke('desktop:orders:confirm-packages', orderId, expectedUpdatedAt),
       cancel: (id: string, input?: unknown) => ipcRenderer.invoke('desktop:orders:cancel', id, input),
       pendingItems: (supplierId: string, tenantId?: string) => ipcRenderer.invoke('desktop:orders:pending-items', supplierId, tenantId),
       bulkArrival: (itemIds: string[], tenantId?: string, snapshot?: { order_id: string; expected_updated_at: string }) =>

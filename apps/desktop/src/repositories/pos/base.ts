@@ -252,7 +252,7 @@ export class LocalPosBase {
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      randomUUID(),
+      operationId,
       tenantId,
       this.db.deviceId,
       userId,

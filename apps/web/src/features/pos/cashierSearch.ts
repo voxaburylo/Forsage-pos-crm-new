@@ -24,7 +24,7 @@ export type SearchOrder = {
   discount_amount?: number
   total_paid: number
   prepayment: number
-  items: Array<{ name: string; sku: string | null; item_status: string; qty: number; source_type: string }>
+  items: Array<{ name: string; sku: string | null; item_status: string; qty: number; source_type: string; product_id?: string | null }>
 }
 
 export function cashierAmounts(order: SearchOrder) {
