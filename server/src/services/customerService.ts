@@ -23,7 +23,7 @@ export async function listCustomers(query: CustomerListQuery, tenantId: string) 
 
   // ORD-33/16: нещодавні / найбільший борг зверху, або за іменем (за замовчуванням)
   if (sort === 'recent') q = q.order('updated_at', { ascending: false })
-  else if (sort === 'debt') q = q.order('debt_balance', { ascending: false })
+  else if (sort === 'debt') q = q.order('debt_balance', { ascending: false }).order('id', { ascending: false })
   else q = q.order('full_name', { ascending: true })
 
   if (search) {

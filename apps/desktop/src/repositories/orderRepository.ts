@@ -12,6 +12,7 @@ import { itemReadyToHandOver, orderStatusAfterSave, orderStatusFromItems, type R
 import { orderPhoneNeedle } from './orders/orderListSearch'
 import { orderListQuery } from './orders/orderListQuery'
 import { assertHandOverNotBelowCost, handOverUnitCost } from './orders/orderHandOverCost'
+import { assertBonusFitsGoods, checkOrderBonus, discountedGoods, spendOrderBonus } from './orders/orderBonusPayment'
 import { runPartialIssue, splitQuantities, type PartialRequest, type PartialPlan } from './orders/partialIssue'
 import { nextOrderNumber } from './orders/orderNumber'
 import { rowsThatCanArrive, type BulkArrivalRow } from './orders/orderBulkArrival'
@@ -290,6 +291,7 @@ export class LocalOrderRepository {
     const totalPaid = existing?.total_paid ?? 0
     const prepayment = existing?.prepayment ?? 0
     if (existing) assertPaidFits(existing, totalAmount, input.customer_id)
+    if (existing && totalPaid > 0 && totalAmount > 0) checkOrderBonus(this.db, tenantId, existing, items)
 
     this.db.transaction(() => {
       this.db.prepare(`
@@ -561,6 +563,7 @@ export class LocalOrderRepository {
       + Math.round(num(item.core_deposit_amount) * stockQuantity(item.qty)), 0)
     assertOrderTotal(totalAmount)
     assertPaidFits(order, totalAmount)
+    if (order.total_paid > 0 && totalAmount > 0) checkOrderBonus(this.db, tenantId, order, activeItems)
     // 30.11.2026 (пакет А): стан замовлення — з позицій, одне правило з видачею (orderItemReadiness.ts).
     // Було: одна замовлена з двох → усе замовлення «Замовлено»; усе прибуло + товар зі складу → «Нове».
     const nextStatus = orderStatusFromItems(String(order.status), activeItems)
@@ -1117,29 +1120,9 @@ export class LocalOrderRepository {
 
       // Рішення власника 20.11.2026: бонуси — гроші клієнта, ними можна внести передоплату замовлення.
       if (input.method === 'bonus') {
-        const customer = this.db.prepare(`
-          SELECT id, COALESCE(bonus_balance, 0) AS bonus_balance
-          FROM customers
-          WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL
-          LIMIT 1
-        `).get(order.customer_id, tenantId) as { id: string; bonus_balance: number } | undefined
-        if (!customer) throw new Error('Клієнта не знайдено')
-        if (Number(customer.bonus_balance ?? 0) < amount) throw new Error('Недостатньо бонусів у клієнта')
-        bonusBalanceAfter = Number(customer.bonus_balance ?? 0) - amount
-        this.db.prepare(`
-          UPDATE customers SET bonus_balance = ?, dirty_at = ?, updated_at = ?
-          WHERE id = ? AND tenant_id = ?
-        `).run(bonusBalanceAfter, timestamp, timestamp, customer.id, tenantId)
-        this.db.prepare(`
-          INSERT INTO bonus_transactions (
-            id, tenant_id, customer_id, amount, transaction_type, source_sale_id,
-            description, created_by, dirty_at, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, 'spend', NULL, ?, ?, ?, ?, ?)
-        `).run(
-          paymentId, tenantId, customer.id, -amount,
-          input.notes ?? `Оплата замовлення #${order.order_number ?? order.id.slice(0, 8)} бонусами`,
-          input.user_id ?? null, timestamp, timestamp, timestamp,
-        )
+        bonusBalanceAfter = spendOrderBonus(this.db, tenantId, order, {
+          id: paymentId, amount, user_id: input.user_id, notes: input.notes, timestamp, unpriced: canAcceptOpenDraftDeposit,
+        })
       }
 
       this.db.prepare(`
@@ -1514,6 +1497,7 @@ export class LocalOrderRepository {
       })), num(order.discount_amount))
       // Бонуси в чеку — як на касі: входять у знижку, гроші — лише готівка/картка/переказ.
       const bonusesSpent = paymentTotals.bonus
+      if (bonusesSpent > 0) assertBonusFitsGoods(bonusesSpent, discountedGoods(activeItems, order.discount_amount))
       const discount = Math.max(0, Math.round(num(order.discount_amount))) + bonusesSpent
       const total = Math.max(0, subtotal - discount)
       const paidForOrder = paymentTotals.cash + paymentTotals.card + paymentTotals.transfer

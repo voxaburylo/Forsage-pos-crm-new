@@ -3,6 +3,7 @@
 import { AlertCircle, Copy, ExternalLink, FilePen, MessageSquare } from 'lucide-react'
 import { useAuthStore } from '@/stores/authStore'
 import { Card, Badge, Button } from '@/components/ui'
+import { desktopBridge } from '@/lib/desktopBridge'
 import { formatMoney, formatDate } from '@/lib/utils'
 import { canUseOrderCash } from './orderUx'
 import { OrderLanBadge } from './OrderLanNotice'
@@ -40,9 +41,9 @@ export function OrderInlineView({
   const remaining = orderDue(order)
   // 30.11.2026 (пакет А): товар зі складу з бронню готовий до видачі так само, як прибулий.
   const allArrived = allItemsReadyToIssue(order)
-  const allHanded = order.items.every((i) => ['handed', 'canceled'].includes(i.item_status))
+  const allHanded = order.items.every((i) => ['handed', 'canceled', 'returned'].includes(i.item_status))
   const terminal = isTerminalOrderStatus(order.status)
-  const canUseCash = useAuthStore((state) => canUseOrderCash(state.session?.user.app_metadata?.role))
+  const canUseCash = useAuthStore((state) => canUseOrderCash(state.session?.user.app_metadata?.role)) && !!desktopBridge()?.orders && !desktopBridge()?.orders?.addPayment
   const canComplete = !order.lan_sync && allArrived && !allHanded && !terminal
   const canCancel = !terminal
   const overdue = order.pickup_deadline_at && new Date(order.pickup_deadline_at) < now
@@ -96,7 +97,7 @@ export function OrderInlineView({
                 <div className="text-xs text-yellow-600 font-medium">у т.ч. застава: {formatMoney(coreDepositTotal)}</div>
               )}
               {totalPaid > 0 && <div className="text-sm font-medium text-green-700">Сплачено: {formatMoney(totalPaid)}</div>}
-              {remaining > 0 && !allHanded && <div className="text-base font-semibold text-orange-700">Залишок: {formatMoney(remaining)}</div>}
+              {remaining > 0 && !terminal && !allHanded && <div className="text-base font-semibold text-orange-700">Залишок: {formatMoney(remaining)}</div>}
             </div>
           </div>
           {allItemsCanceled && canCancel && (
@@ -107,6 +108,9 @@ export function OrderInlineView({
               </Button>
             </div>
           )}
+          <ManagerOrderPayment order={order} onChanged={onHandedOver}>
+            {!order.lan_sync && !draft && !terminal && <HandOverOrderButton order={order} onDone={onHandedOver} secondary={canUseCash && canComplete} />}
+          </ManagerOrderPayment>
         </Card>
 
         {/* кнопки дій */}
@@ -116,9 +120,6 @@ export function OrderInlineView({
           ) : canUseCash && canComplete && (
             <Button onClick={onPay} className="bg-green-600 hover:bg-green-700 text-white">{remaining > 0 ? '💰 Оплата / видача в касі' : '📦 Видати товар'}</Button>
           )}
-          <ManagerOrderPayment order={order} onChanged={onHandedOver}>
-            {!order.lan_sync && !draft && !terminal && <HandOverOrderButton order={order} onDone={onHandedOver} secondary={canUseCash && canComplete} />}
-          </ManagerOrderPayment>
           {order.status === 'arrived' && (
             <>
               <Button size="sm" variant="secondary" onClick={() => onChangeStatus('called')}>📞 Подзвонив</Button>

@@ -257,6 +257,14 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
     ? (tab.id === 'orders' && ordersAvailable) || (tab.id === 'debt' && scope.canPayDebt && (selected?.debt_balance ?? 0) > 0)
     : (tab.id !== 'payout' || canPayout) && (tab.id !== 'orders' || ordersAvailable))
 
+  // A card action opens only the requested form. Keep the common customer
+  // refresh and scanner/escape guards without stacking two modal windows.
+  const orderPanel = selected && isOrders && <ReadyOrdersPanel embeddedCustomerId={selected.id} key={selected.id} scope={scope}
+    onOrderLockChange={setOrderLocked} onSummary={setOrderSummary}
+    onDismissShortcut={scope?.takeShortcut ? onClose : undefined}
+    onChanged={() => { if (!selectedId) onPaid(); else void refreshSelected() }} />
+  if (scope?.takeShortcut && orderPanel) return orderPanel
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center text-left" role="dialog" aria-modal="true" aria-label="Розрахунки клієнта">
       <div className="absolute inset-0 bg-black/70" onClick={safeClose} />
@@ -413,9 +421,7 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
           {selected && isOrders && (
             <>
               <div className={scope ? 'flex min-h-0 flex-1 flex-col' : 'rounded-xl border border-gray-800 bg-[#151515]'} data-settlement-orders>
-                <ReadyOrdersPanel embeddedCustomerId={selected.id} key={selected.id} scope={scope}
-                  onOrderLockChange={setOrderLocked} onSummary={setOrderSummary}
-                  onChanged={() => { if (!selectedId) onPaid(); else void refreshSelected() }} />
+                {orderPanel}
               </div>
               <button type="button" disabled={orderLocked} onClick={safeClose}
                 className={scope ? 'mt-2 min-h-10 shrink-0 rounded-lg bg-gray-800 font-semibold text-gray-200 hover:bg-gray-700' : 'w-full py-3 rounded-xl bg-[#2C2C2C] text-gray-300 font-semibold hover:bg-gray-700'}>

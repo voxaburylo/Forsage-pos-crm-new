@@ -917,6 +917,7 @@ export class LocalSyncRepository {
 
     if (operation.operation_type === 'customer.created'
       || operation.operation_type === 'customer.updated'
+      || operation.operation_type === 'customer.debt_adjusted'
       || operation.operation_type === 'customer.deleted') {
       clearRow('customers', operation.aggregate_id)
       if (operation.operation_type === 'customer.deleted') {

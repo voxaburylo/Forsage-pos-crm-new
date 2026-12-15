@@ -20,6 +20,7 @@ import { createReadPoller } from '@/lib/readPoller'
 import { OrderHandoverItems } from './OrderHandoverItems'
 import { orderDebtApproval } from './orderDebtApproval'
 import { HandOverOrderButton, handOverConfirmText } from '@/features/orders/HandOverOrderButton'
+import type { OrderShortcut } from '@/features/orders/orderSettlementText'
 
 interface OrderItem {
   item_type?: string
@@ -103,12 +104,14 @@ export interface OrderPaymentScope {
   shiftId: string
   canIssue: boolean
   canPayDebt: boolean
+  takeShortcut?: () => OrderShortcut | undefined
   refreshOrder?: () => void
   onSplit?: (rest: { id: string; number: number }) => void
 }
 
-export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, embeddedCustomerId, onChanged, onOrderLockChange, onSummary, scope }: {
+export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, embeddedCustomerId, onChanged, onOrderLockChange, onSummary, scope, onDismissShortcut }: {
   scope?: OrderPaymentScope
+  onDismissShortcut?: () => void
   isMobileInline?: boolean; onCloseMobile?: () => void; embeddedCustomerId?: string; onChanged?: () => void
   onSummary?: (summary: { customerId: string; count: number; due: number; ready: number }) => void
   onOrderLockChange?: (locked: boolean) => void
@@ -166,7 +169,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     if (mobileInline) onCloseMobile?.()
   }
   useDialogEscape(open && !isMobileInline, closeList, { disabled: locked })
-  useDialogEscape(locked && !partial, closePaymentModal, { disabled: paying || Boolean(completing) })
+  useDialogEscape(locked && !partial, cancelPayment, { disabled: paying || Boolean(completing) })
   useLayoutEffect(() => {
     if (!locked) return
     onOrderLockChange?.(true)
@@ -372,7 +375,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     else toast.warning('Замовлення змінилося. Перевірте залишок перед оплатою.')
   }, [orders, payOrder, paying, closeAfterPayment, scope])
 
-  function openPayment(order: ReadyOrder, action: PaymentAction, issueAfterPayment = false) {
+  const openPayment = useCallback((order: ReadyOrder, action: PaymentAction, issueAfterPayment = false) => {
     if (locked || awaitingPaid.current.has(order.id)) return
     const remaining = remainingDue(order)
     if (action === 'full' && remaining <= 0) {
@@ -386,6 +389,28 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     setPayAction(action)
     setCloseAfterPayment(action === 'full' && issueAfterPayment && canIssueOrder(order))
     setPayAmount(action === 'full' ? (remaining / 100).toFixed(2) : '')
+  }, [locked])
+
+  // A card shortcut can only open a form for the freshly loaded order.
+  // The cashier still confirms the amount, method and any hand-over separately.
+  useEffect(() => {
+    const row = orders[0]
+    if (!scope?.takeShortcut || !row || row.id !== scope.orderId || locked) return
+    const action = scope.takeShortcut()
+    if (!action) return
+    if (action === 'partial') {
+      if (scope.canIssue && canIssuePart(row)) { setPartial(row); return }
+    } else if (remainingDue(row) > 0 || (action === 'deposit' && isUnpricedOrder(row))) {
+      openPayment(row, action)
+      return
+    }
+    setOrderError('Замовлення змінилося. Перевірте доступні дії та залишок.')
+  }, [orders, scope, locked, openPayment])
+
+  function cancelPayment() {
+    if (paymentInFlight.current || paying || completing) return
+    if (onDismissShortcut) onDismissShortcut()
+    else closePaymentModal()
   }
 
   function closePaymentModal() {
@@ -653,7 +678,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     fiscalAvailable={!localOrderFiscalUnsupported} fiscal={fiscal} setFiscal={setFiscal}
     canIssue={scope?.canIssue !== false && payAction === 'full' && canIssueOrder(payOrder)}
     issue={closeAfterPayment} setIssue={setCloseAfterPayment} shelf={!!needsShelfPick(payOrder)}
-    error={invalidPayment || paymentError} invalid={!!invalidPayment} saving={paying} cancel={closePaymentModal} submit={handleAddPayment}
+    error={invalidPayment || paymentError} invalid={!!invalidPayment} saving={paying} cancel={cancelPayment} submit={handleAddPayment}
   />
 
   const count = orders.length
@@ -661,7 +686,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
   const spinner = loading && orders.length === 0
 
   const partialDialog = partial && <PartialIssueDialog order={partial} shiftId={shiftId ?? ''}
-    close={() => { setPartial(null); void load() }}
+    close={onDismissShortcut ?? (() => { setPartial(null); void load() })}
     done={(message, rest) => {
       if (rest) scope?.onSplit?.(rest)
       window.dispatchEvent(new CustomEvent(ORDER_ISSUED, { detail: { id: partial.id } }))
@@ -671,6 +696,17 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
       onChanged?.()
     }} />
 
+  if (scope && onDismissShortcut) {
+    if (partialDialog || paymentDialog) return partialDialog || paymentDialog
+    const warning = orderError || readError
+    return <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4">
+      <div role="dialog" aria-modal="true" aria-label="Оплата та видача" className="w-full max-w-md rounded-xl bg-white p-5 text-slate-900 shadow-xl">
+        {warning ? <p role="alert" className="font-semibold text-red-800">{warning}</p>
+          : <p role="status">{locked ? 'Завершуємо операцію…' : hasRead.current && !orders.length ? 'Замовлення вже закрито' : 'Звіряємо замовлення з касою…'}</p>}
+        {!locked && <button type="button" onClick={onDismissShortcut} className="mt-3 rounded-lg border border-slate-300 px-4 py-2 font-semibold">До замовлення</button>}
+      </div>
+    </div>
+  }
   if (scope) {
     const current = orders[0]
     const due = current ? remainingDue(current) : 0

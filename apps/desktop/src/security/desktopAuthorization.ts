@@ -93,6 +93,7 @@ const EXACT_RULES = new Map<string, readonly DesktopRole[]>([
   ['desktop:supply:merge-suppliers', STOCK_ROLES],
   ['desktop:supplier-catalog:delete', STOCK_ROLES],
   ['desktop:pos:delete-customer', OWNER_ROLES],
+  ['desktop:pos:adjust-debt', OWNER_ROLES],
   ['desktop:orders:add-payment', TILL_ROLES],
   ['desktop:orders:complete', TILL_ROLES],
   ['desktop:orders:partial-issue', TILL_ROLES],

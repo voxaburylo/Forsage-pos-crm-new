@@ -353,6 +353,7 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       deleteCustomerVehicle: (customerId: string, vehicleId: string, tenantId?: string) => ipcRenderer.invoke('desktop:pos:delete-customer-vehicle', customerId, vehicleId, tenantId),
       getCustomerDeposit: (customerId: string, tenantId?: string) => ipcRenderer.invoke('desktop:pos:get-customer-deposit', customerId, tenantId),
       payDebt: (input: unknown) => ipcRenderer.invoke('desktop:pos:pay-debt', input),
+      adjustDebt: (input: unknown) => ipcRenderer.invoke('desktop:pos:adjust-debt', input),
       addCustomerDeposit: (input: unknown) => ipcRenderer.invoke('desktop:pos:add-customer-deposit', input),
       payOutCustomerDeposit: (input: unknown) => ipcRenderer.invoke('desktop:pos:payout-customer-deposit', input),
       createCashOperation: (input: unknown) => ipcRenderer.invoke('desktop:pos:create-cash-operation', input),

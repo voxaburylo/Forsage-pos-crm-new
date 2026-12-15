@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
+import { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { customerPhoneFromSearch } from './customerCreateModel'
 import { Plus, Users, Copy, Phone, Edit, Trash2, Search, Download, X as XIcon, Car, Loader2, ArrowUp, Barcode } from 'lucide-react'
@@ -14,10 +14,23 @@ import { desktopBridge } from '@/lib/desktopBridge'
 import { customerDiscountText, mergeCustomerPage } from './customerUi'
 import { canEditCustomerCard } from './customerEditPermissions'
 import { useListViewState, useViewNavigation } from '@/hooks/useViewNavigation'
+import { debtRoles } from './debtModel'
+
+const DebtorsPage = lazy(()=>import('./DebtorsPage').then(m=>({default:m.DebtorsPage})))
 
 const PER_PAGE = 50
 
 export default function CustomersPage() {
+  const [sp] = useSearchParams()
+  const user = useAuthStore(s => s.session?.user)
+  const role = user?.app_metadata?.role ?? 'cashier'
+  if (sp.get('has_debt') === 'true' && debtRoles.includes(role)) {
+    return <Suspense fallback={<Layout title="Клієнти">Завантаження…</Layout>}><DebtorsPage key={user?.id + ':' + role}/></Suspense>
+  }
+  return <CustomerList />
+}
+
+function CustomerList() {
   const navigate = useNavigate()
   const location = useLocation()
   const navigation = useViewNavigation('/customers')
@@ -29,7 +42,6 @@ export default function CustomersPage() {
   const canManageCustomers = writable && ['owner', 'admin', 'manager'].includes(role)
   const canEditCard = writable && canEditCustomerCard(role)
   const canDeleteCustomers = writable && ['owner', 'admin'].includes(role)
-  const [sp] = useSearchParams()
 
   const [customers, setCustomers] = useState<Customer[]>([])
   const [total, setTotal]         = useState(0)
@@ -42,9 +54,7 @@ export default function CustomersPage() {
   const [loadingMore, setLoadingMore] = useState(false) // дозавантаження при скролі
 
   const [search, setSearch]       = useListViewState('customers:search', '')
-  const [hasDebt, setHasDebt]     = useListViewState('customers:has-debt', () => sp.get('has_debt') === 'true')
-  const debtQuery = sp.get('has_debt')
-  useEffect(() => { if (debtQuery !== null) setHasDebt(debtQuery === 'true') }, [debtQuery, setHasDebt])
+  const [hasDebt, setHasDebt] = useState(false)
   const [groups, setGroups]       = useState<CustomerGroup[]>([])
   const [activeGroup, setActiveGroup] = useListViewState<string | null>('customers:group', null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
@@ -320,9 +330,9 @@ export default function CustomersPage() {
             className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400/50"
           />
         </div>
-        <Button variant={hasDebt ? 'primary' : 'secondary'} onClick={() => setHasDebt(!hasDebt)} size="sm">
+        {!debtRoles.includes(role) && <Button variant={hasDebt ? 'primary' : 'secondary'} onClick={() => setHasDebt(!hasDebt)} size="sm">
           {hasDebt ? '🔴 З боргом' : 'Борг'}
-        </Button>
+        </Button>}
       </div>
 
       {/* Список клієнтів */}

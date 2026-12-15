@@ -36,6 +36,7 @@ const STATIC: StaticCmd[] = [
   { label: 'Каса (POS)', icon: <Zap size={16} />, to: '/pos', group: 'Перейти', keywords: 'каса продаж чек' },
   { label: 'Товари', icon: <Package size={16} />, to: '/products', group: 'Перейти', keywords: 'склад товар' },
   { label: 'Клієнти', keywords: 'клиент борг долг телефон', icon: <Users size={16} />, to: '/customers', group: 'Перейти' },
+  { label: 'Боржники', keywords: 'должники клієнти борг борги долг долги погашення', icon: <Users size={16} />, to: '/customers?has_debt=true', group: 'Перейти', roles: ['owner', 'admin', 'manager', 'cashier'] },
   { label: 'Замовлення', keywords: 'заказы передоплата предоплата', icon: <ClipboardList size={16} />, to: '/orders', group: 'Перейти', roles: ['owner', 'admin', 'manager'] },
   { label: 'Постачальники', icon: <Truck size={16} />, to: '/suppliers', group: 'Перейти', roles: ['owner', 'admin', 'manager', 'cashier', 'storekeeper'], keywords: 'поставщик' },
   { label: 'Поступлення товарів', icon: <FileText size={16} />, to: '/suppliers/invoices', group: 'Перейти', roles: ['owner', 'admin', 'manager', 'cashier', 'storekeeper'], keywords: 'прийом приход поступление накладна накладные накладні' },

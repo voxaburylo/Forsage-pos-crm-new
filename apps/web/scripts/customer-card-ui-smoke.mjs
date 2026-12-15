@@ -1,4 +1,6 @@
 // Real customer pages and shared contextual editors, synthetic APIs only.
+/* global fixture */
+import process from 'node:process'
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -16,14 +18,14 @@ const mocks = {
   '@/features/pos/saleApi': 'export const saleApi={get:async id=>{fixture.saleReads.push(id);if(fixture.failSale){fixture.failSale=false;throw Error("Synthetic receipt read failure")}return{data:fixture.sale}}}',
   '@/features/pos/ReceiptPrint': 'export const printReceipt=()=>fixture.prints++;export function ReceiptPrint(){return null}',
   '@/features/customers/customerGroupsApi': 'export const customerGroupsApi={list:async()=>({data:[]})}',
-  '@/features/pos/posCustomerMoneyApi': 'export const posCustomerMoneyApi={getDeposit:async()=>{fixture.loadCounts.balance++;return{data:{balance:3000}}}}',
+  '@/features/pos/posCustomerMoneyApi': 'export const posCustomerMoneyApi={payDebt:async(id,body)=>{if(id!==fixture.customer.id||body.expected_debt!==fixture.customer.debt_balance||body.shift_id!=="personal")throw Error("Unexpected payment"); fixture.writes.push({kind:"pay",id,body});fixture.customer.debt_balance-=body.amount;return {data:{...fixture.customer}}},getDeposit:async()=>{fixture.loadCounts.balance++;return{data:{balance:3000}}}}',
   '@/features/admin/pricingApi': 'export const pricingApi={listTiers:async()=>({data:[{id:"tier",name:"Гурт",discount_pct:10}]})}',
   '@/features/orders/orderApi': 'export const orderApi={list:(offset,opts,limit,filters)=>fixture.readOrders(offset,limit,filters)}',
   '@/features/orders/orderActions': 'export const formatOrderNo=o=>o.order_number;export const startRepeatOrder=()=>{throw new Error("Unexpected repeat")}',
-  '@/lib/desktopBridge': 'export const desktopBridge=()=>({pos:{customerHistory:async(id,kind)=>({data:kind==="sales"?[{id:"sale",sale_number:"SYNTHETIC-SALE",completed_at:"2026-10-01T12:00:00Z",total:12000,payment_method:"cash"}]:[{id:"deposit",amount:3000,balance_after:3000,created_at:"2026-10-01T12:00:00Z",method:"cash"}],has_more:false})}});export const isDesktopRuntime=()=>true',
+  '@/lib/desktopBridge': 'export const desktopBridge=()=>({pos:{payDebt:()=>{},getCustomer:async()=>({...fixture.customer}),getOpenShift:async()=>({cashier_id:"synthetic-owner",id:"personal",status:"open"}),customerHistory:async(id,kind)=>({data:kind==="debt"?[{id:"change",event:"adjustment",amount:-100,balance_after:1000,reason:"Тестова звірка суми",created_at:"2026-10-01T12:00:00Z"}]:kind==="sales"?[{id:"sale",sale_number:"SYNTHETIC-SALE",completed_at:"2026-10-01T12:00:00Z",total:12000,payment_method:"cash"}]:[{id:"deposit",amount:3000,balance_after:3000,created_at:"2026-10-01T12:00:00Z",method:"cash"}],has_more:false})}});export const isDesktopRuntime=()=>true',
   '@/lib/offlineDB': 'export const searchCustomersOffline=async()=>[]',
   '@/lib/api': 'export const api={get:()=>{throw new Error("Unexpected remote read")},post:()=>{throw new Error("Unexpected remote write")}}',
-  '@/stores/authStore': 'export const useAuthStore=select=>select({session:{user:{id:"synthetic-owner",app_metadata:{role:fixture.role}}},offlineMode:false})',
+  '@/stores/authStore': 'const getState=()=>({session:{user:{id:"synthetic-owner",app_metadata:{role:fixture.role}}},offlineMode:false}); export const useAuthStore=Object.assign(select=>select(getState()),{getState})',
   '@/components/ui/Toast': 'export const toast={error:m=>fixture.errors.push(m),warning:m=>fixture.errors.push(m),success:m=>fixture.messages.push(m)};export function ToastContainer(){return null}',
   '@/components/Layout': 'export function Layout({children,title,onBack,actions}){return <main id="app-main-scroll"><h1>{title}</h1>{onBack&&<button onClick={onBack}>Назад</button>}{actions}{children}</main>}',
 }
@@ -60,7 +62,7 @@ try {
   await server.listen()
   browser = await chromium.launch({ headless: true })
   const base = server.resolvedUrls.local[0], errors = [], blocked = []
-  async function setup(route = '/customers/a', role = 'owner', orders = false) {
+  const setup = async (route = '/customers/a', role = 'owner', orders = false) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } })
     page.on('pageerror', error => { errors.push(error.message); console.error(error.message) })
     page.on('response', response => {if (response.status() >= 400) console.error(response.status(), new URL(response.url()).pathname)})
@@ -70,6 +72,16 @@ try {
     await page.waitForFunction(() => typeof fixture.go === 'function')
     return page
   }
+  const debtor = await setup()
+  await debtor.getByRole('button', { name: 'Погасити борг' }).click()
+  await debtor.getByLabel('Сума погашення, грн').fill('3,25')
+  await debtor.getByRole('button',{name:/Прийняти 3/}).click()
+  await debtor.waitForFunction(()=>fixture.customer.debt_balance===675)
+  await debtor.locator('[data-customer-balances]').getByText(/6,75/).waitFor()
+  await debtor.getByLabel('Вид історії').selectOption('debt')
+  await debtor.getByText('Тестова звірка суми').waitFor()
+  assert.equal(await debtor.evaluate(()=>fixture.writes.length),1)
+  await debtor.close()
   const card = await setup()
   await card.getByRole('button', { name: 'Зберегти картку', exact: true }).waitFor()
   await card.getByRole('heading', { name: 'Автомобілі (0)' }).waitFor()

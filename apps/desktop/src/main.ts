@@ -2080,7 +2080,13 @@ app.whenReady().then(async () => {
   })
   // 22.11.2026, рішення власника «веб повний, але тільки через головний ПК»: запит вебу виконується тут, у базі
   // головного ПК, тим самим шляхом і з правами того самого працівника, що й команда з ПК менеджера.
-  handleDesktopIpc('desktop:web-rpc:execute', (_event, userId: string, channel: string, args: unknown[]) => executeWebRequest(userId, channel, args))
+  handleDesktopIpc('desktop:web-rpc:execute', (_event, userId: string, channel: string, args: unknown[]) => {
+    // This older renderer relay supplies the identity as an argument. Only
+    // the main-process device link can relay adjustments for a different user.
+    if (channel === 'desktop:pos:adjust-debt' && requireDesktopSession().id !== userId)
+      throw new Error('Для коригування боргу потрібен захищений зв’язок із головним ПК.')
+    return executeWebRequest(userId, channel, args)
+  })
   // 22.11.2026, «головний ПК — тимчасовий сервер магазину»: зв'язок із сервером власним ключем ПК (tillDeviceLink).
   // Стан і сигнал доступні й на екрані входу: вони нічого не змінюють і не відкривають даних.
   // main_till = це головний ПК і в збірці відома адреса сервера: лише тоді вікно програми просить для ПК ключ.
@@ -2263,7 +2269,8 @@ app.whenReady().then(async () => {
   handleDesktopIpc('desktop:staff:my-rights', () => {
     const session = requireDesktopSession()
     const db = requireLocalDatabase()
-    return { ...effectiveStaffRights(db, session.id, session.role), ...managerOrderAccess(db, session.id, session.role) }
+    return { ...effectiveStaffRights(db, session.id, session.role), ...managerOrderAccess(db, session.id, session.role),
+      adjust_debt: isDesktopChannelAllowed('desktop:pos:adjust-debt', session.role) }
   })
   handleDesktopIpc('desktop:staff:employee-pricing', () => employeePricing(requireLocalDatabase()))
   handleDesktopIpc('desktop:staff:set-employee-pricing', (_event, id: string, value: unknown) =>
@@ -2590,6 +2597,11 @@ app.whenReady().then(async () => {
   handleDesktopIpc('desktop:pos:pay-debt', (_event, input: any) =>
     requireLocalPos().payDebt({ ...input, user_id: requireDesktopSession().id }),
   )
+  handleDesktopIpc('desktop:pos:adjust-debt', (_event, input: any) => {
+    if (!isMainTill()) throw new Error('Потрібен зв’язок із головним ПК.')
+    const actor = requireDesktopSession()
+    return requireLocalPos().adjustDebt({ ...input, user_id: actor.id, tenant_id: actor.tenant_id })
+  })
   handleDesktopIpc('desktop:pos:add-customer-deposit', (_event, input: any) =>
     requireLocalPos().addCustomerDeposit({ ...input, user_id: requireDesktopSession().id }),
   )

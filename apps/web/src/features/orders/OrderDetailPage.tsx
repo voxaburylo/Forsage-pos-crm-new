@@ -144,9 +144,9 @@ const ITEM_STATUS_ACTIONS: Record<string, Array<{ status: ItemStatus; label: str
 }
 
 export default function OrderDetailPage() {
-  // Менеджер проводить розрахунки через головний ПК без переходу до POS.
+  // Перехід до POS залишаємо тільки для старої локальної збірки без оплати в картці.
   const atTill = isDesktopRuntime()
-  const canUseCash = useAuthStore((state) => canUseOrderCash(state.session?.user.app_metadata?.role)) && atTill
+  const canUseCash = useAuthStore((state) => canUseOrderCash(state.session?.user.app_metadata?.role)) && atTill && !desktopBridge()?.orders?.addPayment
   const navigate = useNavigate()
   const { open, back } = useViewNavigation('/orders')
   const { id } = useParams<{ id: string }>()
@@ -392,9 +392,6 @@ export default function OrderDetailPage() {
               {remaining > 0 ? <>💰<span className="sm:hidden">&nbsp;Оплата</span><span className="hidden sm:inline">&nbsp;Оплата / видача в касі</span></> : <>📦<span>&nbsp;Видати товар</span></>}
             </Button>
           )}
-          <ManagerOrderPayment order={order} onChanged={() => { void load() }}>
-            {serverActionsReady && !terminal && !isDraft && <HandOverOrderButton order={order} onDone={() => { void load() }} secondary={canUseCash && canComplete} />}
-          </ManagerOrderPayment>
           {serverActionsReady && hasPendingWarehouseItems && !terminal && !isDraft && (
             // 29.11.2026: одна головна кнопка в шапці — «Видати клієнту» (зелена); «Зібрати» — звичайна, поруч.
             <Button variant="secondary" onClick={() => navigate(`/inventory/picking?orderId=${id}`)} data-order-pick>
@@ -626,11 +623,14 @@ export default function OrderDetailPage() {
               {totalPaid > 0 && (
                 <div className="text-base font-medium text-green-700">Сплачено: {formatMoney(totalPaid)}</div>
               )}
-              {remaining > 0 && !allHanded && (
+              {remaining > 0 && !terminal && !allHanded && (
                 <div className="text-base text-orange-700 font-semibold">Залишок: {formatMoney(remaining)}</div>
               )}
             </div>
           </div>
+          <ManagerOrderPayment order={order} onChanged={() => { void load() }}>
+            {serverActionsReady && !terminal && !isDraft && <HandOverOrderButton order={order} onDone={() => { void load() }} secondary={canUseCash && canComplete} />}
+          </ManagerOrderPayment>
         </Card>
 
         {/* Позиції */}

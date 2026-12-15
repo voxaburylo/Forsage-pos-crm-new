@@ -24,5 +24,5 @@ export function isOrderPage(pathname: string): boolean {
 }
 
 export function subNavHidden(pathname: string): boolean {
-  return OWN_MENU_PAGES.has(pathname) || isOpenRevision(pathname) || isOrderPage(pathname)
+  return OWN_MENU_PAGES.has(pathname) || isOpenRevision(pathname) || isOrderPage(pathname) || pathname.startsWith('/customers/')
 }

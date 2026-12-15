@@ -51,6 +51,7 @@ export const ITEM_STATUS_ACTIONS: Record<string, Array<{ status: string; label: 
 
 export interface OrderItem {
   id: string
+  product_id: string | null
   sku: string | null
   name: string
   supplier_id: string | null
@@ -80,6 +81,8 @@ export interface CustomerOrder {
   prepayment_method: string | null
   total_amount: number
   total_paid: number
+  discount_amount?: number
+  updated_at?: string
   chat_id: string | null
   comment: string | null
   created_at: string

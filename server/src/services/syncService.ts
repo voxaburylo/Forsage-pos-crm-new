@@ -13,6 +13,7 @@ import { clearProductSearchCache } from './productService.js'
 import { processSyncBatch } from './syncBatch.js'
 import { withTenantSyncGenerationGuard } from './syncGeneration.js'
 import { applyBalanceSnapshot, requiresSignedBalances } from './sync/balanceMirror.js'
+import { applyDebtAdjustmentAudit, validateDebtAdjustment } from './sync/debtAdjustment.js'
 
 // Фільтр .in() їде в URL: 1000 UUID — це ~37 000 символів, і сервер відхиляє
 // такий запит як Bad Request (уся синхронізація падала з DB_ERROR). Ліміт на
@@ -61,6 +62,12 @@ export async function pushLocalOperations(params: {
       const restrictedCustomerWrite = ['customer.created', 'customer.updated'].includes(operation.operation_type)
         && !['owner', 'admin', 'manager'].includes(params.role)
       const rawPayload = { ...(operation.payload ?? {}) }
+      if (operation.operation_type === 'customer.debt_adjusted') {
+        validateDebtAdjustment(params.tenantId, operation)
+        const balances = rawPayload.local_balance_snapshot?.customers
+        if (!Array.isArray(balances) || !balances.some(row => row?.id === operation.aggregate_id))
+          throw new AppError('MIRROR_SIGNATURE_REQUIRED', 'Потрібна підписана копія балансу клієнта з головного ПК.', 409)
+      }
       if (!rawPayload.local_balance_snapshot && await requiresSignedBalances(params.tenantId)) {
         throw new AppError('MIRROR_SIGNATURE_REQUIRED', 'Основну локальну базу захищено. Запустіть актуальну локальну версію програми для передачі копій.', 409)
       }
@@ -232,6 +239,10 @@ async function applyLocalOperation(params: {
     return
   }
 
+  if (operation.operation_type === 'customer.debt_adjusted') {
+    await applyDebtAdjustmentAudit(tenantId, operation)
+    return
+  }
   if (operation.operation_type === 'customer.debt_paid') {
     await applyCustomerDebtPaid(tenantId, userId, operation)
     return

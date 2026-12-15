@@ -13,6 +13,8 @@ import { startRepeatOrder, formatOrderNo } from '@/features/orders/orderActions'
 import { canUseOrderCash } from '@/features/orders/orderUx'
 import { posCustomerMoneyApi } from '@/features/pos/posCustomerMoneyApi'
 import { CustomerBalances } from './CustomerBalances'
+import { DebtEditor } from './DebtEditor'
+import { useDebtAccess } from './useDebtAccess'
 import { customerDiscountPct } from './customerDiscount'
 import { customerCashPath } from './customerUi'
 import { CustomerHistory, type ShowCustomerHistory } from './CustomerHistory'
@@ -51,6 +53,8 @@ export default function CustomerDetailPage() {
   const [revision, setRevision] = useState(0)
   const [draftState, setDraftState] = useState({ dirty: false, busy: false })
   const [historyRevision, setHistoryRevision] = useState(0)
+  const debtAccess = useDebtAccess()
+  const [payingDebt,setPayingDebt] = useState(false)
   const [deleteModal, setDeleteModal] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const request = useRef(0)
@@ -118,6 +122,29 @@ export default function CustomerDetailPage() {
   if (loading) return <Layout title="Клієнт"><p className="p-6 text-gray-500">Завантаження картки...</p></Layout>
   if (!customer) return <Layout title="Клієнт"><p role="alert">{errors['Картка'] || 'Клієнта не знайдено'}</p><Button onClick={() => setRevision((n) => n + 1)}>Повторити</Button></Layout>
 
+  const cardBusy = draftState.busy || draftState.dirty || deleting
+  const refreshPayment = async (orderId: string) => {
+    const token = request.current
+    try {
+      const pc = desktopBridge()
+      if (!pc?.orders?.get) throw Error()
+      const [row, refreshed] = await Promise.all([pc.orders.get(orderId),customerApi.get(customer.id)])
+      if (token !== request.current) return
+      if (!row || row.id !== orderId || row.customer_id !== customer.id || refreshed.data.id !== customer.id) throw Error()
+      if (!activePreview([row]).length) {
+        // A completed split may have created a new remainder order.
+        setRevision(n=>n+1)
+        return
+      }
+      // Keep the payment dialog and its recovery message mounted after a failed issue.
+      setCustomer(refreshed.data)
+      setHistoryRevision(n=>n+1)
+      setActiveOrders(prev=>prev.map(o=>o.id===orderId?row:o))
+      setCustomerOrders(prev=>prev.map(o=>o.id===orderId?row:o))
+    } catch {
+      if (token === request.current) setErrors(old=>({...old,Замовлення:'Звірте результат розрахунку з касою перед повтором.'}))
+    }
+  }
   const topIds = new Set(activeOrders.map(order => order.id))
   const otherOrders = customerOrders.filter(order => !topIds.has(order.id))
   return (
@@ -138,12 +165,16 @@ export default function CustomerDetailPage() {
             <CustomerBalances customer={customer} deposit={depositError ? null : deposit?.balance}
               onDebt={desktopBridge()?.pos?.customerHistory ? () => showHistory.current?.('debt') : undefined}
               onDeposit={() => showHistory.current?.('deposit')}/>
+            {customer.debt_balance > 0 && debtAccess.pay && <Button disabled={cardBusy} onClick={()=>setPayingDebt(true)}>Погасити борг</Button>}
             {isDesktopRuntime() && canUseOrderCash(role) && <Button size="sm" variant="secondary" disabled={draftState.busy || deleting} onClick={() => navigation.open(customerCashPath(customer.id))}>Розрахунки в касі</Button>}
           </div>
+          {payingDebt && <DebtEditor action="pay" customer={customer} onClose={()=>setPayingDebt(false)}
+            onSaved={()=>{setPayingDebt(false);setRevision(n=>n+1)}}/>}
           {depositError && <p role="alert" className="mt-2 text-sm text-red-700">{depositError}</p>}
           <CustomerActiveOrders orders={activeOrders} open={navigation.open}
+            payment={desktopBridge()?.orders?.addPayment ? {customerId:customer.id,refresh:refreshPayment}:undefined}
             repeat={local ? order => startRepeatOrder(order, navigation.open) : undefined}
-            busy={draftState.busy || draftState.dirty || deleting} />
+            busy={cardBusy} />
         </Card>
 
         {canEdit ? <CustomerEditor

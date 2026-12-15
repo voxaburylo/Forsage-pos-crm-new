@@ -92,7 +92,8 @@ export function SubNavTabs({ tabs, currentRole }: SubNavTabsProps) {
 }
 
 export const CUSTOMERS_TABS = [
-  { to: '/customers', label: 'Клієнти' }
+  { to: '/customers', label: 'Клієнти' },
+  { to: '/customers?has_debt=true', label: 'Боржники', roles: ['owner', 'admin', 'manager', 'cashier'] },
 ]
 
 // 05.12.2026 (власник: «роби всі рекомендації» щодо меню): «Дублі товарів» і «Друк етикеток» — вкладки «Товарів», не пункти меню.

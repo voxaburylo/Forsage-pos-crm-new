@@ -191,6 +191,7 @@ export interface LocalUnresolvedFiscalReturnIntent {
 }
 
 export interface LocalBootstrapSnapshot {
+  customer_debt_adjustments?: any[]
   exported_at: string
   tenant_id: string
   reset_required?: boolean
@@ -383,6 +384,7 @@ export interface LocalSyncPullState {
 }
 
 export interface LocalSyncPullChanges {
+  customer_debt_adjustments?: any[]
   tenant_id?: string
   cursor: string
   reset_required?: boolean

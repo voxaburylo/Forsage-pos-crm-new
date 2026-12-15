@@ -7,6 +7,8 @@ vi.mock('../../db/pg.js',()=>({pool:{},runTransaction:(fn:any)=>state.db.transac
   const r=await tx.query(sql,args);return {...r,rowCount:r.rows.length||r.affectedRows||0}
 }}))}))
 import { applyCustomerDebtPaid, applyCustomerDepositChanged, applyCustomerBonusAdjusted } from '../sync/customerHandlers.js'
+import { applyDebtAdjustmentAudit } from '../sync/debtAdjustment.js'
+import { isSyncOperationAllowed } from '../sync/operationsCatalog.js'
 import { applyWriteoffCreated } from '../sync/inventoryHandlers.js'
 import { applySupplierInvoicePosted, applySupplierInvoiceCancelled } from '../sync/supplierHandlers.js'
 const tenant=randomUUID(),customer=randomUUID(),product=randomUUID(),user=randomUUID(),shift=randomUUID()
@@ -29,6 +31,30 @@ beforeEach(async()=>{
 })
 afterEach(async()=>state.db.close())
 describe('documents after canonical balances were already applied',()=>{
+  const correction=()=>({...op({customer_id:customer,created_by:user,amount:-5000,expected_debt:9000,balance_after:4000,
+    reason:'Звірка',created_at:'2026-09-11T11:59:00.000Z'}),operation_type:'customer.debt_adjusted'})
+  it('copies only the adjustment audit once, never the historical delta or a payment',async()=>{
+    const event=correction()
+    event.payload.debt_holds={[product]:5000}
+    await applyDebtAdjustmentAudit(tenant,event)
+    await applyDebtAdjustmentAudit(tenant,event)
+    expect((await state.db.query('SELECT action,entity_id,user_id,new_value FROM audit_log')).rows).toEqual([
+      {action:'DEBT_ADJUSTMENT',entity_id:customer,user_id:user,new_value:{amount:-5000,balance_before:9000,balance_after:4000,reason:'Звірка',debt_holds:{[product]:5000}}}])
+    expect(Number((await state.db.query('SELECT debt_balance FROM customers')).rows[0].debt_balance)).toBe(0)
+    expect((await state.db.query('SELECT * FROM cash_operations')).rows).toHaveLength(0)
+    expect((await state.db.query('SELECT * FROM customer_deposit_transactions')).rows).toHaveLength(0)
+    await expect(applyDebtAdjustmentAudit(tenant,{...event,payload:{...event.payload,reason:'інше'}})).rejects.toMatchObject({code:'DEBT_ADJUSTMENT_CONFLICT'})
+  })
+  it('rejects unsigned, inconsistent or foreign balance adjustments and restricts uploads',async()=>{
+    const event=correction()
+    for (const role of ['cashier','manager','storekeeper','sto_viewer']) expect(isSyncOperationAllowed(role,event.operation_type)).toBe(false)
+    for (const role of ['admin','owner']) expect(isSyncOperationAllowed(role,event.operation_type)).toBe(true)
+    await expect(applyDebtAdjustmentAudit(tenant,{...event,balance_mirrored:false})).rejects.toMatchObject({code:'MIRROR_SIGNATURE_REQUIRED'})
+    await expect(applyDebtAdjustmentAudit(randomUUID(),event)).rejects.toMatchObject({code:'DEBT_ADJUSTMENT_INVALID'})
+    for(const patch of [{amount:2},{balance_after:-1},{customer_id:randomUUID()},{reason:'  '},{expected_debt:3.7}])
+      await expect(applyDebtAdjustmentAudit(tenant,{...event,payload:{...event.payload,...patch}})).rejects.toMatchObject({code:'DEBT_ADJUSTMENT_INVALID'})
+    expect((await state.db.query('SELECT * FROM audit_log')).rows).toHaveLength(0)
+  })
   it('copies the entire debt payment even when the latest debt is zero, once',async()=>{
     const operation=op({amount:5000,method:'cash',shift_id:shift})
     await applyCustomerDebtPaid(tenant,user,operation);await applyCustomerDebtPaid(tenant,user,operation)

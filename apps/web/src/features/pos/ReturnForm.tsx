@@ -226,7 +226,8 @@ export default function ReturnForm() {
   const cashRemainder = debt.noncash ? 0 : remainder
   const bankLabel = bankMethod === 'card' ? 'на картку' : 'переказом'
   const bankLimit = debt.bank_limit
-  const unsupportedSplit = remainder > 0 && (fiscalSale || (debt.noncash && (!bankMethod || (bankLimit != null && remainder > bankLimit))))
+  const insufficientAfterAdjustment = debt.adjusted_refund_limit != null && totalRefund > debt.adjusted_refund_limit
+  const unsupportedSplit = insufficientAfterAdjustment || (remainder > 0 && (fiscalSale || (debt.noncash && (!bankMethod || (bankLimit != null && remainder > bankLimit)))))
   const restoredBonus = activeItems.reduce((sum, item) => {
     const units = Math.round(item.original_qty * 1000)
     if (!item.bonus_total || !units) return sum
@@ -1122,7 +1123,10 @@ export default function ReturnForm() {
                 </div>
               </div>
 
-              {offset > 0 && <div role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+              {insufficientAfterAdjustment && <p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">
+                За цим чеком бракує підтвердженої оплати. Звірте рух боргу. До перевірки гроші не видавайте.
+              </p>}
+              {!insufficientAfterAdjustment && offset > 0 && <div role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
                 <p>Загальний борг клієнта {formatMoney(debt.balance)} · зарахувати {formatMoney(offset)}</p>
                 <p>Борг після повернення {formatMoney(debt.balance - offset)}</p>
                 <b>{unsupportedSplit ? 'Автоматичний розподіл недоступний. Звірте чек і спосіб оплати. Гроші не видавайте.' :
