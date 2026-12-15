@@ -84,17 +84,25 @@ describe('manager first login without internet', () => {
     expect(() => assertLanIdentityConnection(db, valid)).toThrow('пошкоджено')
     expect(staff.loginWithPassword(phone, password).id).toBe(profile.id)
   })
-  it('does not strand pending orders by switching the cached employee on the same hub', () => {
+  it('switches only after hub verification and retains the previous workspace byte for byte', async () => {
     cacheLanIdentity(db, profile, phone, password, key)
     const queueKey = 'lan-order-workspace:v1:synthetic'
     const queued = JSON.stringify({ drafts: [{ jobs: [{ operationId: 'pending-order' }] }], cache: {} })
     db.prepare('INSERT INTO app_meta(key,value_json,updated_at) VALUES(?,?,?)').run(queueKey, queued, new Date().toISOString())
-    expect(() => cacheLanIdentity(db, { ...profile, id: 'manager-2' }, phone, password, key)).toThrow('попереднього працівника')
-    expect(staff.loginWithPassword(phone, password).id).toBe(profile.id)
+    const other = { ...profile, id: 'manager-2', phone: '+380671112244' }
+    const nextPassword = 'other-manager-pass'
+    const offline = (secret: string) => loginLanClient({
+      remote: async () => { throw new LanUnavailableError('offline') },
+      cache: vi.fn(), local: () => staff.loginWithPasswordOnly(secret),
+    })
+    await expect(offline(nextPassword)).rejects.toThrow()
+    expect(() => cacheLanIdentity(db, other, other.phone, nextPassword, 'fedcba9876543210fedcba9876543210')).toThrow('іншому підключенню')
+    expect((await offline(password)).id).toBe(profile.id)
+    cacheLanIdentity(db, other, other.phone, nextPassword, key)
+    await expect(offline(password)).rejects.toThrow()
+    expect((await offline(nextPassword)).id).toBe(other.id)
+    cacheLanIdentity(db, profile, phone, password, key)
+    expect((await offline(password)).id).toBe(profile.id)
     expect(db.prepare('SELECT value_json FROM app_meta WHERE key=?').get(queueKey)).toEqual({ value_json: queued })
-    expect(() => cacheLanIdentity(db, { ...profile, role: 'admin' }, phone, password, key)).not.toThrow()
-    db.prepare('UPDATE app_meta SET value_json=? WHERE key=?').run(JSON.stringify({ drafts: [], cache: {} }), queueKey)
-    cacheLanIdentity(db, { ...profile, id: 'manager-2' }, phone, password, key)
-    expect(staff.loginWithPassword(phone, password).id).toBe('manager-2')
   })
 })

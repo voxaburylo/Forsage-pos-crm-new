@@ -72,21 +72,13 @@ export function cacheLanIdentity(db: LocalDatabase, profile: LanLoginProfile, ph
     if (previous && (previous.fingerprint !== binding || previous.tenant !== profile.tenant_id)) {
       throw new Error('Збережений профіль належить іншому підключенню. Дані не перезаписано.')
     }
-    const existing = db.prepare('SELECT id,tenant_id,is_active FROM staff_users').all() as {id:string;tenant_id:string;is_active:number}[]
+    const existing = db.prepare('SELECT tenant_id FROM staff_users').all() as {tenant_id:string}[]
     // Never convert a previously independent operator database into a manager cache.
     if (!previous && existing.length) throw new Error('Перший вхід потребує чистого профілю ПК менеджера')
     if (existing.some(row => row.tenant_id !== profile.tenant_id)) throw new Error('Профіль іншого магазину не змінено')
-    if (existing.some(row => row.is_active === 1 && row.id !== profile.id)) {
-      const queues = db.prepare("SELECT value_json FROM app_meta WHERE key LIKE 'lan-order-workspace:v1:%'").all() as { value_json: string }[]
-      const pending = queues.some(row => {
-        const state = JSON.parse(row.value_json) as { drafts?: { jobs?: unknown[] }[] }
-        if (!Array.isArray(state.drafts) || state.drafts.some(draft => !Array.isArray(draft.jobs))) {
-          throw new Error('Локальна черга замовлень пошкоджена. Зміна працівника не виконана.')
-        }
-        return state.drafts.some(draft => draft.jobs!.length > 0)
-      })
-      if (pending) throw new Error('Спочатку передайте або перевірте замовлення попереднього працівника. Його профіль і правки збережено.')
-    }
+    // LanOrderQueue keys work by hub, tenant and employee ID. A verified switch on
+    // this hub leaves each queue untouched until its own employee resumes work.
+    // The global pending check still guards re-pairing and database restore.
     const now = new Date().toISOString()
     db.prepare(`INSERT INTO staff_users(id,tenant_id,full_name,role,phone,is_active,password_hash,created_at,updated_at)
       VALUES(?,?,?,?,?,1,?,?,?) ON CONFLICT(id) DO UPDATE SET full_name=excluded.full_name,
