@@ -34,6 +34,7 @@ import { createReadPoller } from '@/lib/readPoller'
 import { isDesktopAccessLocked } from '@/lib/desktopAccessState'
 import { isDraftOrder as isDraft } from './orderQueues'
 import { OrderVinPhotoButton } from './OrderVinPhotoButton'
+import { isQuickDraft } from './draftAge'
 import { OrderNewButton } from './OrderNewButton'
 import { DraftsGrid } from './DraftsGrid'
 import { orderTabFromUrl } from './OrderStatusTabs'
@@ -46,6 +47,7 @@ import { OrderReadError } from './OrderReadError'
 import { readOrderHistoryPage } from './orderHistoryPage'
 import { SOURCE_CONFIG, STATUS_CONFIG, type BadgeColor, type CustomerOrder } from './ordersPageModel'
 import { OrderInlineView } from './OrderInlineView'
+import { contactOutcomeLabel } from './OrderContactAction'
 
 // ───────────────────────── Constants ─────────────────────────
 
@@ -777,9 +779,16 @@ export default function OrdersPage() {
     setView(previous => chatMode ? { ...previous, search, offset: 0 } : changeOrderSearch(previous,search))
     if (!chatMode) setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('search', search); return next }, { replace: true })
   }
-  const setTab = (tab: Tab) => {
-    setView(previous => ({ ...previous, tab, offset: 0, beforeSearchOffset: undefined }))
-    if (!chatMode) setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('tab', tab); return next }, { replace: true })
+  const setTab = (nextTab: Tab) => {
+    const resetSearch = (tab === 'drafts') !== (nextTab === 'drafts')
+    jumpReturnOffset.current = null
+    setView(previous => ({ ...previous, tab: nextTab, search: resetSearch ? '' : previous.search, offset: 0, beforeSearchOffset: undefined }))
+    if (!chatMode) setSearchParams(previous => {
+      const next = new URLSearchParams(previous)
+      next.set('tab', nextTab)
+      if (resetSearch) next.delete('search')
+      return next
+    }, { replace: true })
   }
 
   useEffect(() => {
@@ -788,15 +797,24 @@ export default function OrdersPage() {
     // а не запам'ятовану вкладку (після «Чернеток» список було не повернути). Сторінка й пошук запам'ятовуються, як і були.
     // «bots» свідомо НЕ дозволений у блоці /orders — чати живуть лише на /chats (меню «Чат-боти»).
     const urlTab: Tab = orderTabFromUrl(searchParams.get('tab'))
+    if (urlTab === 'drafts' && searchParams.get('newDraft') === '1') {
+      jumpReturnOffset.current = null
+      setView(previous => ({ ...previous, tab: 'drafts', offset: 0, beforeSearchOffset: undefined, search: '' }))
+      const next = new URLSearchParams(searchParams)
+      next.delete('newDraft')
+      next.set('search', '')
+      setSearchParams(next, { replace: true })
+      return
+    }
     const urlSearch = searchParams.get('search')
     setView(previous => {
-      if (previous.tab !== urlTab) return { ...previous, tab: urlTab, search: urlSearch ?? previous.search, offset: 0, beforeSearchOffset: undefined }
+      if (previous.tab !== urlTab) return { ...previous, tab: urlTab, search: urlSearch ?? (previous.tab === 'drafts' || urlTab === 'drafts' ? '' : previous.search), offset: 0, beforeSearchOffset: undefined }
       return urlSearch === null || previous.search === urlSearch ? previous : changeOrderSearch(previous,urlSearch)
     })
-  }, [searchParams, chatMode, setView])
+  }, [searchParams, chatMode, setView, setSearchParams])
   const [selection, setSelection] = useState<Selection>(null)
   const [serverSearch, setServerSearch] = useState(search.trim())
-  const searching = !chatMode && tab !== 'drafts' && !!search.trim()
+  const searching = !chatMode && !!search.trim()
   const searchPending = searching && serverSearch !== search.trim()
   const query = searching ? serverSearch : ''
   useEffect(() => {
@@ -824,6 +842,8 @@ export default function OrdersPage() {
   const composerRef = useRef<HTMLInputElement>(null)
 
   // модалки
+  const statusChangeLock = useRef(false)
+  const [statusChangeBusy, setStatusChangeBusy] = useState(false)
   const [callbackModal, setCallbackModal] = useState<{ orderId: string; status: string } | null>(null)
   const [callbackDate, setCallbackDate] = useState('')
   const [callbackTime, setCallbackTime] = useState('')
@@ -1131,20 +1151,24 @@ export default function OrdersPage() {
   }
 
   async function changeOrderStatus(orderId: string, status: string, callbackAt?: string | null) {
-
-    const previousOrders = orders
+    if (statusChangeLock.current) return
+    statusChangeLock.current = true
+    setStatusChangeBusy(true)
     orderCacheRef.current.clear()
-    setOrders((current) => current.map((order) => order.id === orderId ? { ...order, status } : order))
     try {
       const response = await orderApi.updateStatus(orderId, status as any, callbackAt, { silent: true })
+      if ((status === 'called' || status === 'no_answer') && (response.data?.id !== orderId || response.data.status !== status)) {
+        throw new Error('Не отримано підтвердження дзвінка. Перевірте стан замовлення.')
+      }
+      orderCacheRef.current.clear()
       setOrders((current) => current.map((order) => order.id === orderId ? { ...order, ...response.data } : order))
-      toast.success('Статус змінено')
+      toast.success(status === 'called' || status === 'no_answer' ? contactOutcomeLabel(status) : 'Статус змінено')
       setCallbackModal(null)
-      await loadOrders(false)
+      await ordersLoadRef.current(false)
     } catch (error) {
-      setOrders(previousOrders)
       toast.error(getErrorMessage(error, 'Не вдалося змінити статус'))
-    }
+      await ordersLoadRef.current(false)
+    } finally { statusChangeLock.current = false; setStatusChangeBusy(false) }
   }
 
   function handleConfirmCallback() {
@@ -1187,6 +1211,7 @@ export default function OrdersPage() {
 
   // Register the customer's order; supply progress is tracked separately per item.
   async function handleQuickOrder(order: CustomerOrder) {
+    if (isQuickDraft(order)) return viewNavigation.open('/orders/new?draftId=' + order.id)
     try {
       // 11.12.2026: те саме правило, що й у бланку, — без закупки не оформлюємо (orderQuickRegister.ts).
       const refusal = await quickRegisterOrder(order, canSeePurchase, id => orderApi.updateStatus(id, 'new', undefined, { silent: true }))
@@ -1242,9 +1267,9 @@ export default function OrdersPage() {
       <div className="flex-1 flex flex-col min-w-0">
         <OrderLanNotice />
         {/* шапка */}
-        <header className="bg-white border-b border-gray-100 px-3 md:px-6 py-3 md:py-3.5 min-h-[58px] flex flex-wrap items-center justify-between shrink-0 gap-2">
+        <header className="bg-white border-b border-gray-100 px-3 md:px-6 py-2 md:py-3.5 min-h-[58px] flex flex-wrap items-center justify-between shrink-0 gap-1 md:gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <button className="md:hidden shrink-0 p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors"
+            <button className="md:hidden shrink-0 size-11 inline-flex items-center justify-center -ml-2 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors"
               onClick={() => setSidebarOpen(true)} aria-label="Меню">
               <Menu size={20} />
             </button>
@@ -1256,11 +1281,14 @@ export default function OrdersPage() {
                 ←
               </button>
             ) : null}
-            <h1 className="font-bold text-gray-900 text-base md:text-lg leading-tight truncate">{chatMode ? 'Чат-боти' : 'Замовлення'}</h1>
+            <h1 className="font-semibold text-gray-900 text-base md:text-lg leading-tight truncate">{chatMode ? 'Чат-боти' : 'Замовлення'}</h1>
           </div>
           {!chatMode && (
-          <div className="ml-auto flex items-center gap-1.5 md:gap-2 shrink-0">
+          <div className="ml-auto flex flex-wrap items-center gap-1 md:gap-2">
             <OrderVinPhotoButton loading={vehiclePhotoLoading} onPhoto={openOrderFromVehiclePhoto} />
+            <button type="button" title="Створити чернетку" data-order-new-draft
+              className="h-11 md:h-9 rounded-lg border border-slate-200 bg-white px-2 md:px-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              onClick={() => viewNavigation.open('/quotes/new')}>Чернетка</button>
             <OrderNewButton onOpen={() => viewNavigation.open('/orders/new')} />
           </div>
           )}
@@ -1418,6 +1446,7 @@ export default function OrdersPage() {
                 onEditDraft={() => viewNavigation.open(orderEditPath(selectedOrder))}
                 onOpenChat={(chatId) => navigate('/chats?chat_id=' + encodeURIComponent(chatId))}
                 onChangeStatus={(s) => changeOrderStatus(selectedOrder.id, s)}
+                contactDisabled={statusChangeBusy}
                 onItemStatus={(itemId, s) => updateItemStatus(selectedOrder.id, itemId, s)}
                 onPay={() => openOrderPaymentInPos(selectedOrder)}
                 onHandedOver={() => { orderCacheRef.current.clear(); void loadOrders(false) }}
@@ -1446,15 +1475,17 @@ export default function OrdersPage() {
             <DraftsGrid
               statusTab={tab}
               onStatusTab={setTab}
-              orders={orders}
-              loading={loadingOrders}
+              search={search}
+              setSearch={setSearch}
+              orders={searchPending ? [] : orders}
+              loading={loadingOrders || searchPending}
               onLoad={loadOrders}
               writeTimeoutMs={ORDERS_WRITE_TIMEOUT_MS}
               offset={offset}
               onPrevPage={() => setOffset(Math.max(0, offset - 50))}
               onNextPage={() => setOffset(offset + 50)}
               onPage={jumpToPage}
-              hasMore={hasMoreOrders}
+              hasMore={hasMoreOrders && !searchPending}
             />
           ) : (
             <OrdersTable 
@@ -1468,13 +1499,14 @@ export default function OrdersPage() {
               onNextPage={() => setOffset(offset + 50)}
               onPage={jumpToPage}
               hasMore={hasMoreOrders && !searchPending}
-              onQuickView={(o) => viewNavigation.open('/orders/' + o.id)}
+              onQuickView={(o) => viewNavigation.open((isQuickDraft(o) ? '/quotes/' : '/orders/') + o.id)}
               onQuickOrder={handleQuickOrder}
               onDelete={handleDeleteOrder}
               canDelete={role === 'owner' || role === 'admin'}
               statusTab={tab}
               onStatusTab={setTab}
               onReload={() => loadOrders(false)}
+              onContactStatus={changeOrderStatus}
               sort={listSort} day={listDay} onSort={setListSort} onDay={setListDay}
             />
           )}

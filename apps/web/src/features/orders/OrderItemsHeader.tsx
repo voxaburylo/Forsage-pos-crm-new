@@ -26,15 +26,15 @@ export function OrderItemsHeader({ cartBusy, onCartFiles, onPaste }: {
       <button type="button" aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)} disabled={cartBusy}
         title="Скриншот кошика або текст з буфера (Ctrl+V)" onDragOver={event => event.preventDefault()}
         onDrop={event => { event.preventDefault(); event.stopPropagation(); if (!cartBusy) onCartFiles(Array.from(event.dataTransfer.files)) }}
-        className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg bg-gray-100 px-3 text-sm font-medium hover:bg-gray-200">
+        className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 lg:min-h-9">
         <Paperclip size={19} /><span className={cartBusy ? 'text-xs' : 'hidden sm:block'}>{label}</span><ChevronDown className="hidden sm:block" size={14} />
       </button>
       <input type="file" accept="image/*" multiple ref={files} className="hidden" disabled={cartBusy}
         onChange={event => { const data = Array.from(event.target.files ?? []); event.target.value = ''; onCartFiles(data) }} />
       {open && <div className="absolute right-0 top-full z-30 mt-1 w-56 rounded-xl border border-gray-200 bg-white p-1 text-sm shadow-md">
-        <button type="button" className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 hover:bg-gray-100"
+        <button type="button" className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 hover:bg-gray-100 lg:min-h-9"
           onClick={() => { setOpen(false); files.current?.click() }}><Image size={16} />Скрин кошика</button>
-        <button type="button" className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 hover:bg-gray-100" data-order-paste-clipboard
+        <button type="button" className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 hover:bg-gray-100 lg:min-h-9" data-order-paste-clipboard
           onClick={() => { setOpen(false); onPaste() }}><ClipboardPaste size={16} />Вставити з буфера</button>
       </div>}
     </div>

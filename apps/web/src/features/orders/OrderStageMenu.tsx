@@ -40,20 +40,28 @@ export function OrderStageMenu({ order, label, hint, className, onAction }: {
   }, [open])
 
   if (!actions.length) {
-    return <span title={hint} data-order-stage className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${hint ? 'cursor-help' : ''} ${className}`}>{label}</span>
+    return <span title={hint} data-order-stage className={`rounded-lg px-2.5 py-1 text-sm font-medium ${hint ? 'cursor-help' : ''} ${className}`}>{label}</span>
   }
   return (
-    <div ref={box} className="relative" onClick={event => event.stopPropagation()}>
+    <div ref={box} className="relative max-w-full" onClick={event => event.stopPropagation()}
+      onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false) }}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && open) {
+          event.stopPropagation()
+          setOpen(false)
+          box.current?.querySelector<HTMLButtonElement>('[data-order-stage-button]')?.focus()
+        }
+      }}>
       <button type="button" title={hint ? hint + ' — натисніть, щоб змінити' : 'Змінити стан'} data-order-stage data-order-stage-button
         aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(value => !value)}
-        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ring-current/20 hover:brightness-95 ${className}`}>
+        className={`inline-flex items-center gap-1 min-h-11 md:min-h-9 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-sm font-medium text-slate-700 hover:bg-slate-50`}>
         {label} <ChevronDown size={12} />
       </button>
       {open && (
         <div role="menu" className="absolute right-0 top-full z-30 mt-1 min-w-56 rounded-lg border border-gray-200 bg-white py-1 shadow-lg" data-order-stage-menu>
           {actions.map(item => (
             <button key={item.action} type="button" role="menuitem" data-order-stage-action={item.action}
-              className="block w-full px-3 py-2 text-left text-sm text-gray-800 hover:bg-yellow-50"
+              className="block w-full px-3 py-2 text-left text-sm text-gray-800 hover:bg-slate-50"
               onClick={() => { setOpen(false); onAction(item.action) }}>
               {item.label}
             </button>

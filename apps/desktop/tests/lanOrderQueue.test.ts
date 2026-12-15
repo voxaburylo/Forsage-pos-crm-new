@@ -347,6 +347,32 @@ describe('manager order-only offline workspace', () => {
     } finally { await pc.close() }
   })
 
+  it('finds the same unlinked draft contact before and after transfer, even if the first reply was lost', async () => {
+    const pc = manager()
+    try {
+      connected = true
+      await pc.refresh(session)
+      connected = false
+      const vehicle_info = { vin: 'VF1BR2', draft_note: { name: 'Гнатюк Ірина', phone: '093 123 77 66' } }
+      const body = { operation_id: randomUUID(), source: 'mobile_draft', vehicle_info, items: [] }
+      await pc.invoke('desktop:orders:save', [body], session)
+      for (const online of [false, true]) {
+        connected = online
+        if (online) {
+          loseReply = true
+          await pc.flush(session)
+          await pc.flush(session)
+        }
+        for (const search of ['Ірина VF1', '+38 (093) 123-77-66']) {
+          const rows = await pc.invoke('desktop:orders:list', [{ search, status: 'lead,quoted', limit: 1 }], session)
+          expect(rows).toMatchObject([{ status: 'lead', vehicle_info, items: [] }])
+        }
+      }
+      expect(count(hub, 'customer_orders')).toBe(1)
+      expect(count(hub, 'customers')).toBe(0)
+    } finally { await pc.close() }
+  })
+
   it('rejects a duplicate line id before it blocks the offline queue', () => {
     const row = { ...payload().items[0], id: randomUUID() }
     expect(() => queue.enqueue('hub-A', session, { ...payload(), items: [row, row] })).toThrow(/повторюється/)

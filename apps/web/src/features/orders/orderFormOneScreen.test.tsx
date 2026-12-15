@@ -31,7 +31,7 @@ describe('order form header: customer and car in one line', () => {
       vehicle={{ text: 'Renault Clio (2012)', vin: 'VF1BR2V0H47347161' }} vehicleChoosing={false} onChangeCustomer={noop} onChangeVehicle={noop} />)
     expect(html).toContain('Павло s')
     expect(html).toContain('0687935449')
-    expect(html).toMatch(/⚠ Борг: 1\s500,00/)
+    expect(html).toMatch(/Борг: 1\s500,00/)
     expect(html).toContain('Renault Clio (2012)')
     expect(html).toContain('VF1BR2V0H47347161')
     expect(html).toContain('aria-label="Змінити клієнта"')

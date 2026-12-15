@@ -20,7 +20,7 @@ export function canOpenStep(target: number, current: number, hasCustomer: boolea
 
 export function OrderStepChips({ step, hasCustomer, onStep, customerLocked }: { step: number; hasCustomer: boolean; customerLocked?: boolean; onStep: (step: 1 | 2 | 3 | 4) => void }) {
   return (
-    <div className="grid grid-cols-4 gap-1 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm" data-order-steps>
+    <div className="grid grid-cols-4 gap-1 border-b border-gray-200 bg-white pb-2" data-order-steps>
       {ORDER_STEPS.map((item) => {
         const isActive = step === item.s
         // 05.12.2026 (пакет 170): на телефоні новий бланк відкривається на «Запчастинах» — без клієнта кроки «Клієнт»
@@ -28,15 +28,15 @@ export function OrderStepChips({ step, hasCustomer, onStep, customerLocked }: { 
         const isCompleted = step > item.s && (item.s > 2 || hasCustomer)
         const open = canOpenStep(item.s, step, hasCustomer) && !(item.s === 1 && customerLocked)
         const body = <>
-          <span className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold transition-colors ${
-            isActive ? 'bg-yellow-400 text-black' : isCompleted ? 'bg-green-500 text-white' : 'bg-gray-100 text-gray-400'}`}>
+          <span className={`flex size-6 items-center justify-center rounded-full text-sm font-medium ${
+            isActive ? 'bg-slate-800 text-white' : isCompleted ? 'bg-gray-100 text-gray-700' : 'text-gray-500'}`}>
             {isCompleted ? <Check size={14} /> : item.s}
           </span>
-          <span className={`w-full text-center text-xs font-semibold sm:text-sm ${isActive ? 'text-gray-900' : open ? 'text-green-700 underline' : 'text-gray-600'}`}>{item.label}</span>
+          <span className={`w-full break-words text-center text-xs font-medium sm:text-sm ${isActive ? 'text-gray-900' : open ? 'text-gray-700 underline decoration-gray-300 underline-offset-4' : 'text-gray-600'}`}>{item.label}</span>
         </>
         return open
-          ? <button key={item.s} type="button" onClick={() => onStep(item.s)} className="flex min-w-0 flex-col items-center gap-1" aria-label={`Повернутися: ${item.label}`}>{body}</button>
-          : <div key={item.s} className="flex min-w-0 flex-col items-center gap-1" aria-current={isActive ? 'step' : undefined}>{body}</div>
+          ? <button key={item.s} type="button" onClick={() => onStep(item.s)} className="flex min-h-11 min-w-0 flex-col items-center gap-1" aria-label={`Повернутися: ${item.label}`}>{body}</button>
+          : <div key={item.s} className="flex min-h-11 min-w-0 flex-col items-center gap-1" aria-current={isActive ? 'step' : undefined}>{body}</div>
       })}
     </div>
   )

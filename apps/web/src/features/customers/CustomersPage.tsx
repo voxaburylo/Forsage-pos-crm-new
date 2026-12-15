@@ -25,7 +25,7 @@ export default function CustomersPage() {
   const user = useAuthStore(s => s.session?.user)
   const role = user?.app_metadata?.role ?? 'cashier'
   if (sp.get('has_debt') === 'true' && debtRoles.includes(role)) {
-    return <Suspense fallback={<Layout title="Клієнти">Завантаження…</Layout>}><DebtorsPage key={user?.id + ':' + role}/></Suspense>
+    return <Suspense fallback={<Layout title="Боржники">Завантаження…</Layout>}><DebtorsPage key={user?.id + ':' + role}/></Suspense>
   }
   return <CustomerList />
 }

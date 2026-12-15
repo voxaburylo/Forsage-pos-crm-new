@@ -81,8 +81,14 @@ export function orderListSearchSql(raw: string): { sql: string; params: string[]
               ${byCompact ? 'OR instr(forsage_compact(i.name), ?) > 0 OR instr(forsage_compact(i.sku), ?) > 0' : ''})
         )
         OR ${ORDER_VEHICLE_SEARCH_SQL}
+        OR (CASE WHEN o.customer_id IS NULL AND o.status IN ('lead', 'quoted') AND json_valid(o.vehicle_info_json) THEN
+          instr(forsage_lower(json_extract(o.vehicle_info_json, '$.draft_note.name')), forsage_lower(?)) > 0
+          OR instr(json_extract(o.vehicle_info_json, '$.draft_note.phone'), ?) > 0
+          ${phone ? "OR instr(forsage_phone(json_extract(o.vehicle_info_json, '$.draft_note.phone')), ?) > 0" : ''}
+        ELSE 0 END)
       )`
     params.push(q, q, q, q, ...(phone ? [phone] : []), q, q, q, q, ...(byCompact ? [compact, compact] : []), q)
+    params.push(q, q, ...(phone ? [phone] : []))
   }
   return { sql, params }
 }
@@ -91,13 +97,14 @@ export function orderListSearchSql(raw: string): { sql: string; params: string[]
 export function orderRowMatchesSearch(row: any, raw: string): boolean {
   const lower = (value: unknown) => String(value ?? '').toLocaleLowerCase('uk-UA')
   const cars = Array.isArray(row?.vehicle_info?.cars) ? row.vehicle_info.cars.flatMap((car: any) => [car?.vin, car?.car]) : []
+  const note = !row?.customer && !row?.customer_id && ['lead', 'quoted'].includes(row?.status) ? row?.vehicle_info?.draft_note : null
   const items: any[] = Array.isArray(row?.items) ? row.items : []
   const text = lower([row?.order_number, row?.kp_number, row?.comment, row?.customer?.phone, row?.customer?.full_name, row?.customer?.card_barcode,
-    row?.vehicle_info?.vin, row?.vehicle_info?.make, row?.vehicle_info?.model, ...cars, ...items.flatMap(item => [item?.name, item?.sku])].join(' '))
+    note?.name, note?.phone, row?.vehicle_info?.vin, row?.vehicle_info?.make, row?.vehicle_info?.model, ...cars, ...items.flatMap(item => [item?.name, item?.sku])].join(' '))
   const compactItems = items.flatMap(item => [compactSearchText(item?.name), compactSearchText(item?.sku)])
   return orderSearchWords(raw).every(word => {
     const phone = orderPhoneNeedle(word)
-    if (phone && customerPhoneKey(row?.customer?.phone).includes(phone)) return true
+    if (phone && (customerPhoneKey(row?.customer?.phone).includes(phone) || customerPhoneKey(note?.phone).includes(phone))) return true
     if (text.includes(lower(word))) return true
     const compact = compactSearchText(word)
     return compact.length >= 3 && compactItems.some(value => value.includes(compact))

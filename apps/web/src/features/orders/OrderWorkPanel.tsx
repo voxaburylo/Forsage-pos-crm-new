@@ -122,7 +122,7 @@ export default function OrderWorkPanel({id,version,disabled,onBusy,onReload,onIs
       </div>
       <div className="min-w-0 pt-3 lg:border-l lg:border-slate-200 lg:pl-4 lg:pt-0">
         <div className="flex flex-wrap justify-between gap-x-2 text-sm tabular-nums text-slate-600">
-          <span className="hidden lg:inline">Замовлення <strong className="text-slate-900">{formatMoney(orderPayable(detail))}</strong></span>
+          {!!paid && <span className="hidden lg:inline">Замовлення <strong className="text-slate-900">{formatMoney(orderPayable(detail))}</strong></span>}
           {!!paid && <span className="flex flex-1 justify-between gap-1 lg:flex-none">Внесено <strong className="text-slate-900">{formatMoney(paid)}</strong></span>}
         </div>
         <InlineOrderIssue order={detail} displayRights={rights} selection={{value:selection,set:setSelection}}

@@ -1,3 +1,4 @@
+import { isQuickDraft, type DraftCandidate } from './draftAge'
 import type { Product } from '@/types/product'
 import { kopecksToHryvnia } from '@/types/product'
 
@@ -8,8 +9,8 @@ export const isReadyOrderStatus = (status: string) => READY_ORDER_STATUSES.inclu
 export const isWorkOrderStatus = (status: string) => WORK_ORDER_STATUSES.includes(status)
 export const canUseOrderCash = (role: string | undefined) => ['owner', 'admin', 'cashier'].includes(role ?? '')
 
-export function orderEditPath(order: { id: string; items: Array<{ is_draft_note?: boolean }> }): string {
-  return order.items.some((item) => item.is_draft_note) ? `/quotes/${order.id}` : `/orders/${order.id}/edit`
+export function orderEditPath(order: DraftCandidate & { id: string }): string {
+  return isQuickDraft(order) ? `/quotes/${order.id}` : `/orders/${order.id}/edit`
 }
 
 export function availableStock(product: Pick<Product, 'qty_available' | 'qty_on_hand'>): number {

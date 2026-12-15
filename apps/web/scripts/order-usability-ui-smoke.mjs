@@ -183,7 +183,7 @@ try {
       for(const row of reads){
         assert.equal(row.date_from,undefined)
         assert.equal(row.date_to,undefined)
-        assert.equal(row.status,'new,in_progress,ordered,arrived,called,no_answer,ready,completed,archived,canceled')
+        assert.equal(row.status,'lead,quoted,new,in_progress,ordered,arrived,called,no_answer,ready,completed,archived,canceled')
         assert.equal(row.limit,50)
       }
     }
@@ -205,7 +205,8 @@ try {
     await pickPage(2)
     await readPage('СТО Маяк',50)
     await rows.first().filter({hasText:'7050'}).waitFor()
-    assert.equal(await rows.count(),6)
+    assert.equal(await rows.count(),8)
+    assert.match((await rows.allInnerTexts()).join(' '),/8000.*8001/s)
     if(width>500){
       await rows.first().click()
       await page.getByRole('button',{name:'Back',exact:true}).click()
@@ -235,9 +236,24 @@ try {
     const last=await page.evaluate(()=>fixture.reads.filter(r=>r.kind==='orders').at(-1))
     assert.ok(last.date_from&&last.date_to&&!last.search&&last.offset===50&&last.status.includes('ready')&&!last.status.includes('completed'))
     assert.equal(await page.evaluate(()=>fixture.writes.length),0)
+    const statusFilter=page.locator('[data-order-status-tabs]')
+    await statusFilter.selectOption('drafts')
+    const draftCards=page.locator('[data-draft-card]')
+    await draftCards.nth(1).waitFor()
+    assert.equal(await draftCards.count(),2)
+    const draftSearch=page.getByRole('textbox').first()
+    await draftSearch.fill('DRAFT-2')
+    await page.waitForFunction(()=>fixture.reads.some(r=>r.search==='DRAFT-2'&&r.status==='lead,quoted'&&!r.date_from&&!r.date_to))
+    await draftCards.filter({hasText:'8001'}).waitFor()
+    assert.equal(await draftCards.count(),1)
+    if(process.env.ORDER_SHOTS) await page.screenshot({path:path.join(process.env.ORDER_SHOTS,'drafts-'+width+'.png'),animations:'disabled'})
+    await statusFilter.selectOption('ready')
+    await rows.first().filter({hasText:'5000'}).waitFor()
+    assert.equal(await input.inputValue(),'')
+    assert.equal(await page.locator('[data-order-day]').inputValue(),'2026-10-13')
     await page.close()
   }
-  console.log('PASS: all-date order search, 56 matches on 2 pages, phone, customer, order number, SKU, stale read, restored day/status/page on desktop and phone')
+  console.log('PASS: all-date order search, 58 matches including drafts on 2 pages, phone, customer, order number, SKU, stale read, restored day/status/page on desktop and phone')
   for (const width of [1440, 390]) {
     const scrollPage = await setup('/orders?scrollTest=1', false, width)
     const cards = scrollPage.locator(width > 500 ? '[data-order-card]' : '[data-order-phone-card]')

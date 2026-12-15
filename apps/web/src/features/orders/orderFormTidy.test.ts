@@ -30,14 +30,18 @@ describe('order form without duplicated controls', () => {
     const form = read('OrderFormPage.tsx')
     expect(form).toContain('{!isDesktop && <Card className="space-y-4">')
     // Сума під позиціями — лише коли є передоплата чи знижка (інакше та сама цифра вже в панелі). 07.12.2026: + знижка.
-    expect(form).toContain('{hasValidItems && (totalPaid > 0 || discountKop > 0) && (')
+    expect(form).toContain('{hasValidItems && (totalPaid > 0 || discountKop > 0) && breakdown}')
+    expect(form).not.toContain('До сплати:')
+    expect(form.match(/<OrderFormComment /g)).toHaveLength(1)
+    expect(form).not.toContain('Чернетка-підказка')
   })
 
   it('the bottom bar: no «До деталей»; documents under «Документи» (05.12.2026, пакет 170 — on PC too), «Для Вайбера» in view', () => {
     const bar = read('OrderFormActions.tsx')
     expect(bar).not.toContain('До деталей')
     expect(bar).not.toContain('onDetails')
-    expect(bar).toContain('<summary className="cursor-pointer rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium">Документи</summary>')
+    expect(bar).toMatch(/<summary aria-label="Документи" [^>]*min-h-11 [^>]*lg:min-h-9">/)
+    expect(bar).toContain('>Документи</span>')
     expect(bar).toContain('<Button variant="secondary" icon={<FileText size={14} />}')
     expect(bar).toContain('<Button variant="secondary" icon={<Truck size={14} />}')
     expect(bar).toContain('<ViberCopyButton')

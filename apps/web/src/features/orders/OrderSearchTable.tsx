@@ -86,13 +86,13 @@ function OurAnalogs({ product, detail, replacing, onPick }: { product: Product; 
       <span className="flex flex-wrap gap-x-2 text-[13px] text-gray-600">
         {detail && <span className="break-words">{detail}</span>}
         {analogs && analogs.length > 0 && (
-          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="font-medium text-blue-700 hover:underline" data-search-analogs>
+          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="font-medium text-slate-700 hover:underline" data-search-analogs>
             {open ? 'згорнути аналоги' : `аналоги в нашій базі: ${analogs.length}`}
           </button>
         )}
       </span>
       {open && analogs && (
-        <span className="mt-1 block divide-y divide-blue-100 rounded-lg border-l-2 border-blue-200 bg-blue-50/50">
+        <span className="mt-1 block divide-y divide-slate-100 rounded-lg border-l-2 border-slate-200 bg-slate-50/50">
           {analogs.map(analog => {
             const stock = availableStock(analog)
             return (
@@ -100,7 +100,7 @@ function OurAnalogs({ product, detail, replacing, onPick }: { product: Product; 
                 <span className="min-w-0 flex-1 basis-40 break-words text-sm text-gray-800">{analog.name}</span>
                 <span className={`text-[13px] ${stock > 0 ? 'text-green-700' : 'text-orange-700'}`}>{stock > 0 ? `${qtyText(stock)} ${analog.unit ?? 'шт'}` : 'немає'}</span>
                 <span className="text-sm font-semibold tabular-nums">{formatMoney(analog.retail_price)}</span>
-                <button type="button" data-avail-pick onClick={() => onPick(analog)} className="rounded-lg bg-yellow-400 px-2 py-1 text-sm font-semibold hover:bg-yellow-500">{replacing ? 'Замінити' : 'Додати'}</button>
+                <button type="button" data-avail-pick onClick={() => onPick(analog)} className="min-h-11 rounded-lg border border-gray-300 bg-white px-2 py-1 text-sm font-medium text-gray-800 hover:bg-gray-50 lg:min-h-9">{replacing ? 'Замінити' : 'Додати'}</button>
               </span>
             )
           })}
@@ -199,9 +199,9 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
       {!replacing && <SupplierPhotoThumb url={row.offers.find(offer => offer.image_url)?.image_url} title={row.name} />}
       <div className="min-w-0">
         <p className="break-words text-sm leading-snug">
-          {row.mark === 'exact' && <span className="mr-1 rounded bg-yellow-100 px-1 text-[13px] font-semibold text-yellow-800">шукали</span>}
-          {row.mark === 'cross' && <span className="mr-1 rounded bg-violet-50 px-1 text-[13px] font-medium text-violet-800" data-search-cross>за крос-номером {needle}</span>}
-          {row.mark === 'analog' && <span className="mr-1 rounded bg-blue-50 px-1 text-[13px] text-blue-700">аналог</span>}
+          {row.mark === 'exact' && <span className="mr-1 rounded bg-gray-100 px-1 text-sm font-medium text-gray-800">шукали</span>}
+          {row.mark === 'cross' && <span className="mr-1 rounded bg-slate-50 px-1 text-sm font-medium text-slate-700" data-search-cross>за крос-номером {needle}</span>}
+          {row.mark === 'analog' && <span className="mr-1 rounded bg-slate-50 px-1 text-[13px] text-slate-700">аналог</span>}
           {head && <span className="mr-1.5 font-semibold text-gray-900">{head}</span>}
           <span className={head ? 'text-gray-700' : 'font-semibold text-gray-900'}>{row.name}</span>
         </p>
@@ -211,18 +211,18 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
           <p key="info" className="line-clamp-1 break-words text-[13px] text-gray-600" title={offer.description ?? undefined}>{[offer.category_name, offer.description].filter(Boolean).join(' · ')}</p>
         ))}
         {row.kind === 'ours' && row.ours?.product && <OurAnalogs product={row.ours.product} detail={row.detail} replacing={replacing} onPick={onPickProduct} />}
-        {row.kind === 'analog' && !replacing && <button type="button" onClick={() => onSearch(row.code)} className="text-[13px] text-blue-700 hover:underline">шукати цей номер</button>}
+        {row.kind === 'analog' && !replacing && <button type="button" onClick={() => onSearch(row.code)} className="text-[13px] text-slate-700 hover:underline">шукати цей номер</button>}
       </div>
       </div>
     )
   }
-  const rowClass = (row: OrderSearchRow, index: number) => (index === activeIndex ? 'bg-yellow-50 ring-2 ring-inset ring-yellow-300 ' : '') + (row.inStock || row.kind === 'ours' ? '' : 'opacity-60')
+  const rowClass = (row: OrderSearchRow, index: number) => (index === activeIndex ? 'bg-slate-50 ring-1 ring-inset ring-slate-400 ' : '') + (row.inStock || row.kind === 'ours' ? '' : 'opacity-60')
 
   return (
     <section className="mt-3 rounded-xl border border-gray-200 bg-white" data-order-search-table onKeyDown={moveFocus} aria-label="Результати пошуку товару">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-b border-gray-100 px-3 py-1.5">
         {comparing ? <button type="button" onClick={() => setComparison(null)} data-search-close-comparison
-          className="min-h-10 text-sm font-semibold text-blue-700">← До списку</button> :
+          className="min-h-10 text-sm font-semibold text-slate-700">← До списку</button> :
           <p className="text-sm font-semibold text-gray-800">Знайдено: {list.length}<span className="hidden md:inline">{suppliers.length ? ' · наш склад, ' + suppliers.join(', ') : ''}</span></p>}
         <p className="text-[13px] text-gray-600">
           {!replacing && status.loading ? 'ще шукаю в постачальників… ' : ''}{!replacing && status.offline ? 'постачальників зараз не видно. ' : ''}{!replacing && status.pending ? 'частина кросів ще завантажується з Омеги. ' : ''}
@@ -267,7 +267,7 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
         onPickRow={row => pickSearchRow(row, replacing, onPickOurs, onPickOffer)} onPickPlain={onPickPlain} />}
 
       {moreButton && (
-        <button type="button" onClick={showMore} disabled={moreButton.disabled} className={(comparing ? '' : 'hidden md:block ') + 'w-full border-t border-gray-100 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-60'} data-search-more>
+        <button type="button" onClick={showMore} disabled={moreButton.disabled} className={(comparing ? '' : 'hidden md:block ') + 'w-full border-t border-gray-100 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60'} data-search-more>
           {moreButton.label}
         </button>
       )}

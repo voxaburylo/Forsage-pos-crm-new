@@ -73,7 +73,7 @@ export function SupplierQuickPicker({
         list={listId}
         onChange={(event) => applyText(event.target.value)}
         placeholder={placeholder}
-        className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300"
+        className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-base focus:outline-none focus:ring-1 focus:ring-gray-400 lg:min-h-9"
       />
       <datalist id={listId}>
         {suppliers.map((supplier) => <option key={supplier.id} value={supplier.name} />)}
@@ -83,7 +83,7 @@ export function SupplierQuickPicker({
         onClick={handleCreate}
         disabled={creating}
         title="Додати постачальника"
-        className="shrink-0 rounded-lg border border-gray-200 bg-white px-3 text-sm font-bold text-gray-600 hover:border-yellow-300 hover:bg-yellow-50 hover:text-yellow-700 disabled:opacity-60"
+        className="min-h-11 min-w-11 shrink-0 rounded-lg border border-gray-200 bg-white px-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60 lg:min-h-9 lg:min-w-9"
       >
         {creating ? '...' : <Plus size={16} />}
       </button>}

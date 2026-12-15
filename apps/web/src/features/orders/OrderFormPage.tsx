@@ -7,7 +7,7 @@ import { canReplaceLine, orderEditSurplus, savedVehicleByVin } from './orderEdit
 import { readOrderList } from './orderConvenience'
 import { OrderReadError } from './OrderReadError'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
-import { Plus, Car, ChevronRight, Search, ClipboardList, X, MoreHorizontal, Pencil } from 'lucide-react'
+import { Plus, Car, ChevronRight, Search, MoreHorizontal, Pencil } from 'lucide-react'
 import { orderApi, type CreateOrderPayload, type CustomerOrder } from './orderApi'
 import { productApi } from '@/features/products/productApi'
 import { productIdFromParam } from '@/features/products/analogModel'
@@ -64,6 +64,8 @@ import { OrderFormActions } from './OrderFormActions'
 import { OrderStepChips } from './OrderStepChips'
 import { useVehicleRefresh, vinFromText } from './orderVehicleRefresh'
 import { OrderFormHeader, orderVehicleText } from './OrderFormHeader'
+import { OrderDraftChecklist, draftVehicle } from './OrderDraftChecklist'
+import { OrderFormComment } from './OrderFormComment'
 import { CustomerOpenOrders } from './CustomerOpenOrders'
 import type { OrderLine } from './OrderLineRow'
 import { useLineAutoPrice } from './useLineAutoPrice'
@@ -122,6 +124,30 @@ type ItemRow = OrderLine
 
 const EMPTY_ITEM: ItemRow = { name: '', sku: '', qty: '1', sell_price: '0', supplier_id: '', expected_date: '', product_id: null, item_type: 'product', buy_price: '0', source_type: 'supplier' }
 
+/** Render the linked customer immediately, even if the full card is offline. */
+function linkedOrderCustomer(o: CustomerOrder, linkedId: string): Customer {
+  const linked = o.customer?.id === linkedId ? o.customer : null
+  return {
+    id: linkedId,
+    phone: linked?.phone ?? '',
+    full_name: linked?.full_name ?? null,
+    email: '',
+    debt_balance: 0,
+    notes: null,
+    tags: [],
+    price_tier_id: null,
+    price_tier: null,
+    bonus_balance: 0,
+    vip_level: 'standard',
+    risk_profile: 'low',
+    card_barcode: null,
+    primary_vin: o.vehicle_info?.vin ?? null,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    deleted_at: null,
+  }
+}
+
 interface FormBackup {
   items: ItemRow[]; customerId: string; selectedCustomer: Customer | null
   selectedVehicle: CustomerVehicle | null; vehicles: CustomerVehicle[]
@@ -129,7 +155,7 @@ interface FormBackup {
   loadedOrderVersion?: string; comment: string; isUrgent: boolean; step: 1 | 2 | 3 | 4
   newCustName: string; newCustPhone: string; newVehBrand: string; newVehModel: string
   newVehYear: string; newVehVin: string; showAddCustomer: boolean; showAddVehicle: boolean
-  draftHint: CustomerOrder | null; totalPaid: number; loadedStatus: string
+  draftHint: CustomerOrder | null; draftChecks?: string[]; totalPaid: number; loadedStatus: string
   orderDiscountKop?: number
   extraCars?: OrderExtraCar[]; activeCar?: string | null
 }
@@ -179,7 +205,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   const [orderDiscountKop, setOrderDiscountKop] = useState(0)
   const [loadedStatus, setLoadedStatus] = useState('lead')
   const [draftHint, setDraftHint] = useState<CustomerOrder | null>(null)
-  const [draftHintOpen, setDraftHintOpen] = useState(!!sourceDraftId)
+  const [draftChecks, setDraftChecks] = useState<string[]>(() => backup?.draftChecks ?? [])
 
   // ORD-3: на десктопі (≥1024px) показуємо всі секції на одному екрані без кроків
   const [isDesktop, setIsDesktop] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches)
@@ -351,23 +377,27 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         if (cancelled) return
         const request = ++customerVehicleRequest.current
         setDraftHint(draft)
-        setDraftHintOpen(true)
-        setComment(draft.comment ?? '')
-        if (draft.customer) {
-          setCustomerId(draft.customer.id)
-          customerApi.get(draft.customer.id)
-            .then((result) => { if (request === customerVehicleRequest.current && !savingRef.current && !cancelled) setSelectedCustomer(result.data) })
+        setIsUrgent(Boolean(draft.comment?.includes('[ТЕРМІНОВО]')))
+        setComment((draft.comment ?? '').replace('[ТЕРМІНОВО]', '').trim())
+        const linkedId = draft.customer_id === undefined ? draft.customer?.id : draft.customer_id
+        if (linkedId) {
+          setCustomerId(linkedId)
+          setSelectedCustomer(linkedOrderCustomer(draft, linkedId))
+          customerApi.get(linkedId)
+            .then(({ data }) => {
+              if (request === customerVehicleRequest.current && !savingRef.current && !cancelled && data?.id === linkedId) setSelectedCustomer(data)
+            })
             .catch(() => {})
-          customerVehiclesApi.list(draft.customer.id)
+          customerVehiclesApi.list(linkedId)
             .then((result) => {
               if (request !== customerVehicleRequest.current || savingRef.current || cancelled) return
               setVehicles(result.data ?? [])
-              const matched = (result.data ?? []).find((vehicle) => vehicle.vin === draft.vehicle_info?.vin)
+              const matched = draft.vehicle_info?.vin && (result.data ?? []).find((vehicle) => vehicle.vin === draft.vehicle_info?.vin)
               if (matched) setSelectedVehicle(matched)
             })
             .catch(() => {})
         }
-        if (draft.vehicle_info) setLoadedVehicleInfo(draft.vehicle_info)
+        setLoadedVehicleInfo(draftVehicle(draft.vehicle_info))
         setStep(3)
       })
       .catch(() => {
@@ -405,26 +435,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
         // Load customer
         if (linkedId) {
-          const linked = o.customer?.id === linkedId ? o.customer : null
-          const fallbackCust: Customer = {
-            id: linkedId,
-            phone: linked?.phone ?? '',
-            full_name: linked?.full_name ?? null,
-            email: '',
-            debt_balance: 0,
-            notes: null,
-            tags: [],
-            price_tier_id: null,
-            price_tier: null,
-            bonus_balance: 0,
-            vip_level: 'standard',
-            risk_profile: 'low',
-            card_barcode: null,
-            primary_vin: o.vehicle_info?.vin ?? null,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            deleted_at: null,
-          }
+          const fallbackCust = linkedOrderCustomer(o, linkedId)
           setSelectedCustomer(fallbackCust)
           customerApi.get(linkedId)
             .then((res) => {
@@ -527,7 +538,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     setRawItems(backup.items); cars.restoreCars(backup.extraCars, backup.activeCar)
     setCustomerId(backup.customerId ?? ''); setSelectedCustomer(backup.selectedCustomer ?? null)
     setSelectedVehicle(backup.selectedVehicle ?? null); setVehicles(backup.vehicles ?? [])
-    setLoadedVehicleInfo(backup.loadedVehicleInfo ?? null); setLoadedOrderVersion(backup.loadedOrderVersion)
+    setLoadedVehicleInfo(backup.draftHint ? draftVehicle(backup.loadedVehicleInfo ?? null) : backup.loadedVehicleInfo ?? null)
+    setLoadedOrderVersion(backup.loadedOrderVersion)
     setComment(backup.comment ?? ''); setIsUrgent(backup.isUrgent ?? false)
     setStep(id && backup.customerId && backup.totalPaid && backup.step === 1 ? 3 : backup.step ?? 1)
     setNewCustName(backup.newCustName ?? ''); setNewCustPhone(backup.newCustPhone ?? '')
@@ -538,7 +550,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   }, [backup])
 
   const snapshot: FormBackup = { items, customerId, selectedCustomer, selectedVehicle, vehicles, loadedVehicleInfo, loadedOrderVersion, comment, isUrgent, step,
-    newCustName, newCustPhone, newVehBrand, newVehModel, newVehYear, newVehVin, showAddCustomer, showAddVehicle, draftHint, totalPaid, loadedStatus, orderDiscountKop,
+    newCustName, newCustPhone, newVehBrand, newVehModel, newVehYear, newVehVin, showAddCustomer, showAddVehicle, draftHint, draftChecks, totalPaid, loadedStatus, orderDiscountKop,
     extraCars: cars.extraCars, activeCar: cars.activeCar }
   const snapshotRef = useRef(snapshot)
   const readyRef = useRef(formReady)
@@ -1181,6 +1193,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     setSaving(true)
     const payload: CreateOrderPayload = {
       ...(id ? { expected_updated_at: loadedOrderVersion } : {}),
+      ...(!id && draftHint ? { parent_draft_id: draftHint.id } : {}),
       customer_id: customerId || null,
       ...(!id ? { source: action === 'save' ? 'mobile_draft' as const : 'walk_in' as const } : {}),
       // 10.12.2026: наступні авто — у vehicle_info.cars із номерами своїх позицій (orderCars.ts).
@@ -1212,7 +1225,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       } else if (activationError) {
         toast.warning('Чернетку збережено, але оформлення не завершено: ' + (activationError instanceof Error ? activationError.message : 'спробуйте з картки замовлення'))
       } else {
-        toast.success(action === 'order' ? 'Замовлення оформлено' : id ? 'Зміни збережено' : 'Чернетку збережено')
+        const status = action === 'order' ? 'Замовлення оформлено' : id ? 'Зміни збережено' : 'Чернетку збережено'
+        toast.success(draftHint ? status + '. Вихідна записка залишилась у чернетках.' : status)
       }
       showSavedOrder(saved.id)
     } catch (saveError) {
@@ -1256,10 +1270,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   }
 
 
-  function addDraftHintItemToOrder(item: CustomerOrder['items'][number]) {
+  function addDraftHintItemToOrder(item: CustomerOrder['items'][number], key: string) {
     const nextRow: ItemRow = {
       ...EMPTY_ITEM,
       local_key: crypto.randomUUID(),
+      draft_item_key: key,
       name: item.name,
       sku: item.sku ?? '',
       qty: String(item.qty || 1),
@@ -1272,7 +1287,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       source_type: item.source_type ?? (item.product_id ? 'warehouse' : 'supplier'),
     }
     setItems((current) => {
-      const emptyIndex = current.findIndex((row) => !row.name.trim())
+      if (current.some(row => row.draft_item_key === key && row.name.trim())) return current
+      const emptyIndex = current.findIndex((row) => !row.name.trim() && !row.sku.trim())
       if (emptyIndex >= 0) return current.map((row, index) => index === emptyIndex ? nextRow : row)
       return [...current, nextRow]
     })
@@ -1314,7 +1330,16 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       searchInputRef.current?.focus()
     } })
 
-  if (initialBackup.error || loadError) return <Layout title="Замовлення" onBack={back}><p role="alert" className="p-4 text-red-700">{initialBackup.error || loadError}</p><Button onClick={onReset}>Повторити завантаження</Button></Layout>
+  const breakdown = (
+    <div className="flex flex-wrap items-baseline justify-end gap-x-5 gap-y-1 border-t border-gray-100 py-2 text-sm tabular-nums text-gray-700" data-order-items-total>
+      <span>Разом: <b>{formatMoney(totalKop)}</b></span>
+      {discountKop > 0 && <span>Знижка: <b>−{formatMoney(discountKop)}</b></span>}
+      {totalPaid > 0 && <span>Внесено: <b>{formatMoney(totalPaid)}</b></span>}
+      {surplus > 0 && <strong role="status" className="text-amber-800">Внесено понад суму замовлення {formatMoney(surplus)}. Перевірте позиції.</strong>}
+    </div>
+  )
+
+  if (initialBackup.error || loadError) return <Layout title="Замовлення" onBack={back}><p role="alert" className="p-4 text-red-700">{initialBackup.error || loadError}</p><Button variant="secondary" className="min-h-11 !py-1 lg:min-h-9" onClick={onReset}>Повторити завантаження</Button></Layout>
   if (loading) {
     return (
       <Layout title={id ? "Редагування замовлення" : "Нове замовлення"} onBack={back}>
@@ -1336,35 +1361,42 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         )}
         {(discardPrompt || orderFormHasInput(snapshot)) && <details className="relative" onKeyDown={event => { if (event.key === 'Escape') event.currentTarget.open = false }}
           onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false }}>
-          <summary className="flex size-10 cursor-pointer list-none items-center justify-center rounded-lg hover:bg-gray-100" aria-label="Дії із замовленням"><MoreHorizontal size={20} /></summary>
+          <summary className="flex size-11 cursor-pointer list-none items-center justify-center rounded-lg hover:bg-gray-100 lg:size-9" aria-label="Дії із замовленням"><MoreHorizontal size={20} /></summary>
           <button type="button" onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); setDiscardPrompt(true) }}
             className="absolute right-0 top-full z-30 w-64 rounded-lg border border-gray-200 bg-white p-3 text-left text-sm text-red-700 shadow-md">Відкинути незбережені правки</button>
         </details>}
       </fieldset>}>
       <OrderLanNotice />
-      {pendingSave && <div role="alert" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
+      {pendingSave && <div role="alert" className="mb-3 rounded-lg border border-gray-300 bg-gray-50 p-3 text-sm">
         <p>Збереження замовлення ще не підтверджене. Спочатку перевірте результат — це не створює новий документ.</p>
-        <Button disabled={saving || checkingSave} onClick={handleCheckSave}>Перевірити збереження</Button>
+        <Button variant="secondary" className="min-h-11 !py-1 lg:min-h-9" disabled={saving || checkingSave} onClick={handleCheckSave}>Перевірити збереження</Button>
       </div>}
-      <fieldset disabled={saving || checkingSave || !!pendingSave} className={`mx-auto min-w-0 max-w-4xl space-y-4 transition-[margin] lg:max-w-none ${draftHintOpen ? 'xl:mr-[26rem]' : ''}`}>
+      <fieldset disabled={saving || checkingSave || !!pendingSave} className="mx-auto min-w-0 max-w-4xl space-y-4 lg:max-w-none">
         {restoredOpen && !pendingSave && <RestoredOrderFormNotice savedAt={initialBackup.savedAt} onContinue={() => setRestoredOpen(false)} onStartNew={() => {
           try { removeOrderFormDraft(backupKey) } catch { toast.error('Не вдалося очистити форму'); return }
           backupFinished.current = true
           onReset()
         }} />}
         {backupState && <p role="alert" className="text-sm text-red-700">{backupState}</p>}
-        {discardPrompt && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
+        {discardPrompt && <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm">
           <p>Прибрати введені зміни з цього пристрою? Збережене замовлення не буде видалено.</p>
           <div className="mt-2 flex gap-2">
-            <Button variant="danger" onClick={() => {
+            <Button variant="danger-outline" className="min-h-11 !py-1 lg:min-h-9" onClick={() => {
               try { removeOrderFormDraft(backupKey) } catch { toast.error('Не вдалося очистити форму'); return }
               backupFinished.current = true
               onReset()
             }}>Відкинути правки</Button>
-            <Button variant="secondary" onClick={() => setDiscardPrompt(false)}>Продовжити редагування</Button>
+            <Button variant="secondary" className="min-h-11 !py-1 lg:min-h-9" onClick={() => setDiscardPrompt(false)}>Продовжити редагування</Button>
           </div>
         </div>}
         
+        {draftHint && (
+          <OrderDraftChecklist draft={draftHint} lines={items} checked={draftChecks} onCheck={setDraftChecks}
+            onAdd={addDraftHintItemToOrder} note={!isDesktop && step !== 4 ? comment : undefined}
+            showVin={!(isDesktop && step > 1 && selectedCustomer) && step !== 4}
+            onSearch={customerId ? undefined : query => { onCustomerSearchType(); setCustomerSearch(query); setStep(1) }} />
+        )}
+
         {/* Step Indicator — лише в покроковому (мобільному) режимі; пройдений крок — кнопка (OrderStepChips.tsx). */}
         {!isDesktop && step !== 3 && <OrderStepChips step={step} hasCustomer={Boolean(selectedCustomer)} customerLocked={customerLocked} onStep={setStep} />}
 
@@ -1377,16 +1409,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         {/* ─────────────── STEP 1: SELECT CUSTOMER ─────────────── */}
         {step === 1 && (
           <div className="space-y-6">
-            {isDesktop && step > 1 ? (
-              // 30.11.2026 (пакет Б): на ПК вибраний клієнт — у шапці бланка (OrderFormHeader.tsx), окремої картки немає.
-              null
-            ) : (
             <Card className="max-w-2xl mx-auto lg:max-w-none">
-              <div className="text-center space-y-2 mb-6">
-                <h3 className="text-lg font-bold text-gray-900">{id ? 'Клієнт замовлення' : 'Нове замовлення'}</h3>
-                <p className="text-sm text-gray-500">Оберіть клієнта, щоб розпочати оформлення</p>
-              </div>
-
+              <h3 className="mb-3 text-base font-semibold text-gray-900">Виберіть клієнта</h3>
               {/* Search Bar */}
               <div className="relative mb-6">
                 <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -1397,7 +1421,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   onChange={(e) => { onCustomerSearchType(); setCustomerSearch(e.target.value) }}
                   onKeyDown={onCustomerSearchKey}
                   placeholder="Пошук: Ім'я, Телефон або VIN..."
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                  className="min-h-11 w-full rounded-lg border border-gray-200 bg-white py-1 pl-10 pr-4 text-base focus:outline-none focus:ring-1 focus:ring-gray-400 lg:min-h-9"
                 />
               </div>
 
@@ -1426,9 +1450,9 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                 </div>
               )}
 
-              {/* DASHED ADD CUSTOMER BUTTON */}
+
               {!showAddCustomer ? (
-                <div className="space-y-3">
+                <div className="flex flex-col gap-2 sm:flex-row">
                   {!customerListError && <button
                     disabled={customerListLoading || Boolean(customerListError)}
                     onClick={() => {
@@ -1437,20 +1461,20 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                       if (phone) setNewCustPhone(current => current.trim() ? current : phone)
                       setShowAddCustomer(true)
                     }}
-                    className="w-full border-2 border-dashed border-gray-200 hover:border-yellow-400 hover:bg-yellow-50/20 text-gray-600 hover:text-yellow-700 font-semibold py-3 px-4 rounded-xl text-center text-sm transition-all duration-200 cursor-pointer flex items-center justify-center gap-2"
+                    className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-gray-200 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 lg:min-h-9"
                   >
                     <Plus size={16} /> Створити нового клієнта
                   </button>}
                   <button
                     onClick={handleSkipCustomer}
-                    className="w-full border border-gray-200 hover:border-gray-300 hover:bg-gray-50 text-gray-700 font-semibold py-3 px-4 rounded-xl text-center text-sm transition-all duration-200 cursor-pointer flex items-center justify-center gap-2 whitespace-nowrap"
+                    className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-gray-200 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 lg:min-h-9"
                   >
-                    ⚡ Швидке замовлення без клієнта
+                    Швидке замовлення без клієнта
                   </button>
                 </div>
               ) : (
-                <form onSubmit={handleCreateCustomer} className="border border-yellow-100 bg-yellow-50/20 rounded-xl p-4 space-y-4">
-                  <h4 className="font-bold text-yellow-800 text-sm">Створення нового клієнта</h4>
+                <form onSubmit={handleCreateCustomer} className="space-y-4 rounded-lg border border-gray-200 bg-white p-4 [&_input:not([type=file])]:min-h-11 [&_input]:!py-1 [&_input]:!text-base lg:[&_input]:min-h-9">
+                  <h4 className="text-base font-semibold text-gray-900">Створення нового клієнта</h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <Input
                       label="Повне ім'я клієнта"
@@ -1470,13 +1494,13 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                     <CustomerPhoneNotice phone={newCustPhone} quick />
                     {getRecentItems('recent_phones').length > 0 && (
                       <div className="flex flex-wrap gap-1.5 mt-1.5 items-center">
-                        <span className="text-[10px] text-gray-400 font-semibold uppercase tracking-wider">Нещодавні:</span>
+                        <span className="text-sm text-gray-600">Нещодавні:</span>
                         {getRecentItems('recent_phones').map((p) => (
                           <button
                             key={p}
                             type="button"
                             onClick={() => setNewCustPhone(p)}
-                            className="text-[10px] bg-gray-100 hover:bg-yellow-100 text-gray-700 px-2 py-0.5 rounded-full transition font-mono border border-gray-200/50"
+                            className="min-h-11 rounded-lg border border-gray-200 px-2 font-mono text-sm text-gray-700 hover:bg-gray-50 lg:min-h-9"
                           >
                             {p}
                           </button>
@@ -1486,30 +1510,28 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   </div>
                   </div>
                   <div className="flex justify-end gap-2">
-                    <Button variant="secondary" size="sm" onClick={() => setShowAddCustomer(false)}>Скасувати</Button>
-                    <Button type="submit" size="sm" disabled={addingCustomer || customerListLoading || Boolean(customerListError)}>Зберегти клієнта</Button>
+                    <Button type="button" variant="secondary" className="min-h-11 !py-1 lg:min-h-9" onClick={() => setShowAddCustomer(false)}>Скасувати</Button>
+                    <Button type="submit" className="min-h-11 bg-slate-800 !py-1 text-white hover:bg-slate-900 lg:min-h-9" disabled={addingCustomer || customerListLoading || Boolean(customerListError)}>Зберегти клієнта</Button>
                   </div>
                 </form>
               )}
             </Card>
-            )}
           </div>
         )}
 
         {/* ─────────────── STEP 2: SELECT VEHICLE ─────────────── */}
         {(isDesktop ? step <= 2 : step === 2) && selectedCustomer && (
           <div className="space-y-6 max-w-2xl mx-auto lg:max-w-none">
-            {isDesktop && step > 2 ? (
-              // Вибране авто — теж у шапці бланка.
-              null
-            ) : isDesktop && !customerVehiclesLoading && !customerVehiclesError && vehicles.length === 0 && !showAddVehicle ? (
+            {isDesktop && !customerVehiclesLoading && !customerVehiclesError && vehicles.length === 0 && !showAddVehicle ? (
               <OrderNoVehicleRow onAdd={() => setShowAddVehicle(true)} onSkip={() => handleVehicleSelect(null)} />
             ) : (
             <Card>
               <div className="flex items-center gap-3 border-b border-gray-100 pb-4 mb-4">
                 <div>
                   <h3 className="font-bold text-gray-900 text-base">Оберіть автомобіль для замовлення</h3>
-                  <p className="text-xs text-gray-400 mt-0.5">Клієнт: {selectedCustomer.full_name ?? 'Без імені'} ({selectedCustomer.phone})</p>
+                  {(!isDesktop || step === 1) && <p className="mt-0.5 break-words text-sm text-gray-600">
+                    {[selectedCustomer.full_name, selectedCustomer.phone].filter((value, i, list) => value && list.indexOf(value) === i).join(' · ')}
+                  </p>}
                 </div>
               </div>
 
@@ -1524,15 +1546,15 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                     <button
                       key={v.id}
                       onClick={() => handleVehicleSelect(v)}
-                      className="w-full border border-gray-100 hover:border-yellow-400 hover:bg-yellow-50/10 rounded-xl p-4 flex items-center justify-between transition-all"
+                      className="flex w-full items-center justify-between rounded-lg border border-gray-200 p-3 hover:bg-gray-50"
                     >
                       <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-full bg-yellow-50 text-yellow-600 flex items-center justify-center font-bold">
+                        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-gray-50 text-gray-600">
                           <Car size={16} />
                         </div>
                         <div className="text-left">
                           <p className="font-bold text-gray-900 text-sm">{v.brand} {v.model}{v.year ? ` (${v.year})` : ''}</p>
-                          {v.vin && <p className="text-xs text-gray-400 font-mono mt-0.5">{v.vin}</p>}
+                          {v.vin && <p className="mt-0.5 font-mono text-sm text-gray-600">{v.vin}</p>}
                         </div>
                       </div>
                       <ChevronRight size={16} className="text-gray-400" />
@@ -1551,18 +1573,18 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   <button
                     disabled={customerVehiclesLoading}
                     onClick={() => setShowAddVehicle(true)}
-                    className="w-full border-2 border-dashed border-gray-200 hover:border-yellow-400 hover:bg-yellow-50/20 text-gray-600 hover:text-yellow-700 font-semibold py-3 px-4 rounded-xl text-center text-sm transition-all duration-200 cursor-pointer flex items-center justify-center gap-2"
+                    className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-gray-200 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 lg:min-h-9"
                   >
                     <Plus size={16} /> Додати новий автомобіль
                   </button>
                   
-                  <Button variant="secondary" onClick={() => handleVehicleSelect(null)} className="w-full mt-2">
+                  <Button variant="secondary" onClick={() => handleVehicleSelect(null)} className="mt-2 min-h-11 w-full !py-1 lg:min-h-9">
                     Пропустити вибір авто
                   </Button>
                 </div>
               ) : (
-                <form onSubmit={handleCreateVehicle} className="border border-yellow-100 bg-yellow-50/20 rounded-xl p-4 space-y-4">
-                  <h4 className="font-bold text-yellow-800 text-sm">Додавання автомобіля</h4>
+                <form onSubmit={handleCreateVehicle} className="space-y-4 rounded-lg border border-gray-200 bg-white p-4 [&_input:not([type=file])]:min-h-11 [&_input]:!py-1 [&_input]:!text-base lg:[&_input]:min-h-9">
+                  <h4 className="text-base font-semibold text-gray-900">Додавання автомобіля</h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                     <Input
@@ -1572,14 +1594,14 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                       placeholder="KNEDE241260000300"
                     />
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 whitespace-nowrap">
-                      <label className="text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer">
-                        {ocrLoading ? 'Розпізнавання…' : '📷 VIN з фото'}
+                      <label className="inline-flex min-h-11 items-center text-sm font-medium text-gray-700 hover:text-gray-950 lg:min-h-9 cursor-pointer">
+                        {ocrLoading ? 'Розпізнавання…' : 'VIN з фото'}
                         <input type="file" accept="image/*" capture="environment" className="hidden"
                           onChange={(e) => { const f = e.target.files?.[0]; if (f) handleVinPhoto(f); e.target.value = '' }} />
                       </label>
                       <button type="button" onClick={handleDecodeVin} disabled={decodingVin || newVehVin.trim().length < 11}
-                        className="text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:opacity-40 disabled:cursor-not-allowed">
-                        {decodingVin ? 'Декодування…' : '✨ Декодувати (марка/модель/рік)'}
+                        className="inline-flex min-h-11 items-center text-sm font-medium text-gray-700 hover:text-gray-950 lg:min-h-9 disabled:opacity-40 disabled:cursor-not-allowed">
+                        {decodingVin ? 'Декодування…' : 'Декодувати VIN'}
                       </button>
                       {/* 02.12.2026 (власник: «немає вставки VIN з буфера обміну»). */}
                       <button type="button" data-order-vin-paste
@@ -1591,19 +1613,19 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                             if (vin.length !== 17) toast.warning(`Вставлено ${vin.length} знаків — у VIN має бути 17`)
                           } catch { toast.error('Немає доступу до буфера — вставте VIN у поле (Ctrl+V)') }
                         }}
-                        className="text-xs font-semibold text-blue-600 hover:text-blue-700">
-                        📋 Вставити VIN
+                        className="inline-flex min-h-11 items-center text-sm font-medium text-gray-700 hover:text-gray-950 lg:min-h-9">
+                        Вставити VIN
                       </button>
                     </div>
                     {getRecentItems('recent_vins').length > 0 && (
                       <div className="flex flex-wrap gap-1.5 mt-1.5 items-center">
-                        <span className="text-[10px] text-gray-400 font-semibold uppercase tracking-wider">Нещодавні:</span>
+                        <span className="text-sm text-gray-600">Нещодавні:</span>
                         {getRecentItems('recent_vins').map((v) => (
                           <button
                             key={v}
                             type="button"
                             onClick={() => { invalidateVehicleRead(); setNewVehVin(v) }}
-                            className="text-[10px] bg-gray-100 hover:bg-yellow-100 text-gray-700 px-2 py-0.5 rounded-full transition font-mono border border-gray-200/50"
+                            className="min-h-11 rounded-lg border border-gray-200 px-2 font-mono text-sm text-gray-700 hover:bg-gray-50 lg:min-h-9"
                           >
                             {v}
                           </button>
@@ -1636,8 +1658,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                     />
                   </div>
                   <div className="flex justify-end gap-2">
-                    <Button variant="secondary" size="sm" onClick={() => { invalidateVehicleRead(); setShowAddVehicle(false) }}>Скасувати</Button>
-                    <Button type="submit" size="sm" disabled={addingVehicle || customerVehiclesLoading}>Додати автомобіль</Button>
+                    <Button type="button" variant="secondary" className="min-h-11 !py-1 lg:min-h-9" onClick={() => { invalidateVehicleRead(); setShowAddVehicle(false) }}>Скасувати</Button>
+                    <Button type="submit" className="min-h-11 bg-slate-800 !py-1 text-white hover:bg-slate-900 lg:min-h-9" disabled={addingVehicle || customerVehiclesLoading}>Додати автомобіль</Button>
                   </div>
                 </form>
               )}
@@ -1657,10 +1679,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   {!customerLocked && <Pencil size={17} className="shrink-0" />}
                 </button>
                 {selectedCustomer && <button type="button" onClick={() => setStep(2)} aria-label="Змінити авто"
-                  className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-[15px] text-gray-600">
-                  {orderVehicleText(selectedVehicle, loadedVehicleInfo)}<ChevronRight size={17} />
+                  className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-sm text-gray-600">
+                  {cars.extraCars.length ? 'Змінити перше авто' : orderVehicleText(selectedVehicle, loadedVehicleInfo)}<ChevronRight size={17} />
                 </button>}
-                {!!selectedCustomer?.debt_balance && selectedCustomer.debt_balance > 0 && <span className="font-semibold text-red-700">Борг {formatMoney(selectedCustomer.debt_balance)}</span>}
+                {!!selectedCustomer?.debt_balance && selectedCustomer.debt_balance > 0 && <span className="text-sm font-medium tabular-nums text-red-800">Борг {formatMoney(selectedCustomer.debt_balance)}</span>}
               </div>
             )}
 
@@ -1695,10 +1717,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                 <button
                   type="button"
                   onClick={openBackorder}
-                  className="mt-3 w-full flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-yellow-300 bg-yellow-50 px-4 py-6 text-center hover:bg-yellow-100 transition-colors"
+                  className="mt-3 flex w-full flex-col items-center justify-center gap-1 rounded-lg border border-gray-200 bg-white px-4 py-3 text-center hover:bg-gray-50"
                 >
-                  <span className="text-sm font-bold text-yellow-800">Додати товар під замовлення</span>
-                  <span className="text-xs text-yellow-700">У базі не знайдено. Знайдіть у постачальника та внесіть вручну.</span>
+                  <span className="text-sm font-semibold text-gray-900">Додати товар під замовлення</span>
+                  <span className="text-sm text-gray-600">У базі не знайдено. Знайдіть у постачальника та внесіть вручну.</span>
                 </button>
               )}
 
@@ -1709,7 +1731,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             {/* ─── Додані позиції замовлення ─── */}
             <div className={isDesktop && !!search.trim() && !items.length && !cars.extraCars.length ? 'hidden' : 'flex flex-1 flex-col'}>
               {isDesktop && (items.length > 0 || cars.extraCars.length > 0) && <div className="flex min-h-12 items-center gap-3 border-b border-gray-200" data-order-lines-title>
-                <h3 className="text-lg font-bold">Запчастини</h3>
+                <h3 className="text-base font-semibold">Запчастини</h3>
                 {(activeLines.length > 1 || orderQuantity > 1) && <span className="text-sm text-gray-600">{activeLines.length} поз. · к-сть {orderQuantity.toLocaleString('uk-UA', { maximumFractionDigits: 3 })}</span>}
               </div>}
               {/* 10.12.2026: позиції по авто й «Ще додати авто» — OrderCarSections.tsx (одне авто — як було). */}
@@ -1726,18 +1748,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                     onNameCommitted={(row, changed) => { void articleNames.refill(row, 'name', changed) }} onSkuCommitted={(row, changed) => { void articleNames.refill(row, 'sku', changed) }}
                     onCreateSupplier={createSupplierFromName} />
                 )}
-                /* Підсумок під таблицею позицій (23.11.2026, план 4.3): разом, внесено, до сплати.
-                   03.12.2026: лише коли є передоплата — інакше та сама сума вже в нижній панелі (ПК) і в «Специфікації» (телефон). */
-                totals={hasValidItems && (totalPaid > 0 || discountKop > 0) && (
-                    <div className="flex flex-wrap items-baseline justify-end gap-x-6 gap-y-1 border-t border-gray-100 px-4 py-3 text-sm" data-order-items-total>
-                      <span className="text-gray-600">Разом: <b className="text-gray-900">{formatMoney(totalKop)}</b></span>
-                      {discountKop > 0 && <span className="text-gray-600">Знижка: <b>−{formatMoney(discountKop)}</b></span>}
-                      {totalPaid > 0 && <span className="text-green-700">Внесено: <b>{formatMoney(totalPaid)}</b></span>}
-                      {surplus > 0 && <strong role="status" className="text-amber-800">Внесено понад суму замовлення {formatMoney(surplus)}. Перевірте позиції.</strong>}
-                      <span className="text-gray-600">До сплати: <b className="text-lg text-yellow-700">{formatMoney(toPayKop)}</b></span>
-                    </div>
-                  )
-                } />
+                totals={hasValidItems && (totalPaid > 0 || discountKop > 0) && breakdown} />
 
               {!isDesktop && (
                 <OrderProductStepFooter lineCount={items.length} hasItems={hasValidItems} toPay={toPayKop}
@@ -1746,7 +1757,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
               )}
               {/* 05.12.2026 (огляд зручності): на порожньому бланку не лаємо наперед — підказка «Почніть із пошуку» вже є. */}
               {!isDesktop && !hasValidItems && items.length > 0 && (
-                <p className="px-4 pb-3 text-xs text-orange-600" data-order-need-line>
+                <p className="px-4 pb-3 text-sm text-gray-600" data-order-need-line>
                   Додайте хоча б одну позицію, щоб перейти далі.
                 </p>
               )}
@@ -1757,29 +1768,31 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
         {/* ─────────────── STEP 4: SUMMARY & CHECKOUT ─────────────── */}
         {(isDesktop || step === 4) && (
-          <div className={isDesktop && !!search.trim() && !comment && !isUrgent ? 'hidden' : 'space-y-6 max-w-3xl mx-auto lg:max-w-none'}>
+          <div className={isDesktop && !!search.trim() && !comment && !isUrgent ? 'hidden' : 'mx-auto max-w-3xl space-y-4 lg:max-w-none'}>
             {/* 03.12.2026 (власник: «прибрати дублі кнопок, простота й лаконічність»): заголовок «Завершення оформлення»
                 прибрано — на телефоні крок і так видно вгорі (кроки-кнопки), на ПК це зайвий блок; стрілка «Назад» дублювала
                 крок «Запчастини» й кнопку внизу. На ПК клієнт, авто й сума вже є в шапці бланка й у нижній панелі. */}
-            <div className={`grid grid-cols-1 gap-6 ${isDesktop ? '' : 'md:grid-cols-2'}`}>
+            <div className={`grid grid-cols-1 items-start gap-4 ${isDesktop ? '' : 'md:grid-cols-2'}`}>
 
               {/* Order Info Summary — лише на телефоні (там шапки бланка немає) */}
               {!isDesktop && <Card className="space-y-4">
-                <h4 className="font-bold text-gray-800 text-sm border-b border-gray-100 pb-2">Деталі контрагента</h4>
+                <h4 className="font-bold text-gray-800 text-sm border-b border-gray-100 pb-2">Клієнт і авто</h4>
                 <div className="space-y-3 text-sm">
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-2">
                     <span className="text-gray-500">Клієнт:</span>
-                    <span className="font-semibold text-gray-800">{selectedCustomer ? (selectedCustomer.full_name ?? 'Без імені') : 'Гість'}</span>
+                    <span className="min-w-0 break-words text-right font-semibold text-gray-800">{selectedCustomer ? (selectedCustomer.full_name || selectedCustomer.phone || 'Без імені') : 'Гість'}</span>
                   </div>
                   {selectedCustomer && (
                     <>
-                      <div className="flex justify-between">
-                        <span className="text-gray-500">Телефон:</span>
-                        <span className="font-semibold text-gray-800">{selectedCustomer.phone}</span>
-                      </div>
-                      <div className="flex justify-between">
+                      {selectedCustomer.full_name && selectedCustomer.phone && selectedCustomer.phone !== selectedCustomer.full_name && (
+                        <div className="flex justify-between gap-2">
+                          <span className="text-gray-500">Телефон:</span>
+                          <span className="font-semibold text-gray-800">{selectedCustomer.phone}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between gap-2">
                         <span className="text-gray-500">Автомобіль:</span>
-                        <span className="font-semibold text-gray-800">
+                        <span className="min-w-0 break-words text-right font-semibold text-gray-800">
                           {selectedVehicle
                             ? `${selectedVehicle.brand} ${selectedVehicle.model}`
                             : loadedVehicleInfo
@@ -1792,75 +1805,14 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   {(selectedVehicle?.vin || loadedVehicleInfo?.vin) && (
                     <div className="flex justify-between">
                       <span className="text-gray-500">VIN-код:</span>
-                      <span className="font-mono text-xs text-gray-800">{selectedVehicle?.vin ?? loadedVehicleInfo?.vin}</span>
+                      <span className="font-mono text-sm text-gray-800">{selectedVehicle?.vin ?? loadedVehicleInfo?.vin}</span>
                     </div>
                   )}
                 </div>
 
-                {/* 03.12.2026: сума — у нижній панелі; тут лише коли є передоплата (внесено / до сплати). */}
-                {totalPaid > 0 && <>
-                <h4 className="font-bold text-gray-800 text-sm border-b border-gray-100 pb-2 pt-2">Сума замовлення</h4>
-                <div className="space-y-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Загальна сума товарів:</span>
-                    <span className="font-semibold text-gray-800">{formatMoney(totalKop)}</span>
-                  </div>
-                  {discountKop > 0 && <div className="flex justify-between"><span className="text-gray-500">Знижка:</span><span className="font-semibold text-gray-800">−{formatMoney(discountKop)}</span></div>}
-                  <div className="flex justify-between items-center border-t border-gray-100 pt-2">
-                    <span className="text-gray-500 font-semibold">До сплати:</span>
-                    <span className="text-xl font-extrabold text-yellow-600">
-                      {formatMoney(toPayKop)}
-                    </span>
-                  </div>
-                  {totalPaid > 0 && <div className="flex justify-between text-green-700"><span>Вже сплачено:</span><span>{formatMoney(totalPaid)}</span></div>}
-                </div>
-                </>}
+                {(totalPaid > 0 || discountKop > 0) && breakdown}
               </Card>}
-
-              {/* Checkout Actions */}
-              <Card className="space-y-4">
-                <h4 className="font-bold text-gray-800 text-sm border-b border-gray-100 pb-2">Коментар</h4>
-
-                {/* Comment Box */}
-                <div className="space-y-3">
-                  <div>
-                    {/* 03.12.2026: підпис «Коментар до замовлення» повторював заголовок «Коментар» — лишився лише для читачів екрана. */}
-                    {/* Швидкі теги коментаря (ORD-34) */}
-                    <div className="flex flex-wrap gap-1.5 mb-2">
-                      {['Передзвонити', 'Самовивіз', 'Потрібна накладна', 'Доставка'].map((tag) => (
-                        <button
-                          key={tag}
-                          type="button"
-                          onClick={() => setComment((c) => c.includes(tag) ? c : (c.trim() ? `${c.trim()}, ${tag}` : tag))}
-                          className="min-h-10 text-sm font-medium px-2.5 py-1 rounded-full bg-gray-100 text-gray-700 hover:bg-yellow-100 hover:text-yellow-700 transition-colors"
-                        >
-                          + {tag}
-                        </button>
-                      ))}
-                    </div>
-                    <textarea
-                      value={comment}
-                      onChange={(e) => setComment(e.target.value)}
-                      placeholder="Особливі побажання клієнта..."
-                      aria-label="Коментар до замовлення"
-                      rows={2}
-                      className="w-full bg-white border border-gray-200 rounded-lg p-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-yellow-400"
-                    />
-                  </div>
-
-                  {/* Urgency checkbox */}
-                  <label className="flex items-center gap-2 text-xs font-bold text-red-600 hover:text-red-700 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={isUrgent}
-                      onChange={(e) => setIsUrgent(e.target.checked)}
-                      className="rounded text-red-500 focus:ring-red-400 h-3.5 w-3.5"
-                    />
-                    🔥 ТЕРМІНОВО (позначити замовлення червоним)
-                  </label>
-                </div>
-              </Card>
-
+              <OrderFormComment comment={comment} onChange={setComment} urgent={isUrgent} onUrgent={setIsUrgent} />
             </div>
 
           </div>
@@ -1875,63 +1827,6 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         )}
 
       </fieldset>
-
-      {draftHint && !draftHintOpen && (
-        <button
-          type="button"
-          onClick={() => setDraftHintOpen(true)}
-          className="fixed bottom-4 right-4 z-30 rounded-full border border-yellow-300 bg-yellow-400 px-4 py-2 text-sm font-extrabold text-black shadow-xl hover:bg-yellow-300"
-        >
-          Чернетка-підказка · {draftHint.items.length}
-        </button>
-      )}
-      {draftHint && draftHintOpen && (
-        <aside className="fixed bottom-4 right-4 top-20 z-30 flex w-[24rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-yellow-300 bg-white shadow-2xl">
-          <div className="flex items-start justify-between gap-3 border-b border-yellow-200 bg-yellow-50 px-4 py-3">
-            <div className="flex gap-2">
-              <ClipboardList size={19} className="mt-0.5 shrink-0 text-yellow-700" />
-              <div>
-                <p className="font-bold text-gray-900">Чернетка-підказка</p>
-                <p className="text-xs text-gray-500">Залишається відкритою, поки ви її не закриєте</p>
-              </div>
-            </div>
-            <button type="button" onClick={() => setDraftHintOpen(false)} className="rounded-lg p-1.5 text-gray-500 hover:bg-white" aria-label="Закрити чернетку">
-              <X size={18} />
-            </button>
-          </div>
-          <div className="flex-1 space-y-4 overflow-y-auto p-4">
-            <div className="space-y-1 text-sm">
-              <p className="font-semibold text-gray-900">{draftHint.customer?.full_name ?? 'Без імені'}</p>
-              {draftHint.customer?.phone && <p className="font-mono text-gray-600">{draftHint.customer.phone}</p>}
-              {draftHint.vehicle_info?.vin && (
-                <p className="break-all rounded-lg bg-gray-100 px-2.5 py-2 font-mono text-sm font-bold tracking-wide text-gray-900">
-                  VIN {draftHint.vehicle_info.vin}
-                </p>
-              )}
-            </div>
-            <div>
-              <p className="mb-2 text-xs font-bold uppercase tracking-wide text-gray-400">Що потрібно знайти</p>
-              <ol className="space-y-2">
-                {draftHint.items.map((item, index) => (
-                  <li key={item.id} className="flex items-start gap-2 rounded-xl border border-gray-100 bg-gray-50 p-3 text-sm font-medium text-gray-800">
-                    <span className="text-gray-400">{index + 1}.</span>
-                    <span className="min-w-0 flex-1">{item.name}</span>
-                    <button type="button" onClick={() => addDraftHintItemToOrder(item)} className="shrink-0 rounded-lg bg-white px-2 py-1 text-xs font-bold text-yellow-700 shadow-sm hover:bg-yellow-100">
-                      + в заказ
-                    </button>
-                  </li>
-                ))}
-              </ol>
-            </div>
-            {draftHint.comment && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-                <p className="mb-1 text-xs font-bold uppercase">Нотатка</p>
-                <p className="whitespace-pre-wrap">{draftHint.comment}</p>
-              </div>
-            )}
-          </div>
-        </aside>
-      )}
 
     </Layout>
   )

@@ -16,14 +16,14 @@ export function vehicleSummary(customer:Pick<Customer,'car_count'|'main_car'|'pr
 export function OrderCustomerOption({customer,onSelect}:{customer:Customer;onSelect:(customer:Customer)=>void}) {
   const car=vehicleSummary(customer)
   return <button type="button" onClick={()=>onSelect(customer)} className="flex w-full items-center gap-2 px-3 py-3 text-left text-sm hover:bg-gray-50">
-    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-600"><User size={16}/></span>
+    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gray-50 text-gray-600"><User size={16}/></span>
     <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-1.5">
       <span className="min-w-0 break-words">
-        <strong className="block text-gray-900">{customer.full_name?.trim() || 'Без імені'}</strong>
-        <span className="text-gray-600">{customer.phone}</span>
+        <strong className="block text-base font-semibold text-gray-900">{customer.full_name?.trim() || customer.phone || 'Без імені'}</strong>
+        {customer.full_name?.trim() && customer.full_name.trim() !== customer.phone && <span className="tabular-nums text-gray-600">{customer.phone}</span>}
       </span>
       <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-        {customer.debt_balance>0 && <span className="rounded bg-red-50 px-2 py-0.5 font-semibold text-red-700">
+        {customer.debt_balance>0 && <span className="px-2 py-0.5 font-medium tabular-nums text-red-800">
           Борг {formatMoney(customer.debt_balance)}
         </span>}
         {car && <span className="break-words rounded bg-gray-100 px-2 py-1 text-gray-700">{car}</span>}

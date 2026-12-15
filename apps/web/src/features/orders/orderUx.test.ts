@@ -20,6 +20,8 @@ describe('order editor workflow', () => {
     expect(availableStock(rows[0])).toBe(0)
   })
   it('preserves the correct editor for priced drafts and handwritten notes', () => {
+    expect(orderEditPath({ id: '3', vehicle_info: { draft_note: {} }, items: [] })).toBe('/quotes/3')
+    expect(orderEditPath({ id: '4', items: [{ is_draft_note: true, sell_price: 50 }] })).toBe('/orders/4/edit')
     expect(orderEditPath({ id: '1', items: [{}] })).toBe('/orders/1/edit')
     expect(orderEditPath({ id: '2', items: [{ is_draft_note: true }] })).toBe('/quotes/2')
   })

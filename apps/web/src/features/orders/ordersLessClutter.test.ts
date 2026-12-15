@@ -11,7 +11,7 @@ describe('order list on the PC: fewer small details', () => {
     expect(list).not.toContain('>Відкрити</Button>')
     expect(list).not.toContain('title="Повторити замовлення"')
     expect(list).toContain('onClick={() => onOpen(order)} data-order-card')
-    expect(read('./OrderDetailPage.tsx')).toContain('🔄 Повторити замовлення')
+    expect(read('./OrderDetailPage.tsx')).toContain('Повторити замовлення')
   })
   it('3: only «Сайт» and «Telegram» get a source badge', () => {
     expect(list).toContain("const SOURCE_BADGE: Record<string, string> = { site: 'Сайт', telegram_bot: 'Telegram' }")
@@ -26,9 +26,9 @@ describe('order list on the PC: fewer small details', () => {
   // крупніший (13 px) і копіюється натиском; значків копіювання як і раніше немає.
   it('6: no copy icons; the catalogue number is larger and copies on a click, like the phone and the VIN', () => {
     expect(list).toContain("copy(item.sku ?? '', 'Номер скопійовано')")
-    expect(list).toContain('font-mono text-[13px] font-semibold')
+    expect(list).toContain('font-mono text-sm font-semibold')
     expect(list).not.toContain('<Copy')
-    expect(list).toContain("copy(order.customer?.phone ?? '', 'Телефон скопійовано')")
+    expect(list).toContain("copy(phoneNumber, 'Телефон скопійовано')")
     expect(list).toContain("copy(vin, 'VIN скопійовано')")
   })
 })

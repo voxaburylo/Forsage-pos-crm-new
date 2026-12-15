@@ -23,7 +23,7 @@ type Props = {
 type Quote = Awaited<ReturnType<typeof quoteIssue>>
 const issueVersion = (order:EnrichedCustomerOrder) => JSON.stringify([issueContents(order),order.updated_at,orderPaidAmount(order)])
 const problem = (e:unknown) => e instanceof Error ? e.message : 'Перевірте зв’язок із головним ПК.'
-const primary = 'min-h-11 rounded-lg bg-[#ffcf0a] px-4 py-2 text-base font-semibold text-slate-950 hover:bg-yellow-400 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600'
+const primary = 'min-h-11 rounded-lg bg-slate-800 px-4 py-2 text-base font-semibold text-white hover:bg-slate-900 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600'
 const field = 'min-h-10 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:border-amber-500'
 
 export function InlineOrderIssue(props:Props) {
@@ -253,7 +253,7 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
       </div>}
       {!retry && !choice.error && plan && due>0 && customerId && <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <label className="inline-flex min-h-10 items-center gap-2 font-medium">
-          <input type="checkbox" data-inline-issue-credit className="size-5 accent-amber-500" checked={credit}
+          <input type="checkbox" data-inline-issue-credit className="size-5 accent-slate-700" checked={credit}
             onChange={e=>{resetConfirmations();setReceived('0');setCreditFor(e.target.checked ? draftKey : '')}}/>
           Решта в борг
         </label>
@@ -265,7 +265,7 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
         </label>}
       </div>}
       {needsReview && plan && !retry && !invalid && <label className="flex items-center gap-2 rounded-lg bg-amber-50 p-2 font-medium text-amber-950">
-        <input type="checkbox" className="size-5 shrink-0 accent-amber-600" data-inline-issue-review checked={reviewed===signature}
+        <input type="checkbox" className="size-5 shrink-0 accent-slate-700" data-inline-issue-review checked={reviewed===signature}
           onChange={e=>setReviewed(e.target.checked ? signature : '')}/>
         <span>{uncertain ? <>Перевірте платіж {formatMoney(uncertain.amount)}. За даними каси вже внесено {formatMoney(orderPaidAmount(order))}. </> : 'Замовлення змінилося. '}
           Звірено суму й товари · зараз {formatMoney(amount)} · у борг {formatMoney(debt)}

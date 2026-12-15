@@ -29,6 +29,7 @@ import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {MemoryRouter,Routes,Route,useNavigate} from 'react-router-dom'
 import {OrdersTable} from '/src/features/orders/OrdersTable.tsx'
+import {OrderArrivalModal} from '/src/features/orders/OrderArrivalModal.tsx'
 import Order from '/src/features/orders/OrderDetailPage.tsx'
 import '/src/index.css'
 function List() {
@@ -40,12 +41,14 @@ function List() {
   return <main className="flex h-dvh flex-col">
     <h1 className="border-b border-gray-200 bg-white px-5 py-3 text-xl font-bold">Замовлення</h1>
     <OrdersTable orders={rows.filter(o=>String(o.order_number).includes(search))} onReload={fixture.reload}
+      onContactStatus={async(id,status)=>{await fixture.orders.updateStatus(id,status);fixture.reload()}}
       search={search} verifiedSearch={search==='224'?'225':search} setSearch={setSearch} loading={false}
       offset={0} hasMore={false} statusTab="all" sort="updated_desc" day="" onSort={noop} onDay={noop}
       onQuickView={o=>go('/orders/'+o.id)} onStatusTab={noop} onQuickOrder={noop} onDelete={noop} canDelete={false}/>
   </main>
 }
 createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/orders']}>
+  <OrderArrivalModal/>
   <Routes><Route path="/orders" element={<List/>}/><Route path="/orders/:id" element={<Order/>}/></Routes>
 </MemoryRouter>)
 `
@@ -80,12 +83,16 @@ function update(id,version,write) {
   return structuredClone(row)
 }
 window.fixture={rows,errors:[],auth:{session:{user:{id:'manager-test',app_metadata:{role:'manager',tenant_id:'demo'}}}},
-  api:{get:async()=>({data:[]})},orders:{get:async id=>({data:get(id)}),listPayments:async()=>({data:[]}),list:async()=>({data:[],meta:{has_more:false}})},order:main,
+  api:{get:async()=>({data:[]})},orders:{get:async id=>({data:get(id)}),listPayments:async()=>({data:[]}),list:async()=>({data:[],meta:{has_more:false}}),updateStatus:async(id,status)=>({data:await fixture.bridge.orders.updateStatus(id,status)})},order:main,
   products:{get:async()=>({data:{storage_bin:null}}),search:async sku=>({data:[a,b,c,d].filter(i=>i.sku===sku).map(i=>({id:i.product_id,sku}))})},
-  calls:[],bridge:{catalog:{},purchases:{productSuppliers:async()=>[]},
+  calls:[],contactCalls:[],bridge:{catalog:{},purchases:{productSuppliers:async()=>[]},
     staff:{myRights:async()=>({order_picking:!fixture.old,order_payments:true,order_issue:true,order_debt:true})},
     pos:{getCustomer:async()=>customer,getCustomerDeposit:async()=>({balance:0}),getOpenShift:async cashier_id=>({id:'shift',cashier_id,status:'open'})},
     orders:{get:async id=>get(id),
+      updateStatus:async(id,status)=>update(id,get(id).updated_at,o=>{
+        if(!['arrived','ready','called','no_answer'].includes(o.status)||!['called','no_answer'].includes(status))throw Error('Невірний стан дзвінка')
+        o.status=status;fixture.contactCalls.push({id,status})
+      }),
       updateItemStatus:async(id,line,status,_,version)=>update(id,version,o=>{
         fixture.calls.push({line,status}); Object.assign(o.items.find(i=>i.id===line),{item_status:status,can_undo_arrival:status==='arrived'})
       }),
@@ -374,8 +381,64 @@ try {
   assert.equal(issues[0].amount,30000)
   assert.equal(issues[0].on_debt,true)
   assert.deepEqual(issues[0].lines,[{id:'a',qty:1},{id:'b',qty:1},{id:'c',qty:1}])
+  // Contact result is written to the order, not just retained by a browser control.
+  await page.reload()
+  await page.waitForFunction(()=>typeof fixture.reload==='function')
+  await page.evaluate(()=>{fixture.rows.find(o=>o.id==='second').status='ready';fixture.reload()})
+  const contact=()=>row('second').locator('[data-order-contact]:visible')
+  await contact().waitFor()
+  await snap('contact-ready')
+  await contact().selectOption('no_answer')
+  await page.waitForFunction(()=>fixture.rows.find(o=>o.id==='second').status==='no_answer')
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll('[data-work-row="second"] [data-order-contact]')).some(el=>el.offsetParent!==null&&!el.disabled&&el.value==='no_answer'))
+  assert.equal(await contact().inputValue(),'no_answer')
+  assert.equal(await row('main').locator('[data-order-contact]').count(),0)
+  await page.setViewportSize({width:390,height:844})
+  await snap('contact-retry')
+  await contact().selectOption('called')
+  await page.waitForFunction(()=>fixture.rows.find(o=>o.id==='second').status==='called')
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll('[data-work-row="second"] [data-order-contact]')).some(el=>el.offsetParent!==null&&!el.disabled&&el.value==='called'))
+  assert.equal(await contact().inputValue(),'called')
+  assert.deepEqual(await page.evaluate(()=>fixture.contactCalls),[{id:'second',status:'no_answer'},{id:'second',status:'called'}])
+  assert.equal(await page.evaluate(()=>fixture.calls.length),0)
+  await row('second').getByRole('button',{name:'Відкрити #224'}).click()
+  await page.locator('[data-order-detail] [data-order-contact]').waitFor()
+  assert.equal(await page.locator('[data-order-detail] [data-order-contact]').inputValue(),'called')
+  // A receipt can contain both complete and incomplete orders. Only a complete
+  // one has a result selector, and an unconfirmed write must not change it.
+  await page.setViewportSize({width:320,height:720})
+  await page.evaluate(()=>{
+    const order={order_id:'second',order_number:224,complete:true,customer_name:'Клієнт 2',customer_phone:'0000000000',items:[{name:'Фільтр',qty:1}]}
+    window.dispatchEvent(new CustomEvent('forsage:order-arrival',{detail:{
+      orders:[order,{...order,order_id:'main',order_number:225,complete:false}],shortages:[],
+    }}))
+  })
+  const modal=page.getByRole('dialog')
+  await modal.waitFor()
+  const result=modal.locator('[data-order-contact]')
+  assert.equal(await result.count(),1)
+  assert.ok(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  if(shots)await page.screenshot({path:path.join(shots,'contact-arrival.png'),animations:'disabled'})
+  await modal.getByRole('button',{name:'Текст'}).last().click()
+  const partialNotice=modal.locator('[data-arrival-message="main"]')
+  assert.match(await partialNotice.innerText(),/Частина вашого замовлення/)
+  assert.equal(await partialNotice.getByRole('link').count(),2)
+  await modal.getByRole('button',{name:'Сховати'}).click()
+  await page.evaluate(()=>{
+    fixture.savedUpdate=fixture.orders.updateStatus
+    fixture.orders.updateStatus=async()=>({data:null})
+  })
+  await result.selectOption('no_answer')
+  await page.waitForFunction(()=>fixture.errors.some(m=>m.includes('Не отримано підтвердження')))
+  assert.equal(await result.inputValue(),'')
+  await page.evaluate(()=>{fixture.orders.updateStatus=fixture.savedUpdate})
+  await result.selectOption('no_answer')
+  await page.waitForFunction(()=>document.querySelector('[role="dialog"] [data-order-contact]')?.value==='no_answer')
+  assert.equal(await page.evaluate(()=>fixture.contactCalls.length),3)
+  await modal.getByRole('button',{name:'Зрозуміло'}).click()
+  await modal.waitFor({state:'hidden'})
   assert.deepEqual(errors,[])
-  console.log('OK order list + card, 7 widths, scan + manual, partial 3 of 4, advance, card, remainder, pickup cell, old till, stale version, row position, arrival by order + by line, correction')
+  console.log('OK order contact outcomes + order list + card, 7 widths, scan + manual, partial 3 of 4, advance, card, remainder, pickup cell, old till, stale version, row position, arrival by order + by line, correction')
 } catch(e) {
   if(page) {
     console.log((await page.locator('body').innerText({timeout:2000}).catch(()=>'' )).slice(0,850))

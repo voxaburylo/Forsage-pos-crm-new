@@ -24,12 +24,12 @@ describe('orders: a denser list and card on the phone, labelled buttons', () => 
     expect(read('./OrderDetailPage.tsx')).toContain('title={orderCardTitle(formatOrderNo(order), formatDate(order.created_at))}')
   })
 
-  it('header buttons of the card have words on the phone; «Зібрати» no longer shares the icon with «Видати товар»', () => {
+  it('the card header uses short, distinct text labels on the phone', () => {
     const card = read('./OrderDetailPage.tsx')
     expect(card).toContain('<span>Редагувати</span>')
-    expect(card).toContain('🧺<span>&nbsp;Зібрати</span>')
-    expect(card).toContain('📦<span>&nbsp;Видати товар</span>')
-    expect(card).toContain('<span className="sm:hidden">&nbsp;Оплата</span>')
+    expect(card).toContain('<span>Зібрати</span>')
+    expect(card).toContain('<span>Видати товар</span>')
+    expect(card).toContain('<span className="sm:hidden">Оплата</span>')
     expect(read('./ViberCopyButton.tsx')).toContain('<span className="sm:hidden">Вайбер</span>')
     // 11.12.2026 («Так, усі 9»): документи — одна кнопка зі словом «Документи», пункти меню — повними назвами.
     const documents = read('./OrderDocumentButtons.tsx')
@@ -42,7 +42,7 @@ describe('order form: aligned row on the PC, a shorter top on the phone, the sam
   it('a saved row keeps the place of «Знижка, %»; the supplier field is as tall as the others', () => {
     const row = read('./OrderLineRow.tsx')
     expect(row).toContain('{cardPct !== undefined && !discountableLine(row, cardPct) && <span className="hidden lg:order-4 lg:block lg:w-20" aria-hidden data-line-discount-gap />}')
-    expect(read('./SupplierQuickPicker.tsx')).toContain('bg-white px-2.5 py-1.5 text-sm')
+    expect(read('./SupplierQuickPicker.tsx')).toMatch(/min-h-11 min-w-0 flex-1 [^"]*text-base [^"]*lg:min-h-9/)
   })
 
   it('the open-orders notice is one line on the phone until tapped', () => {

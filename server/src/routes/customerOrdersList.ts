@@ -1,6 +1,8 @@
 import type { Request, Response, NextFunction } from 'express'
 import { AppError } from '../middleware/errorHandler.js'
 import { db } from '../db/supabase.js'
+import { literalContainsFilter } from '../lib/postgrestLiteralSearch.js'
+import { draftContactFilter, orderPhonePattern } from './customerOrderVehicle.js'
 import { orderListDay, orderListSortColumn } from './customerOrdersListOrder.js'
 
 /**
@@ -36,70 +38,43 @@ export async function listCustomerOrders(req: Request, res: Response, next: Next
       else query = query.in('status', statuses)
     }
     if (searchRaw) {
-      const safeSearch = searchRaw.replace(/[(),%]/g, ' ').trim()
       const digits = searchRaw.replace(/\D/g, '')
       const numericOrder = searchRaw.replace(/^(ORD-?|#)/i, '')
-      const customerIds: string[] = []
-      const itemOrderIds: string[] = []
+      const phone = orderPhonePattern(searchRaw)
+      const customerOr = [literalContainsFilter(['full_name', 'phone', 'card_barcode'], searchRaw)]
+      if (digits && digits !== searchRaw) customerOr.push(literalContainsFilter(['phone', 'card_barcode'], digits))
+      if (phone) customerOr.push(`phone.match."${phone}"`)
 
-      if (safeSearch || digits) {
-        const customerOr = [
-          ...(safeSearch ? [
-            `full_name.ilike.%${safeSearch}%`,
-            `phone.ilike.%${safeSearch}%`,
-            `card_barcode.ilike.%${safeSearch}%`,
-          ] : []),
-          ...(digits && digits !== safeSearch ? [
-            `phone.ilike.%${digits}%`,
-            `card_barcode.ilike.%${digits}%`,
-          ] : []),
-        ]
+      const { data: customers, error: customersError } = await db
+        .from('customers')
+        .select('id')
+        .eq('tenant_id', req.user!.tenant_id)
+        .is('deleted_at', null)
+        .or(customerOr.join(','))
+        .limit(100)
+      if (customersError) throw new AppError('DB_ERROR', customersError.message, 500)
+      const customerIds = (customers ?? []).map(c => c.id)
 
-        if (customerOr.length > 0) {
-          const { data: customers, error: customersError } = await db
-            .from('customers')
-            .select('id')
-            .eq('tenant_id', req.user!.tenant_id)
-            .is('deleted_at', null)
-            .or(customerOr.join(','))
-            .limit(100)
+      const { data: matchedItems, error: itemSearchError } = await db
+        .from('customer_order_items')
+        .select('order_id, order:customer_orders!inner(tenant_id,deleted_at)')
+        .eq('order.tenant_id', req.user!.tenant_id)
+        .is('order.deleted_at', null)
+        .or(literalContainsFilter(['name', 'sku'], searchRaw))
+        .limit(200)
+      if (itemSearchError) throw new AppError('DB_ERROR', itemSearchError.message, 500)
+      const itemOrderIds = [...new Set((matchedItems ?? []).map(item => item.order_id))]
 
-          if (customersError) throw new AppError('DB_ERROR', customersError.message, 500)
-          customerIds.push(...(customers ?? []).map((c) => c.id))
-        }
-      }
-      if (safeSearch) {
-        const { data: matchedItems, error: itemSearchError } = await db
-          .from('customer_order_items')
-          .select('order_id, order:customer_orders!inner(tenant_id,deleted_at)')
-          .eq('order.tenant_id', req.user!.tenant_id)
-          .is('order.deleted_at', null)
-          .or(`name.ilike.%${safeSearch}%,sku.ilike.%${safeSearch}%`)
-          .limit(200)
-        if (itemSearchError) throw new AppError('DB_ERROR', itemSearchError.message, 500)
-        itemOrderIds.push(...(matchedItems ?? []).map((item: any) => item.order_id))
-      }
-
-
-      const orderFilters: string[] = []
+      const orderFilters = [
+        literalContainsFilter(['kp_number', 'comment', 'vehicle_info->>vin', 'vehicle_info->>make', 'vehicle_info->>model'], searchRaw),
+        draftContactFilter(searchRaw),
+      ]
       const uuidLike = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
       if (uuidLike.test(searchRaw)) orderFilters.push(`id.eq.${searchRaw}`)
-      if (/^\d+$/.test(numericOrder)) orderFilters.push(`order_number.eq.${Number(numericOrder)}`)
-      if (safeSearch) {
-        orderFilters.push(`kp_number.ilike.%${safeSearch}%`)
-      }
-      if (customerIds.length > 0) {
-        orderFilters.push(`customer_id.in.(${customerIds.join(',')})`)
-      }
-
-      if (itemOrderIds.length > 0) {
-        orderFilters.push(`id.in.(${[...new Set(itemOrderIds)].join(',')})`)
-      }
-      if (orderFilters.length > 0) {
-        query = query.or(orderFilters.join(','))
-      } else {
-        query = query.eq('id', '00000000-0000-0000-0000-000000000000')
-      }
+      if (/^\d+$/.test(numericOrder) && Number.isSafeInteger(Number(numericOrder))) orderFilters.push(`order_number.eq.${Number(numericOrder)}`)
+      if (customerIds.length > 0) orderFilters.push(`customer_id.in.(${customerIds.join(',')})`)
+      if (itemOrderIds.length > 0) orderFilters.push(`id.in.(${itemOrderIds.join(',')})`)
+      query = query.or(orderFilters.join(','))
     }
 
     const sort = orderListSortColumn(req.query.sort)

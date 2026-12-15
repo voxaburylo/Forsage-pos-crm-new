@@ -35,7 +35,7 @@ export function OrderSearchFocusList({ query, rows, activeIndex, replacing, show
       {focus.waiting ? <p className="py-3 text-sm text-gray-600" data-search-status>Шукаю «{needle}» у постачальників…</p> : <>
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-[15px] font-semibold">{exact ? 'За номером' : 'Результати'}</h3>
-          <button type="button" className="flex min-h-11 items-center gap-1.5 text-sm font-medium text-blue-700 hover:underline"
+          <button type="button" className="flex min-h-11 lg:min-h-9 items-center gap-1.5 text-sm font-medium text-slate-700 hover:underline"
             data-search-compare onClick={() => compare()}><Columns2 size={16} />Порівняти ціни</button>
         </div>
         {!replacing && status.loading && <p className="text-sm text-gray-600">Шукаю пропозиції…</p>}
@@ -49,13 +49,13 @@ export function OrderSearchFocusList({ query, rows, activeIndex, replacing, show
             return <li key={row.key} data-search-row={row.kind} data-search-active={active}>
               {index > 0 && index === exact && <h3 className="mb-1 mt-5 text-[15px] font-semibold">Аналоги</h3>}
               <div className={'grid grid-cols-[minmax(0,2fr)_minmax(0,1.15fr)_minmax(0,1.1fr)_minmax(0,1fr)_auto] items-center gap-x-2 border-l-4 px-2 py-3.5 hover:bg-gray-50 ' +
-                (active ? 'rounded-xl border-yellow-400 bg-amber-50' : 'border-transparent border-b border-b-gray-200')}>
+                (active ? 'rounded-lg border-slate-500 bg-slate-50' : 'border-transparent border-b border-b-gray-200')}>
                 <div className="flex min-w-0 items-center gap-2">
                   {!replacing && <SupplierPhotoThumb url={row.offers.find(offer => offer.image_url)?.image_url} title={row.name} />}
-                  <button type="button" onClick={() => pick(row)} className="min-h-11 flex-1 break-words text-left" title={row.name}>
+                  <button type="button" onClick={() => pick(row)} className="min-h-11 lg:min-h-9 flex-1 break-words text-left" title={row.name}>
                     <strong className="block font-semibold">{item.head}</strong>
                     {item.detail && <span className="block text-sm text-gray-600">{item.detail}</span>}
-                    {row.mark === 'cross' && <span className="text-sm text-blue-700" data-search-cross>Крос {needle}</span>}
+                    {row.mark === 'cross' && <span className="text-sm text-slate-700" data-search-cross>Крос {needle}</span>}
                   </button>
                 </div>
                 <span data-search-places className={'break-words text-sm ' + (item.available ? 'text-emerald-700' : row.inStock ? 'font-medium' : 'text-gray-600')}>
@@ -63,7 +63,7 @@ export function OrderSearchFocusList({ query, rows, activeIndex, replacing, show
                 </span>
                 <div>{item.other && <button type="button" onClick={() => compare(index)} data-search-supplier-from
                   aria-label={'Порівняти ціни для ' + item.head + ', ' + item.other.supplier}
-                  className="inline-flex min-h-11 flex-wrap items-center gap-1 text-left text-sm text-blue-700 hover:underline">
+                  className="inline-flex min-h-11 lg:min-h-9 flex-wrap items-center gap-1 text-left text-sm text-slate-700 hover:underline">
                   {item.other.supplier} · {formatMoney(item.other.retail_price)} <ChevronDown size={14} />
                 </button>}</div>
                 <span className="text-right text-sm text-gray-600 xl:pr-8" data-search-purchase>
@@ -71,7 +71,7 @@ export function OrderSearchFocusList({ query, rows, activeIndex, replacing, show
                   {purchaseText(item.purchase, showPurchase)}
                 </span>
                 <button type="button" data-avail-pick data-search-add aria-label={(replacing ? 'Замінити на ' : 'Додати ') + item.head}
-                  onClick={() => pick(row)} className="flex min-h-11 items-center justify-end gap-2 whitespace-nowrap rounded-md px-2 text-right font-semibold tabular-nums hover:bg-yellow-100">
+                  onClick={() => pick(row)} className="flex min-h-11 lg:min-h-9 items-center justify-end gap-2 whitespace-nowrap rounded-md px-2 text-right font-semibold tabular-nums hover:bg-gray-100">
                   {item.sale ? formatMoney(item.sale) : '—'}
                   {row.inStock ? <Plus size={18} /> : <ArrowRight size={17} />}
                 </button>
@@ -82,10 +82,10 @@ export function OrderSearchFocusList({ query, rows, activeIndex, replacing, show
         <OrderSearchCompact rows={rows} all onAll={() => undefined} query={query} activeIndex={activeIndex} exactCount={exact}
           onPickRow={onPick} onPickPlain={onPickPlain} />
         {more && <button type="button" onClick={more.onClick} disabled={more.disabled} data-search-more
-          className="min-h-11 w-full text-sm font-semibold text-blue-700 hover:bg-blue-50">{more.label}</button>}
+          className="min-h-11 lg:min-h-9 w-full text-sm font-semibold text-slate-700 hover:bg-slate-50">{more.label}</button>}
       </>}
       {focus.hidden > 0 && <button type="button" onClick={focus.onExpand} data-search-similar
-        className="min-h-11 w-full text-sm font-semibold text-blue-700 hover:bg-blue-50">Показати схожі й аналоги ({focus.hidden})</button>}
+        className="min-h-11 lg:min-h-9 w-full text-sm font-semibold text-slate-700 hover:bg-slate-50">Показати схожі й аналоги ({focus.hidden})</button>}
     </section>
   )
 }

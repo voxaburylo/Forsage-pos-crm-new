@@ -1,274 +1,181 @@
-import { useLatestRequest } from '@/hooks/useLatestRequest'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { useViewNavigation } from '@/hooks/useViewNavigation'
-import { ClipboardList, Search, Save, User } from 'lucide-react'
+import { X } from 'lucide-react'
 import { Layout } from '@/components/Layout'
-import { Button, Card, Input } from '@/components/ui'
-import { customerApi } from '@/features/customers/customerApi'
-import { orderApi } from '@/features/orders/orderApi'
 import { toast } from '@/components/ui/Toast'
-import type { Customer } from '@/types/customer'
+import { customerApi } from '@/features/customers/customerApi'
+import { customerPhoneFromSearch } from '@/features/customers/customerCreateModel'
+import { useQuickCustomerSearch } from '@/features/customers/useQuickCustomerSearch'
+import { customerName } from '@/features/orders/customerLabel'
+import { isQuickDraft } from '@/features/orders/draftAge'
+import { orderApi, type CustomerOrder } from '@/features/orders/orderApi'
+import { ACTION_ROUTES, isDraftOrder } from '@/features/orders/orderQueues'
+import { useLatestRequest } from '@/hooks/useLatestRequest'
+import { useScopedAction } from '@/hooks/useScopedAction'
+import { useUnsavedChanges } from '@/hooks/useUnsavedChanges'
+import { useViewNavigation } from '@/hooks/useViewNavigation'
+import { useAuthStore } from '@/stores/authStore'
+import { draftFields, quickDraftPayload, type QuickDraftFields } from './quickDraft'
 
-function digits(value: string) {
-  return value.replace(/\D/g, '')
-}
+const input = 'mt-1 block w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-base font-normal text-slate-900 placeholder:text-sm focus:border-slate-400 focus-visible:outline-slate-500! read-only:bg-slate-50'
+const button = 'inline-flex min-h-11 items-center justify-center rounded-lg text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 md:min-h-9'
 
 export default function QuickDraftPage() {
+  const { id } = useParams()
+  const [search] = useSearchParams()
+  const vin = id ? '' : search.get('vin') ?? ''
+  const user = useAuthStore(state => state.session?.user)
+  const scope = JSON.stringify([user?.app_metadata?.tenant_id, user?.id, user?.app_metadata?.role, id, vin])
+  return <QuickDraftForm key={scope} scope={scope} id={id} initialVin={vin} />
+}
+
+function QuickDraftForm({ scope, id, initialVin }: { scope: string; id?: string; initialVin: string }) {
   const navigate = useNavigate()
   const location = useLocation()
-  const { back } = useViewNavigation('/orders?tab=drafts')
-  const { id } = useParams<{ id: string }>()
-  const [searchParams] = useSearchParams()
-  const [phone, setPhone] = useState('')
-  const [customerName, setCustomerName] = useState('')
-  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null)
-  const [customerSearch, setCustomerSearch] = useState('')
-  const [customerResults, setCustomerResults] = useState<Customer[]>([])
-  const [customerSearching, setCustomerSearching] = useState(false)
-  const [vin, setVin] = useState(() => searchParams.get('vin')?.trim().toUpperCase() ?? '')
-  const [partsText, setPartsText] = useState('')
-  const [note, setNote] = useState('')
-  const [loading, setLoading] = useState(!!id)
-  const [saving, setSaving] = useState(false)
-  const [loadedOrderVersion, setLoadedOrderVersion] = useState<string>()
+  const { back } = useViewNavigation(ACTION_ROUTES.drafts)
+  const [loaded, setLoaded] = useState<CustomerOrder>()
+  const [initial, setInitial] = useState(() => draftFields(undefined, initialVin))
+  const [fields, setFields] = useState(initial)
+  const requests = useLatestRequest(scope)
+  const action = useScopedAction(scope)
+  const { allowLeave } = useUnsavedChanges(JSON.stringify(fields) !== JSON.stringify(initial), action.busy)
+  const linked = Boolean(fields.customerId)
+  const { query, setQuery, results, searchError, searching, retry } = useQuickCustomerSearch(!linked, scope, false)
 
-  const requests = useLatestRequest(id)
   useEffect(() => {
     if (!id) return
     const current = requests.begin()
-    setLoading(true)
-    orderApi.get(id)
+    orderApi.get(id, { silent: true })
       .then(({ data }) => {
         if (!current()) return
-        if (data.items.some(item => item.product_id || item.sku || Number(item.qty) !== 1 || Number(item.sell_price) !== 0 || Number(item.buy_price) !== 0 || item.supplier_id || ((item as any).variants?.length ?? 0) > 0)
-          || Object.entries(data.vehicle_info ?? {}).some(([key, value]) => key !== 'vin' && Boolean(value))) {
-          navigate('/orders/' + id + '/edit', { replace: true, state: location.state })
+        if (!isQuickDraft(data)) {
+          navigate('/orders/' + id + (isDraftOrder(data) ? '/edit' : ''), { replace: true, state: location.state })
           return
         }
-        setLoadedOrderVersion(data.updated_at)
-        setPhone(data.customer?.phone ?? '')
-        setCustomerName(data.customer?.full_name ?? '')
-        if (data.customer) {
-          const customer = data.customer as Customer
-          setSelectedCustomer(customer)
-          setCustomerSearch(customer.full_name || customer.phone || '')
-        }
-        setVin(data.vehicle_info?.vin ?? '')
-        setPartsText(data.items.map((item) => item.name).join('\n'))
-        setNote(data.comment ?? '')
+        const value = draftFields(data)
+        setInitial(value)
+        setFields(value)
+        setLoaded(data)
       })
-      .catch(() => {
+      .catch(error => {
         if (!current()) return
-        toast.error('Чернетку не знайдено')
+        toast.error(error instanceof Error ? error.message : 'Не вдалося відкрити чернетку')
         back()
       })
-      .finally(() => { if (current()) setLoading(false) })
-  }, [id, navigate])
+  }, [id, scope])
 
-  const parts = useMemo(
-    () => partsText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
-    [partsText],
-  )
-  useEffect(() => {
-    const query = customerSearch.trim()
-    if (selectedCustomer && (selectedCustomer.full_name === query || selectedCustomer.phone === query)) return
-    if (query.length < 2) {
-      setCustomerResults([])
-      setCustomerSearching(false)
-      return
-    }
-    let cancelled = false
-    setCustomerSearching(true)
-    const timer = setTimeout(() => {
-      customerApi.list({ search: query, per_page: 8 })
-        .then((result) => { if (!cancelled) setCustomerResults(result.data ?? []) })
-        .catch(() => { if (!cancelled) setCustomerResults([]) })
-        .finally(() => { if (!cancelled) setCustomerSearching(false) })
-    }, 180)
-    return () => { cancelled = true; clearTimeout(timer) }
-  }, [customerSearch, selectedCustomer])
-
-  function pickCustomer(customer: Customer) {
-    setSelectedCustomer(customer)
-    setPhone(customer.phone ?? '')
-    setCustomerName(customer.full_name ?? '')
-    setCustomerSearch(customer.full_name || customer.phone || '')
-    setCustomerResults([])
+  function change(patch: Partial<QuickDraftFields>) {
+    setFields(previous => ({ ...previous, ...patch }))
   }
 
-  function clearCustomer() {
-    setSelectedCustomer(null)
-    setPhone('')
-    setCustomerName('')
-    setCustomerSearch('')
-    setCustomerResults([])
+  function pickCustomer(customer: CustomerOrder['customer']) {
+    setQuery('')
+    change({ customerId: customer?.id ?? null, name: customerName(customer, ''), phone: customer?.phone ?? '' })
   }
 
-  async function resolveCustomerId() {
-    if (selectedCustomer) return selectedCustomer.id
-    const cleanPhone = phone.trim()
-    if (!cleanPhone) return null
-    const result = await customerApi.list({ search: cleanPhone, per_page: 10 })
-    const exact = result.data.find((customer) => digits(customer.phone) === digits(cleanPhone))
-    if (exact) return exact.id
-    const created = await customerApi.quickCreate(cleanPhone, customerName.trim() || 'Без імені')
-    return created.data.id
+  const newPhone = !linked && query === fields.phone && !searching && !searchError && !results.length
+    ? customerPhoneFromSearch(query) : ''
+
+  async function createCustomer() {
+    if (!newPhone) return
+    const attempt = action.begin()
+    if (!attempt) return
+    try {
+      const result = await customerApi.quickCreate(newPhone, fields.name.trim() || 'Без імені')
+      if (!attempt.isCurrent()) return
+      if (result.meta?.reused) {
+        retry()
+        toast.error('Картка вже існує. Виберіть її зі списку.')
+      } else {
+        pickCustomer(result.data)
+        toast.success('Картку клієнта створено')
+      }
+    } catch (error) {
+      if (attempt.isCurrent()) toast.error(error instanceof Error ? error.message : 'Не вдалося створити картку')
+    } finally { attempt.finish() }
   }
 
   async function save() {
-    if (!selectedCustomer && !phone.trim()) {
-      toast.error('Оберіть існуючого клієнта або створіть нового')
-      return
-    }
-    if (!vin.trim()) {
-      toast.error('Вкажіть VIN-код')
-      return
-    }
-    if (parts.length === 0) {
-      toast.error('Напишіть хоча б одну запчастину')
-      return
-    }
-
-    setSaving(true)
+    if (id && !loaded) return
+    const attempt = action.begin()
+    if (!attempt) return
     try {
-      const customerId = await resolveCustomerId()
-      const payload = {
-        customer_id: customerId,
-        vehicle_info: { vin: vin.trim().toUpperCase() },
-        comment: note.trim() || null,
-        items: parts.map((name) => ({
-          name,
-          qty: 1,
-          sell_price: 0,
-          buy_price: 0,
-          source_type: 'supplier' as const,
-          is_draft_note: true,
-          variants: [],
-        })),
-      }
-
-      if (id) {
-        const updated = await orderApi.update(id, { ...payload, expected_updated_at: loadedOrderVersion })
-        setLoadedOrderVersion(updated.data.updated_at)
-        toast.success('Чернетку оновлено')
-      } else {
-        await orderApi.create({
-          ...payload,
-          source: 'mobile_draft',
-          prepayment: 0,
-        })
-        toast.success('Чернетку збережено')
-      }
-      back()
+      const payload = quickDraftPayload(fields, loaded?.items)
+      if (!Object.values(fields).some(value => value?.trim()) && !window.confirm('Зберегти порожню чернетку?')) return
+      const { data: saved } = id
+        ? await orderApi.update(id, { ...payload, expected_updated_at: loaded?.updated_at }, { silent: true })
+        : await orderApi.create({ ...payload, source: 'mobile_draft', prepayment: 0 }, { silent: true })
+      if (!attempt.isCurrent()) return
+      allowLeave()
+      if (saved.lan_sync && saved.lan_sync.state !== 'cached') toast.warning(saved.lan_sync.message)
+      else toast.success(id ? 'Чернетку оновлено' : 'Чернетку збережено')
+      if (id) back()
+      else navigate(ACTION_ROUTES.drafts + '&newDraft=1', { replace: true })
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Не вдалося зберегти чернетку')
-    } finally {
-      setSaving(false)
-    }
+      if (attempt.isCurrent()) toast.error(error instanceof Error ? error.message : 'Не вдалося зберегти чернетку')
+    } finally { attempt.finish() }
   }
 
-  if (loading) {
-    return <Layout title="Швидка чернетка"><p className="py-12 text-center text-sm text-gray-400">Завантаження...</p></Layout>
+  if (id && !loaded) {
+    return <Layout title="Чернетка" onBack={back}><p role="status" className="py-8 text-center text-sm text-slate-600">Завантаження…</p></Layout>
   }
 
   return (
-    <Layout title={id ? 'Редагувати чернетку' : 'Швидка чернетка'} onBack={back}>
-      <div className="mx-auto max-w-2xl space-y-4">
-        <Card className="border-yellow-200 bg-yellow-50">
-          <div className="flex gap-3">
-            <ClipboardList className="mt-0.5 shrink-0 text-yellow-700" size={21} />
-            <div>
-              <h2 className="font-bold text-gray-900">Запишіть тільки те, що сказав клієнт</h2>
-              <p className="mt-1 text-sm text-gray-600">
-                Без артикулів, цін і пошуку. Кожну потрібну запчастину пишіть з нового рядка.
-              </p>
-            </div>
-          </div>
-        </Card>
-
-        <Card>
-          <div className="space-y-3">
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Клієнт: спочатку знайти існуючого</label>
-              <div className="relative">
-                <Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                <input
-                  value={customerSearch}
-                  onChange={(e) => { setCustomerSearch(e.target.value); setSelectedCustomer(null) }}
-                  placeholder="Телефон, ім’я або штрихкод картки..."
-                  className="w-full rounded-xl border border-gray-200 bg-white py-3 pl-10 pr-3 text-sm outline-none focus:border-yellow-400 focus:ring-2 focus:ring-yellow-100"
-                  autoFocus
-                />
-              </div>
-            </div>
-            {selectedCustomer ? (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-green-200 bg-green-50 px-3 py-2">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-gray-900">{selectedCustomer.full_name || 'Без імені'}</p>
-                  <p className="font-mono text-sm text-green-700">{selectedCustomer.phone}</p>
-                </div>
-                <Button size="sm" variant="secondary" onClick={clearCustomer}>Змінити</Button>
-              </div>
-            ) : customerResults.length > 0 ? (
-              <div className="max-h-56 overflow-y-auto rounded-xl border border-gray-100 bg-white shadow-sm">
-                {customerResults.map((customer) => (
-                  <button key={customer.id} type="button" onClick={() => pickCustomer(customer)} className="flex w-full items-center gap-3 border-b border-gray-50 px-3 py-2.5 text-left hover:bg-yellow-50 last:border-b-0">
-                    <span className="flex size-8 items-center justify-center rounded-full bg-blue-50 text-blue-600"><User size={15} /></span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-semibold text-gray-900">{customer.full_name || 'Без імені'}</span>
-                      <span className="font-mono text-xs text-gray-500">{customer.phone}</span>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ) : customerSearch.trim().length >= 2 && !customerSearching ? (
-              <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-500">Клієнта не знайдено — заповніть нижче і буде створено нового.</div>
-            ) : null}
-            {!selectedCustomer && (
-              <div className="grid gap-4 rounded-xl border border-gray-100 bg-gray-50 p-3 sm:grid-cols-2">
-                <Input label="Телефон нового клієнта *" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+380…" />
-                <Input label="Ім’я нового клієнта" value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Як звертатися" />
-              </div>
-            )}
-          </div>
-          <div className="mt-4">
-            <Input
-              label="VIN-код *"
-              value={vin}
-              onChange={(e) => setVin(e.target.value.toUpperCase())}
-              placeholder="17 символів"
-              className="font-mono font-bold uppercase tracking-wider"
-            />
-          </div>
-          <div className="mt-4">
-            <label className="mb-1 block text-sm font-medium text-gray-700">Список запчастин *</label>
-            <textarea
-              value={partsText}
-              onChange={(e) => setPartsText(e.target.value)}
-              rows={9}
-              placeholder={'Шарова\nНаконечник\nРучка двері'}
-              className="w-full resize-y rounded-xl border border-gray-200 px-3 py-3 text-base leading-7 outline-none focus:border-yellow-400 focus:ring-2 focus:ring-yellow-100"
-            />
-            <p className="mt-1 text-xs text-gray-400">Зараз записано позицій: {parts.length}</p>
-          </div>
-          <div className="mt-4">
-            <label className="mb-1 block text-sm font-medium text-gray-700">Загальна нотатка</label>
-            <textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              rows={2}
-              placeholder="Передзвонити після підбору, терміново тощо"
-              className="w-full resize-none rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-yellow-400 focus:ring-2 focus:ring-yellow-100"
-            />
-          </div>
-        </Card>
-
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={back}>Скасувати</Button>
-          <Button icon={<Save size={16} />} loading={saving} onClick={save}>Зберегти чернетку</Button>
+    <Layout title="Чернетка" onBack={back} contentClassName="bg-white" actions={
+      <button type="button" disabled={action.busy} className={button + ' border border-slate-300 bg-slate-50 px-3 hover:bg-slate-100'}
+        onClick={() => void save()}>Зберегти</button>
+    }>
+      <fieldset disabled={action.busy} className="mx-auto min-w-0 max-w-2xl space-y-4 text-sm font-medium text-slate-700"
+        onKeyDown={event => { if (event.key === 'Escape') setQuery('') }}>
+        <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:grid-cols-3">
+          <label className="min-w-0 min-[360px]:col-span-2 sm:col-span-1">VIN
+            <input value={fields.vin} autoComplete="off" spellCheck={false} maxLength={17} placeholder="17 символів"
+              className={input + ' h-11 font-mono'} onFocus={() => setQuery('')}
+              onChange={event => change({ vin: event.target.value.toUpperCase() })} />
+          </label>
+          <label className="min-w-0">Ім’я
+            <input value={fields.name} readOnly={linked} maxLength={300} autoComplete="off" className={input + ' h-11'}
+              onFocus={() => { if (!linked) setQuery(fields.name) }}
+              onChange={event => { change({ name: event.target.value }); setQuery(event.target.value) }} />
+          </label>
+          <label className="min-w-0">Телефон
+            <input value={fields.phone} type="tel" readOnly={linked} maxLength={64} autoComplete="off" className={input + ' h-11 tabular-nums'}
+              onFocus={() => { if (!linked) setQuery(fields.phone) }}
+              onChange={event => { change({ phone: event.target.value }); setQuery(event.target.value) }} />
+          </label>
         </div>
-      </div>
+        {linked ? (
+          <button type="button" className={button + ' gap-1 px-2'} onClick={() => pickCustomer(null)}>
+            <X size={16} /> Змінити клієнта
+          </button>
+        ) : query.trim().length >= 2 && (
+          <div aria-live="polite" className="max-h-48 overflow-y-auto font-normal text-slate-600">
+            {searching ? 'Шукаємо клієнта…' : searchError ? (
+              <>Пошук недоступний. <button type="button" className={button + ' px-2 underline'} onClick={retry}>Повторити</button></>
+            ) : results.length ? results.map(customer => (
+              <button type="button" key={customer.id} onClick={() => pickCustomer(customer)}
+                className="flex min-h-11 w-full flex-wrap items-center gap-x-2 border-b border-slate-100 px-2 py-1 text-left hover:bg-slate-50 md:min-h-9">
+                <span className="text-base font-medium text-slate-900 [overflow-wrap:anywhere]">{customerName(customer)}</span>
+                <span className="tabular-nums">{customer.phone}</span>
+              </button>
+            )) : newPhone ? (
+              <button type="button" className={button + ' border border-slate-200 px-3'} onClick={() => void createCustomer()}>
+                Створити картку клієнта
+              </button>
+            ) : 'Картку не знайдено. Контакт залишиться в чернетці.'}
+          </div>
+        )}
+        <div>
+          <label htmlFor="draft-parts">Запчастини</label>
+          <textarea id="draft-parts" value={fields.parts} rows={5} placeholder="Кожна з нового рядка" className={input + ' resize-y leading-7'}
+            onFocus={() => setQuery('')} onChange={event => change({ parts: event.target.value })} />
+        </div>
+        <details open={!!initial.comment}>
+          <summary className="min-h-11 cursor-pointer py-2 text-slate-600 md:min-h-9">Примітка</summary>
+          <textarea value={fields.comment} rows={2} aria-label="Примітка" maxLength={2000} className={input + ' resize-y'}
+            onFocus={() => setQuery('')} onChange={event => change({ comment: event.target.value })} />
+        </details>
+      </fieldset>
     </Layout>
   )
 }

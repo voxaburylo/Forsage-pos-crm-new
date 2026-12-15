@@ -29,6 +29,48 @@ export function draftSourceLabel(order: { source?: string | null; items?: Array<
 }
 
 /** «Оформити»: записку відкриваємо в новому бланку (вона без цін і артикулів), інше — у тому самому замовленні. */
-export function draftConvertPath(order: { id: string; items?: Array<{ is_draft_note?: boolean }> }): string {
-  return order.items?.some(item => item.is_draft_note) ? `/orders/new?draftId=${order.id}` : `/orders/${order.id}/edit`
+export function draftConvertPath(order: DraftCandidate & { id: string }): string {
+  return isQuickDraft(order) ? `/orders/new?draftId=${order.id}` : `/orders/${order.id}/edit`
+}
+
+export type DraftContact = { name?: string; phone?: string }
+
+/** The till stores vehicle_info as JSON and does not persist per-line is_draft_note.
+ * A marker is needed even for a linked customer or a completely empty note.
+ * source=mobile_draft alone also covers ordinary forms with prices and stock. */
+export function readDraftContact(info: unknown): DraftContact | null {
+  const value = (info as { draft_note?: unknown } | null)?.draft_note
+  if (typeof value !== 'object' || !value || Array.isArray(value)) return null
+  const { name, phone } = value as Record<string, unknown>
+  return {
+    ...(typeof name === 'string' && name.trim() ? { name: name.trim() } : {}),
+    ...(typeof phone === 'string' && phone.trim() ? { phone: phone.trim() } : {}),
+  }
+}
+
+export interface DraftCandidate {
+  status?: string
+  vehicle_info?: unknown
+  items?: readonly {
+    is_draft_note?: boolean; product_id?: string | null; supplier_id?: string | null
+    sku?: string | null; item_status?: string; item_type?: string; qty?: number
+    buy_price?: number; sell_price?: number; expected_date?: string | null
+    source_type?: string; core_deposit_amount?: number; variants?: readonly unknown[]
+  }[]
+  prepayment?: number | null
+  total_paid?: number | null
+  total_amount?: number | null
+  sale_id?: string | null
+}
+
+export function isQuickDraft(order: DraftCandidate): boolean {
+  if (order.status && !['lead', 'quoted'].includes(order.status)) return false
+  if (order.sale_id || [order.total_amount, order.total_paid, order.prepayment].some(value => Number(value ?? 0) !== 0)) return false
+  const items = order.items ?? []
+  if (!readDraftContact(order.vehicle_info) && !items.some(item => item.is_draft_note)) return false
+  if (Object.entries(order.vehicle_info ?? {}).some(([key, value]) => !['vin', 'draft_note'].includes(key) && value)) return false
+  return items.every(item => !item.product_id && !item.sku && !item.supplier_id && !item.expected_date &&
+    !item.variants?.length && !item.core_deposit_amount && (!item.source_type || item.source_type === 'supplier') &&
+    Number(item.buy_price ?? 0) === 0 && Number(item.sell_price ?? 0) === 0 && Number(item.qty ?? 1) === 1 &&
+    item.item_type !== 'service' && (!item.item_status || item.item_status === 'pending'))
 }
