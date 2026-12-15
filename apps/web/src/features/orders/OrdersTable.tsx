@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useViewNavigation } from '@/hooks/useViewNavigation'
 import { Search, X } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { PageNumberInput } from '@/components/ui/PageNumberInput'
@@ -57,13 +57,13 @@ export interface OrdersTableProps {
 }
 
 export function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, onNextPage, onPage, hasMore, onQuickView, onQuickOrder, onDelete, canDelete, statusTab, onStatusTab, onReload, sort, day, onSort, onDay }: OrdersTableProps) {
-  const navigate = useNavigate()
+  const { open } = useViewNavigation('/orders')
   // 06.12.2026 (власник: «вибираю пʼять і для всіх натискаю “замовлено постачальнику”»). Вибір живе, доки замовлення
   // є у списку: після пошуку, іншої вкладки чи сторінки зайві галочки відпадають самі.
   const [pickedIds, setPicked] = useState<Set<string>>(new Set())
   const [marking, setMarking] = useState(false)
   // 11.12.2026: нова сторінка списку відкривається згори (OrderListScope.tsx).
-  const pageTop = usePageTop<HTMLDivElement>(offset)
+  const pageTop = usePageTop<HTMLDivElement>(offset, loading, JSON.stringify([statusTab, search, day, sort]))
   const pickedOrders = useMemo(() => orders.filter(order => pickedIds.has(order.id)), [orders, pickedIds])
   const picked = useMemo(() => new Set(pickedOrders.map(order => order.id)), [pickedOrders])
   const toMark = useMemo(() => itemsToMarkOrdered(pickedOrders), [pickedOrders])
@@ -111,7 +111,7 @@ export function OrdersTable({ orders, loading, search, setSearch, offset, onPrev
   }
 
   return (
-    <div ref={pageTop} className="flex-1 p-4 md:p-6 overflow-y-auto bg-gray-50/50">
+    <div ref={pageTop} className="flex-1 p-4 md:p-6 overflow-y-auto bg-gray-50/50" data-order-list-scroll>
       <div className="max-w-7xl mx-auto space-y-4">
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -174,7 +174,7 @@ export function OrdersTable({ orders, loading, search, setSearch, offset, onPrev
                 // 11.12.2026: картка замовлення на телефоні — окремим файлом і щільніша (OrderPhoneCard.tsx).
                 <OrderPhoneCard key={o.id} order={o} search={search} picked={picked.has(o.id)} canDelete={canDelete}
                   onPick={on => setPicked(current => { const next = new Set(current); if (on) next.add(o.id); else next.delete(o.id); return next })}
-                  onOpen={() => onQuickView(o)} onQuickOrder={() => onQuickOrder(o)} onRepeat={() => startRepeatOrder(o, navigate)} onDelete={() => onDelete(o)} />
+                  onOpen={() => onQuickView(o)} onQuickOrder={() => onQuickOrder(o)} onRepeat={() => startRepeatOrder(o, open)} onDelete={() => onDelete(o)} />
               ))}
             </div>
           ))}

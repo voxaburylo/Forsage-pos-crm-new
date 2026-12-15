@@ -196,6 +196,13 @@ describe('repeat and abandoned drafts', () => {
     expect(payload.items.map((item: { car_key?: string }) => item.car_key)).toEqual([undefined, 'car-2'])
     expect(payload.vehicle_info).toEqual(order2Info)
     expect(navigate).toHaveBeenCalledWith('/orders/new')
+    startRepeatOrder({ items: [
+      { name: 'Скасовано', item_status: 'canceled' },
+      { name: 'Фільтр', sell_price: 9000, expected_date: '2026-02-01', item_status: 'handed', source_type: 'supplier' },
+    ] }, navigate)
+    expect(JSON.parse(store.get('duplicate_order_payload')!).items).toMatchObject([
+      { name: 'Фільтр', sell_price: '90.00', discount_input: '0', expected_date: '', source_type: 'supplier' },
+    ])
   })
 
   it('an abandoned form becomes a draft without the split into cars (no line numbers are sent)', () => {

@@ -28,6 +28,19 @@ describe('local inventory synchronization safety', () => {
     }
   })
 
+  it('keeps older open revisions ahead of history before applying the page limit', () => {
+    const active = inventory.createSession({ name: 'Порахувати' }).id
+    inventory.startSession(active)
+    const draft = inventory.createSession({ name: 'Чернетка' }).id
+    for (let index = 1; index <= 24; index++) {
+      const closed = inventory.createSession({ name: 'Готово ' + index }).id
+      db.prepare("UPDATE inventory_sessions SET status='completed', created_at='2032-01-01' WHERE id=?").run(closed)
+    }
+    const rows = inventory.listSessions(DEFAULT_TENANT_ID, { limit: 2 })
+    expect(rows.map(r => r.id)).toEqual([active, draft])
+    expect(inventory.listSessions(DEFAULT_TENANT_ID, { offset: 2 }).every(r => r.status === 'completed')).toBe(true)
+  })
+
   it('lists the complete revision history across pages', () => {
     for (let index = 1; index <= 25; index += 1) {
       inventory.createSession({ name: `Ревізія ${index}` })

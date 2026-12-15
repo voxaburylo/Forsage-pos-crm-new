@@ -29,6 +29,9 @@ describe('scanning counts products but does not inspect prices', () => {
     db.prepare('UPDATE products SET barcode = ? WHERE id = ?').run('SCAN-PRICE', other)
     const request = { barcode: 'SCAN-PRICE', operation_id: randomUUID() }
     expect(() => inventory.findProduct(sessionId, { code: request.barcode })).toThrow('Код відповідає кільком товарам')
+    const catalog = new LocalCatalogRepository(db)
+    expect(() => catalog.findByBarcode(request.barcode)).toThrow('Код відповідає кільком товарам')
+    expect(catalog.searchProducts(request.barcode).map(row => row.id).sort()).toEqual([other, productId].sort())
     expect(() => inventory.scan(sessionId, request)).toThrow('Код відповідає кільком товарам')
     expect(inventory.getSessionData(sessionId).items).toHaveLength(0)
     expect(db.prepare('SELECT COUNT(*) AS n FROM inventory_count_entries').get()).toMatchObject({ n: 0 })
@@ -46,9 +49,37 @@ describe('scanning counts products but does not inspect prices', () => {
     expect(inventory.findProduct(sessionId, { code: 'SCAN-PRICE' }).id).toBe(productId)
     db.prepare('UPDATE product_barcodes SET product_id = ? WHERE id = ?').run(other, 'extra-code')
     expect(() => inventory.scan(sessionId, { barcode: 'SCAN-PRICE' })).toThrow('Код відповідає кільком товарам')
+    const catalog = new LocalCatalogRepository(db)
+    expect(() => catalog.findByBarcode('SCAN-PRICE')).toThrow('Код відповідає кільком товарам')
+    expect(catalog.searchProducts('SCAN-PRICE').find(row => row.id === other)).toMatchObject({ matched_barcode: 'SCAN-PRICE' })
+    expect(catalog.listProducts({ query: 'SCAN-PRICE' }).data.find(row => row.id === other)).toMatchObject({ matched_barcode: 'SCAN-PRICE' })
+    db.prepare('UPDATE products SET is_active = 0 WHERE id = ?').run(productId)
+    expect(catalog.findByBarcode('SCAN-PRICE')?.id).toBe(other)
+    db.prepare('UPDATE products SET is_active = 1 WHERE id = ?').run(productId)
     db.prepare('UPDATE product_barcodes SET deleted_at = ? WHERE id = ?').run(stamp, 'extra-code')
     expect(inventory.scan(sessionId, { barcode: 'SCAN-PRICE' }).item.product_id).toBe(productId)
   })
+  it('keeps extra barcode identity in paged and quick searches regardless of insertion and identifier order', () => {
+    const catalog = new LocalCatalogRepository(db)
+    for (let index = 0; index < 12; index++) {
+      const code = '200045600' + String(index).padStart(4, '0')
+      const article = { id: (index % 2 ? 'a-' : 'z-') + randomUUID(), sku: code, name: 'Test SKU ' + index, retail_price: 100 }
+      const barcode = { id: (index % 2 ? 'z-' : 'a-') + randomUUID(), sku: 's-' + index, name: 'Test extra ' + index,
+        retail_price: 100, additional_barcodes: [code] }
+      for (const product of (index % 4 < 2 ? [article, barcode] : [barcode, article])) catalog.upsertProduct(product)
+      const page = catalog.listProducts({ query: code, limit: 2 }).data
+      const quick = catalog.searchProducts(code)
+      for (const rows of [page, quick]) {
+        expect(rows.map(row => row.id).sort()).toEqual([article.id, barcode.id].sort())
+        expect(rows.find(row => row.id === barcode.id)).toMatchObject({ matched_barcode: code })
+        expect(rows.find(row => row.id === article.id)).not.toMatchObject({ matched_barcode: code })
+      }
+      expect(() => catalog.findByBarcode(code)).toThrow('Код відповідає кільком товарам')
+      expect(() => inventory.scan(sessionId, { barcode: code })).toThrow('Код відповідає кільком товарам')
+    }
+    expect(inventory.getSessionData(sessionId).items).toEqual([])
+  })
+
   it('counts a transport replay once, but a fresh scan twice', () => {
     const request = { product_id: productId, operation_id: randomUUID() }
     expect(inventory.scan(sessionId, request).item.counted_stock).toBe(1)

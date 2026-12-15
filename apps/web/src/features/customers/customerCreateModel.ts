@@ -12,6 +12,12 @@ export function customerPhoneFromSearch(value: string): string {
   return ''
 }
 
+/** A product code, phone fragment, VIN or first fuzzy hit is not proof of identity. */
+export function exactPhoneMatches<T extends { phone: string }>(customers: T[], value: string): T[] {
+  const phone = customerPhoneFromSearch(value)
+  return phone ? customers.filter(row => customerPhoneFromSearch(row.phone ?? '') === phone) : []
+}
+
 /** The UI must not confer financial rights just because creation exposes the existing selector. */
 export function customerCreationLoyaltyPayload(role: string | null | undefined, draft: {
   discount_pct: string

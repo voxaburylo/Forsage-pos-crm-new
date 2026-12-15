@@ -55,6 +55,29 @@ describe('cashier partial issue', () => {
     if (discount) db.prepare('UPDATE customer_orders SET discount_amount=? WHERE id=?').run(discount,row.id)
     return { id:row.id as string, ids }
   }
+  it('preserves the agreed price and advance on replacement, blocks reassignment and editing after issue', () => {
+    const { id } = scenario([50000], 1, 1000, 0)
+    const before = orders.getOrder(id)
+    orders.addPayment(id, { amount: 20000, method: 'cash', user_id: cashierId, shift_id: shiftId })
+    const paid = orders.getOrder(id)
+    const replacement = product()
+    const item = { ...paid.items[0], product_id: replacement, buy_price: 32000 }
+    const edit = { expected_updated_at: paid.updated_at, customer_id: customerId, items: [item] }
+    for (const to of [null, randomUUID()]) {
+      expect(() => orders.saveOrder({ ...edit, customer_id: to }, id)).toThrow(/прибрати клієнта/)
+    }
+    expect(() => orders.saveOrder({ ...edit, expected_updated_at: before.updated_at }, id)).toThrow(/вже змінено/)
+    expect(() => orders.saveOrder({ ...edit, items: [{ ...item, sell_price: 20000 }] }, id)).toThrow(/менша за/)
+    const saved = orders.saveOrder(edit, id)
+    expect(saved).toMatchObject({ customer_id: customerId, total_paid: 20000, discount_amount: 1000,
+      items: [{ product_id: replacement, buy_price: 32000, sell_price: 50000 }] })
+    orders.updateOrderItemStatus(id, item.id, 'arrived')
+    orders.addPayment(id, { amount: 29000, method: 'card', user_id: cashierId, shift_id: shiftId })
+    orders.completeOrder(id, { user_id: cashierId, shift_id: shiftId })
+    expect(() => orders.saveOrder({ items: before.items }, id)).toThrow(/не можна редагувати/)
+    expect(orders.listPayments(id)).toHaveLength(2)
+    expect(orders.getOrder(id)).toMatchObject({ total_paid: 49000, status: 'completed' })
+  })
   it('serializes manager and cashier payments even when both small advances would fit', () => {
     const { id } = scenario([100000])
     const ownShift = pos.openShift({ cashier_id: managerId, opening_cash: 0 })
@@ -167,12 +190,16 @@ describe('cashier partial issue', () => {
     const {submit}=preview(id,ids,2)
     const {receipt}=orders.partialIssue(id,cashierId,{...submit,on_debt:credit,amount:credit ? 0 : submit.amount})
     const line=pos.getSaleForReturn(receipt!.sale_id).items[0]
-    const refund=()=>pos.createReturn({
-      client_operation_id:randomUUID(),sale_id:receipt!.sale_id,approved_by:cashierId,shift_id:shiftId,
+    const refund=(client_operation_id=randomUUID())=>pos.createReturn({
+      client_operation_id,sale_id:receipt!.sale_id,approved_by:cashierId,shift_id:shiftId,
       refund_method:credit ? 'debt_reduction' : 'cash',stock_action:'return_to_stock',
       items:[{sale_item_id:line.id,product_id:line.product_id,quantity:1}],
     })
-    expect(refund().refund_kopecks).toBe(24750)
+    const firstReturn = randomUUID()
+    expect(refund(firstReturn).refund_kopecks).toBe(24750)
+    expect(refund(firstReturn).refund_kopecks).toBe(24750)
+    expect(db.prepare('SELECT qty_on_hand FROM products WHERE id=?').get(line.product_id)).toMatchObject({qty_on_hand:9})
+    expect(balance()).toMatchObject({debt_balance:credit ? 29749 : 5000})
     expect(refund().refund_kopecks).toBe(24749)
     expect(()=>refund()).toThrow()
     expect(balance()).toMatchObject({debt_balance:5000})

@@ -16,6 +16,8 @@ import { OrderLanBadge, OrderLanNotice } from './OrderLanNotice'
 import { isCompletedOrderStatus, isTerminalOrderStatus } from './orderStatus'
 import { startRepeatOrder, formatOrderNo } from './orderActions'
 import { quickRegisterOrder } from './orderQuickRegister'
+import { orderPaidAmount, orderPayable } from './orderMoney'
+import { cancellationText, paymentHint } from './orderSettlementText'
 import { useStaffRights } from '@/lib/staffRights'
 import { customerApi } from '@/features/customers/customerApi'
 import { supplierApi } from '@/features/suppliers/supplierApi'
@@ -212,7 +214,7 @@ function OrderRow({ order, active, onClick }: {
           </span>
         </div>
         <span className="text-xs font-bold text-gray-700 shrink-0">
-          {order.total_amount > 0 ? formatMoney(order.total_amount) : '—'}
+          {order.total_amount > 0 ? formatMoney(orderPayable(order)) : '—'}
         </span>
       </div>
     </button>
@@ -607,7 +609,8 @@ function QuickOrderModal({ customer, vehicles, chatId, onClose, onCreated }: {
   vehicles: Vehicle[]; chatId?: string
   onClose: () => void; onCreated: () => void
 }) {
-  const [vehicleId, setVehicleId] = useState('')
+  const role = useAuthStore(s => s.session?.user?.app_metadata?.role)
+  const [vehicleId, setVehicleId] = useState(() => vehicles.length === 1 ? vehicles[0].id : '')
   const [comment, setComment] = useState('')
   const [items, setItems] = useState<QuickOrderItem[]>([{ name: '', qty: '1', sell_price: '0' }])
   const [sendPrices, setSendPrices] = useState(true)
@@ -729,9 +732,7 @@ function QuickOrderModal({ customer, vehicles, chatId, onClose, onCreated }: {
           </label>
         )}
 
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          Передоплату приймає касир у касі: знайдіть замовлення за номером, телефоном або штрихкодом картки клієнта.
-        </div>
+        <p className="text-sm text-gray-600">{paymentHint(role)}</p>
 
         <div>
           <label className="block text-xs text-gray-500 mb-1">Коментар</label>
@@ -1169,8 +1170,8 @@ export default function OrdersPage() {
     setCancelingOrder(true)
     try {
       await orderApi.cancel(order.id, false, null, true, { silent: true })
-      toast.success((order.total_paid ?? order.prepayment ?? 0) > 0
-        ? 'Замовлення скасовано. Кошти зараховано клієнту; повернення — через касу.'
+      toast.success(orderPaidAmount(order) > 0
+        ? 'Замовлення скасовано. Перевірте кошти й бонуси в картці клієнта.'
         : 'Замовлення скасовано')
       setCancelModal(null)
       loadOrders()
@@ -1415,7 +1416,7 @@ export default function OrdersPage() {
                 onPay={() => openOrderPaymentInPos(selectedOrder)}
                 onHandedOver={() => { orderCacheRef.current.clear(); void loadOrders(false) }}
                 onCancel={() => setCancelModal(selectedOrder)}
-                onRepeat={() => startRepeatOrder(selectedOrder, navigate)}
+                onRepeat={() => startRepeatOrder(selectedOrder, viewNavigation.open)}
               />
             ) : (
               <div className="flex-1 flex items-center justify-center">
@@ -1478,9 +1479,7 @@ export default function OrdersPage() {
         {cancelModal && (
           <div className="space-y-4">
             <p className="text-sm text-gray-600">
-              {(cancelModal.total_paid ?? cancelModal.prepayment ?? 0) > 0
-                ? `Оплачено: ${formatMoney(cancelModal.total_paid ?? cancelModal.prepayment ?? 0)}. Кошти буде зараховано на рахунок клієнта. Касир зможе повернути їх через касу. Готівка зараз не видається.`
-                : 'Ви впевнені, що хочете скасувати це замовлення?'}
+              {cancellationText(cancelModal)}
             </p>
             <div className="flex gap-3">
               <Button loading={cancelingOrder} onClick={() => handleCancel(cancelModal)} className="flex-1 bg-red-600 hover:bg-red-700 text-white">Скасувати замовлення</Button>

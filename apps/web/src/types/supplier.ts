@@ -32,6 +32,7 @@ export interface SupplyInvoiceItem {
 export type SupplyInvoiceStatus = 'draft' | 'posted' | 'cancelled'
 
 export interface SupplyInvoice {
+  price_review?: string[]
   edit_revision?: string
   id: string
   supplier_id: string | null

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { Card, Button } from '@/components/ui'
 import { api } from '@/lib/api'
 import { desktopBridge } from '@/lib/desktopBridge'
@@ -9,13 +9,21 @@ import { SaleDetailModal } from '@/features/sales/SaleDetailModal'
 import { useListViewState, useViewNavigation } from '@/hooks/useViewNavigation'
 import { useAuthStore } from '@/stores/authStore'
 
-export function CustomerHistory({ customerId, revision = 0 }: { customerId: string; revision?: number }) {
+export type ShowCustomerHistory = (kind: 'debt' | 'deposit') => void
+
+export function CustomerHistory({ customerId, revision = 0, showRef }: { customerId: string; revision?: number; showRef?: Ref<ShowCustomerHistory> }) {
   const userScope = useAuthStore(state => `${state.session?.user?.id ?? ''}:${state.session?.user?.app_metadata?.role ?? ''}`)
   const { open } = useViewNavigation(`/customers/${encodeURIComponent(customerId)}`)
   const [view, setView] = useListViewState(`customer:history:${customerId}`, { kind: 'sales' as 'sales'|'deposit'|'debt', from: '', to: '' })
   const { from, to } = view
   const hasLocalHistory = Boolean(desktopBridge()?.pos.customerHistory)
   const kind = view.kind === 'debt' && !hasLocalHistory ? 'sales' : view.kind
+  const historySelect = useRef<HTMLSelectElement>(null)
+  useImperativeHandle(showRef, () => next => {
+    setView({kind: next, from: '', to: ''})
+    historySelect.current?.focus({ preventScroll: true })
+    historySelect.current?.scrollIntoView({ block: 'center' })
+  }, [setView])
   const [selected, setSelected] = useState<{ customerId: string; saleId: string } | null>(null)
   const [rows,setRows]=useState<any[]>([]),[more,setMore]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState('')
   const [retry,setRetry]=useState(0)
@@ -51,7 +59,7 @@ export function CustomerHistory({ customerId, revision = 0 }: { customerId: stri
   return <Card>
     <h3 className="mb-3 font-semibold">Історія клієнта</h3>
     <div className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-end sm:gap-3">
-      <select aria-label="Вид історії" value={kind} onChange={e=>setView(previous=>({...previous,kind:e.target.value as typeof kind}))} className="col-span-2 min-w-0 max-w-full rounded border p-2">
+      <select ref={historySelect} aria-label="Вид історії" value={kind} onChange={e=>setView(previous=>({...previous,kind:e.target.value as typeof kind}))} className="col-span-2 min-w-0 max-w-full rounded border p-2">
         <option value="sales">Чеки</option>{hasLocalHistory && <option value="debt">Рух боргу</option>}<option value="deposit">Рух коштів рахунку</option>
       </select>
       <label className="min-w-0 text-sm">З <input aria-label="Історія від" type="date" value={from} onChange={e=>setView(previous=>({...previous,from:e.target.value}))} className="block w-full min-w-0 max-w-full rounded border p-1.5 sm:w-auto"/></label>

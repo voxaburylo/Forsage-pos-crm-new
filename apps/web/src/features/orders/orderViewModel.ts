@@ -1,5 +1,5 @@
 import type { CustomerOrder, CustomerOrderStatus, ItemStatus } from './orderApi'
-import { orderDue } from './orderMoney'
+import { orderDue, orderPaidAmount } from './orderMoney'
 
 /** Перегляд замовлень у вебі: лише читання копії з каси. */
 export const ORDER_STATUS_LABEL: Record<CustomerOrderStatus, string> = {
@@ -37,7 +37,7 @@ export function orderDebt(order: Pick<CustomerOrder, 'total_amount' | 'total_pai
 export type PaymentState = 'paid' | 'partial' | 'unpaid'
 export function orderPaymentState(order: Pick<CustomerOrder, 'total_amount' | 'total_paid' | 'status'> & Partial<Pick<CustomerOrder, 'discount_amount' | 'prepayment'>>): PaymentState {
   if (orderDebt(order) === 0) return 'paid'
-  return Number(order.total_paid || 0) > 0 ? 'partial' : 'unpaid'
+  return orderPaidAmount(order) > 0 ? 'partial' : 'unpaid'
 }
 
 /** Минув строк видачі, а замовлення ще не видане. */

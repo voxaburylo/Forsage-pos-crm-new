@@ -13,6 +13,7 @@ import type { CustomerOrder } from './ordersPageModel'
 import { isCompletedOrderStatus } from './orderStatus'
 import { itemReadyToHandOver } from './orderReadiness'
 import { orderDue, orderPaidAmount } from './orderMoney'
+import { managerSettlementAction, type ManagerAccess } from './orderSettlementText'
 import { formatMoney } from '@/lib/utils'
 
 const Settlements = lazy(() => import('@/features/pos/DebtPaymentModal').then(m => ({ default: m.DebtPaymentModal })))
@@ -74,7 +75,7 @@ function PaymentButton({ order, onChanged, actor, children }: Props & { actor: s
   const customerId = order.customer?.id
   const [debt, setDebt] = useState<number | null>(null)
   const [rest, setRest] = useState<{id:string; number:number} | null>(null)
-  const [access, setAccess] = useState<'sale' | 'deposit' | 'handover' | null>(null)
+  const [access, setAccess] = useState<ManagerAccess>(null)
   const [revision, setRevision] = useState(0)
   const [payment, setPayment] = useState<Payment | null>(null)
   const [opening, setOpening] = useState(false)
@@ -98,7 +99,7 @@ function PaymentButton({ order, onChanged, actor, children }: Props & { actor: s
           const row = await pc?.pos?.getCustomer?.(customerId)
           if (current === generation && !lock.current) setDebt(row?.id === customerId && Number.isSafeInteger(row.debt_balance) ? row.debt_balance : null)
         }
-      } catch { if (current === generation) setDebt(null) }
+      } catch { if (current === generation) { setDebt(null); setAccess('handover') } }
     }
     void refresh()
     window.addEventListener('focus', refresh)
@@ -129,9 +130,9 @@ function PaymentButton({ order, onChanged, actor, children }: Props & { actor: s
   const paid = orderDue(order) === 0 && orderPaidAmount(order) > 0
   const arrived = order.items.some(item => itemReadyToHandOver(item, order.status))
   const action = completed ? (debt ? `Борг клієнта · ${formatMoney(debt)}` : 'Перевірити борг')
-    : access === 'deposit' ? 'Оплата' : paid && arrived ? 'Видача · оплачено' : 'Оплата й видача'
+    : managerSettlementAction(access, paid, arrived)
   const fallback = !completed && (access === 'handover' || access === 'deposit')
-  const showAction = completed ? access === 'sale' : access !== 'handover' && !(access === 'deposit' && paid)
+  const showAction = completed ? access === 'sale' : Boolean(action)
   return <>
     {completed && rest && <Link to={`/orders/${encodeURIComponent(rest.id)}`} className="self-center text-sm font-semibold text-blue-700 underline">Залишок · №{rest.number}</Link>}
     {showAction && (completed && debt === 0

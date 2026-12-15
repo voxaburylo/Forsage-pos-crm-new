@@ -153,6 +153,7 @@ try {
       await page.getByRole('alert').filter({ hasText: 'Сума перевищує залишок до сплати' }).waitFor()
       assert.equal(await button('Внести передоплату').isDisabled(), true)
       await page.locator('input[type=number]').fill('200')
+      if (shots) await page.screenshot({ path: path.join(shots, 'manager-deposit.png') })
       await button('Внести передоплату').evaluate(el => { el.click(); el.click() })
       await page.getByRole('cell', { name: /200,00/ }).waitFor()
       const paid = await page.evaluate(() => fixture.calls.payments)

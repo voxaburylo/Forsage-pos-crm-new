@@ -10,6 +10,7 @@ import { readProductCatalogSnapshot } from './productCatalogSnapshot'
 import { writeProductCrossNumbers } from './productCrossNumbersWrite'
 import { codeSearchClauses } from './catalogCodeSearch'
 import { catalogSearchRank } from './catalogSearchRank'
+import { barcodeProducts, CODE_CONFLICT, compactLookupCode } from './exactProductCodes'
 import { archivedSkuMark, claimSkuFromArchived } from './catalogSkuRelease'
 import { extraBarcodeHolders, primaryBarcodeHolder, takenBarcodeMessage } from './catalogBarcodeOwners'
 import { releaseProductBarcode } from './releaseBarcode'
@@ -134,10 +135,6 @@ export function catalogCodesFromName(value: string | null | undefined): string[]
     }
   }
   return [...codes]
-}
-
-function compactLookupCode(raw: string): string {
-  return raw.replace(/[\s\-._/]+/g, '').trim()
 }
 
 function normalizedSkuLookup(raw: string): string {
@@ -955,43 +952,11 @@ export class LocalCatalogRepository {
   }
 
   findByBarcode(barcode: string, tenantId = DEFAULT_TENANT_ID): LocalProduct | null {
-    const normalized = barcode.trim()
-    if (!normalized) return null
-    const compact = compactLookupCode(normalized)
-
-    const row = this.db.prepare(`
-      SELECT p.id, p.tenant_id, p.sku, p.name, p.barcode, p.brand_id,
-             (SELECT br.name FROM brands br WHERE br.id = p.brand_id AND br.tenant_id = p.tenant_id AND br.deleted_at IS NULL) AS brand_name,
-             p.category_id,
-             (SELECT c.name FROM categories c WHERE c.id = p.category_id AND c.tenant_id = p.tenant_id AND c.deleted_at IS NULL) AS category_name,
-             p.unit, p.purchase_price, p.retail_price, p.qty_on_hand, p.reorder_point, p.notes,
-             p.is_active, p.is_service, p.requires_core_return, p.core_deposit_amount,
-             p.storage_bin, p.is_favorite, p.photo_url, p.specs_json, p.created_at, p.updated_at
-      FROM products p
-      WHERE p.tenant_id = ?
-        AND p.deleted_at IS NULL
-        AND p.is_active = 1
-        AND (p.barcode = ? OR p.barcode = ?)
-      UNION
-      SELECT p.id, p.tenant_id, p.sku, p.name, p.barcode, p.brand_id,
-             (SELECT br.name FROM brands br WHERE br.id = p.brand_id AND br.tenant_id = p.tenant_id AND br.deleted_at IS NULL) AS brand_name,
-             p.category_id,
-             (SELECT c.name FROM categories c WHERE c.id = p.category_id AND c.tenant_id = p.tenant_id AND c.deleted_at IS NULL) AS category_name,
-             p.unit, p.purchase_price, p.retail_price, p.qty_on_hand, p.reorder_point, p.notes,
-             p.is_active, p.is_service, p.requires_core_return, p.core_deposit_amount,
-             p.storage_bin, p.is_favorite, p.photo_url, p.specs_json, p.created_at, p.updated_at
-      FROM product_barcodes b
-      JOIN products p ON p.id = b.product_id
-      WHERE b.tenant_id = ?
-        AND b.deleted_at IS NULL
-        AND (b.barcode = ? OR b.barcode = ?)
-        AND p.deleted_at IS NULL
-        AND p.is_active = 1
-      LIMIT 1
-    `).get(tenantId, normalized, compact, tenantId, normalized, compact) as LocalProduct | undefined
-
-    return row ? (this.attachAvailability([row], tenantId)[0] ?? null) : null
+    const rows = barcodeProducts(this.db, tenantId, barcode)
+    if (rows.length > 1) throw new Error(CODE_CONFLICT)
+    return rows.length ? this.attachAvailability(rows, tenantId)[0] : null
   }
+
   listProducts(options: LocalProductListOptions = {}, tenantId = DEFAULT_TENANT_ID): LocalProductListResult {
     const raw = normalizeCatalogSearchQuery(options.query ?? '')
     const needles = productSearchNeedles(raw)
@@ -1107,7 +1072,7 @@ export class LocalCatalogRepository {
     // Наявність визначаємо ДО LIMIT/OFFSET, за тим самим доступним
     // залишком, який показуємо касиру. Інакше кожна сторінка має власну
     // групу «нема», після якої знову з'являються наявні товари.
-    const rank = catalogSearchRank(raw, compact, availableQty)
+    const rank = catalogSearchRank(raw, compact, availableQty, tenantId)
     const orderParts: string[] = [...rank.parts]
     const dataParams = [...params, ...rank.params]
     if (sortField) {
@@ -1142,6 +1107,9 @@ export class LocalCatalogRepository {
         LIMIT ? OFFSET ?
       )
       SELECT p.id, p.tenant_id, p.sku, p.name, p.barcode,
+             ${raw ? `(SELECT b.barcode FROM product_barcodes b
+                WHERE b.tenant_id = p.tenant_id AND b.product_id = p.id AND b.deleted_at IS NULL
+                  AND b.barcode IN (?, ?) AND b.barcode IS NOT p.barcode LIMIT 1) AS matched_barcode,` : ''}
              p.brand_id, br.name AS brand_name, p.category_id, c.name AS category_name,
              p.unit, p.purchase_price, p.retail_price, p.qty_on_hand, p.reorder_point,
              COALESCE(r.qty_reserved, 0) AS qty_reserved, (${availableQty}) AS qty_available,
@@ -1156,7 +1124,7 @@ export class LocalCatalogRepository {
       LEFT JOIN brands br ON br.id = p.brand_id AND br.tenant_id = p.tenant_id AND br.deleted_at IS NULL
       LEFT JOIN categories c ON c.id = p.category_id AND c.tenant_id = p.tenant_id AND c.deleted_at IS NULL
       ORDER BY ${orderParts.join(', ')}
-    `).all(tenantId, ...dataParams, limit, offset, ...rank.params) as unknown as LocalProduct[]
+    `).all(tenantId, ...dataParams, limit, offset, ...(raw ? [raw, compact] : []), ...rank.params) as unknown as LocalProduct[]
 
     const total = data.length < limit && (data.length > 0 || offset === 0) ? offset + data.length : Number(countTotal()?.total ?? data.length)
     return { data, total }
@@ -1474,8 +1442,8 @@ export class LocalCatalogRepository {
     const raw = normalizeCatalogSearchQuery(query)
     if (!raw) return []
 
-    const exact = this.findByBarcode(raw, tenantId)
-    if (exact) return [exact]
+    const exact = barcodeProducts(this.db, tenantId, raw)
+    if (exact.length) return this.attachAvailability(exact, tenantId)
 
     return markSearchCrosses(this.db, tenantId, raw, this.listProducts({ query: raw, limit }, tenantId).data)
   }

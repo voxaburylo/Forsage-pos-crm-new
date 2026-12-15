@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from 'react'
 import { AlertTriangle, CheckCircle, XCircle } from 'lucide-react'
 import type { Product } from '@/types/product'
-import { kopecksToHryvnia, stockStatus } from '@/types/product'
+import { availableStock, kopecksToHryvnia, stockStatus } from '@/types/product'
 import { Badge, Card } from '@/components/ui'
 
 /**
@@ -11,10 +11,13 @@ import { Badge, Card } from '@/components/ui'
  */
 export function StockBadge({ product }: { product: Product }) {
   const status = stockStatus(product)
+  const reserved = Number(product.qty_reserved ?? 0)
   const map = {
     ok: { color: 'green' as const, icon: <CheckCircle size={14} aria-hidden="true" />, label: 'Є в наявності' },
     low: { color: 'orange' as const, icon: <AlertTriangle size={14} aria-hidden="true" />, label: 'Мало' },
-    out: { color: 'red' as const, icon: <XCircle size={14} aria-hidden="true" />, label: 'Нема' },
+    out: { color: 'red' as const, icon: <XCircle size={14} aria-hidden="true" />,
+      label: reserved > 0 && reserved > product.qty_on_hand ? 'Бракує для резервів'
+        : reserved > 0 && reserved === Number(product.qty_on_hand) ? 'Усе в резерві' : 'Нема' },
   }
   const { color, icon, label } = map[status]
   // Значок і слово — в одному рядку: Badge має inline-block, а іконка (svg) без внутрішнього flex ставала над словом.
@@ -30,7 +33,7 @@ type StockFields = Pick<Product, 'qty_on_hand' | 'reorder_point' | 'unit'> & Par
 /** «Доступно 2 шт · на полиці 3 шт · у резерві 1 шт · мінімум 2 шт»: «на полиці» — лише коли відрізняється від доступного. */
 export function stockParts(product: StockFields): string[] {
   const unit = product.unit ? ' ' + product.unit : ''
-  const available = product.qty_available ?? product.qty_on_hand
+  const available = availableStock(product)
   const parts = ['Доступно ' + available + unit]
   if (Number(product.qty_on_hand) !== Number(available)) parts.push('на полиці ' + product.qty_on_hand + unit)
   if (Number(product.qty_reserved) > 0) parts.push('у резерві ' + product.qty_reserved + unit)
@@ -72,7 +75,7 @@ export function ProductSummary({ product, canSeeMargin, actions, note }: {
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <span className="text-2xl font-bold text-gray-950">{kopecksToHryvnia(product.retail_price)} ₴</span>
         {canSeeMargin && <span className="text-sm text-gray-600">закупка {kopecksToHryvnia(product.purchase_price)} ₴</span>}
-        {margin && <span className="text-sm font-semibold text-green-700">{margin}</span>}
+        {margin && <span className={`text-sm font-semibold ${product.retail_price < product.purchase_price ? 'text-red-700' : 'text-green-700'}`}>{margin}</span>}
         {product.storage_bin && <span className="text-sm text-gray-600">комірка <span className="font-mono font-semibold text-gray-900">{product.storage_bin}</span></span>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

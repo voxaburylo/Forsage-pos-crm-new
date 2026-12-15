@@ -1448,7 +1448,9 @@ app.whenReady().then(async () => {
   localInventory = new LocalInventoryRepository(localDatabase)
   localOrders = new LocalOrderRepository(localDatabase)
   localPos = new LocalPosRepository(localDatabase)
-  localSupply = new LocalSupplyRepository(localDatabase)
+  // All IPC, LAN and web writes go through this instance. Unassigned drafts can
+  // be saved, but posting and moving money always require a supplier.
+  localSupply = new LocalSupplyRepository(localDatabase, { requireSupplier: true })
   localStaff = new LocalStaffRepository(localDatabase, reason => blackBox?.record('local-auth-result', { reason }))
   localWarehouse = new LocalWarehouseRepository(localDatabase)
   localSync = new LocalSyncRepository(localDatabase, createMirrorSigner(path.dirname(path.dirname(localDatabase.databasePath)), {

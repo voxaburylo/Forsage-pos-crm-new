@@ -73,6 +73,10 @@ describe('partial checkout SQLite to PostgreSQL', () => {
       await pg.query("INSERT INTO order_payments VALUES($1,$2,'card',$3)",[tenant,initial.id,paid])
       if (surplus) await pg.query("INSERT INTO customer_deposit_transactions VALUES($1,$2,$3,$4)",[randomUUID(),tenant,initial.id,receipt!.moved_to_account])
       const altered=structuredClone(first)
+      for (const other of [randomUUID(), null]) {
+        await expect(applyOrderUpsert(tenant,cashier,{...first,payload:{...first.payload,customer_id:other,partial_rest:null}}))
+          .rejects.toMatchObject({code:'PAID_ORDER_CUSTOMER_LOCKED'})
+      }
       altered.payload.partial_rest.discount_amount++
       await expect(applyOrderUpsert(tenant,cashier,altered)).rejects.toThrow(/знижка/)
       for(const event of [first,first,second]) await applyOrderUpsert(tenant,cashier,event)

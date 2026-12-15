@@ -17,6 +17,14 @@ describe('category and brand fields of the product card', () => {
     expect(field('f', null)).toContain('value="Фільтри"')
   })
 
+  it('keeps explicit movement to the uncategorised group, without allowing category creation', () => {
+    const html = renderToStaticMarkup(<ProductReferenceField label="Категорія призначення" emptyLabel="Без категорії"
+      value="__uncategorized" moveEmptyId="__uncategorized" options={[]} draft={null} onDraft={() => {}} onChange={() => {}} />)
+    expect(html).toContain('value="Без категорії"')
+    expect(html).toContain('Знайти категорію')
+    expect(html).not.toContain('створити')
+  })
+
   it('still warns when the typed search is not confirmed or the saved name is missing', () => {
     expect(field('f', 'Філ')).toContain('Вибрано: Фільтри. Пошук ще не підтверджено.')
     expect(field('', 'Філ')).toContain('Пошук ще не підтверджено.')

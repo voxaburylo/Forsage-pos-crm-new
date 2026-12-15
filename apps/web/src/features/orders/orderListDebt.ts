@@ -1,5 +1,11 @@
 import { isDraftOrder } from './orderQueues'
 import { orderDue, type MoneyOrder } from './orderMoney'
+import { isCompletedOrderStatus } from './orderStatus'
+
+/** A later repayment adjusts the customer's account, not the historical order. */
+export function orderBalanceLabel(status: string) {
+  return isCompletedOrderStatus(status) ? 'Видано в борг' : 'До сплати'
+}
 
 /**
  * Чи показувати «Борг» у списку замовлень (06.12.2026, винесено з OrdersPage.tsx — правило власника про великі файли).

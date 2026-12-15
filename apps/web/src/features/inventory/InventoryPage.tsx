@@ -174,7 +174,7 @@ export default function InventoryPage() {
   return (
     <Layout title="Ревізія залишків" actions={canManage ? <Button icon={<Plus size={16} />} disabled={blocked} onClick={openCreate}>Нова ревізія</Button> : undefined}>
       <div className="inv-log mx-auto max-w-5xl">
-        <p className="mb-3 text-sm text-gray-600">Відкрийте активну ревізію, щоб продовжити підрахунок. Залишки зміняться лише для порахованих товарів після підтвердження.</p>
+        <p className="mb-3 text-sm text-gray-600">Спочатку активні ревізії та чернетки. Якщо товару немає, вкажіть у полі «Факт» 0. Непораховані товари залишаться без змін.</p>
         {loadError && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{loadError}</p>}
         <Card padding="none" className="overflow-hidden">
           <div className="inv-log-line inv-log-head" aria-hidden="true">
@@ -191,7 +191,7 @@ export default function InventoryPage() {
                 <div className="inv-log-title">
                   {draft ? <strong>{row.name}</strong> : <button type="button" className="text-left font-semibold hover:underline" disabled={blocked} onClick={() => navigate(`/inventory/${row.id}`)}>{row.name}</button>}
                   <p className="mt-1 text-xs text-gray-500">{formatDate(row.created_at)}<span className="inv-log-by"> · {owner}</span></p>
-                  {!!row.recount_count && <p className="text-xs font-medium text-amber-800">Змінився залишок · перерахувати {row.recount_count} поз.</p>}
+                  {!!row.recount_count && <p className="text-sm font-semibold text-amber-800">Змінився залишок · перерахувати {row.recount_count} поз.</p>}
                 </div>
                 <span className="inv-log-manager text-gray-600">{owner}</span>
                 <span className="inv-log-status"><Badge color={badge?.color ?? 'gray'}>{badge?.label ?? row.status}</Badge></span>

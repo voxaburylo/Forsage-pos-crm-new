@@ -5,6 +5,15 @@ import { SETTINGS_BLOCK_ORDER, SETTINGS_BLOCK_ORDER_AFTER_SAVE, SETTINGS_RARE_OR
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8')
 
+it.each([
+  ['принтер этикеток', 'Принтер етикеток'], ['элит', 'Постачальники з API'], ['лимит долга', 'Правила повернення'],
+  ['пк менеджера', 'Локальна мережа'], ['скидка сотрудника', 'Знижка для працівників'], ['оновлення програми', 'Локальна база'],
+] as const)('finds the matching setting for %s', (query, start) => {
+  const title = [...read('./SettingsPage.tsx').matchAll(/<SettingsSection [^>]*?title="([^"]+)"/g)].map(match => match[1]).find(t => t.startsWith(start))
+  expect(title).toBeTruthy()
+  expect(settingsSectionVisible({ tab: 'shop', title: title! }, 'shop', query)).toBe(true)
+})
+
 it('shows a block on its own tab, and anywhere when the search matches', () => {
   const block = { tab: 'till' as const, title: 'Фіскалізація ПРРО каса чек' }
   expect(settingsSectionVisible(block, 'till', '')).toBe(true)

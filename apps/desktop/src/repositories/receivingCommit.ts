@@ -126,7 +126,7 @@ export const sameCardConflictText = (index: number, other: number, field: 'barco
 export function commitReceiving(db: LocalDatabase, input: ReceivingCommitInput): any {
   if (!input || !clean(input.operation_id) || !clean(input.invoice_id)) throw new Error('Відсутній ідентифікатор приймання')
   const tenant = input.tenant_id ?? DEFAULT_TENANT_ID
-  const supply = new LocalSupplyRepository(db)
+  const supply = new LocalSupplyRepository(db, { requireSupplier: true })
   // The confirmation is transient. A lost reply must still replay the original operation.
   const { repeat_confirmation, ...payload } = input
   const result = idempotentMutation(db, 'receiving:' + tenant, input.operation_id, payload, () => {
@@ -204,6 +204,7 @@ export function commitReceiving(db: LocalDatabase, input: ReceivingCommitInput):
       const main = barcodeKey(byId.get(row.product_id)?.barcode) === barcodeKey(row.barcode) || Number(row.is_primary) === 1
       index(main ? byBarcode : byOldBarcode, barcodeKey(row.barcode), row.product_id)
     }
+    const pricesBeforeReceiving = new Map<string, { purchase_price: number; retail_price: number }>()
     const invoiceItems = catalog.withSkuLookupIndex(tenant, () => input.items.map((line, i) => {
       try {
         let identifiers = new Set([...(bySku.get(skuKey(line.sku)) ?? []), ...(byBarcode.get(barcodeKey(line.barcode)) ?? [])])
@@ -239,6 +240,9 @@ export function commitReceiving(db: LocalDatabase, input: ReceivingCommitInput):
         }
         let saved: any
         if (product) {
+          if (!pricesBeforeReceiving.has(product.id)) pricesBeforeReceiving.set(product.id, {
+            purchase_price: product.purchase_price, retail_price: product.retail_price,
+          })
           if (!product.is_active || product.is_service) lineFailure(i, 'Товар неактивний або є послугою. Перевірте картку.')
           const current = productFields(product)
           // 03.12.2026: привʼязаний рядок не перетворює чужу картку на інший товар (випадок «змазка → щітка K503»).
@@ -329,7 +333,7 @@ export function commitReceiving(db: LocalDatabase, input: ReceivingCommitInput):
       : supply.createInvoice({ ...body, id: input.invoice_id, paid_amount: 0 }))
     for (const payment of input.payments) invoice = atStep('payment', () => supply.payInvoice(invoice.id, { ...payment, tenant_id: tenant,
       user_id: input.user_id, payment_id: randomUUID(), expected_revision: invoice.edit_revision }))
-    atStep('posting', () => supply.postInvoice(invoice.id, { tenant_id: tenant, user_id: input.user_id, expected_revision: invoice.edit_revision, repeat_confirmation }, payload))
+    atStep('posting', () => supply.postInvoice(invoice.id, { tenant_id: tenant, user_id: input.user_id, expected_revision: invoice.edit_revision, repeat_confirmation }, payload, pricesBeforeReceiving))
     return { id: invoice.id as string }
   }, result => captureSupplyWriteState(db, result.id, tenant))
   return supply.getInvoice(result.id, tenant)

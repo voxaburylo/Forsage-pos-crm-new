@@ -4,12 +4,7 @@ export function mergeCustomerPage<T extends { id: string }>(previous: T[], next:
   return [...rows.values()]
 }
 
-export function parseCustomerMoney(value: string): number | null {
-  const text = value.trim().replace(/[\s\u00a0\u202f]/g, '').replace(',', '.')
-  if (!/^\d+(\.\d{1,2})?$/.test(text)) return null
-  const amount = Math.round(Number(text) * 100)
-  return Number.isSafeInteger(amount) ? amount : null
-}
+export { parseMoneyInput as parseCustomerMoney } from '@/lib/parseMoneyInput'
 
 export function customerCashPath(id: string): string { return `/pos?customerMoney=${encodeURIComponent(id)}` }
 

@@ -12,6 +12,7 @@ import type { SyncOutboxOperation } from './syncCore.js'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { splitOrderDiscount } from './splitOrderDiscount.js'
+import { assertPaidOrderCustomer } from '../paidOrderEdit.js'
 
 export async function applyOrderUpsert(tenantId: string, userId: string, operation: SyncOutboxOperation): Promise<void> {
   await runTransaction(client => saveOrderSnapshot(client, tenantId, userId, operation))
@@ -32,6 +33,7 @@ async function saveOrderSnapshot(client: PoolClient, tenantId: string, userId: s
     const existing = existingResult.rows[0] ?? null
     // A delayed editor snapshot must never reopen or rewrite a terminal order.
     if (existing && ['completed', 'canceled', 'archived'].includes(String(existing.status))) return
+    if (existing) assertPaidOrderCustomer(existing, payload.customer_id)
     if (restDiscount !== undefined && existing) throw new AppError('SYNC_ORDER_CONFLICT', 'Номер залишку вже використаний', 409)
     const rest = payload.partial_rest
     let discount = restDiscount ?? Number(existing?.discount_amount ?? 0)

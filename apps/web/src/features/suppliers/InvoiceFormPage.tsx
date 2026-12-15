@@ -8,7 +8,9 @@ import { rowAfterCardSaved } from './invoiceRowCardModel'
 import { AiInvoiceLineMatch } from './AiInvoiceLineMatch'
 import { useAiInvoiceMatching } from './useAiInvoiceMatching'
 import { bindInvoiceCandidate, invoiceMatchProblems, type InvoiceCandidate } from './aiInvoiceMatching'
-import type { InvoiceFundSource, InvoicePaymentMethod, LineItem, SupplierPaymentFundSource, SupplyInvoiceDraftData, SupplyInvoiceLocalDraft } from './invoiceFormModel'
+import { parseMoneyInput, moneyFormatHint } from '@/lib/parseMoneyInput'
+import { invoicePaymentPlan, invalidInvoicePrice } from './invoiceMoney'
+import type { InvoiceFundSource, InvoicePaymentMethod, LineItem, SupplyInvoiceDraftData, SupplyInvoiceLocalDraft } from './invoiceFormModel'
 import { orderedPartToInvoiceItem, InvoiceImportMatchError, supplyInvoiceDraftKey, cleanImportCell, clearSupplyInvoiceDraft, draftFromServerInvoice, duplicateProductMessage, findExactProductForQuery, hasSupplyInvoiceDraftContent, invoiceItemsToLineItems, isDuplicateProductError, kopecksForForm, loadSupplyInvoiceDraft, makeDraftItem, makeLineKey, newestSupplyInvoiceDraft, normalizeBarcodeValue, normalizeExactInvoiceProductName, normalizeInvoiceUnit, normalizeSkuValue, parseDecimalInput, parseMoneyToKopecks, persistSupplyInvoiceDraft, retailFromLocalGrid } from './invoiceFormModel'
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -347,24 +349,23 @@ export default function InvoiceFormPage() {
   function beginMoneyEdit(index: number, field: 'purchase_price' | 'retail_price', kopecks: number, target: HTMLInputElement) {
     moneyOriginalRef.current[moneyKey(index, field)] = kopecks
     if (field === 'retail_price' && itemsRef.current[index]) priceGuardRef.current.invalidate(itemsRef.current[index].client_key)
-    setMoneyDrafts((prev) => ({ ...prev, [moneyKey(index, field)]: kopecksForForm(kopecks) }))
+    const key = moneyKey(index, field)
+    setMoneyDrafts((prev) => ({ ...prev, [key]: prev[key] ?? kopecksForForm(kopecks) }))
     window.setTimeout(() => target.select(), 0)
   }
 
   function changeMoney(index: number, field: 'purchase_price' | 'retail_price', raw: string) {
     setMoneyDrafts((prev) => ({ ...prev, [moneyKey(index, field)]: raw }))
-    updateItem(index, field, parseMoneyToKopecks(raw))
+    if (!invalidInvoicePrice(raw)) updateItem(index, field, parseMoneyInput(raw) ?? 0)
   }
 
   function pasteMoney(index: number, field: 'purchase_price' | 'retail_price', raw: string) {
-    const kopecks = parseMoneyToKopecks(raw)
-    const normalized = kopecksForForm(kopecks)
-    setMoneyDrafts((prev) => ({ ...prev, [moneyKey(index, field)]: normalized }))
-    updateItem(index, field, kopecks)
+    changeMoney(index, field, raw.trim())
   }
 
   function finishMoneyEdit(index: number, field: 'purchase_price' | 'retail_price') {
     const key = moneyKey(index, field)
+    if (invalidInvoicePrice(moneyDrafts[key])) { toast.error(moneyFormatHint); return }
     setMoneyDrafts((prev) => {
       const next = { ...prev }
       delete next[key]
@@ -459,12 +460,16 @@ export default function InvoiceFormPage() {
       setSupplierId(inv.supplier_id ?? '')
       setInvoiceNumber('')
       setNotes('')
+      setCashboxPaidAmount('')
+      setPayFullNow(false)
+      setInitialPaymentAvailable(true)
       setPaidAmount('')
       setPaymentMethod('cash')
       setFundSource('cashbox')
 
       setItems(loadedItems.map((item) => ({ ...item, client_key: makeLineKey() })))
-      toast.success('Накладну скопійовано — вкажіть новий номер і проведіть')
+      if (inv.price_review?.length) toast.warning('Перед проведенням копії звірте ціни. ' + inv.price_review.join(', '))
+      else toast.success('Накладну скопійовано — вкажіть новий номер і проведіть')
     }).catch(() => { if (!cancelled) toast.error('Не вдалось завантажити накладну для копіювання') })
       .finally(() => {
         if (cancelled) return
@@ -474,10 +479,12 @@ export default function InvoiceFormPage() {
     return () => { cancelled = true }
   }, [cloneId, id, invoiceDraftKey])
 
+  const [productSearchFailed, setProductSearchFailed] = useState(false)
   // Пошук товарів. Ігноруємо запізнілу відповідь попереднього запиту,
   // щоб старі підказки не поверталися після зміни або очищення поля.
   useEffect(() => {
     const query = productSearch.trim()
+    setProductSearchFailed(false)
     if (!query) {
       setProductResults([])
       return
@@ -488,7 +495,7 @@ export default function InvoiceFormPage() {
         const res = await productApi.search(query, 200)
         if (!cancelled) setProductResults(res.data)
       } catch {
-        if (!cancelled) setProductResults([])
+        if (!cancelled) { setProductResults([]); setProductSearchFailed(true) }
       }
     }, 300)
     return () => {
@@ -521,6 +528,7 @@ export default function InvoiceFormPage() {
       if (existingResult) { addItem(existingResult); return }
       const res = await productApi.search(query, 200)
       if (input.value.trim() !== query) return
+      setProductSearchFailed(false)
       const exactResult = findExactProductForQuery(query, res.data)
       if (exactResult) {
         addItem(exactResult)
@@ -529,7 +537,7 @@ export default function InvoiceFormPage() {
       setProductResults(res.data)
       toast.warning('Виберіть потрібний товар зі списку. Новий товар додається через «+ Новий рядок».')
     } catch {
-      toast.error('Не вдалося перевірити товар. Повторіть пошук — рядок не додано.')
+      if (input.value.trim() === query) setProductSearchFailed(true)
     } finally {
       productSearchCommitRef.current = false
     }
@@ -1086,32 +1094,21 @@ export default function InvoiceFormPage() {
 
   const total = items.reduce((sum, i) => sum + i.total, 0)
 
-  function buildSupplierPaymentParts(paidKopecks: number): Array<{ amount: number; fund_source: SupplierPaymentFundSource; note: string }> {
-    const paid = Math.max(0, Math.min(paidKopecks, total))
-    if (paid <= 0) return []
-    if (fundSource === 'split_cashbox_owner') {
-      const cashbox = Math.max(0, Math.min(parseMoneyToKopecks(cashboxPaidAmount), paid))
-      const owner = paid - cashbox
-      const parts: Array<{ amount: number; fund_source: SupplierPaymentFundSource; note: string }> = []
-      if (cashbox > 0) parts.push({ amount: cashbox, fund_source: 'cashbox', note: 'Оплата накладної з каси' })
-      if (owner > 0) parts.push({ amount: owner, fund_source: 'owner_funds', note: 'Оплата накладної власними коштами' })
-      return parts
-    }
-    return [{ amount: paid, fund_source: fundSource, note: 'Оплата під час створення накладної' }]
-  }
+  const paymentPreview = invoicePaymentPlan(total, payFullNow, paidAmount, fundSource, cashboxPaidAmount)
 
   async function requireCashboxFunds(amount: number): Promise<string | null> {
     if (amount <= 0) return null
     const [shiftRes, cashRes] = await Promise.all([
-      shiftApi.current({ silent: true }).catch(() => null),
-      shiftApi.expectedCash({ silent: true }).catch(() => null),
+      shiftApi.current({ silent: true }),
+      shiftApi.expectedCash({ silent: true }),
     ])
     const shiftId = (shiftRes as any)?.data?.id ?? null
     if (!shiftId) {
       toast.error('Щоб платити з каси, спочатку відкрийте касову зміну')
       return null
     }
-    const available = Number((cashRes as any)?.data?.expected_amount ?? 0)
+    const available = cashRes?.data?.expected_amount
+    if (typeof available !== 'number' || !Number.isSafeInteger(available)) throw Error('Не вдалося звірити залишок каси. Перевірте з’єднання.')
     if (available < amount) {
       toast.error(`У касі недостатньо грошей. Доступно ${formatMoney(available)}, потрібно ${formatMoney(amount)}. Виберіть оплату частково з власних коштів.`)
       return null
@@ -1243,6 +1240,14 @@ export default function InvoiceFormPage() {
     // 01.12.2026 (власник): менеджер проводить прихід, доки власник не вимкнув «Проводить прихід товару» в його картці.
     if (!staffRights.receiving) { toast.error('Проводити прихід вмикає власник: «Працівники» → картка → «Права» → «Проводить прихід товару». Чернетку збережено.'); return }
     if (!canEditDraft || versionConflict) { toast.warning('Спочатку звірте актуальну накладну. Зміни ще не проведено.'); return }
+    for (const [i, item] of items.entries()) {
+      for (const field of ['purchase_price', 'retail_price'] as const) {
+        if (invalidInvoicePrice(moneyDrafts[moneyKey(i, field)])) {
+          raiseInvoiceLineProblem(item.client_key, moneyFormatHint, undefined, field === 'purchase_price' ? 'purchase' : 'retail')
+          return
+        }
+      }
+    }
     if (!aiMatching.ready) {
       if (aiMatching.pending) toast.warning('Дочекайтеся перевірки товарів')
       else if (aiMatching.error) aiMatching.retry()
@@ -1306,8 +1311,9 @@ export default function InvoiceFormPage() {
     try {
       // All writes are owned by one local transaction. No card writes in the renderer.
       const submittedTotal = submittedItems.reduce((sum, item) => sum + item.total, 0)
-      const paidKopecks = initialPaymentAvailable ? Math.min(payFullNow ? submittedTotal : parseMoneyToKopecks(paidAmount), submittedTotal) : 0
-      const paymentParts = initialPaymentAvailable ? buildSupplierPaymentParts(paidKopecks) : []
+      const payment = invoicePaymentPlan(submittedTotal, payFullNow, paidAmount, fundSource, cashboxPaidAmount)
+      if (initialPaymentAvailable && payment.error) { toast.error(payment.error); return }
+      const paymentParts = initialPaymentAvailable ? payment.parts : []
       const cashboxPart = paymentParts.find(part => part.fund_source === 'cashbox')?.amount ?? 0
       const shiftId = cashboxPart > 0 ? await requireCashboxFunds(cashboxPart) : null
       if (cashboxPart > 0 && !shiftId) return
@@ -1491,7 +1497,7 @@ export default function InvoiceFormPage() {
 
             {importTab === 'manual' && (
               <div className="space-y-2">
-                <Input value={productSearch} onChange={(e) => setProductSearch(e.target.value)} onKeyDown={handleProductSearchKeyDown} placeholder="Знайти існуючий товар за назвою, артикулом або штрихкодом..." className="w-full" />
+                <Input value={productSearch} error={productSearchFailed ? 'Не вдалося перевірити товар. Натисніть Enter для повторного пошуку.' : undefined} onChange={(e) => { setProductResults([]); setProductSearch(e.target.value) }} onKeyDown={handleProductSearchKeyDown} placeholder="Знайти існуючий товар за назвою, артикулом або штрихкодом..." className="w-full" />
                 <p className="text-xs text-gray-400">Enter додає лише однозначний точний збіг. ↓ — вибрати зі списку; новий товар — «+ Новий рядок».</p>
                 {/* Запчастина, яку вже замовляли клієнтам без картки: «Додати» створює новий рядок із назвою, артикулом і цінами. */}
                 <OrderPartSuggestions query={productSearch} onPick={part => addDraftItem(orderedPartToInvoiceItem(part), 'qty')} />
@@ -1768,14 +1774,14 @@ export default function InvoiceFormPage() {
                   <td className="px-2 py-2">
                     <input ref={(el) => { purchaseRefs.current[i] = el }} type="text" inputMode="decimal"
                       value={moneyValue(i, 'purchase_price', item.purchase_price)}
-                      data-invoice-price="purchase"
+                      data-invoice-price="purchase" aria-invalid={invalidInvoicePrice(moneyDrafts[moneyKey(i, 'purchase_price')])}
                       onFocus={(e) => beginMoneyEdit(i, 'purchase_price', item.purchase_price, e.currentTarget)}
                       onPaste={(e) => { e.preventDefault(); pasteMoney(i, 'purchase_price', e.clipboardData.getData('text')) }}
                       onChange={(e) => changeMoney(i, 'purchase_price', e.target.value)}
                       onKeyDown={(e) => handleRowFieldKeyDown(e, i, 'purchase')}
                       onBlur={() => finishMoneyEdit(i, 'purchase_price')}
-
                       className="w-full text-right border border-gray-200 rounded px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400" />
+                    {!!item.product_base?.purchase_price && item.product_base.purchase_price !== item.purchase_price && !invoicePurchaseJump(item) && <p className="mt-1 text-right text-sm text-gray-600">Було {formatMoney(item.product_base.purchase_price)}</p>}
                   </td>
                   <td className="px-2 py-2">
                     <div className="flex items-center justify-end gap-1">
@@ -1799,7 +1805,7 @@ export default function InvoiceFormPage() {
                     <div className="flex items-center justify-end gap-1">
                       <input ref={(el) => { retailRefs.current[i] = el }} type="text" inputMode="decimal"
                         value={moneyValue(i, 'retail_price', item.retail_price)}
-                        data-invoice-price="retail"
+                        data-invoice-price="retail" aria-invalid={invalidInvoicePrice(moneyDrafts[moneyKey(i, 'retail_price')])}
                         onFocus={(e) => beginMoneyEdit(i, 'retail_price', item.retail_price, e.currentTarget)}
                         onPaste={(e) => { e.preventDefault(); pasteMoney(i, 'retail_price', e.clipboardData.getData('text')) }}
                         onChange={(e) => changeMoney(i, 'retail_price', e.target.value)}
@@ -1981,19 +1987,19 @@ export default function InvoiceFormPage() {
                     <label className="block text-[10px] font-semibold text-gray-400 uppercase mb-0.5">Закупка, грн</label>
                     <input type="text" inputMode="decimal"
                       value={moneyValue(i, 'purchase_price', item.purchase_price)}
-                      data-invoice-price="purchase"
+                      data-invoice-price="purchase" aria-invalid={invalidInvoicePrice(moneyDrafts[moneyKey(i, 'purchase_price')])}
                       onFocus={(e) => beginMoneyEdit(i, 'purchase_price', item.purchase_price, e.currentTarget)}
                       onPaste={(e) => { e.preventDefault(); pasteMoney(i, 'purchase_price', e.clipboardData.getData('text')) }}
                       onChange={(e) => changeMoney(i, 'purchase_price', e.target.value)}
                       onBlur={() => finishMoneyEdit(i, 'purchase_price')}
-
                       className="w-full text-right border border-gray-200 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50" />
+                    {!!item.product_base?.purchase_price && item.product_base.purchase_price !== item.purchase_price && !invoicePurchaseJump(item) && <p className="mt-1 text-right text-sm text-gray-600">Було {formatMoney(item.product_base.purchase_price)}</p>}
                   </div>
                   <div>
                     <label className="block text-[10px] font-semibold text-gray-400 uppercase mb-0.5">Продаж, грн</label>
                     <input type="text" inputMode="decimal"
                       value={moneyValue(i, 'retail_price', item.retail_price)}
-                      data-invoice-price="retail"
+                      data-invoice-price="retail" aria-invalid={invalidInvoicePrice(moneyDrafts[moneyKey(i, 'retail_price')])}
                       onFocus={(e) => beginMoneyEdit(i, 'retail_price', item.retail_price, e.currentTarget)}
                       onPaste={(e) => { e.preventDefault(); pasteMoney(i, 'retail_price', e.clipboardData.getData('text')) }}
                       onChange={(e) => changeMoney(i, 'retail_price', e.target.value)}
@@ -2056,8 +2062,8 @@ export default function InvoiceFormPage() {
                 <label className="block text-xs font-medium text-gray-500 mb-1">Сума оплати, грн</label>
                 <input
                   type="text" inputMode="decimal"
-                  value={paidAmount}
-                  onPaste={(e) => { e.preventDefault(); setPayFullNow(false); setPaidAmount(kopecksForForm(parseMoneyToKopecks(e.clipboardData.getData('text')))) }}
+                  value={payFullNow ? (total / 100).toFixed(2) : paidAmount}
+                  aria-label="Сума оплати, грн"
                   onChange={(e) => { setPayFullNow(false); setPaidAmount(e.target.value) }}
                   placeholder="0.00"
                   className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold text-right focus:outline-none focus:ring-2 focus:ring-yellow-400"
@@ -2106,7 +2112,7 @@ export default function InvoiceFormPage() {
                     type="text"
                     inputMode="decimal"
                     value={cashboxPaidAmount}
-                    onPaste={(e) => { e.preventDefault(); setCashboxPaidAmount(kopecksForForm(parseMoneyToKopecks(e.clipboardData.getData('text')))) }}
+                    aria-label="З каси, грн"
                     onChange={(e) => setCashboxPaidAmount(e.target.value)}
                     placeholder="0.00"
                     className="w-full border border-yellow-200 rounded-lg px-3 py-2 text-sm font-semibold text-right focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
@@ -2115,7 +2121,7 @@ export default function InvoiceFormPage() {
                 <div>
                   <label className="block text-xs font-medium text-yellow-800 mb-1">Власні кошти, грн</label>
                   <div className="w-full border border-yellow-100 rounded-lg px-3 py-2 text-sm font-semibold text-right bg-white text-gray-700">
-                    {kopecksForForm(Math.max(0, Math.min(parseMoneyToKopecks(paidAmount), total) - Math.min(parseMoneyToKopecks(cashboxPaidAmount), Math.min(parseMoneyToKopecks(paidAmount), total))))}
+                    {paymentPreview.error ? '—' : kopecksForForm(paymentPreview.owner)}
                   </div>
                 </div>
                 <div className="text-xs text-yellow-800 leading-relaxed flex items-center">
@@ -2124,8 +2130,8 @@ export default function InvoiceFormPage() {
               </div>
             )}
             {(() => {
-              const paid = parseMoneyToKopecks(paidAmount)
-              const debt = Math.max(0, total - Math.min(paid, total))
+              if (paymentPreview.error) return <p role="alert" className="mt-2 text-sm font-medium text-red-700">{paymentPreview.error}</p>
+              const debt = total - paymentPreview.paid
               if (debt > 0) return (
                 <p className="text-xs text-orange-600 font-semibold mt-2.5">
                   Залишок боргу постачальнику: {formatMoney(debt)}

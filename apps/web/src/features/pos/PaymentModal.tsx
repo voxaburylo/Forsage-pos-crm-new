@@ -9,6 +9,7 @@ import { desktopBridge } from '@/lib/desktopBridge'
 import { useDialogEscape } from '@/hooks/useDialogEscape'
 import { canUseIntegratedTerminal, runPaymentConfirmation } from './paymentContract'
 import { posCustomerMoneyApi } from './posCustomerMoneyApi'
+import { parseMoneyInput, moneyFormatHint } from '@/lib/parseMoneyInput'
 import { toast } from '@/components/ui/Toast'
 
 /**
@@ -47,11 +48,6 @@ function validBonusAmount(value: unknown): number {
 
 const FISCAL_KEY = 'forsage_pos_fiscal_enabled'
 
-function parsePaymentKopecks(value: string): number {
-  const parsed = Number.parseFloat(value.replace(',', '.'))
-  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) : 0
-}
-
 const METHODS: { id: Method; label: string; icon: React.ReactNode; color: string; requireCustomer?: boolean }[] = [
   { id: 'cash',     label: 'Готівка',         icon: <Banknote size={20} />,                 color: 'bg-green-500 hover:bg-green-400' },
   { id: 'card',     label: 'Термінал',        icon: <CreditCard size={20} />,               color: 'bg-blue-500 hover:bg-blue-400' },
@@ -65,7 +61,8 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
   const [method, setMethod]         = useState<Method>('cash')
   const [cashInput, setCash]        = useState('')
   const [loading, setLoading]       = useState(false)
-  const [terminalStep, setTerminalStep] = useState<'none' | 'waiting_auth'>('none')
+  const [terminalReview, setTerminalReview] = useState<{ amount: number; key: string; bankConfirmed?: boolean } | null>(null)
+  const confirmTerminalButton = useRef<HTMLButtonElement>(null)
   const [terminalAuthCode, setTerminalAuthCode] = useState('')
   const [terminalIntegrated, setTerminalIntegrated] = useState(false)
   const [bonusInput, setBonusInput]       = useState('')
@@ -83,7 +80,8 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
 
   function cancelTerminal() {
     if (submittingRef.current) return
-    setTerminalStep('none')
+    if (terminalReview?.bankConfirmed && !window.confirm('Оплату на терміналі підтверджено. Запис чека не підтверджено. Збережіть квитанцію та звірте журнал чеків. Повернутися до вибору оплати?')) return
+    setTerminalReview(null)
     setTerminalAuthCode('')
     setPrintAfterPayment(false)
   }
@@ -91,7 +89,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
     if (!submittingRef.current) onClose()
   }
   useDialogEscape(open, () => {
-    if (terminalStep === 'waiting_auth') cancelTerminal()
+    if (terminalReview) cancelTerminal()
     else requestClose()
   }, { disabled: loading })
 
@@ -103,7 +101,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
     setCash('')
     setBonusInput('')
     setSplitCash('')
-    setTerminalStep('none')
+    setTerminalReview(null)
     setTerminalAuthCode('')
     setPrintAfterPayment(false)
     setPayDebtToo(false)
@@ -220,8 +218,9 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
   // Рішення власника 21.11.2026: бонуси — гроші клієнта, ними можна оплатити товар повністю
   // (межа закупівельної ціни стосується лише знижок).
   const bonusCap = Math.min(bonusBalance, maxBonus)
+  const bonusValue = bonusInput.trim() ? parseMoneyInput(bonusInput) : 0
   const _bonusRedeemed = Math.min(
-    parsePaymentKopecks(bonusInput),
+    bonusValue ?? 0,
     bonusCap, Math.max(0, store.total - store.totalCoreDeposit),
   )
   const _toPay = Math.max(0, store.total - _bonusRedeemed)
@@ -237,7 +236,8 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
 
   const bonusRedeemed = _bonusRedeemed
   const toPay        = Math.max(0, store.total - bonusRedeemed)
-  const cashReceived = parsePaymentKopecks(cashInput)
+  const cashValue = cashInput.trim() ? parseMoneyInput(cashInput) : 0
+  const cashReceived = cashValue ?? 0
   const collect      = toPay + debtExtra
   const change       = Math.max(0, cashReceived - collect)
   const cashValid    = method !== 'cash' || cashReceived >= collect
@@ -248,7 +248,9 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
   const debtAfterSale = (currentDebt ?? 0) + toPay
   const debtOverLimit = method === 'debt' && debtVerified && debtLimit > 0 && debtAfterSale > debtLimit
 
-  const splitCashKopecks = parsePaymentKopecks(splitCash)
+  const splitValue = splitCash.trim() ? parseMoneyInput(splitCash) : 0
+  const invalidInput = bonusValue === null || (method === 'cash' && cashValue === null) || (method === 'mixed' && splitValue === null)
+  const splitCashKopecks = splitValue ?? 0
   const splitCardKopecks = Math.max(0, toPay - splitCashKopecks)
   const splitValid       = method !== 'mixed' || (splitCashKopecks > 0 && splitCashKopecks < toPay)
 
@@ -266,8 +268,15 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
     localStorage.setItem(FISCAL_KEY, next ? 'true' : 'false')
   }
 
+  function reviewTerminalAmount() {
+    const amount = method === 'mixed' ? splitCardKopecks : collect
+    const key = JSON.stringify([store.activeTabId, store.customer?.id, store.customerOrderId, store.currentShift?.id,
+      store.items, method, amount, bonusRedeemed, debtExtra, splitCashKopecks, effectiveFiscal])
+    return { amount, key }
+  }
+
   async function handleConfirm(shouldPrint = false) {
-    if (!cashValid || !debtOk || !splitValid || submittingRef.current) return
+    if (invalidInput || !cashValid || !debtOk || !splitValid || submittingRef.current) return
     if (debtOverLimit && !window.confirm(`Борг клієнта після цього продажу буде ${formatMoney(debtAfterSale)} — більше за ліміт ${formatMoney(debtLimit)} з налаштувань.\n\nПродати в борг?`)) return
 
     setPrintAfterPayment(shouldPrint)
@@ -282,7 +291,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
       }
       // Ручний режим: касир проводить картку і вводить код авторизації.
       // Тут ще немає запиту, тому кнопка підтвердження повинна лишатися активною.
-      setTerminalStep('waiting_auth')
+      setTerminalReview(reviewTerminalAmount())
       return
     }
 
@@ -290,9 +299,11 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
   }
 
   async function confirmTerminalPayment() {
+    if (!terminalReview || submittingRef.current || terminalReview.key !== reviewTerminalAmount().key) return
+    setTerminalReview({ ...terminalReview, bankConfirmed: true })
     const completed = await submitSale(terminalAuthCode || undefined, printAfterPayment)
     if (!completed) return
-    setTerminalStep('none')
+    setTerminalReview(null)
     setTerminalAuthCode('')
     setPrintAfterPayment(false)
   }
@@ -300,11 +311,11 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
   /** Друга операція після успішного продажу: оплата боргу. Продаж уже проведено — його не чіпаємо. */
   async function closeDebtAfterSale(customerId: string, amount: number, debtMethod: 'cash' | 'card' | 'transfer', shiftId: string | null) {
     try {
-      await posCustomerMoneyApi.payDebt(customerId, { amount, method: debtMethod, shift_id: shiftId, notes: 'Оплата боргу разом із покупкою' })
+      await posCustomerMoneyApi.payDebt(customerId, { amount, expected_debt: amount, method: debtMethod, shift_id: shiftId, notes: 'Оплата боргу разом із покупкою' })
       toast.success(`Борг закрито: ${formatMoney(amount)}`)
     } catch (error) {
       const reason = error instanceof Error && error.message ? ' Причина: ' + error.message : ''
-      toast.error(`Покупку проведено, але борг ${formatMoney(amount)} НЕ закрито.${reason} Гроші за борг отримано — проведіть їх у «Розрахунки клієнта» (кнопка «Борги»).`)
+      toast.error(`Покупку проведено, але борг ${formatMoney(amount)} НЕ закрито або підтвердження ще не надійшло.${reason} Не повторюйте продаж і не беріть гроші вдруге. Звірте останню оплату в історії клієнта та залишок у «Борги».`, undefined, true)
     }
   }
 
@@ -342,38 +353,46 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
   }
 
   // Діалог: проведіть оплату на терміналі і введіть код авторизації
-  if (terminalStep === 'waiting_auth') {
+  if (terminalReview) {
+    const changed = terminalReview.key !== reviewTerminalAmount().key
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center">
         <div className="absolute inset-0 bg-black/70" />
-        <div className="relative mx-4 max-h-[calc(100dvh-2rem)] w-full max-w-sm space-y-5 overflow-y-auto rounded-2xl border border-gray-700 bg-[#1A1A1A] p-6">
+        <div role="dialog" aria-modal="true" aria-label="Оплата через термінал" className="relative mx-4 max-h-[calc(100dvh-2rem)] w-full max-w-sm space-y-5 overflow-y-auto rounded-2xl border border-gray-700 bg-[#1A1A1A] p-6">
           <div className="text-center">
             <CreditCard size={40} className="text-blue-400 mx-auto mb-3" />
-            <h3 className="text-white text-lg font-bold">Проведіть оплату на терміналі</h3>
-            <p className="text-yellow-400 text-3xl font-bold mt-2">{formatMoney(_toPay + debtExtra)}</p>
-            {debtExtra > 0 && <p className="text-red-300 text-xs mt-1">покупка {formatMoney(_toPay)} + борг {formatMoney(debtExtra)}</p>}
+            <h3 className="text-white text-lg font-bold">{terminalReview.bankConfirmed ? 'Касир підтвердив оплату' : 'Проведіть оплату на терміналі'}</h3>
+            <p className="text-yellow-400 text-3xl font-bold mt-2">{formatMoney(terminalReview.amount)}</p>
+            {!changed && method === 'mixed' && <p className="mt-1 text-sm text-gray-200">Готівкою {formatMoney(splitCashKopecks)} · разом {formatMoney(toPay)}</p>}
+            {!changed && debtExtra > 0 && <p className="text-red-300 text-xs mt-1">покупка {formatMoney(_toPay)} + борг {formatMoney(debtExtra)}</p>}
+            {changed && <p role="alert" className="text-yellow-300 text-sm mt-2">Чек змінився. Поверніться до оплати та звірте суму з терміналом. Якщо гроші вже списано, збережіть квитанцію.</p>}
           </div>
 
           <div className="bg-[#2C2C2C] rounded-xl p-4 text-sm text-gray-300 space-y-1">
-            <p>1. Введіть суму на терміналі ПриватБанку</p>
-            <p>2. Клієнт прикладає картку / телефон</p>
-            <p>3. Після успішної оплати введіть код авторизації з чека термінала</p>
+            {terminalReview.bankConfirmed ? <p>Не знімайте кошти вдруге. Звірте квитанцію з чеком. Якщо чека немає, повторіть лише запис у касі.</p> : <>
+              <p>1. Введіть цю суму на платіжному терміналі</p>
+              <p>2. Клієнт прикладає картку / телефон</p>
+              <p>3. Після успішної оплати введіть код авторизації з чека термінала</p>
+            </>}
           </div>
 
           <div>
-            <label className="text-gray-400 text-xs mb-1 block">Код авторизації (з чека термінала)</label>
+            <label className="text-gray-300 text-sm mb-1 block">Код авторизації (з чека термінала)</label>
             <input
               type="text"
               autoFocus
-              disabled={loading}
+              disabled={loading || changed || terminalReview.bankConfirmed}
               value={terminalAuthCode}
               onChange={(e) => setTerminalAuthCode(e.target.value.toUpperCase().replace(/\s/g, ''))}
-              onKeyDown={(e) => { if (e.key === 'Enter') confirmTerminalPayment() }}
+              data-scanner-manual="true"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') { e.preventDefault(); confirmTerminalButton.current?.focus() }
+              }}
               maxLength={12}
               placeholder="наприклад: 123456"
               className="w-full bg-[#2C2C2C] text-white text-xl font-mono text-center rounded-xl px-4 py-3 border border-gray-600 focus:outline-none focus:border-blue-400"
             />
-            <p className="text-gray-500 text-xs mt-1 text-center">Залиште порожнім якщо код не потрібен</p>
+            {!terminalReview.bankConfirmed && <p className="text-gray-400 text-sm mt-1 text-center">Залиште порожнім, якщо код не потрібен</p>}
           </div>
 
           <div className="flex gap-3">
@@ -387,13 +406,14 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
             </button>
             <button
               type="button"
+              ref={confirmTerminalButton}
               onClick={confirmTerminalPayment}
-              disabled={loading}
-              className="flex-1 py-3 rounded-xl bg-blue-500 hover:bg-blue-400 text-white font-bold disabled:opacity-40"
+              disabled={loading || changed}
+              className="min-w-0 flex-[1.35] rounded-xl bg-yellow-400 px-2 py-3 text-sm font-bold text-gray-950 hover:bg-yellow-300 disabled:opacity-40"
             >
               {loading
                 ? <Loader2 size={16} className="animate-spin mx-auto" />
-                : printAfterPayment ? 'Оплатити й друкувати' : 'Підтвердити оплату'}
+                : terminalReview.bankConfirmed ? 'Повторити запис у касі' : printAfterPayment ? 'Оплатити й друкувати' : 'Підтвердити оплату'}
             </button>
           </div>
         </div>
@@ -411,7 +431,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
           if (event.button === 0 && !loading) requestClose()
         }}
       />
-      <div className="relative mx-4 flex max-h-[calc(100dvh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-gray-700 bg-[#1A1A1A]">
+      <div role="dialog" aria-modal="true" aria-label="Оплата чека" className="relative mx-4 flex max-h-[calc(100dvh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-gray-700 bg-[#1A1A1A]">
 
         <div className="shrink-0 border-b border-gray-800 px-4 py-3 sm:px-6">
           <p className="text-gray-400 text-sm">До оплати</p>
@@ -463,8 +483,8 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
                   <label className="text-gray-400 text-xs mb-1 block">
                     Списати бонусів (макс {formatMoney(bonusCap)})
                   </label>
-                  <input type="number" min="0" step="0.01"
-                    max={(bonusCap / 100).toFixed(2)}
+                  <input inputMode="decimal" aria-label="Списати бонусів"
+                    data-bonus-max={(bonusCap / 100).toFixed(2)}
                     value={bonusInput} onChange={(e) => setBonusInput(e.target.value)} disabled={loading}
                     placeholder="0.00"
                     className="w-full bg-[#2C2C2C] text-yellow-300 text-lg font-bold text-center rounded-lg px-3 py-2 border border-yellow-600/30 focus:outline-none focus:border-yellow-400" />
@@ -480,7 +500,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
                 disabled={offline && !['cash', 'transfer'].includes(m.id)}
                 onClick={() => { if ((!offline || ['cash', 'transfer'].includes(m.id)) && (!m.requireCustomer || store.customer)) setMethod(m.id) }}
                 style={{ minHeight: 52 }}
-                className={'flex flex-col items-center justify-center gap-1 rounded-xl text-white text-[10px] font-semibold transition-all leading-tight ' +
+                className={'flex flex-col items-center justify-center gap-1 rounded-xl text-white text-sm font-semibold transition-all leading-tight ' +
                   (method === m.id ? m.color + ' ring-2 ring-white/30' : 'bg-[#2C2C2C] hover:bg-gray-700') +
                   ((m.requireCustomer && !store.customer) || (offline && !['cash', 'transfer'].includes(m.id)) ? ' opacity-40 cursor-not-allowed' : '')}>
                 {m.icon}{m.label}
@@ -518,7 +538,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
           {method === 'cash' && (
             <div>
               <label className="text-gray-400 text-xs mb-1 block">Отримано готівки (₴)</label>
-              <input type="number" min="0" step="0.01" autoFocus value={cashInput}
+              <input inputMode="decimal" aria-label="Отримано готівкою" autoFocus value={cashInput}
                 onChange={(e) => setCash(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') handleConfirm(false) }}
                 placeholder="0.00"
                 className="w-full bg-[#2C2C2C] text-white text-2xl font-bold text-center rounded-xl px-4 py-3 border border-gray-700 focus:outline-none focus:border-yellow-400" />
@@ -541,7 +561,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
                 })()}
               </div>
               {cashReceived >= collect && cashReceived > 0 && <p className="text-green-400 text-center text-sm mt-2 font-medium">Решта: {formatMoney(change)}</p>}
-              {cashInput && cashReceived < collect && <p className="text-red-400 text-center text-sm mt-2">Не вистачає: {formatMoney(collect - cashReceived)}</p>}
+              {cashInput && cashValue !== null && cashReceived < collect && <p className="text-red-400 text-center text-sm mt-2">Не вистачає: {formatMoney(collect - cashReceived)}</p>}
             </div>
           )}
 
@@ -549,7 +569,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
           {method === 'mixed' && (
             <div>
               <label className="text-gray-400 text-xs mb-1 block">Готівка (₴)</label>
-              <input type="number" min="0.01" step="0.01" autoFocus value={splitCash}
+              <input inputMode="decimal" aria-label="Готівкова частина" autoFocus value={splitCash}
                 onChange={(e) => setSplitCash(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') handleConfirm(false) }}
                 placeholder="0.00"
                 className="w-full bg-[#2C2C2C] text-white text-2xl font-bold text-center rounded-xl px-4 py-3 border border-gray-700 focus:outline-none focus:border-purple-500" />
@@ -625,13 +645,14 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
           </fieldset>
         </div>
         <div className="shrink-0 space-y-2 border-t border-gray-800 px-4 py-2 sm:px-6">
+          {invalidInput && <p role="alert" className="text-sm text-red-300">{moneyFormatHint}</p>}
           {method !== 'debt' && desktopBridge() && cashalotEnabled === false && (
             <p className="text-center text-xs text-gray-300">Без ПРРО · Кашалот вимкнено</p>
           )}
           <button
             type="button"
             onClick={() => handleConfirm(true)}
-            disabled={loading || !cashValid || !debtOk || !splitValid}
+            disabled={loading || invalidInput || !cashValid || !debtOk || !splitValid}
             className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-yellow-400/50 bg-yellow-400/10 px-2 py-2 text-sm font-bold text-yellow-300 transition-colors hover:bg-yellow-400/20 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Receipt size={18} />
@@ -641,7 +662,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
             <button type="button" onClick={requestClose} disabled={loading}
               className="flex-1 py-4 rounded-xl bg-[#2C2C2C] text-gray-300 font-semibold hover:bg-gray-700 transition-colors disabled:cursor-not-allowed disabled:opacity-40">Скасувати</button>
             <button type="button" onClick={() => handleConfirm(false)}
-              disabled={loading || !cashValid || !debtOk || !splitValid}
+              disabled={loading || invalidInput || !cashValid || !debtOk || !splitValid}
               style={{ minHeight: 56 }}
               className="flex-1 py-4 rounded-xl bg-yellow-400 text-black font-bold hover:bg-yellow-300 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
               {loading ? 'Обробка...' : 'ОПЛАТИТИ'}

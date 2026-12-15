@@ -1,7 +1,9 @@
 import { markedUpPrice } from './orderManualPrice'
 import { useEffect, useLayoutEffect, useState, useMemo, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams, useParams } from 'react-router-dom'
-import { customerPhoneFromSearch } from '@/features/customers/customerCreateModel'
+import { customerPhoneFromSearch, exactPhoneMatches } from '@/features/customers/customerCreateModel'
+import { CustomerPhoneNotice } from '@/features/customers/CustomerPhoneNotice'
+import { canReplaceLine, orderEditSurplus, savedVehicleByVin } from './orderEditChecks'
 import { readOrderList } from './orderConvenience'
 import { OrderReadError } from './OrderReadError'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
@@ -193,6 +195,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
   // Step 1: Customer
   const [customerId, setCustomerId] = useState('')
+  const customerLocked = Boolean(id && totalPaid > 0 && customerId)
   const [loadedOrderVersion, setLoadedOrderVersion] = useState<string>()
   const [customerSearch, setCustomerSearch] = useState('')
   const [defaultCustomers, setDefaultCustomers] = useState<Customer[]>([])
@@ -231,6 +234,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   const customerVehicleRequest = useRef(0)
   const vehicleReadRevision = useRef(0)
   const [items, setRawItems] = useState<ItemRow[]>([])
+  const articleRows = useRef(items)
+  useLayoutEffect(() => { articleRows.current = items }, [items])
   // 10.12.2026: кілька авто в одному замовленні (useOrderCars.ts) — нові рядки йдуть до вибраного авто.
   const cars = useOrderCars(setRawItems)
   const setItems = cars.setItems
@@ -281,7 +286,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
   // Duplicate order initialization (P1 Fix 9)
   useEffect(() => {
-    if (id || backup || initialBackup.error) return
+    if (id || backup || initialBackup.error || searchParams.toString()) return
     const raw = sessionStorage.getItem('duplicate_order_payload')
     if (raw) {
       sessionStorage.removeItem('duplicate_order_payload')
@@ -294,9 +299,18 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
           // Load customer
           customerApi.get(payload.customer_id)
             .then((r) => {
-              if (request === customerVehicleRequest.current && !savingRef.current && r.data) setSelectedCustomer(r.data)
+              if (request !== customerVehicleRequest.current || savingRef.current) return
+              if (r.data?.id !== payload.customer_id) throw Error('Картку клієнта не знайдено')
+              setSelectedCustomer(r.data)
+              setStep(3)
             })
-            .catch(() => {})
+            .catch(() => {
+              if (request === customerVehicleRequest.current && !savingRef.current) {
+                setCustomerId('')
+                setStep(1)
+                toast.error('Не вдалося відкрити картку. Перевірте клієнта перед повтором замовлення.')
+              }
+            })
           // Load vehicles
           customerVehiclesApi.list(payload.customer_id)
             .then((res) => {
@@ -452,7 +466,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         }
         setComment(cleanComment)
         
-        // Оплати замовлень більше не редагуються тут: гроші приймає касир у касі.
+        // Суми оплат змінюються лише під час розрахунку.
         
         // Items
         if (o.items && o.items.length > 0) {
@@ -512,7 +526,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     setCustomerId(backup.customerId ?? ''); setSelectedCustomer(backup.selectedCustomer ?? null)
     setSelectedVehicle(backup.selectedVehicle ?? null); setVehicles(backup.vehicles ?? [])
     setLoadedVehicleInfo(backup.loadedVehicleInfo ?? null); setLoadedOrderVersion(backup.loadedOrderVersion)
-    setComment(backup.comment ?? ''); setIsUrgent(backup.isUrgent ?? false); setStep(backup.step ?? 1)
+    setComment(backup.comment ?? ''); setIsUrgent(backup.isUrgent ?? false)
+    setStep(id && backup.customerId && backup.totalPaid && backup.step === 1 ? 3 : backup.step ?? 1)
     setNewCustName(backup.newCustName ?? ''); setNewCustPhone(backup.newCustPhone ?? '')
     setNewVehBrand(backup.newVehBrand ?? ''); setNewVehModel(backup.newVehModel ?? ''); setNewVehYear(backup.newVehYear ?? ''); setNewVehVin(backup.newVehVin ?? '')
     setShowAddCustomer(backup.showAddCustomer ?? false); setShowAddVehicle(backup.showAddVehicle ?? false)
@@ -612,6 +627,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       && !savingRef.current && !backupFinished.current
   }
   function handleSkipCustomer() {
+    if (customerLocked) return
     invalidateVehicleRead()
     customerVehicleRequest.current++
     setSelectedCustomer(null)
@@ -631,6 +647,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   }
 
   function handleCustomerSelect(c: Customer) {
+    if (customerLocked && c.id !== customerId) return
     focusProductSearch()
     invalidateVehicleRead()
     const request = ++customerVehicleRequest.current
@@ -689,13 +706,17 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     if (backup || id || initialBackup.error) return
     let cancelled = false
     const request = customerVehicleRequest.current
-    const qCustomerId = searchParams.get('customer_id')
+    const qCustomerId = searchParams.get('customer_id') || searchParams.get('customerId')
     if (qCustomerId) {
       customerApi.get(qCustomerId)
         .then((r) => {
-          if (!cancelled && request === customerVehicleRequest.current && !savingRef.current && r.data) handleCustomerSelect(r.data)
+          if (cancelled || request !== customerVehicleRequest.current || savingRef.current) return
+          if (r.data?.id !== qCustomerId) throw Error('Картку клієнта не знайдено')
+          handleCustomerSelect(r.data)
         })
-        .catch(() => {})
+        .catch(() => {
+          if (!cancelled && request === customerVehicleRequest.current && !savingRef.current) toast.error('Не вдалося відкрити картку. Виберіть клієнта перед збереженням.')
+        })
     }
     return () => { cancelled = true }
   }, [searchParams])
@@ -725,8 +746,9 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       // Телефон уже в базі — не глухий кут, а підставляємо існуючого клієнта
       if (err instanceof Error && /вже існує/i.test(err.message)) {
         try {
-          const found = await customerApi.list({ search: newCustPhone.trim(), page: 1, per_page: 1 })
-          const existing = found.data?.[0]
+          const found = await customerApi.list({ search: newCustPhone.trim(), page: 1, per_page: 8 })
+          const matches = exactPhoneMatches(found.data, newCustPhone)
+          const existing = matches.length === 1 ? matches[0] : null
           if (existing && request === customerVehicleRequest.current && !savingRef.current) {
             toast.success(`Клієнт уже є в базі — вибрано: ${existing.full_name ?? existing.phone}`)
             handleCustomerSelect(existing)
@@ -790,6 +812,12 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     if (vehicleCreateBusy.current || savingRef.current) return
     // 25.11.2026: список авто міг не завантажитись (ПК менеджера) — додати авто все одно можна, щоб не зупиняти замовлення.
     if (customerVehiclesLoading) return
+    const existingCar = savedVehicleByVin(vehicles, newVehVin)
+    if (existingCar) {
+      handleVehicleSelect(existingCar)
+      toast.success('Цей VIN уже є в картці клієнта. Вибрано збережене авто.')
+      return
+    }
     if (!newVehBrand.trim() || !newVehModel.trim()) {
       toast.error('Введіть марку та модель')
       return
@@ -807,12 +835,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       })
       if (res.data && request === customerVehicleRequest.current && !savingRef.current) {
         toast.success('Автомобіль додано!')
-        // Reload vehicles list
-        const vList = await customerVehiclesApi.list(customerId)
-        if (request !== customerVehicleRequest.current || savingRef.current) return
-        setVehicles((vList as any).data ?? [])
+        const saved = res.data
+        setVehicles(current => [...current.filter(car => car.id !== saved.id), saved])
         if (newVehVin.trim()) saveRecentItem('recent_vins', newVehVin.trim())
-        handleVehicleSelect(res.data)
+        handleVehicleSelect(saved)
       }
     } catch {
       toast.error('Помилка додавання автомобіля')
@@ -825,6 +851,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   // Єдине поле пошуку товару в замовленні: шукаємо ЛИШЕ у власній базі.
   const { search, setSearch, searchResults, setSearchResults, searchLoading, searchError, settledQuery, loadingMore, canLoadMore, loadMore } = useOrderProductSearch()
   const [replaceIndex, setReplaceIndex] = useState<number | null>(null)
+  const pickRequest = useRef(0)
   const replacingRef = useRef(false)
   useEffect(() => { replacingRef.current = replaceIndex !== null }, [replaceIndex])
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -840,6 +867,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
   // 09.12.2026: на телефоні — пошук угорі екрана без клавіатури, список заміни видно одразу (orderReplaceSearch.ts).
   function startReplacement(index: number) {
+    pickRequest.current++
     setReplaceIndex(index)
     setSearch(items[index].sku || items[index].name)
     showReplaceSearch(searchInputRef.current)
@@ -853,10 +881,17 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     setSearchResults([])
   }
   function addProductAsItem(p: Product) {
+    if (savingRef.current || backupFinished.current) return
+    const target = replaceIndex !== null ? items[replaceIndex] : undefined
+    if (replaceIndex !== null && !canReplaceLine(articleRows.current[replaceIndex], target)) {
+      toast.warning('Рядок змінився. Виберіть позицію для заміни ще раз.')
+      setReplaceIndex(null)
+      return
+    }
     setItems((rows) => {
       const stock = availableStock(p)
       if (replaceIndex !== null) {
-        return rows.map((row, index) => index !== replaceIndex ? row : replaceOrderProduct(row, p))
+        return rows.map((row, index) => index === replaceIndex && canReplaceLine(row, target) ? replaceOrderProduct(row, p) : row)
       }
       const base = rows
       // 10.12.2026: той самий товар додає кількість лише в межах свого авто (orderCars.ts).
@@ -887,7 +922,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     })
     setSearch('')
     setSearchResults([])
-    toast.success(replaceIndex !== null ? 'Товар замінено. Кількість і ціна продажу збережені.' : `Додано: ${p.name}`)
+    toast.success(replaceIndex !== null ? target?.product_id === p.id ? 'Цей товар уже в рядку.' : 'Товар замінено. Кількість і ціна продажу збережені.' : `Додано: ${p.name}`)
     setReplaceIndex(null)
     // 27.11.2026, огляд: після «Додати» курсор зникав — для наступної позиції знову клікали в пошук.
     focusSearchAfterPick(searchInputRef.current, replaceIndex !== null)
@@ -929,7 +964,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   function printDoc(kind: 'invoice' | 'delivery' | 'form') { printOrderFormDocument(kind, items, buildOrderForDocs) }
 
   // Items manipulation
-  function removeItem(i: number) { setItems((p) => p.filter((_, idx) => idx !== i)); setReplaceIndex(null) }
+  function removeItem(i: number) { pickRequest.current++; setItems((p) => p.filter((_, idx) => idx !== i)); setReplaceIndex(null) }
 
   // 22.11.2026 (етап 2 плану): скриншот кошика постачальника → позиції замовлення.
   // Вставка Ctrl+V будь-де на бланку, перетягування файла або невелика кнопка біля списку позицій.
@@ -1055,9 +1090,12 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   // 30.11.2026 («Де є»): наш товар з таблиці — картка з каси (точний залишок); аналог, знайдений лише в хмарній копії,
   // беремо з каси за id; не вдалося — шукаємо його номер, щоб менеджер вибрав зі списку.
   async function addAvailableOurs(ours: AvailabilityOurs) {
+    const request = replaceIndex === null ? null : ++pickRequest.current
     if (ours.product) { addProductAsItem(ours.product); return }
-    try { addProductAsItem((await productApi.get(ours.id)).data) }
-    catch { setSearch(ours.sku || ours.name) }
+    try {
+      const result = (await productApi.get(ours.id)).data
+      if ((request === null || request === pickRequest.current) && result?.id === ours.id) addProductAsItem(result)
+    } catch { if (request === null || request === pickRequest.current) setSearch(ours.sku || ours.name) }
   }
 
   // 30.11.2026 (пакет А): після «Новий рядок» курсор — у назві нового рядка, а не на кнопці.
@@ -1075,8 +1113,6 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
   // 30.11.2026 (слово власника: «вбиваємо артикул — і з бази підтягується назва… копіювати і вставляти артикули»):
   // артикул у назві рядка й вставлений список артикулів (useArticleNames.ts).
-  const articleRows = useRef(items)
-  useEffect(() => { articleRows.current = items }, [items])
   const articleNames = useArticleNames<ItemRow>({ setItems, rows: () => articleRows.current, addProduct: addProductAsItem, addPlain: addPlainLine, addOffer: addSupplierOffer, addManual: addManualItemRow })
   const addArticleList = articleNames.addArticleList; useEffect(() => { addArticleListRef.current = addArticleList })
 
@@ -1123,6 +1159,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   // Сума до сплати: знижка береться з картки клієнта у касі, у замовленні її не дублюємо.
   const discountKop = Math.min(orderDiscountKop, totalKop)
   const toPayKop = Math.max(0, totalKop - discountKop - totalPaid)
+  const surplus = orderEditSurplus(totalKop, discountKop, totalPaid)
   // Save a draft without advancing supply status. Only explicit registration activates it.
   async function handleSave(action: 'save' | 'order' = 'save') {
     if (savingRef.current || pendingSave || initialBackup.error) return
@@ -1324,14 +1361,14 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         </div>}
         
         {/* Step Indicator — лише в покроковому (мобільному) режимі; пройдений крок — кнопка (OrderStepChips.tsx). */}
-        {!isDesktop && <OrderStepChips step={step} hasCustomer={Boolean(selectedCustomer)} onStep={setStep} />}
+        {!isDesktop && <OrderStepChips step={step} hasCustomer={Boolean(selectedCustomer)} customerLocked={customerLocked} onStep={setStep} />}
 
         {/* 30.11.2026 (пакет Б, п. 7): на ПК клієнт і авто — одним рядком над пошуком (замість двох зелених карток і «Специфікації»). */}
         {isDesktop && step > 1 && (
           <OrderFormHeader customerName={selectedCustomer?.full_name ?? null} customerPhone={selectedCustomer?.phone ?? null}
             debtKop={Number((selectedCustomer as { debt_balance?: number } | null)?.debt_balance ?? 0)}
             vehicle={selectedCustomer ? { text: orderVehicleText(selectedVehicle, loadedVehicleInfo), vin: selectedVehicle?.vin ?? loadedVehicleInfo?.vin ?? null } : null}
-            vehicleChoosing={step === 2} onChangeCustomer={() => setStep(1)} onChangeVehicle={() => setStep(2)} />
+            vehicleChoosing={step === 2} onChangeCustomer={customerLocked ? undefined : () => setStep(1)} onChangeVehicle={() => setStep(2)} />
         )}
         {/* 30.11.2026 (пакет Б, п. 10): у клієнта вже є відкрите замовлення — підказка дописати туди, а не створювати друге. */}
         {step > 1 && selectedCustomer && (
@@ -1348,7 +1385,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             ) : (
             <Card className="max-w-2xl mx-auto lg:max-w-none">
               <div className="text-center space-y-2 mb-6">
-                <h3 className="text-lg font-bold text-gray-900">Нове замовлення</h3>
+                <h3 className="text-lg font-bold text-gray-900">{id ? 'Клієнт замовлення' : 'Нове замовлення'}</h3>
                 <p className="text-sm text-gray-500">Оберіть клієнта, щоб розпочати оформлення</p>
               </div>
 
@@ -1464,6 +1501,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                       placeholder="0973829369"
                       required
                     />
+                    <CustomerPhoneNotice phone={newCustPhone} quick />
                     {getRecentItems('recent_phones').length > 0 && (
                       <div className="flex flex-wrap gap-1.5 mt-1.5 items-center">
                         <span className="text-[10px] text-gray-400 font-semibold uppercase tracking-wider">Нещодавні:</span>
@@ -1654,7 +1692,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   <p className="text-xs text-gray-400 mt-0.5">
                     Клієнт: <span className="font-bold text-gray-700">{selectedCustomer ? (selectedCustomer.full_name ?? 'Без імені') : 'Гість'}</span>
                     {/* 02.12.2026 (власник: «не можу вибрати чи змінити клієнта»): на телефоні була лише «Назад» двічі. */}
-                    <button type="button" onClick={() => setStep(1)} className="ml-1.5 text-yellow-600 hover:text-yellow-700 font-semibold underline" data-order-change-customer>змінити</button>
+                    {!customerLocked && <button type="button" onClick={() => setStep(1)} className="ml-1.5 text-yellow-700 hover:text-yellow-800 font-semibold underline" data-order-change-customer>змінити</button>}
                     {selectedCustomer && (selectedCustomer as any).debt_balance > 0 && (
                       <span className="ml-2 inline-flex items-center gap-1 text-[11px] font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-700"
                         title="У клієнта є непогашений борг">
@@ -1681,7 +1719,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                 // 30.11.2026 (пакет А): на складі порожньо — Enter бере «Раніше замовляли» або перший рядок «Де є», ↓ веде туди.
                 if (!keyboardPick.onKeyDown(e) && searchRows.length === 0 && !searchLoading && pickSearchFallback(e.key, searchExtrasRef.current)) e.preventDefault()
               }}
-              replaceIndex={replaceIndex} onCancelReplace={() => { setReplaceIndex(null); setSearch('') }}
+              replaceIndex={replaceIndex} onCancelReplace={() => { pickRequest.current++; setReplaceIndex(null); setSearch('') }}
               loading={searchLoading && !loadingMore} error={!searchLoading ? searchError : null}>
 
               {/* 30.11.2026 (пакет Б): одна таблиця — наші картки, товари постачальників і аналоги (OrderSearchTable.tsx). */}
@@ -1739,6 +1777,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                       <span className="text-gray-600">Разом: <b className="text-gray-900">{formatMoney(totalKop)}</b></span>
                       {discountKop > 0 && <span className="text-gray-600">Знижка: <b>−{formatMoney(discountKop)}</b></span>}
                       {totalPaid > 0 && <span className="text-green-700">Внесено: <b>{formatMoney(totalPaid)}</b></span>}
+                      {surplus > 0 && <strong role="status" className="text-amber-800">Внесено понад суму замовлення {formatMoney(surplus)}. Перевірте позиції.</strong>}
                       <span className="text-gray-600">До сплати: <b className="text-lg text-yellow-700">{formatMoney(toPayKop)}</b></span>
                     </div>
                   )

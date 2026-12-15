@@ -1,4 +1,5 @@
 ﻿import { useState, useEffect } from 'react'
+import { useAuthStore } from '@/stores/authStore'
 import { useParams } from 'react-router-dom'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
 import { supplierApi } from './supplierApi'
@@ -14,6 +15,10 @@ export default function SupplierFormPage() {
   const { id } = useParams()
   const isEdit = Boolean(id)
   const [form, setForm] = useState<SupplierFormData>(EMPTY)
+  const role = useAuthStore(s => s.session?.user.app_metadata?.role)
+  const canArchive = isEdit && (role === 'owner' || role === 'admin')
+  const [active, setActive] = useState(true)
+  const [activeChanged, setActiveChanged] = useState(false)
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(isEdit)
 
@@ -21,6 +26,8 @@ export default function SupplierFormPage() {
     if (id) {
       supplierApi.get(id).then((res) => {
         const s = res.data
+        setActive(s.is_active !== false)
+        setActiveChanged(false)
         setForm({
           name: s.name,
           phone: s.phone ?? '',
@@ -41,12 +48,14 @@ export default function SupplierFormPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (loading || saving) return
     if (!form.name.trim()) { toast.error('Назва обов\'язкова'); return }
 
     setSaving(true)
     try {
       const body = {
         name: form.name.trim(),
+        ...(canArchive && activeChanged ? { is_active: active } : {}),
         phone: form.phone.trim() || null,
         email: form.email.trim() || null,
         contact_name: form.contact_name.trim() || null,
@@ -86,6 +95,10 @@ export default function SupplierFormPage() {
               className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
               rows={3} placeholder="Додаткова інформація..." />
           </div>
+          {canArchive && <label className="flex items-start gap-2 text-sm">
+            <input className="mt-1 h-4 w-4" type="checkbox" checked={active} onChange={e => { setActive(e.target.checked); setActiveChanged(true) }} />
+            <span>Активний постачальник<span className="block text-gray-600">Зніміть позначку, якщо більше не закуповуєте тут. Історія та борги збережуться.</span></span>
+          </label>}
           <div className="flex gap-3 pt-2">
             <Button type="submit" disabled={saving}>
               {saving ? 'Збереження...' : isEdit ? 'Зберегти' : 'Створити'}

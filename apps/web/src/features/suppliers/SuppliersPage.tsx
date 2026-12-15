@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
+import { ReadFailure } from '@/components/ui/ReadFailure'
+import { invoiceActionError } from './invoiceActions'
 import { useLatestRequest } from '@/hooks/useLatestRequest'
 import { useListViewState, useViewNavigation } from '@/hooks/useViewNavigation'
 import { useNavigate } from 'react-router-dom'
@@ -35,10 +37,13 @@ export default function SuppliersPage() {
   const [allSuppliers, setAllSuppliers] = useState<Supplier[]>([])
   const [mergeLoading, setMergeLoading] = useState(false)
   const canManage = role === 'owner' || role === 'admin'
+  const canDelete = canManage || role === 'manager' || role === 'storekeeper'
 
+  const [failed, setFailed] = useState(false)
   const requests = useLatestRequest([search, page])
   const load = useCallback(async () => {
     const isCurrent = requests.begin()
+    setFailed(false)
     setResult(null)
     setLoading(true)
     try {
@@ -46,7 +51,7 @@ export default function SuppliersPage() {
       if (!isCurrent()) return
       setResult(data)
     } catch {
-      if (isCurrent()) toast.error('Помилка завантаження постачальників')
+      if (isCurrent()) setFailed(true)
     } finally {
       if (isCurrent()) setLoading(false)
     }
@@ -104,8 +109,8 @@ export default function SuppliersPage() {
       await supplierApi.delete(id)
       toast.success('Постачальника видалено')
       load()
-    } catch {
-      toast.error('Помилка видалення')
+    } catch (error) {
+      toast.error(invoiceActionError(error, 'Помилка видалення'))
     } finally {
       setDeleting(null)
     }
@@ -143,10 +148,10 @@ export default function SuppliersPage() {
       key: 'actions', header: '', className: 'w-20 text-right',
       render: (s: Supplier) => (
         <div className="flex justify-end gap-1">
-          <button onClick={() => viewNavigation.open(`/suppliers/${s.id}/edit`)}
+          <button aria-label={'Редагувати постачальника ' + s.name} onClick={() => viewNavigation.open(`/suppliers/${s.id}/edit`)}
             className="text-xs text-gray-400 hover:text-gray-600 px-2 py-1">✎</button>
-          <button onClick={() => handleDelete(s.id, s.name)} disabled={deleting === s.id}
-            className="text-xs text-red-300 hover:text-red-500 px-2 py-1 disabled:opacity-40">✕</button>
+          {canDelete && <button aria-label={'Видалити постачальника ' + s.name} onClick={() => handleDelete(s.id, s.name)} disabled={!!deleting}
+            className="text-sm text-red-600 hover:text-red-700 px-2 py-1 disabled:opacity-40">✕</button>}
         </div>
       ),
     },
@@ -177,7 +182,7 @@ export default function SuppliersPage() {
       </div>
 
       <Card padding="none">
-        <Table
+        {failed ? <ReadFailure message="Не вдалося завантажити постачальників." retry={load} /> : <Table
           columns={columns}
           data={result?.data ?? []}
           keyFn={(s) => s.id}
@@ -188,7 +193,7 @@ export default function SuppliersPage() {
               <p className="text-sm">Постачальників не знайдено</p>
             </div>
           }
-        />
+        />}
         {pages > 1 && (
           <div className="border-t border-gray-100 px-4 py-3 flex items-center justify-between text-sm text-gray-500">
             <span>Показано {(page - 1) * 20 + 1}–{Math.min(page * 20, total)} з {total}</span>

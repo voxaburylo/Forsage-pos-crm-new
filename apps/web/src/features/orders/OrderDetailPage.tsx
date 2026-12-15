@@ -41,7 +41,9 @@ import { useStaffRights } from '@/lib/staffRights'
 import { ProductSupplyNote } from './ProductSupplyNote'
 import { useOrderItemSupply } from './useOrderItemSupply'
 import { itemPurchaseText } from './orderPriceView'
-import { orderDiscount, orderDue, orderPaidAmount } from './orderMoney'
+import { orderDiscount, orderDue, orderPaidAmount, orderPayable } from './orderMoney'
+import { orderBalanceLabel } from './orderListDebt'
+import { cancellationText } from './orderSettlementText'
 
 interface Payment {
   id: string
@@ -269,7 +271,7 @@ export default function OrderDetailPage() {
     try {
       await orderApi.cancel(id, false, null, true, { silent: true })
       toast.success(totalPaid > 0
-        ? `Замовлення скасовано. ${formatMoney(totalPaid)} зараховано на рахунок клієнта`
+        ? 'Замовлення скасовано. Перевірте кошти й бонуси в картці клієнта.'
         : 'Замовлення скасовано')
       setCancelModal(false)
       load()
@@ -439,9 +441,11 @@ export default function OrderDetailPage() {
                     const text = [
                       `Замовлення ${formatOrderNo(order)}`,
                       order.customer ? `Клієнт: ${order.customer.full_name ?? order.customer.phone}` : '',
-                      ...order.items.map((i) => `• ${i.name}${i.sku ? ` (${i.sku})` : ''} — ${i.qty} × ${formatMoney(i.sell_price)}`),
-                      `Разом: ${formatMoney(order.total_amount)}`,
-                      remaining > 0 ? `До сплати: ${formatMoney(remaining)}` : '',
+                      ...order.items.filter(i => i.item_status !== 'canceled').map((i) => `• ${i.name}${i.sku ? ` (${i.sku})` : ''} — ${i.qty} × ${formatMoney(i.sell_price)}`),
+                      discount ? 'Знижка −' + formatMoney(discount) : '',
+                      `Разом: ${formatMoney(orderPayable(order))}`,
+                      totalPaid ? 'Внесено ' + formatMoney(totalPaid) : '',
+                      remaining > 0 ? `${orderBalanceLabel(order.status)}: ${formatMoney(remaining)}` : '',
                     ].filter(Boolean).join('\n')
                     navigator.clipboard.writeText(text)
                       .then(() => toast.success('Реквізити скопійовано'))
@@ -695,7 +699,7 @@ export default function OrderDetailPage() {
         {/* Платежі. 11.12.2026 (скарга власника «багато дрібних деталей», «Так, усі 9»): поки оплат немає, блок згорнутий —
             лише кнопка каси (сума й залишок — угорі картки). Жовте пояснення, «Ще не було оплат» і повтор сум зʼявляться разом
             із першою оплатою. */}
-        {noPaymentsYet ? (serverActionsReady && !terminal && canUseCash && (
+        {noPaymentsYet ? (serverActionsReady && !terminal && canUseCash && !canComplete && (
           <Card padding="sm" className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold text-gray-800" data-order-payments-collapsed>Оплати</h3>
             <Button size="sm" variant="secondary" onClick={openOrderPaymentInPos}>
@@ -706,7 +710,7 @@ export default function OrderDetailPage() {
         <Card>
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-semibold text-gray-800">Оплати</h3>
-            {serverActionsReady && !terminal && canUseCash && (
+            {serverActionsReady && !terminal && canUseCash && !canComplete && (
               <Button size="sm" variant="secondary" onClick={openOrderPaymentInPos}>
                 {canComplete && remaining <= 0 ? 'Видати товар через касу' : 'Оплата / видача через касу'}
               </Button>
@@ -767,7 +771,7 @@ export default function OrderDetailPage() {
             )}
             {remaining > 0 && (
               <div className="flex justify-between text-orange-600 font-bold">
-                <span>Залишок:</span>
+                <span>{orderBalanceLabel(order.status)}</span>
                 <span>{formatMoney(remaining)}</span>
               </div>
             )}
@@ -823,12 +827,7 @@ export default function OrderDetailPage() {
         {order && (
           <div className="space-y-4">
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-              {totalPaid > 0 ? (
-                <>
-                  Після скасування <b>{formatMoney(totalPaid)}</b> автоматично буде зараховано на рахунок клієнта.
-                  Касир зможе знайти клієнта в касі й видати всю суму або частину.
-                </>
-              ) : 'Замовлення буде скасовано, а резерв товару — звільнено.'}
+              {cancellationText(order)}
             </div>
             <div className="flex gap-3">
               <Button onClick={handleCancel} loading={canceling} className="flex-1 bg-red-600 hover:bg-red-700 text-white">

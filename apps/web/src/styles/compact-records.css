@@ -1,0 +1,17 @@
+/* Keep each item, its price, and its actions together on narrow screens. */
+@media (max-width: 767px) {
+  .adaptive-records, .adaptive-records tbody, .adaptive-records tfoot { display: block; }
+  .adaptive-records thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .adaptive-records tr { display: grid; padding: .75rem 1rem; gap: .25rem; }
+  .adaptive-records td { display: block; padding: 0; min-width: 0; overflow-wrap: anywhere; font-size: .875rem; line-height: 1.5; }
+  .adaptive-records td[data-caption] { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; text-align: right; }
+  .adaptive-records td[data-caption]::before { content: attr(data-caption); color: #4b5563; flex: none; font: 400 .875rem/1.5 system-ui; }
+  .adaptive-records tfoot tr { display: flex; flex-wrap: wrap; justify-content: space-between; }
+  .adaptive-records tfoot td { font-size: 1rem; }
+  .waitlist-records tbody td:first-child { font-size: 1rem; font-weight: 600; }
+  .waitlist-records tbody td:last-child > div { gap: .75rem; }
+  .waitlist-records button { min-width: 44px; min-height: 44px; }
+}
+[data-supply-invoice-form] input[aria-invalid="true"] { border-color: #b91c1c; background-color: #fff1f2; color: #991b1b; }
+[data-toast-stack] { max-height: 65dvh; overflow-y: auto; max-width: calc(100vw - 2rem); }
+[data-toast-stack] > * { flex-shrink: 0; overflow-wrap: anywhere; }

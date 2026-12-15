@@ -1,6 +1,7 @@
 import { isDesktopAccessLocked } from '@/lib/desktopAccessState'
 import { customerDiscountPct } from '@/features/customers/customerDiscount'
 import { canEditCustomerCard } from '@/features/customers/customerEditPermissions'
+import { parseMoneyInput, moneyFormatHint } from '@/lib/parseMoneyInput'
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Zap, LogOut, ArrowLeftRight, RotateCcw, Home, LayoutGrid, CircleDollarSign, Wrench, ReceiptText, UserRound, Keyboard } from 'lucide-react'
@@ -81,12 +82,12 @@ function OpenShiftScreen({ onOpened, onBack }: { onOpened: (shift?: Shift) => vo
     try { return localStorage.getItem(lastCloseCashKey(useAuthStore.getState().session?.user?.id ?? '')) ?? '' } catch { return '' }
   })
   const [loading, setLoading] = useState(false)
-  const parsedCash = cash.trim() === '' ? 0 : Number(cash)
-  const cashValid = Number.isFinite(parsedCash) && parsedCash >= 0
+  const parsedCash = cash.trim() === '' ? 0 : parseMoneyInput(cash)
+  const cashValid = parsedCash !== null
 
   async function handleOpen() {
     if (loading || !cashValid) return
-    const kopecks = Math.round(parsedCash * 100)
+    const kopecks = parsedCash
     setLoading(true)
     try {
       const desktop = desktopBridge()
@@ -128,7 +129,7 @@ function OpenShiftScreen({ onOpened, onBack }: { onOpened: (shift?: Shift) => vo
         <h1 className="text-white text-2xl font-bold mb-1">Відкрити зміну</h1>
         <p className="text-gray-500 text-sm mb-6">Скільки готівки зараз у касі (розмін). Підставлено те, що ви лишили при минулому закритті, — перерахуйте й виправте, якщо не так.</p>
         <input
-          type="number" min="0" step="0.01" autoFocus
+          inputMode="decimal" autoFocus
           value={cash}
           onChange={(e) => setCash(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !loading && cashValid) handleOpen() }}
@@ -136,7 +137,7 @@ function OpenShiftScreen({ onOpened, onBack }: { onOpened: (shift?: Shift) => vo
           aria-label="Початковий залишок готівки"
           className="w-full bg-[#1A1A1A] text-white text-2xl font-bold text-center rounded-xl px-4 py-4 border border-gray-700 focus:outline-none focus:border-yellow-400 mb-4"
         />
-        {!cashValid && <p className="text-red-400 text-xs -mt-2 mb-3">Вкажіть невід’ємну суму</p>}
+        {!cashValid && <p className="text-red-400 text-xs -mt-2 mb-3">{moneyFormatHint}</p>}
         <button onClick={handleOpen} disabled={loading || !cashValid} style={{ minHeight: 56 }}
           className="w-full bg-yellow-400 hover:bg-yellow-300 text-black font-bold text-lg rounded-xl py-4 disabled:opacity-50 transition-colors">
           {loading ? 'Відкриваємо...' : 'Відкрити зміну'}
@@ -240,6 +241,7 @@ export default function POSPage() {
   const searchRef = useRef<SearchPanelHandle>(null)
   const earlyBarcodeScans = useRef<string[]>([])
   const routeBarcodeScan = useCallback((code: string) => {
+    if (payOpen) return
     if (findReceiptOpen) {
       window.dispatchEvent(new CustomEvent('forsage:receipt-finder-scan', { detail: { code } }))
       return
@@ -252,7 +254,7 @@ export default function POSPage() {
     // Перший скан може прийти між підключенням глобального HID-обробника
     // та монтуванням SearchPanel. Не втрачаємо його.
     earlyBarcodeScans.current.push(code)
-  }, [findReceiptOpen])
+  }, [findReceiptOpen, payOpen])
   usePOSBarcodeScanner({
     onScan: routeBarcodeScan,
   })
@@ -440,12 +442,23 @@ export default function POSPage() {
     usePOSStore.getState().clearReceipt()
   }, [])
 
+  const anyModalOpen = payOpen || customerOpen || customerEditOpen || closeOpen || cashOpen || reconcileOpen || debtPayOpen || suspendOpen || suspendedOpen || helpOpen || findReceiptOpen || quickOpen || cashierSwitchOpen || quickCharge !== null || offlineSalesOpen || mobileMenuOpen || Boolean(fiscalRecovery)
+  // Return a hardware keyboard to product search, never summon a touch keyboard or steal a field.
+  useEffect(() => {
+    if (anyModalOpen || !store.currentShift || store.isInitializing || mobileTab === 'ready_orders' || !window.matchMedia('(pointer: fine)').matches) return
+    const frame = window.requestAnimationFrame(() => {
+      if (document.querySelector('[role="dialog"][aria-modal="true"], [data-cashier-orders]')) return
+      if (document.activeElement?.matches('input, textarea, select, [contenteditable=true]')) return
+      searchRef.current?.focus()
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [anyModalOpen, store.currentShift?.id, store.isInitializing, store.items, mobileTab])
+
   // Гарячі клавіші
   useEffect(() => {
     function handleGlobalKeyDown(e: KeyboardEvent) {
       // Dialogs own Escape (including dirty/busy guards). Never edit the basket
       // behind them, even when focus is on a button instead of an input.
-      const anyModalOpen = payOpen || customerOpen || customerEditOpen || closeOpen || cashOpen || reconcileOpen || debtPayOpen || suspendOpen || suspendedOpen || helpOpen || findReceiptOpen || quickOpen || cashierSwitchOpen || quickCharge !== null || offlineSalesOpen || mobileMenuOpen || Boolean(fiscalRecovery)
       if (e.defaultPrevented || e.isComposing || anyModalOpen || document.querySelector('[role="dialog"][aria-modal="true"]')) return
       const active = document.activeElement
       const isInput = active instanceof HTMLElement && (active.matches('input, textarea, select') || active.isContentEditable)
@@ -495,7 +508,7 @@ export default function POSPage() {
     }
     window.addEventListener('keydown', handleGlobalKeyDown)
     return () => window.removeEventListener('keydown', handleGlobalKeyDown)
-  }, [store.items, store.selectedProductId, store.removeItem, store.updateQty, payOpen, customerOpen, customerEditOpen, closeOpen, cashOpen, reconcileOpen, debtPayOpen, suspendOpen, suspendedOpen, helpOpen, findReceiptOpen, quickOpen, cashierSwitchOpen, quickCharge, offlineSalesOpen, mobileMenuOpen, fiscalRecovery])
+  }, [store.items, store.selectedProductId, store.removeItem, store.updateQty, anyModalOpen])
 
   if (store.isInitializing) {
     return (

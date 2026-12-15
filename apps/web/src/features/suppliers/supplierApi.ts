@@ -68,7 +68,7 @@ export const supplierApi = {
     return api.post<{ data: Supplier }>('/api/v1/suppliers', body)
   },
 
-  update: async (id: string, body: Partial<{ name: string; phone: string | null; email: string | null; contact_name: string | null; notes: string | null }>) => {
+  update: async (id: string, body: Partial<{ is_active: boolean; name: string; phone: string | null; email: string | null; contact_name: string | null; notes: string | null }>) => {
     const local = localSupply()
     if (local?.saveSupplier) {
       const data = await local.saveSupplier(body, id)

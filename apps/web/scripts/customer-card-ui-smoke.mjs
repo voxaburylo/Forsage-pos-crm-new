@@ -62,7 +62,8 @@ try {
   const base = server.resolvedUrls.local[0], errors = [], blocked = []
   async function setup(route = '/customers/a', role = 'owner', orders = false) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } })
-    page.on('pageerror', error => errors.push(error.message))
+    page.on('pageerror', error => { errors.push(error.message); console.error(error.message) })
+    page.on('response', response => {if (response.status() >= 400) console.error(response.status(), new URL(response.url()).pathname)})
     await page.route('**/*', request => new URL(request.request().url()).origin === new URL(base).origin ? request.continue() : (blocked.push(request.request().url()), request.abort()))
     await page.addInitScript(({ route, role, orders }) => { window.testRoute = route; window.testRole = role; window.testOrders = orders }, { route, role, orders })
     await page.goto(base + 'customer-test')
@@ -123,6 +124,22 @@ try {
   await carSelection.close()
   assert.equal(await card.getByRole('dialog').count(), 0)
   for (const name of ['Історія клієнта', 'Чек №SYNTHETIC-SALE', 'SYNTHETIC-ORDER', 'Клієнт винен магазину', 'Кошти клієнта']) await card.getByText(name, { exact: true }).waitFor()
+  await card.getByText('До сплати 40,00 ₴', { exact: true }).waitFor()
+  assert.equal(await card.getByText('SYNTHETIC-ORDER', { exact: true }).count(), 1)
+  await card.getByText('Нове', { exact: true }).waitFor()
+  const shots = process.env.CUSTOMER_SHOTS
+  if (shots) {
+    await card.locator('[data-customer-detail]').screenshot({path: path.join(shots, 'customer-pc.png')})
+    await card.setViewportSize({ width:375, height:667 })
+    await card.locator('[data-customer-detail]').screenshot({path: path.join(shots, 'customer-phone.png')})
+    assert.equal(await card.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    await card.setViewportSize({ width:1440, height:1100 })
+  }
+  await card.getByRole('button', {name:/Історія · Клієнт винен/}).click()
+  assert.equal(await card.getByLabel('Вид історії').inputValue(), 'debt')
+  await card.getByRole('button', {name:/Історія · Кошти клієнта/}).click()
+  assert.equal(await card.getByLabel('Вид історії').inputValue(), 'deposit')
+  await card.getByLabel('Вид історії').selectOption('sales')
   await card.getByRole('button', { name: 'Власний тег', exact: true }).waitFor()
   await card.getByLabel("Ім'я", { exact: true }).fill('Edited client')
   await card.getByRole('button', { name: 'СТО', exact: true }).click()

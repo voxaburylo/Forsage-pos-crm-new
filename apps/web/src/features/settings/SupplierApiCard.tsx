@@ -3,6 +3,7 @@ import { ChevronDown, KeyRound, RefreshCw, Save, Trash2 } from 'lucide-react'
 import { Button, Input } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { api } from '@/lib/api'
+import { ReadFailure } from '@/components/ui/ReadFailure'
 import { LoadRing, type LoadProgress } from './LoadRing'
 import { SupplierStats } from './SupplierStats'
 
@@ -90,7 +91,7 @@ export function SupplierApiCard() {
     void act('w' + w.id, () => api.put(BASE + '/warehouses/' + w.id, { days_to_ship: value, is_active: isActive }, { silent: true, timeoutMs: 15_000 }), 'Склад збережено')
   }
 
-  if (error) return <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{error}</p>
+  if (error) return <ReadFailure message={error} retry={load} />
   if (!rows) return <p role="status" className="py-4 text-sm text-gray-500">Завантажуємо…</p>
 
   return (
@@ -247,9 +248,16 @@ export function SupplierApiCard() {
 
 /** Підсумок у згорнутому заголовку: ЗАГАЛЬНИЙ стан усіх завантажень постачальника (прайс, кроси, опис, фото). */
 function ConnectionAside({ conn }: { conn: Connection }) {
-  if (!conn.enabled) return <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-500">вимкнено</span>
-  if (conn.last_error) return <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] text-red-700">помилка</span>
-  return <LoadRing progress={conn.progress?.overall ?? conn.progress?.price} label={`Усі завантаження ${conn.name}`} />
+  const updated = conn.last_full_sync_at && new Date(conn.last_full_sync_at)
+  const priceDate = updated && Number.isFinite(updated.getTime()) ? updated.toLocaleString('uk-UA', {
+    timeZone: 'Europe/Kyiv', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+  }) : null
+  return <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+    {!conn.enabled ? <span className="text-gray-600">Вимкнено</span>
+      : conn.last_error ? <span className="font-semibold text-red-700">Помилка оновлення</span>
+      : <LoadRing progress={conn.progress?.overall ?? conn.progress?.price} label={`Усі завантаження ${conn.name}`} />}
+    <span className="text-gray-600">{priceDate ? 'Прайс від ' + priceDate : 'Дата прайсу невідома'}</span>
+  </span>
 }
 
 /**

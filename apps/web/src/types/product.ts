@@ -83,8 +83,12 @@ export const hryvniaToKopecks = (s: string | number | undefined): number => {
   return kopecks
 }
 
+export function availableStock(product: Pick<Product, 'qty_available' | 'qty_on_hand' | 'qty_reserved'>) {
+  return product.qty_available ?? Number((product.qty_on_hand - (product.qty_reserved ?? 0)).toFixed(9))
+}
+
 export function stockStatus(product: Product): 'ok' | 'low' | 'out' {
-  const qty = product.qty_available ?? product.qty_on_hand
+  const qty = availableStock(product)
   if (qty <= 0) return 'out'
   if (qty <= product.reorder_point) return 'low'
   return 'ok'

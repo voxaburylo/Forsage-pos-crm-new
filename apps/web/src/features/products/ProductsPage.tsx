@@ -19,13 +19,14 @@ import { CatalogChunk, catalogChunks, useDesktopCatalogLayout } from './CatalogC
 import { CategorySidebar, UNCATEGORIZED_CATEGORY_ID } from './CategorySidebar'
 import { ImportModal } from './ImportModal'
 import { CategoryMovesModal } from './CategoryMovesModal'
+import { ProductReferenceField } from './ProductReferenceField'
 import { BulkEditModal } from './BulkEditModal'
 import { productApi } from './productApi'
 import type { ProductFilters } from './productApi'
 import { adminApi } from '@/features/admin/adminApi'
 import { usePOSBarcodeScanner } from '@/features/pos/usePOSBarcodeScanner'
 import type { Product, PaginatedProducts } from '@/types/product'
-import { hryvniaToKopecks, kopecksToHryvnia, stockStatus } from '@/types/product'
+import { availableStock, hryvniaToKopecks, kopecksToHryvnia, stockStatus } from '@/types/product'
 import { updateCatalogPages } from './catalogPageUpdate'
 import { Layout } from '@/components/Layout'
 import { Button, Badge, Modal, ConfirmDialog, SplitButton } from '@/components/ui'
@@ -118,6 +119,7 @@ export default function ProductsPage() {
   const [brands, setBrands]         = useState<Brand[]>([])
   const [checkedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [bulkMoveCategoryId, setBulkMoveCategoryId] = useState('')
+  const [moveQuery, setMoveQuery] = useState<string | null>(null)
   const [bulkMoving, setBulkMoving] = useState(false)
   const [mobileFolders, setMobileFolders] = useState(false)
   const [metaError, setMetaError] = useState(false)
@@ -128,6 +130,7 @@ export default function ProductsPage() {
   function clearSelection() {
     setSelectedIds(new Set())
     setBulkMoveCategoryId('')
+    setMoveQuery(null)
     setBulkErrors([])
   }
   const [bulkOpen, setBulkOpen]     = useState(false)
@@ -397,6 +400,9 @@ export default function ProductsPage() {
 
   const products = accumulated
   const selectedIds = useMemo(() => new Set(products.filter(p => checkedIds.has(p.id)).map(p => p.id)), [products, checkedIds])
+  useEffect(() => {
+    if (selectedIds.size === 0) { setMoveQuery(null); setBulkMoveCategoryId('') }
+  }, [selectedIds.size])
 
   const totalCount = result?.pagination.total ?? 0
   const hasMore = canAdvanceCatalogPage(page, result, accumulated.length, Object.prototype.hasOwnProperty.call(pages, page))
@@ -587,6 +593,7 @@ export default function ProductsPage() {
   }
 
   function askBulkMoveCategory() {
+    if (moveQuery !== null || !canEditCatalog) return
     const targetName = bulkMoveCategoryId === UNCATEGORIZED_CATEGORY_ID
       ? 'Без категорії'
       : categories.find(category => category.id === bulkMoveCategoryId)?.name
@@ -604,6 +611,13 @@ export default function ProductsPage() {
     })
   }
   const allSelected = areAllDisplayedProductsSelected(products, selectedIds)
+  const bulkMenu = [
+    ...(isDesktopRuntime() && ['owner', 'admin', 'manager'].includes(role)
+      ? [{ label: 'Прайс для клієнта', onClick: () => setPriceLinkOpen(true) }] : []),
+    ...(['owner', 'admin'].includes(role) && canEditCatalog
+      ? [{ label: 'Знайти фото (ШІ)', onClick: () => setPhotoSearchOpen(true) }] : []),
+    ...(isAdmin ? [{ label: 'Видалити', icon: <Trash2 size={15} className="text-red-600" />, onClick: askBulkDelete }] : []),
+  ]
   const total       = result?.pagination.total ?? 0
 
   return (
@@ -760,47 +774,30 @@ export default function ProductsPage() {
           </div>}
           {selectedIds.size > 0 && (
             <div className="flex flex-col gap-2 rounded-xl border border-yellow-200 bg-yellow-50 px-4 py-2 lg:flex-row lg:items-center lg:justify-between">
-              <span className="text-sm font-medium text-yellow-800">Вибрано товарів — {selectedIds.size}</span>
+              <span className="shrink-0 text-sm font-medium text-yellow-800">Вибрано · {selectedIds.size}</span>
               <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
-                <div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-yellow-200 bg-white px-2 py-1">
-                  <select
-                    disabled={bulkMoving || !canEditCatalog}
-                    aria-label="Категорія призначення"
-                    value={bulkMoveCategoryId}
-                    onChange={(e) => setBulkMoveCategoryId(e.target.value)}
-                    className="min-w-0 sm:min-w-[150px] flex-1 rounded border border-gray-200 px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-yellow-400"
-                  >
-                    <option value="">Вибрати категорію</option>
-                    <option value={UNCATEGORIZED_CATEGORY_ID}>Без категорії</option>
-                    {categories.map((category) => (
-                      <option key={category.id} value={category.id}>{category.name}</option>
-                    ))}
-                  </select>
+                {canEditCatalog && <div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-yellow-200 bg-white px-2 py-1">
+                  <div className="relative z-30 min-w-0 flex-1 sm:w-60">
+                    <ProductReferenceField label="Категорія призначення" emptyLabel="Без категорії"
+                      options={categories} value={bulkMoveCategoryId} onChange={setBulkMoveCategoryId}
+                      draft={moveQuery} onDraft={setMoveQuery} disabled={bulkMoving || !canEditCatalog}
+                      moveEmptyId={UNCATEGORIZED_CATEGORY_ID} />
+                  </div>
                   <button
                     type="button"
-                    disabled={!bulkMoveCategoryId || bulkMoving || !canEditCatalog}
+                    disabled={!bulkMoveCategoryId || moveQuery !== null || bulkMoving || !canEditCatalog}
                     onClick={askBulkMoveCategory}
-                    className="rounded bg-yellow-400 px-2.5 py-1 text-xs font-bold text-black hover:bg-yellow-300 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="rounded-lg bg-yellow-400 px-3 py-2 text-sm font-bold text-black hover:bg-yellow-300 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {bulkMoving ? 'Обробка…' : 'Перемістити ' + selectedIds.size}
                   </button>
+                </div>}
+                <div className="flex flex-wrap items-center gap-2">
+                  {canEditCatalog && <Button size="sm" disabled={bulkMoving} onClick={() => setBulkOpen(true)}>Редагувати</Button>}
+                  <Button size="sm" variant="secondary" className="hidden sm:inline-flex" disabled={bulkMoving} onClick={() => setBulkPrintOpen(true)}>Друк етикеток</Button>
+                  {!bulkMoving && bulkMenu.length > 0 && <MenuButton label="Ще" className="!text-sm" items={bulkMenu} />}
+                  <Button size="sm" variant="secondary" disabled={bulkMoving} onClick={clearSelection}>Зняти вибір</Button>
                 </div>
-                <Button size="sm" disabled={bulkMoving || !canEditCatalog} onClick={() => setBulkOpen(true)}>✏️ Редагувати</Button>
-                <Button size="sm" variant="secondary" className="hidden sm:inline-flex" onClick={() => setBulkPrintOpen(true)}>🏷️ Друк етикеток</Button>
-                {isDesktopRuntime() && ['owner', 'admin', 'manager'].includes(role) && (
-                  <Button size="sm" variant="secondary" onClick={() => setPriceLinkOpen(true)}>🔗 Прайс для клієнта</Button>
-                )}
-                {['owner', 'admin'].includes(role) && canEditCatalog && (
-                  <Button size="sm" variant="secondary" onClick={() => setPhotoSearchOpen(true)}>🖼️ Знайти фото (ШІ)</Button>
-                )}
-                {isAdmin && (
-                  <Button size="sm" variant="secondary"
-                    disabled={bulkMoving} onClick={askBulkDelete}
-                    className="!text-red-600 !border-red-200 hover:!bg-red-50">
-                    🗑 Видалити
-                  </Button>
-                )}
-                <Button size="sm" variant="secondary" disabled={bulkMoving} onClick={clearSelection}>Зняти вибір</Button>
               </div>
             </div>
           )}
@@ -865,7 +862,7 @@ export default function ProductsPage() {
                       <div className="rounded-lg bg-gray-50 border border-gray-100 px-2.5 py-2 text-right">
                         <p className="text-[10px] uppercase font-semibold text-gray-400 mb-0.5">Залишок</p>
                         <p className={stock === 'out' ? 'text-red-500 font-bold nums-tabular' : stock === 'low' ? 'text-orange-600 font-bold nums-tabular' : 'text-gray-900 font-bold nums-tabular'}>
-                          {p.qty_available ?? p.qty_on_hand} {p.unit}
+                          {availableStock(p)} {p.unit}
                         </p>
                         {p.qty_reserved !== undefined && p.qty_reserved > 0 && (
                           <p className="text-[10px] text-gray-400 mt-0.5">резерв: {p.qty_reserved}</p>
@@ -910,7 +907,7 @@ export default function ProductsPage() {
                     <SortTh field="retail_price" label="Ціна"    className="w-28 text-right" sort={sort} onSort={toggleSort} />
                     <SortTh field="qty_on_hand"  label="Залишок" className="w-28 text-right" sort={sort} onSort={toggleSort} />
                     <th className="px-3 py-3 w-20 text-center text-xs font-bold text-gray-500 uppercase tracking-wide">Статус</th>
-                    <th className="px-3 py-3 w-44 sticky right-0 bg-gray-50 z-20" />
+                    <th className="px-3 py-3 w-28 sticky right-0 bg-gray-50 z-20" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
@@ -973,7 +970,7 @@ export default function ProductsPage() {
                           )}
                         </td>
                         <td className="px-3 py-3">
-                          <div className="flex items-center gap-2">
+                          <div className="flex min-w-44 items-center gap-2">
                             {p.photo_url ? (
                               <img src={p.photo_url} alt=""
                                 className="w-9 h-9 object-cover rounded-lg border border-gray-200 shrink-0" />
@@ -1012,12 +1009,12 @@ export default function ProductsPage() {
                             <button disabled={!canEditCatalog} onClick={() => { setEditBinId(p.id); setBinDraft(p.storage_bin ?? '') }} title={canEditCatalog ? 'Клік — змінити комірку' : 'Комірка'}
                               className="hover:bg-yellow-50 rounded transition-colors cursor-text">
                               {p.storage_bin
-                                ? <span className="text-xs text-gray-500 font-mono bg-gray-50 px-1.5 py-0.5 rounded border border-gray-200">📍 {p.storage_bin}</span>
+                                ? <span className="inline-block max-w-28 truncate align-middle text-sm text-gray-700 font-mono bg-gray-50 px-1.5 py-0.5 rounded border border-gray-200" title={p.storage_bin}>{p.storage_bin}</span>
                                 : <span className="text-gray-300 text-xs px-1.5 py-0.5">+ комірка</span>}
                             </button>
                           )}
                         </td>
-                        <td className="px-3 py-3 text-right font-bold text-sm text-gray-800 nums-tabular">
+                        <td className="whitespace-nowrap px-3 py-3 text-right font-bold text-sm text-gray-800 nums-tabular">
                           {editPriceId === p.id ? (
                             <input
                               type="text" inputMode="decimal" autoFocus
@@ -1041,12 +1038,12 @@ export default function ProductsPage() {
                             <div className="flex items-center gap-1">
                               {stock === 'low' && <AlertTriangle size={12} className="text-orange-500 shrink-0" />}
                               <span className={stock === 'out' ? 'text-red-500 font-semibold' : stock === 'low' ? 'text-orange-600 font-semibold' : 'text-gray-700 font-medium'}>
-                                {p.qty_available ?? p.qty_on_hand} {p.unit}
+                                {availableStock(p)} {p.unit}
                               </span>
                             </div>
                             {p.qty_reserved !== undefined && p.qty_reserved > 0 && (
-                              <span className="text-[10px] text-gray-400 font-normal mt-0.5 whitespace-nowrap" title={`Фізично на складі: ${p.qty_on_hand} ${p.unit}`}>
-                                резерв: {p.qty_reserved} (фіз: {p.qty_on_hand})
+                              <span className="text-xs text-gray-600 font-normal mt-0.5" title={`Фізично на складі: ${p.qty_on_hand} ${p.unit}`}>
+                                Резерв {p.qty_reserved} · на полиці {p.qty_on_hand}
                               </span>
                             )}
                           </div>

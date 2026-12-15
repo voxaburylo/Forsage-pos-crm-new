@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { Trash2, Plus, Copy, ClipboardList } from 'lucide-react'
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { useAuthStore } from '@/stores/authStore'
@@ -15,7 +15,10 @@ import { posCustomerMoneyApi } from '@/features/pos/posCustomerMoneyApi'
 import { CustomerBalances } from './CustomerBalances'
 import { customerDiscountPct } from './customerDiscount'
 import { customerCashPath } from './customerUi'
-import { CustomerHistory } from './CustomerHistory'
+import { CustomerHistory, type ShowCustomerHistory } from './CustomerHistory'
+import { CustomerActiveOrders, activePreview, customerOrderStatus } from './CustomerActiveOrders'
+import { ACTIVE_ORDER_STATUSES } from '@/features/orders/orderStatus'
+import { orderPaidAmount, orderPayable } from '@/features/orders/orderMoney'
 import type { Customer, CustomerVehicle } from '@/types/customer'
 import { CustomerEditor } from './QuickCustomerEditModal'
 import { canEditCustomerCard } from './customerEditPermissions'
@@ -28,7 +31,6 @@ import { formatMoney } from '@/lib/utils'
 
 
 export default function CustomerDetailPage() {
-  const navigate = useNavigate()
   const navigation = useViewNavigation('/customers')
   const { id } = useParams<{ id: string }>()
   const role = useAuthStore((s) => s.session?.user?.app_metadata?.role as string | undefined)
@@ -38,6 +40,8 @@ export default function CustomerDetailPage() {
   const [customer, setCustomer] = useState<Customer | null>(null)
   const [cars, setCars] = useState<CustomerVehicle[]>([])
   const [customerOrders, setCustomerOrders] = useState<CustomerOrder[]>([])
+  const [activeOrders, setActiveOrders] = useState<CustomerOrder[]>([])
+  const showHistory = useRef<ShowCustomerHistory>(null)
   const [deposit, setDeposit] = useState<{ balance: number; transactions: any[] } | null>(null)
   const [depositError, setDepositError] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -61,7 +65,7 @@ export default function CustomerDetailPage() {
     const failed = (section: string) => (error: unknown) => {
       if (active()) setErrors((old) => ({ ...old, [section]: error instanceof Error ? error.message : 'Не вдалося завантажити' }))
     }
-    setErrors({}); setLoading(true); setCustomer(null); setCars([]); setCustomerOrders([])
+    setErrors({}); setLoading(true); setCustomer(null); setCars([]); setCustomerOrders([]); setActiveOrders([])
     setDeposit(null); setDepositError(''); setHasMore(false); orderOffset.current = 0
     customerApi.get(id).then(({ data }) => { if (active()) setCustomer(data) }).catch(failed('Картка'))
       .finally(() => { if (active()) setLoading(false) })
@@ -72,6 +76,15 @@ export default function CustomerDetailPage() {
     readOrderHistoryPage({ customer_id: id }).then(({ data, hasMore, nextOffset, incomplete }) => {
       if (active()) {
         setCustomerOrders(data); setHasMore(hasMore); orderOffset.current = nextOffset
+        const preview = activePreview(data)
+        setActiveOrders(preview)
+        if (!incomplete && hasMore && preview.length < 3) {
+          void readOrderHistoryPage({ customer_id: id, status: ACTIVE_ORDER_STATUSES }, 0, 3).then(page => {
+            if (!active()) return
+            if (page.incomplete) throw Error('Не вдалося перевірити активні замовлення на головному ПК.')
+            setActiveOrders(activePreview(page.data))
+          }).catch(failed('Активні замовлення'))
+        }
         if (incomplete) setErrors(old => ({ ...old, Замовлення: 'Зв’язку з головним ПК немає. Показано збережені замовлення; повнота історії не підтверджена.' }))
       }
     }).catch(failed('Замовлення')).finally(() => { if (active()) { orderBusy.current = false; setOrdersLoading(false) } })
@@ -105,6 +118,8 @@ export default function CustomerDetailPage() {
   if (loading) return <Layout title="Клієнт"><p className="p-6 text-gray-500">Завантаження картки...</p></Layout>
   if (!customer) return <Layout title="Клієнт"><p role="alert">{errors['Картка'] || 'Клієнта не знайдено'}</p><Button onClick={() => setRevision((n) => n + 1)}>Повторити</Button></Layout>
 
+  const topIds = new Set(activeOrders.map(order => order.id))
+  const otherOrders = customerOrders.filter(order => !topIds.has(order.id))
   return (
     <Layout
       onBack={navigation.back}
@@ -112,7 +127,7 @@ export default function CustomerDetailPage() {
       actions={local ? <Button size="sm" disabled={draftState.busy || deleting} icon={<Plus size={15}/>}
         onClick={() => navigation.open(`/orders/new?customer_id=${customer.id}`)}>Замовлення</Button> : undefined}
     >
-      <div className="mx-auto w-full min-w-0 max-w-6xl space-y-3">
+      <div data-customer-detail className="mx-auto w-full min-w-0 max-w-6xl space-y-3">
         {Object.keys(errors).length > 0 && <div role="alert" className="rounded-lg border border-red-200 p-3 text-sm text-red-700">
           {Object.entries(errors).map(([key, message]) => <p key={key}>{key}: {message}</p>)}
           <Button size="sm" variant="secondary" disabled={draftState.busy} onClick={() => { if (!draftState.dirty || confirm('Завантажити свіжі дані? Незбережені зміни цієї картки буде втрачено.')) setRevision((n) => n + 1) }}>Повторити завантаження</Button>
@@ -120,10 +135,15 @@ export default function CustomerDetailPage() {
 
         <Card padding="none" className="px-3 py-3 sm:px-4">
           <div className="flex flex-col gap-3 md:flex-row md:items-center">
-            <CustomerBalances customer={customer} deposit={deposit?.balance}/>
+            <CustomerBalances customer={customer} deposit={depositError ? null : deposit?.balance}
+              onDebt={desktopBridge()?.pos?.customerHistory ? () => showHistory.current?.('debt') : undefined}
+              onDeposit={() => showHistory.current?.('deposit')}/>
             {isDesktopRuntime() && canUseOrderCash(role) && <Button size="sm" variant="secondary" disabled={draftState.busy || deleting} onClick={() => navigation.open(customerCashPath(customer.id))}>Розрахунки в касі</Button>}
           </div>
           {depositError && <p role="alert" className="mt-2 text-sm text-red-700">{depositError}</p>}
+          <CustomerActiveOrders orders={activeOrders} open={navigation.open}
+            repeat={local ? order => startRepeatOrder(order, navigation.open) : undefined}
+            busy={draftState.busy || draftState.dirty || deleting} />
         </Card>
 
         {canEdit ? <CustomerEditor
@@ -214,7 +234,7 @@ export default function CustomerDetailPage() {
         </Card>}
 
         {/* Замовлення клієнта */}
-        <Card padding="none">
+        {(otherOrders.length > 0 || !activeOrders.length) && <Card padding="none">
           <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <ClipboardList size={16} className="text-gray-400" />
@@ -227,12 +247,8 @@ export default function CustomerDetailPage() {
             <p className="px-6 py-6 text-center text-gray-400 text-sm">{errors['Замовлення'] ? 'Замовлення не завантажені' : 'Замовлень ще немає'}</p>
           ) : (
             <div className="divide-y divide-gray-50">
-              {customerOrders.map((o: any) => {
+              {otherOrders.map(o => {
                 const isDraft = o.items?.some((item: { is_draft_note?: boolean }) => item.is_draft_note)
-                const statusLabel: Record<string, string> = {
-                  lead: 'Чернетка', quoted: 'Пропозиція', new: 'Нове', in_progress: 'У роботі', ordered: 'Замовлено', arrived: 'Надійшло', called: 'Повідомлено', no_answer: 'Не відповідає', archived: 'Архів',
-                  ready: 'До видачі', completed: 'Видано', canceled: 'Скасовано',
-                }
                 const statusColor: Record<string, string> = {
                   lead: 'bg-blue-100 text-blue-700', new: 'bg-gray-100 text-gray-600',
                   in_progress: 'bg-yellow-100 text-yellow-700', ready: 'bg-green-100 text-green-700',
@@ -247,8 +263,8 @@ export default function CustomerDetailPage() {
                       onClick={() => navigation.open(`/orders/${o.id}`)}
                       className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left"
                     >
-                      <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0 ${statusColor[o.status] ?? 'bg-gray-100 text-gray-500'}`}>
-                        {isDraft ? 'Чернетка' : (statusLabel[o.status] ?? o.status)}
+                      <span className={`text-sm px-2 py-0.5 rounded-full font-medium shrink-0 ${statusColor[o.status] ?? 'bg-gray-100 text-gray-500'}`}>
+                        {isDraft ? 'Чернетка' : customerOrderStatus(o)}
                       </span>
                       <span className="break-all font-mono text-xs text-gray-500">
                         {formatOrderNo(o)}
@@ -261,13 +277,14 @@ export default function CustomerDetailPage() {
                     </button>
                     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                       {o.total_amount > 0 && (
-                        <span className="font-semibold text-gray-900">{formatMoney(o.total_amount)}</span>
+                        <span className="font-semibold text-gray-900">{formatMoney(orderPayable(o))}</span>
                       )}
-                      <span className="text-xs text-emerald-700">Сплачено: {formatMoney(o.total_paid ?? o.prepayment ?? 0)}</span>
+                      <span className="text-sm text-emerald-700">Сплачено: {formatMoney(orderPaidAmount(o))}</span>
                       <span className="text-gray-500 text-xs">{new Date(o.created_at).toLocaleDateString('uk-UA')}</span>
                       {local && !isDraft && o.items?.length > 0 && (
                         <button
-                          onClick={() => startRepeatOrder(o, navigate)}
+                          disabled={draftState.busy || draftState.dirty || deleting}
+                          onClick={() => startRepeatOrder(o, navigation.open)}
                           className="text-gray-400 hover:text-yellow-600 p-1 rounded hover:bg-yellow-50 transition-colors"
                           title="Повторити замовлення"
                         >
@@ -280,11 +297,11 @@ export default function CustomerDetailPage() {
               })}
             </div>
           )}
-        </Card>
+        </Card>}
 
         {/* Історія покупок */}
         {hasMore && <Button variant="secondary" size="sm" onClick={moreOrders} loading={ordersLoading}>Ще замовлення</Button>}
-        <CustomerHistory customerId={customer.id} revision={revision + historyRevision} />
+        <CustomerHistory customerId={customer.id} revision={revision + historyRevision} showRef={showHistory} />
 
         {/* Нотатки й уподобання живуть лише на сервері — у вебі вони є й тоді, коли веб працює через головний ПК. */}
         {!isDesktopRuntime() && !offlineMode && (

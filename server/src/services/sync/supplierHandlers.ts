@@ -6,6 +6,7 @@
 import { runTransaction } from '../../db/pg.js'
 import { mergeEmptySupplier } from '../supplierMergeSafety.js'
 import { applySupplierHistoryMerged } from './supplierHistoryMerge.js'
+import { deleteSupplierSafely } from '../supplierDeletion.js'
 
 import { AppError } from '../../middleware/errorHandler.js'
 
@@ -46,12 +47,7 @@ export async function applySupplierUpsert(tenantId: string, operation: SyncOutbo
 }
 
 export async function applySupplierDeleted(tenantId: string, operation: SyncOutboxOperation): Promise<void> {
-  await runTransaction(async (client) => {
-    await client.query(
-      'UPDATE suppliers SET deleted_at = $3, is_active = false, updated_at = $3 WHERE id = $1 AND tenant_id = $2',
-      [operation.aggregate_id, tenantId, operation.created_at],
-    )
-  })
+  await deleteSupplierSafely(tenantId, operation.aggregate_id, operation.created_at, true)
 }
 
 export async function applySupplierMerged(tenantId: string, operation: SyncOutboxOperation): Promise<void> {

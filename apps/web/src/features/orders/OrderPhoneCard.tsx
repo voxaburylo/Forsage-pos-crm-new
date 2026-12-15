@@ -14,7 +14,7 @@ import { formatOrderNo } from './orderActions'
 import { orderItemPreview } from './orderConvenience'
 import { OrderLanBadge } from './OrderLanNotice'
 import { OrderCardCars } from './OrderListCars'
-import { orderHasDebt } from './orderListDebt'
+import { orderBalanceLabel, orderHasDebt } from './orderListDebt'
 import { orderDue, orderPaidAmount, orderPayable } from './orderMoney'
 import { orderStageOr } from './orderStage'
 import { canDeleteDraftOrder } from './orderStatus'
@@ -76,7 +76,7 @@ export function OrderPhoneCard({ order: o, search, picked, onPick, onOpen, onQui
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
           <span className="font-bold text-gray-900 text-sm">{formatMoney(orderPayable(o))}</span>
           {paid > 0 && <span className="text-blue-600">сплачено {formatMoney(paid)}</span>}
-          {hasDebt && <span className="text-red-500 font-semibold">борг {formatMoney(orderDue(o))}</span>}
+          {hasDebt && <span className="text-amber-900 font-semibold">{orderBalanceLabel(o.status)} {formatMoney(orderDue(o))}</span>}
         </div>
         <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
           {['lead', 'quoted'].includes(o.status) && !o.items.some((item) => item.is_draft_note) && (

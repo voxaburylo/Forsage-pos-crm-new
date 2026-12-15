@@ -6,7 +6,7 @@ import { formatDate, formatDateTime, formatMoney } from '@/lib/utils'
 import { formatOrderNo } from './orderActions'
 import { customerName } from './customerLabel'
 import { orderItemPreview } from './orderConvenience'
-import { orderHasDebt } from './orderListDebt'
+import { orderBalanceLabel, orderHasDebt } from './orderListDebt'
 import { orderDue, orderPaidAmount, orderPayable } from './orderMoney'
 import { isDraftOrder } from './orderQueues'
 import { canDeleteDraftOrder } from './orderStatus'
@@ -171,7 +171,7 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                 {/* 07.12.2026: сума й борг — зі знижкою (orderMoney.ts), як рахує каса. */}
                 <div className="font-bold tabular-nums text-gray-900">{formatMoney(orderPayable(order))}</div>
                 {hasDebt
-                  ? <div className="mt-0.5 inline-block rounded bg-red-50 px-1.5 py-0.5 text-[13px] font-semibold text-red-600">Борг {formatMoney(orderDue(order))}</div>
+                  ? <div className="mt-0.5 inline-block rounded bg-amber-50 px-1.5 py-0.5 text-sm font-semibold text-amber-900">{orderBalanceLabel(order.status)} {formatMoney(orderDue(order))}</div>
                   : order.total_amount > 0 && orderDue(order) === 0 && !isDraftOrder(order) && order.status !== 'canceled'
                     ? <div className="mt-0.5 inline-block rounded bg-green-50 px-1.5 py-0.5 text-[13px] font-semibold text-green-700">Оплачено</div> : null}
                 {hasDebt && paid > 0 && <div className="mt-0.5 text-[13px] text-blue-600">Сплачено {formatMoney(paid)}</div>}

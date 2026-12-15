@@ -106,12 +106,12 @@ try {
       const page = await setup('payment', mode)
       const messages = { zero: 'Бонусів для списання немає.', hold: 'Перевіряємо бонусний баланс…', error: 'Не вдалося перевірити бонуси.' }
       await page.getByText(messages[mode], { exact: true }).waitFor()
-      assert.equal(await page.locator('input[type=number][max]').count(), 0)
+      assert.equal(await page.locator('input[data-bonus-max]').count(), 0)
       if (mode === 'error') {
         await page.evaluate(() => fixture.mode = 'ready')
         await page.getByRole('button', { name: 'Повторити перевірку бонусів', exact: true }).click()
       } else if (mode === 'hold') await page.evaluate(() => fixture.finishRead())
-      if (mode !== 'zero') await page.locator('input[type=number][max]').waitFor()
+      if (mode !== 'zero') await page.locator('input[data-bonus-max]').waitFor()
       await page.close()
     }
     const noCustomer = await setup('payment')
@@ -134,9 +134,9 @@ try {
       { serverMode: true, percent: 100, price: 10000, balance: 20000, maximum: 10000 },
     ]) {
       const page = await setup('payment', 'ready', false, scenario)
-      const bonus = page.locator('input[type=number][max]')
+      const bonus = page.locator('input[data-bonus-max]')
       await bonus.waitFor()
-      assert.equal(await bonus.getAttribute('max'), (scenario.maximum / 100).toFixed(2))
+      assert.equal(await bonus.getAttribute('data-bonus-max'), (scenario.maximum / 100).toFixed(2))
       assert.match(await page.getByText(/Списати бонусів \(макс/).innerText(), new RegExp((scenario.maximum / 100).toFixed(2).replace('.', '[,.]')))
       if (scenario.serverMode) assert.deepEqual(await page.evaluate(() => fixture.bonusReads), [scenario.price - (scenario.discount ?? 0)])
       await bonus.fill('9999')
@@ -151,7 +151,7 @@ try {
     }
     const disabled = await setup('payment', 'ready', false, { serverMode: true, percent: 0 })
     await disabled.getByText(/Для цього чека списання бонусів недоступне/).waitFor()
-    assert.equal(await disabled.locator('input[type=number][max]').count(), 0)
+    assert.equal(await disabled.locator('input[data-bonus-max]').count(), 0)
     await disabled.close()
     passed.push('bonus maximum: desktop all goods, configuredserver10/100/0%, core exclusion, discounts, rounding, low balance and actual payload clamp')
   }

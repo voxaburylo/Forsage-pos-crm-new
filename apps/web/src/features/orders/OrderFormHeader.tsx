@@ -18,7 +18,7 @@ export interface OrderFormHeaderProps {
   vehicle: { text: string; vin: string | null } | null
   /** Авто саме вибирають нижче (крок 2). */
   vehicleChoosing: boolean
-  onChangeCustomer: () => void
+  onChangeCustomer?: () => void
   onChangeVehicle: () => void
   children?: ReactNode
 }
@@ -38,7 +38,8 @@ export function OrderFormHeader({ customerName, customerPhone, debtKop, vehicle,
           <b className="truncate text-gray-900">{title}</b>
           {name && phone && name !== phone && <span className="whitespace-nowrap text-gray-500">{phone}</span>}
           {debtKop > 0 && <span className="whitespace-nowrap rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-bold text-red-700" title="У клієнта є непогашений борг">⚠ Борг: {formatMoney(debtKop)}</span>}
-          <button type="button" onClick={onChangeCustomer} className={change}>змінити</button>
+          {onChangeCustomer ? <button type="button" onClick={onChangeCustomer} className={change}>змінити</button>
+            : <span className="text-sm text-emerald-800">Є оплата</span>}
         </p>
         {vehicle && (
           <p className="flex min-w-0 items-center gap-1.5" data-order-form-vehicle>

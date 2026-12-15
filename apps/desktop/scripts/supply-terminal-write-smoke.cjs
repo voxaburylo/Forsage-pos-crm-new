@@ -50,7 +50,7 @@ try {
   supply.updateInvoice(fractional.id,{items:[{product_id:'p',qty:0.1,purchase_price:100},{product_id:'p',qty:0.2,purchase_price:200}]})
   const posted=supply.postInvoice(fractional.id)
   supply.cancelInvoice(fractional.id,tenant,posted.edit_revision)
-  equal({...db.prepare("SELECT qty_on_hand,purchase_price FROM products WHERE id='p'").get()},{qty_on_hand:3,purchase_price:200})
+  equal({...db.prepare("SELECT qty_on_hand,purchase_price FROM products WHERE id='p'").get()},{qty_on_hand:3,purchase_price:20})
   equal(db.prepare("SELECT qty_delta,qty_after FROM inventory_movements WHERE source_id=? AND source_type='supply_invoice_cancel' ORDER BY rowid").all(fractional.id).map(row=>({...row})),
     [{qty_delta:-0.1,qty_after:3.2},{qty_delta:-0.2,qty_after:3}])
   db.exec("UPDATE products SET qty_on_hand=777 WHERE id='p'; UPDATE inventory_movements SET dirty_at=NULL,remote_updated_at='2026-10-09',updated_at='2026-10-09'; DELETE FROM sync_outbox")

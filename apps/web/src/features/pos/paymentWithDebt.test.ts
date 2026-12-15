@@ -15,7 +15,7 @@ describe('purchase and debt in one payment', () => {
   })
 
   it('records two operations: the sale as before, then the same debt payment as the settlements window', () => {
-    expect(source).toContain("posCustomerMoneyApi.payDebt(customerId, { amount, method: debtMethod, shift_id: shiftId, notes: 'Оплата боргу разом із покупкою' })")
+    expect(source).toContain("posCustomerMoneyApi.payDebt(customerId, { amount, expected_debt: amount, method: debtMethod, shift_id: shiftId, notes: 'Оплата боргу разом із покупкою' })")
     // Борг закривається лише після успішного продажу.
     expect(source).toContain('if (sold && debtAmount > 0 && debtCustomerId && debtMethod) await closeDebtAfterSale(')
   })
@@ -24,7 +24,8 @@ describe('purchase and debt in one payment', () => {
     expect(source).toContain("method === 'cash' ? cashReceived - debtAmount : undefined")
     expect(source).toContain('const collect      = toPay + debtExtra')
     expect(source).toContain("const cashValid    = method !== 'cash' || cashReceived >= collect")
-    expect(source).toContain('{formatMoney(_toPay + debtExtra)}')
+    expect(source).toContain("method === 'mixed' ? splitCardKopecks : collect")
+    expect(source).toContain('{formatMoney(terminalReview.amount)}')
   })
 
   it('takes the debt fresh from the till database, not from the receipt, and only at the till', () => {

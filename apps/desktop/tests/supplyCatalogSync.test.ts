@@ -114,10 +114,14 @@ describe('supply purchase-price catalog copy', () => {
     expect(() => supply.postInvoice(invoice.id, { user_id: 'owner', expected_revision: invoice.edit_revision })).toThrow()
     expect(state()).toEqual(before)
   })
-  it('retains the posted purchase cost when a later cancellation changes only stock', () => {
+  it('queues the pre-posting price and restored quantity on cancellation exactly once', () => {
     post(); const postedPrice = latest().purchase_price
+    const count = cards().length
     supply.cancelInvoice('invoice', tenant)
-    expect(product()).toMatchObject({ qty_on_hand: 3, purchase_price: 8000 })
+    supply.cancelInvoice('invoice', tenant)
+    expect(product()).toMatchObject({ qty_on_hand: 3, purchase_price: 5000 })
+    expect(latest()).toMatchObject({ qty_on_hand: 3, purchase_price: 5000 })
+    expect(cards()).toHaveLength(count + 1)
     expect(postedPrice).toBe(8000)
   })
   it('preserves omitted values but honors explicit null, zero, false and empty lists', () => {
