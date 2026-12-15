@@ -106,7 +106,8 @@ export async function checkInlineCashier({ open, readyOrder, fx, shots }) {
     await page.close()
   }
   for (const received of [0, 50]) {
-    const { page, row, amount, submit, issue, shot } = await enter({ limit: 12000 }, 'mobile')
+    const afterPayment = '2026-12-10T12:00:01Z'
+    const { page, row, amount, submit, issue, shot } = await enter({ limit: 12000, afterPayment }, 'mobile')
     await amount.fill(String(received))
     assert.equal(await issue.isChecked(), false)
     if (!received) assert.ok(await submit.isDisabled())
@@ -127,7 +128,10 @@ export async function checkInlineCashier({ open, readyOrder, fx, shots }) {
     assert.equal(state.orderPayments.length, received ? 1 : 0)
     if (received) {
       assert.equal(state.orderPayments[0].issue_after_payment, true)
-      assert.deepEqual(state.orderPayments[0].debt_approval, state.approval)
+      assert.equal(state.orderPayments[0].expected_order.updated_at, order.updated_at)
+      assert.deepEqual(state.approval, { ...state.orderPayments[0].debt_approval, expected_updated_at: afterPayment })
+    } else {
+      assert.equal(state.approval.expected_updated_at, order.updated_at)
     }
     assert.equal(state.customer.debt_balance, (200 - received) * 100)
     await page.close()
