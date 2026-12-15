@@ -1,0 +1,167 @@
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { Link } from 'react-router-dom'
+import { Button } from '@/components/ui'
+import { toast } from '@/components/ui/Toast'
+import { desktopBridge } from '@/lib/desktopBridge'
+import { useAuthStore } from '@/stores/authStore'
+import { useDialogEscape } from '@/hooks/useDialogEscape'
+import { parseCustomerMoney } from '@/features/customers/customerUi'
+import type { OrderPaymentScope } from '@/features/pos/ReadyOrdersPanel'
+import type { PosMoneyCustomer } from '@/features/pos/posCustomerMoneyApi'
+import type { CustomerOrder } from './ordersPageModel'
+import { isCompletedOrderStatus } from './orderStatus'
+import { itemReadyToHandOver } from './orderReadiness'
+import { orderDue, orderPaidAmount } from './orderMoney'
+import { formatMoney } from '@/lib/utils'
+
+const Settlements = lazy(() => import('@/features/pos/DebtPaymentModal').then(m => ({ default: m.DebtPaymentModal })))
+type Payment = { customer: PosMoneyCustomer; scope: OrderPaymentScope; debtOnly: boolean }
+type PaymentOrder = Pick<CustomerOrder, 'id' | 'customer_id' | 'customer' | 'status' | 'lan_sync' | 'total_amount' | 'total_paid' | 'prepayment'> & {
+  discount_amount?: number
+  items: { item_status: string; source_type: string }[]
+}
+type Props = { order: PaymentOrder; onChanged: () => void; children?: ReactNode }
+
+/** Never take the cashier's shift from the last POS screen. The hub checks the actor again on every write. */
+async function prepare(order: PaymentOrder, actor: string, opening?: number): Promise<Payment | null | 'settled'> {
+  const pc = desktopBridge()
+  if (!pc?.orders?.get || !pc.pos?.getOpenShift) throw Error('Для оплати потрібен зв’язок із головним ПК.')
+  const rights = await pc.staff?.myRights?.()
+  if (typeof rights?.order_payments !== 'boolean') throw Error('Оновіть програму на головному ПК для оплати із замовлення.')
+  if (!rights.order_payments) throw Error('Попросіть власника ввімкнути «Може приймати задаток» у правах менеджера.')
+  const id = order.customer_id ?? order.customer?.id ?? ''
+  const [row, customer, shift] = await Promise.all([
+    pc.orders.get(order.id), id ? pc.pos.getCustomer?.(id) : null, pc.pos.getOpenShift(actor),
+  ])
+  if (!row || row.id !== order.id || row.lan_sync || row.status === 'canceled' ||
+    (row.customer_id ?? row.customer?.id ?? '') !== id || (row.customer?.id ?? '') !== id ||
+    isCompletedOrderStatus(row.status) !== isCompletedOrderStatus(order.status)) {
+    throw Error('Замовлення змінилося або очікує синхронізації. Відкрийте його знову.')
+  }
+  if (id && (customer?.id !== id || !Number.isSafeInteger(customer.debt_balance))) throw Error('Не вдалося звірити борг клієнта.')
+  const debtOnly = isCompletedOrderStatus(row.status)
+  const canPayDebt = !!id && rights.order_debt === true
+  if (debtOnly && !canPayDebt) throw Error('Для погашення боргу потрібне право «Може продавати».')
+  if (debtOnly && customer?.debt_balance === 0) return 'settled'
+  if (debtOnly && !(customer?.debt_balance > 0)) throw Error('Перевірте баланс клієнта на касі.')
+  if (!shift) {
+    if (opening === undefined) return null
+    await pc.pos.openShift({ cashier_id: actor, opening_cash: opening })
+    window.dispatchEvent(new Event('forsage:desktop-sync-requested'))
+    return prepare(order, actor)
+  }
+  if (shift.status !== 'open' || shift.cashier_id !== actor || !shift.id) throw Error('Не вдалося підтвердити вашу зміну.')
+  return {
+    customer: { id, full_name: customer?.full_name ?? row.customer?.full_name ?? null,
+      phone: customer?.phone ?? row.customer?.phone ?? null, debt_balance: customer?.debt_balance ?? 0,
+      deposit_balance: customer?.deposit_balance ?? 0 },
+    scope: { orderId: order.id, shiftId: shift.id, canIssue: rights.order_issue === true, canPayDebt },
+    debtOnly,
+  }
+}
+
+export function ManagerOrderPayment(props: Props) {
+  const session = useAuthStore(s => s.session)
+  if (session?.user?.app_metadata?.role !== 'manager' || !session.user.id || !desktopBridge()?.orders?.addPayment ||
+    props.order.lan_sync || props.order.status === 'canceled' ||
+    (isCompletedOrderStatus(props.order.status) && !props.order.customer?.id)) return <>{props.children}</>
+  return <PaymentButton key={[session.user.id, props.order.id, props.order.customer?.id].join(':')} {...props} actor={session.user.id} />
+}
+
+function PaymentButton({ order, onChanged, actor, children }: Props & { actor: string }) {
+  const completed = isCompletedOrderStatus(order.status)
+  const customerId = order.customer?.id
+  const [debt, setDebt] = useState<number | null>(null)
+  const [rest, setRest] = useState<{id:string; number:number} | null>(null)
+  const [access, setAccess] = useState<'sale' | 'deposit' | 'handover' | null>(null)
+  const [revision, setRevision] = useState(0)
+  const [payment, setPayment] = useState<Payment | null>(null)
+  const [opening, setOpening] = useState(false)
+  const [cash, setCash] = useState('')
+  const [busy, setBusy] = useState(false)
+  const lock = useRef(false)
+  useEffect(() => {
+    if (completed) setOpening(false)
+  }, [completed])
+  // Only use this preview for labels. prepare() rechecks the user, order and balance before taking money.
+  useEffect(() => {
+    let generation = 0
+    async function refresh() {
+      const current = ++generation
+      const pc = desktopBridge()
+      try {
+        const rights = await pc?.staff?.myRights?.()
+        if (current !== generation) return
+        setAccess(rights?.order_issue ? 'sale' : rights?.order_payments ? 'deposit' : 'handover')
+        if (completed && customerId && rights?.order_debt) {
+          const row = await pc?.pos?.getCustomer?.(customerId)
+          if (current === generation && !lock.current) setDebt(row?.id === customerId && Number.isSafeInteger(row.debt_balance) ? row.debt_balance : null)
+        }
+      } catch { if (current === generation) setDebt(null) }
+    }
+    void refresh()
+    window.addEventListener('focus', refresh)
+    window.addEventListener('forsage:lan-orders-changed', refresh)
+    return () => {
+      generation++
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('forsage:lan-orders-changed', refresh)
+    }
+  }, [customerId, completed, revision])
+  useDialogEscape(opening, () => setOpening(false), { disabled: busy })
+  async function start(amount?: number) {
+    if (lock.current) return
+    lock.current = true
+    setBusy(true)
+    try {
+      const next = await prepare(order, actor, amount)
+      if (next === 'settled') { setOpening(false); setDebt(0); return }
+      if (!next && amount !== undefined) throw Error('Перевірте, чи відкрилася зміна, перш ніж продовжити.')
+      setOpening(!next)
+      setPayment(next && { ...next, scope: { ...next.scope, refreshOrder: onChanged, onSplit: setRest } })
+    } catch (e) {
+      setOpening(false)
+      toast.error(e instanceof Error ? e.message : 'Не вдалося перевірити замовлення на головному ПК.')
+    } finally { lock.current = false; setBusy(false) }
+  }
+  const cents = cash.trim() ? parseCustomerMoney(cash) : 0
+  const paid = orderDue(order) === 0 && orderPaidAmount(order) > 0
+  const arrived = order.items.some(item => itemReadyToHandOver(item, order.status))
+  const action = completed ? (debt ? `Борг клієнта · ${formatMoney(debt)}` : 'Перевірити борг')
+    : access === 'deposit' ? 'Оплата' : paid && arrived ? 'Видача · оплачено' : 'Оплата й видача'
+  const fallback = !completed && (access === 'handover' || access === 'deposit')
+  const showAction = completed ? access === 'sale' : access !== 'handover' && !(access === 'deposit' && paid)
+  return <>
+    {completed && rest && <Link to={`/orders/${encodeURIComponent(rest.id)}`} className="self-center text-sm font-semibold text-blue-700 underline">Залишок · №{rest.number}</Link>}
+    {showAction && (completed && debt === 0
+      ? <span className="self-center text-sm font-medium text-emerald-800">Боргу немає</span>
+      : <Button type="button" disabled={busy || !!payment || opening} onClick={() => { setCash(''); void start() }}
+          className={completed ? 'bg-red-700 hover:bg-red-800 text-white' : 'bg-green-700 hover:bg-green-800 text-white'}>
+          {busy ? 'Перевіряємо…' : action}
+        </Button>)}
+    {fallback && children}
+    {opening && createPortal(<div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4">
+      <div role="dialog" aria-modal="true" aria-label="Відкрити свою зміну" className="w-full max-w-sm rounded-xl bg-white p-5 text-gray-900 shadow-xl">
+        <h2 className="text-lg font-bold">Відкрити свою зміну</h2>
+        <p className="my-2 text-sm">Кошти підуть у вашу зміну. Вкажіть готівку на початок роботи.</p>
+        <label>Початкова готівка, грн
+          <input autoFocus inputMode="decimal" placeholder="0,00" value={cash} disabled={busy} onChange={e => setCash(e.target.value)}
+            className="mt-1 w-full rounded-lg border p-3 text-lg" />
+        </label>
+        {cents === null && <p className="text-sm text-red-600">Вкажіть суму з точністю до копійок.</p>}
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <Button variant="secondary" disabled={busy} onClick={() => setOpening(false)}>Скасувати</Button>
+          <Button disabled={busy || cents === null} onClick={() => { if (cents !== null) void start(cents) }}>Відкрити зміну</Button>
+        </div>
+        {!fallback && !busy && <div className="mt-3 flex justify-end empty:hidden">{children}</div>}
+      </div>
+    </div>, document.body)}
+    {payment && createPortal(<Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-black/60 text-white">Відкриваємо розрахунки…</div>}>
+      <Settlements open scope={payment.scope} initialCustomer={payment.customer}
+        initialMode={payment.debtOnly ? 'debt' : 'orders'}
+        onClose={() => setPayment(null)}
+        onPaid={() => { setPayment(null); setRevision(v => v + 1); onChanged() }} />
+    </Suspense>, document.body)}
+  </>
+}

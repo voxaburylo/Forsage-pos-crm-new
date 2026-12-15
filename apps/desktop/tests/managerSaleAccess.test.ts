@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { LocalDatabase } from '../src/db/localDatabase'
 import { DEFAULT_TENANT_ID } from '../src/db/localTypes'
 import { isDesktopChannelAllowed, isManagerDepositChannel, isManagerSaleChannel } from '../src/security/desktopAuthorization'
-import { managerCanSell, managerCanTakeDeposit, managerDepositAllowedIds, managerSaleAllowedIds, setManagerDepositAccess, setManagerSaleAccess } from '../src/security/managerSaleAccess'
+import { managerOrderAccess, managerCanSell, managerCanTakeDeposit, managerDepositAllowedIds, managerSaleAllowedIds, setManagerDepositAccess, setManagerSaleAccess } from '../src/security/managerSaleAccess'
 
 describe('manager sale access (owner switch)', () => {
   let root: string
@@ -20,6 +20,18 @@ describe('manager sale access (owner switch)', () => {
     insert.run('cashier-1', DEFAULT_TENANT_ID, 'Касир', 'cashier', '+380000000002', now, now)
   })
   afterEach(() => { db.close(); rmSync(root, { recursive: true, force: true }) })
+
+  it('reports only the signed-in manager’s own order permissions', () => {
+    const read = () => managerOrderAccess(db, 'manager-1', 'manager')
+    expect(read()).toEqual({ order_payments: false, order_debt: false, order_issue: false })
+    setManagerDepositAccess(db, 'manager-1', true)
+    expect(read()).toEqual({ order_payments: true, order_debt: false, order_issue: false })
+    expect(managerOrderAccess(db, 'other', 'manager')).toMatchObject({ order_payments: false })
+    expect(managerOrderAccess(db, 'cashier-1', 'cashier')).toEqual({})
+    setManagerDepositAccess(db, 'manager-1', false)
+    setManagerSaleAccess(db, 'manager-1', true)
+    expect(read()).toEqual({ order_payments: true, order_debt: true, order_issue: true })
+  })
 
   it('is off by default and toggles only for managers', () => {
     expect(managerCanSell(db, 'manager-1')).toBe(false)

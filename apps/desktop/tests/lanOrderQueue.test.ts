@@ -66,6 +66,37 @@ describe('manager order-only offline workspace', () => {
       invoke: remote, testConnection: async () => ({}) } as unknown as LocalNetworkCoordinator, queue, roots[0])
   }
 
+  it('resumes a pending customer and order only for their author after another manager works', async () => {
+    const pc = manager()
+    const other = { ...session, id: randomUUID() }
+    try {
+      const card = await pc.invoke('desktop:pos:save-customer', [{ phone: '0501112255', full_name: 'QA' }], session) as any
+      const body = { ...registered(productId), customer_id: card.data.id }
+      const draft = await pc.invoke('desktop:orders:save', [body], session) as any
+      const scope = pc.scope()
+      expect(pc.status(session)).toMatchObject({ pending: 2, pending_customers: 1 })
+      expect(queue.customerRows(scope, other)).toEqual([])
+      expect(queue.getSaveResult(scope, other, body.operation_id)).toBeNull()
+      await expect(queue.list(scope, other, {}, true)).rejects.toThrow('Відсутність замовлень не підтверджена')
+      expect(() => pc.discard(other, draft.id)).toThrow()
+      await expect(pc.retry(other, draft.id)).rejects.toThrow()
+      connected = true
+      await pc.flush(other)
+      expect(await queue.list(scope, other)).toEqual([])
+      expect(count(hub, 'customers')).toBe(0)
+      expect(count(hub, 'customer_orders')).toBe(0)
+      await pc.invoke('desktop:orders:save', [payload()], other)
+      expect(orders.listOrders().map(row => row.manager_id)).toEqual([other.id])
+      expect(pc.status(other).pending).toBe(0)
+      expect(queue.hasPending()).toBe(true)
+      await pc.flush(session)
+      await pc.flush(session)
+      expect(count(hub, 'customers')).toBe(1)
+      expect(orders.listOrders().map(row => row.manager_id).sort()).toEqual([other.id, session.id].sort())
+      expect(queue.hasPending()).toBe(false)
+    } finally { await pc.close() }
+  })
+
   it('keeps a later confirmation visible beside a nonempty cached page before the first full copy', async () => {
     connected = true
     const first = await queue.save('hub-A', session, payload())
@@ -475,6 +506,12 @@ describe('manager order-only offline workspace', () => {
     const blocked = await queue.get('hub-A', session, pending.id)
     expect(blocked.lan_sync.state).toBe('blocked')
     expect(blocked.comment).toBe('Мої правки')
+    const other = { ...session, id: randomUUID() }
+    expect(queue.status('hub-A', other)).toMatchObject({ pending: 0, blocked: 0 })
+    expect((await queue.get('hub-A', other, cached.id)).comment).toBe('Правки касира')
+    await queue.flush('hub-A', other)
+    expect(queue.status('hub-A', session)).toMatchObject({ pending: 1, blocked: 1 })
+    expect((await queue.get('hub-A', session, pending.id)).comment).toBe('Мої правки')
     expect(orders.getOrder(cached.id).comment).toBe('Правки касира')
     queue.discard('hub-A', session, pending.id)
     expect(orders.getOrder(cached.id).comment).toBe('Правки касира')

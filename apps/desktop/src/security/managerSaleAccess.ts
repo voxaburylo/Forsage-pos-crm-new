@@ -49,6 +49,13 @@ export function managerCanTakeDeposit(db: LocalDatabase, userId: string): boolea
   return readIds(db, DEPOSIT_KEY).includes(userId)
 }
 
+/** Only the current employee's capabilities, never the list of other staff. */
+export function managerOrderAccess(db: LocalDatabase, userId: string, role: string) {
+  if (role !== 'manager') return {}
+  const sale = managerCanSell(db, userId)
+  return { order_payments: sale || managerCanTakeDeposit(db, userId), order_debt: sale, order_issue: sale }
+}
+
 export function webWorkAllowedIds(db: LocalDatabase): string[] {
   return readIds(db, WEB_KEY)
 }

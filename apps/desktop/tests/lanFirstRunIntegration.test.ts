@@ -23,6 +23,9 @@ it('pairs an empty PC, logs in without internet, queues only orders and download
   const phone = '+380671112233', password = 'test-only-manager-password'
   const actor = { id: randomUUID(), tenant_id: DEFAULT_TENANT_ID, role: 'manager', full_name: 'Тестовий менеджер', phone, is_active: true }
   hubStaff.saveServerUser(actor, password)
+  const colleague = { ...actor, id: randomUUID(), phone: '+380671112244', full_name: 'Інший менеджер' }
+  const otherPassword = 'test-second-manager-password'
+  hubStaff.saveServerUser(colleague, otherPassword)
   const oldBinary = Buffer.from('MZ old synthetic binary'), newBinary = Buffer.from('MZ new synthetic binary')
   const executable = path.join(root, 'hub.exe'), clientExecutable = path.join(root, 'manager.exe')
   writeFileSync(executable, newBinary); writeFileSync(clientExecutable, oldBinary)
@@ -39,9 +42,9 @@ it('pairs an empty PC, logs in without internet, queues only orders and download
     if (channel === 'desktop:orders:list') return orders.listOrders()
     if (channel === 'desktop:orders:get') return orders.getOrder(String(args[0]), session.tenant_id)
     throw new Error('Unexpected hub operation: ' + channel)
-  }, id => id === actor.id ? actor : null, {
+  }, id => [actor, colleague].find(user => user.id === id) ?? null, {
     discovery: false,
-    authenticate: async (login, secret) => hubStaff.loginWithPassword(login, secret),
+    authenticate: async (login, secret) => login ? hubStaff.loginWithPassword(login, secret) : hubStaff.loginWithPasswordOnly(secret),
     updateMetadata: () => source.describe(),
     updateChunk: input => source.chunk(input),
   })
@@ -54,7 +57,7 @@ it('pairs an empty PC, logs in without internet, queues only orders and download
     const port = (probe.address() as { port: number }).port
     await new Promise<void>(resolve => probe.close(() => resolve()))
     expect(canPairEmptyClient(clientDb, client.getStatus().mode, queue.hasPending())).toBe(true)
-    const config = await hub.update({ mode: 'hub', port, allowedUserId: actor.id })
+    const config = await hub.update({ mode: 'hub', port, allowedUserIds: [actor.id, colleague.id] })
     await client.pairRemote({ hubAddress: `127.0.0.1:${port}`, accessKey: config.accessKey })
     const login = (secret: string) => loginLanClient({
       remote: () => client.loginRemote(phone, secret),
@@ -84,13 +87,26 @@ it('pairs an empty PC, logs in without internet, queues only orders and download
     for (const channel of ['desktop:pos:checkout', 'desktop:supply:save-invoice', 'desktop:inventory:create-session']) {
       await expect(gateway.invoke(channel, [{}], session)).rejects.toThrow()
     }
-    // Refreshing credentials must not discard durable pending orders.
+    // Password-only login on the same PC must not send another employee's work.
     await hub.startConfigured()
-    await login(password)
+    const byPassword = (secret: string) => loginLanClient({
+      remote: () => client.loginRemote('', secret),
+      cache: profile => cacheLanIdentity(clientDb, profile, profile.phone, secret, config.accessKey),
+      local: () => clientStaff.loginWithPasswordOnly(secret),
+    })
+    const other = await byPassword(otherPassword)
+    expect(other.id).toBe(colleague.id)
+    expect(gateway.status(other).pending).toBe(0)
+    expect(queue.hasPending()).toBe(true)
+    await gateway.flush(other)
+    expect(orders.listOrders()).toHaveLength(0)
+    expect((await byPassword(password)).id).toBe(actor.id)
     expect(gateway.status(session).pending).toBe(1)
     await gateway.flush(session)
     await gateway.flush(session)
     expect(orders.listOrders()).toHaveLength(1)
+    expect(orders.listOrders()[0].manager_id).toBe(actor.id)
+    expect(queue.hasPending()).toBe(false)
     expect(gateway.status(session).pending).toBe(0)
     for (const table of ['products', 'sales', 'supply_invoices', 'inventory_movements', 'customer_orders', 'sync_outbox']) {
       expect(clientDb.prepare(`SELECT COUNT(*) n FROM ${table}`).get()).toEqual({ n: 0 })

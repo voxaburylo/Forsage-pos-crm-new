@@ -75,6 +75,7 @@ export interface LocalSaleItemInput {
 }
 
 export interface LocalSaleCheckoutInput {
+  debt_approval?: import('../repositories/pos/debtGuard').DebtApproval
   client_operation_id?: string
   tenant_id?: string
   cashier_id: string

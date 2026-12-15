@@ -22,13 +22,27 @@ export function CustomerOrdersChip({ customerId, debtBalance }: { customerId: st
     // Каса читає замовлення зі своєї бази; закриті відсіює підсумок. Без локальної бази плашки немає.
     const read = desktopBridge()?.orders?.listReady
     if (!read) return
-    const load = (first: boolean) => read({ customer_id: customerId, limit: 50 })
-      .then(rows => { if (!cancelled) setState({ customerId, orders: Array.isArray(rows) ? rows as CustomerOrderMoney[] : [] }) })
-      .catch(() => { if (!cancelled && first) setState({ customerId, orders: null }) })
+    let generation = 0
+    const load = async (first: boolean) => {
+      const request = ++generation
+      try {
+        const rows = await read({ customer_id: customerId, limit: 50 })
+        if (!cancelled && request === generation) setState({ customerId, orders: Array.isArray(rows) ? rows as CustomerOrderMoney[] : [] })
+      } catch {
+        if (!cancelled && request === generation && first) setState({ customerId, orders: null })
+      }
+    }
     void load(true)
     const refresh = () => { void load(false) }
     window.addEventListener('forsage:desktop-sync-completed', refresh)
-    return () => { cancelled = true; window.removeEventListener('forsage:desktop-sync-completed', refresh) }
+    window.addEventListener('forsage:order-payment-saved', refresh)
+    window.addEventListener('forsage:order-issued', refresh)
+    return () => {
+      cancelled = true
+      window.removeEventListener('forsage:desktop-sync-completed', refresh)
+      window.removeEventListener('forsage:order-payment-saved', refresh)
+      window.removeEventListener('forsage:order-issued', refresh)
+    }
   }, [customerId])
 
   // Відкриває «Розрахунки клієнта» (POSPage читає customerMoney і customerMoneyTab з адреси).

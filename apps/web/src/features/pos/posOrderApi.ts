@@ -18,15 +18,16 @@ function localOrders() {
 }
 
 export const posOrderApi = {
-  listReady: async (input: { search?: string; customer_id?: string | null; activeStatuses?: string; limit?: number } = {}, opts: Options = {}) => {
+  listReady: async (input: { search?: string; customer_id?: string | null; activeStatuses?: string; limit?: number; offset?: number } = {}, opts: Options = {}) => {
     const local = localOrders()
     if (local?.listReady) {
-      return { data: await local.listReady({ search: input.search, customer_id: input.customer_id ?? undefined, limit: input.limit ?? 80 }) }
+      return { data: await local.listReady({ search: input.search, customer_id: input.customer_id ?? undefined, limit: input.limit ?? 80, ...(input.offset ? { offset: input.offset } : {}) }) }
     }
     const params = new URLSearchParams()
     if (input.search?.trim()) params.set('search', input.search.trim())
     else params.set('status', input.activeStatuses ?? '')
     if (input.customer_id) params.set('customer_id', input.customer_id)
+    if (input.offset) params.set('offset', String(input.offset))
     params.set('per_page', String(input.limit ?? (input.search?.trim() ? 50 : 80)))
     const url = `/api/v1/customer-orders?${params.toString()}`
     return api.get<{ data: any[] }>(url, { silent: opts.silent ?? true, timeoutMs: opts.timeoutMs ?? READ_TIMEOUT_MS })
@@ -59,10 +60,10 @@ export const posOrderApi = {
   canHandOver: () => Boolean(localOrders()?.handOver),
 
   /** itemIds — часткова видача: вибрані прибулі позиції; решта переходить у нове замовлення. */
-  handOver: async (orderId: string, itemIds?: string[]) => {
+  handOver: async (orderId: string, itemIds?: string[], approval?: import('./orderDebtApproval').DebtApproval) => {
     const local = localOrders()
     if (local?.handOver) {
-      const result = await local.handOver(orderId, itemIds)
+      const result = await local.handOver(orderId, itemIds, approval)
       requestDesktopSync()
       return result
     }

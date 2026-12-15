@@ -99,7 +99,7 @@ export function usePOS() {
   // Оформити продаж
   const completeSale = useCallback(async (
     method: PaymentMethod,
-    options?: { cashReceived?: number; bonusRedeemed?: number; split?: { cash_amount: number; card_amount: number }; isFiscal?: boolean; terminalAuthCode?: string }
+    options?: { cashReceived?: number; bonusRedeemed?: number; split?: { cash_amount: number; card_amount: number }; isFiscal?: boolean; terminalAuthCode?: string; debtApproval?: import('./orderDebtApproval').DebtApproval }
   ) => {
     const { currentShift, items, customer, notes, total, totalDiscount, totalCoreDeposit, managerId, customerOrderId } = store
     const hasTireService = items.some((item) => item.sku === 'POS-TIRE-SERVICE')
@@ -166,6 +166,7 @@ export function usePOS() {
           }]
       const checkoutInput: DesktopCheckoutInput = {
         client_operation_id: operationId,
+        ...(method === 'debt' ? {debt_approval: options?.debtApproval} : {}),
         shift_id: currentShift.id,
         customer_id: customer?.id ?? null,
         manager_id: saleManagerId,

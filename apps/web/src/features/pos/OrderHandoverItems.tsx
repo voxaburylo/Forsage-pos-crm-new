@@ -61,13 +61,13 @@ export function OrderHandoverItems({ items, limit = 8, orderId }: { items: reado
       {shown.map(row => {
         const photo = (row.productId ? photos[row.productId] : null) ?? itemPhotos[row.id] ?? null
         return (
-          <li key={row.id} className="flex items-center gap-2 text-[11px] text-gray-300">
+          <li key={row.id} className="flex items-center gap-2 text-sm text-gray-300">
             {photo
               ? <img src={photo} alt="" loading="lazy" draggable={false} className="h-9 w-9 shrink-0 rounded object-cover" />
               : <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-gray-800 text-gray-500">📦</span>}
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-white">{row.name}</span>
-              <span className="block truncate text-gray-500">{[row.sku, `${row.qty} шт`, formatMoney(row.total)].filter(Boolean).join(' · ')}</span>
+              <span className="block break-words text-white">{row.name}</span>
+              <span className="block break-words text-gray-300">{[row.sku, `${row.qty} шт`, formatMoney(row.total)].filter(Boolean).join(' · ')}</span>
             </span>
             <span className={`shrink-0 ${STATE_COLOR[row.state]}`}>{STATE_LABEL[row.state]}</span>
           </li>
@@ -75,7 +75,7 @@ export function OrderHandoverItems({ items, limit = 8, orderId }: { items: reado
       })}
       {rows.length > limit && (
         <li>
-          <button type="button" onClick={() => setExpanded(value => !value)} className="text-[11px] text-blue-300 underline">
+          <button type="button" onClick={() => setExpanded(value => !value)} className="text-sm text-blue-300 underline">
             {expanded ? 'Згорнути' : `Показати всі позиції (${rows.length})`}
           </button>
         </li>

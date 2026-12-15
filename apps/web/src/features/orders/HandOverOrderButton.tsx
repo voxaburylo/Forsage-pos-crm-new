@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { toast } from '@/components/ui/Toast'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { formatMoney } from '@/lib/utils'
+import { orderDebtApproval } from '@/features/pos/orderDebtApproval'
 import { posOrderApi } from '@/features/pos/posOrderApi'
 import { formatOrderNo } from './orderActions'
 import { itemReadyToHandOver } from './orderReadiness'
@@ -53,7 +54,7 @@ export function handOverConfirmText(input: { number: string; customer: string | 
   return input.remaining > 0
     ? `Видати замовлення ${input.number}${input.customer ? ' клієнту ' + input.customer : ''}?\n\n`
       + `Неоплачені ${formatMoney(input.remaining)} одразу стануть боргом клієнта. `
-      + 'Оплату приймає каса: «Розрахунки клієнта» → «Борг».'
+      + 'Погашення — у замовленні або на касі через «Розрахунки клієнта» → «Борг».'
     : `Видати замовлення ${input.number}${input.customer ? ' клієнту ' + input.customer : ''}? Замовлення оплачене повністю.`
 }
 
@@ -93,7 +94,10 @@ export function hasArrivedOpenItems(order: HandOverOrder): boolean {
   return readyToHandOverIds(order).length > 0
 }
 
-export function HandOverOrderButton({ order, onDone, size, secondary }: { order: HandOverOrder; onDone: () => void; size?: 'sm'; secondary?: boolean }) {
+export function HandOverOrderButton({ order, onDone, size, secondary: secondaryStyle }: { order: HandOverOrder; onDone: () => void; size?: 'sm'; secondary?: boolean }) {
+  const secondary = secondaryStyle || handOverDue(order) > 0
+  const inFlight = useRef(false)
+  const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const openItems = useMemo(() => (order.items ?? []).filter(isOpen), [order.items])
@@ -117,25 +121,32 @@ export function HandOverOrderButton({ order, onDone, size, secondary }: { order:
         : null
 
   // За замовчуванням відмічено все готове, крім рядків без картки товару (їх каса не видасть).
-  function start() { setSelected(new Set(openItems.filter(item => arrivedIds.includes(item.id) && !hasNoProductCard(item)).map(item => item.id))); setOpen(true) }
+  function start() { setError(''); setSelected(new Set(openItems.filter(item => arrivedIds.includes(item.id) && !hasNoProductCard(item)).map(item => item.id))); setOpen(true) }
   function toggle(id: string) {
+    setError('')
     setSelected(current => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next })
   }
   async function handOver() {
-    if (busy || blocked) return
+    if (inFlight.current || busy || blocked) return
+    inFlight.current = true
+    setError('')
     setBusy(true)
     try {
-      const result = await posOrderApi.handOver(order.id, plan.whole ? undefined : [...selected])
+      const approval = await orderDebtApproval(order.customer_id || order.customer?.id || null, plan.debt,
+        plan.debt > 0 ? handOverConfirmText({ number, customer, remaining: plan.debt }) : undefined)
+      if (!approval) return
+      const result = await posOrderApi.handOver(order.id, plan.whole ? undefined : [...selected], approval)
       const debt = Number(result?.data?.debt_amount ?? 0)
       const toAccount = Number(result?.data?.moved_to_account ?? 0)
       const rest = result?.data?.rest_order_number
-      toast.success(['Видано.', debt > 0 ? `Борг клієнта +${formatMoney(debt)} — оплата на касі.` : '',
+      toast.success(['Видано.', debt > 0 ? `Борг клієнта +${formatMoney(debt)}.` : '',
         toAccount > 0 ? `На рахунок клієнта ${formatMoney(toAccount)}.` : '', rest ? `Решта — замовлення №${rest}.` : ''].filter(Boolean).join(' '))
       setOpen(false)
       onDone()
     } catch (error) {
-      toast.error(error instanceof Error && error.message ? error.message : 'Не вдалося видати замовлення')
+      setError(error instanceof Error && error.message ? error.message : 'Не вдалося видати замовлення')
     } finally {
+      inFlight.current = false
       setBusy(false)
     }
   }
@@ -144,7 +155,7 @@ export function HandOverOrderButton({ order, onDone, size, secondary }: { order:
     <>
       <Button size={size} onClick={start} data-order-hand-over title="Видати товар клієнту; неоплачене стане боргом клієнта"
         {...(secondary ? { variant: 'secondary' as const } : { className: 'bg-emerald-600 hover:bg-emerald-700 text-white' })}>
-        📦 Видати клієнту
+        {handOverDue(order) > 0 ? 'Видати без оплати' : 'Видати клієнту'}
       </Button>
       <Modal open={open} onClose={() => { if (!busy) setOpen(false) }} title={`Видача замовлення ${number}${customer ? ' — ' + customer : ''}`} size="md">
         <div className="space-y-3 text-sm" data-hand-over-dialog>
@@ -170,14 +181,15 @@ export function HandOverOrderButton({ order, onDone, size, secondary }: { order:
             {plan.debt > 0 && <div className="flex justify-between text-red-700"><span>Стане боргом клієнта</span><b>{formatMoney(plan.debt)}</b></div>}
             {plan.toAccount > 0 && <div className="flex justify-between text-emerald-700"><span>Зайве — на рахунок клієнта</span><b>{formatMoney(plan.toAccount)}</b></div>}
             {plan.restCount > 0 && <div className="text-gray-600">Ще {plan.restCount} поз. переходять у нове замовлення того ж клієнта.</div>}
-            {plan.debt > 0 && <div className="text-xs text-gray-500">Оплату приймає каса: «Розрахунки клієнта» → «Борг».</div>}
+            {plan.debt > 0 && <div className="text-xs text-gray-500">Погашення — у розрахунках клієнта або на касі у вкладці «Борг».</div>}
             {plan.toAccount > 0 && <div className="text-xs text-gray-500">Видати ці гроші готівкою — на касі: «Розрахунки клієнта» → «Зняти з рахунку».</div>}
           </div>
-          {blocked && <p role="alert" className="text-sm text-red-700">{blocked}</p>}
+          {(blocked || error) && <p role="alert" className="text-sm text-red-700">{blocked || error}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setOpen(false)} disabled={busy}>Скасувати</Button>
-            <Button onClick={handOver} disabled={busy || Boolean(blocked)} data-hand-over-confirm className="bg-emerald-600 hover:bg-emerald-700 text-white">
-              {busy ? 'Видача…' : 'Видати'}
+            <Button onClick={handOver} disabled={busy || Boolean(blocked)} data-hand-over-confirm
+              className={plan.debt > 0 ? 'bg-red-700 hover:bg-red-800 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white'}>
+              {busy ? 'Видача…' : plan.debt > 0 ? `Видати в борг · ${formatMoney(plan.debt)}` : 'Видати'}
             </Button>
           </div>
         </div>

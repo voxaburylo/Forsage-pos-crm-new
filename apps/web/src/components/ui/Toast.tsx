@@ -51,7 +51,7 @@ export function ToastContainer() {
 
   return (
     // Угорі праворуч, під шапкою: унизу праворуч стоять «Оформити замовлення» й «ОПЛАТИТИ (F2)».
-    <div className="fixed top-24 right-4 z-50 flex flex-col gap-2" aria-live="polite" aria-atomic="false">
+    <div data-toast-stack className="fixed top-24 right-4 z-50 flex flex-col gap-2" aria-live="polite" aria-atomic="false">
       {toasts.map((t) => (
         <div key={t.id} className="flex items-center gap-3 bg-white border border-gray-200 shadow-lg rounded-xl px-4 py-3 min-w-[280px] max-w-md">
           {ICONS[t.type]}

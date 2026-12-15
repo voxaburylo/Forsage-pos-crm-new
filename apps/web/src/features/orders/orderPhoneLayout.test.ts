@@ -17,7 +17,7 @@ describe('orders: a denser list and card on the phone, labelled buttons', () => 
   })
 
   it('the number comes first in the card title', () => {
-    expect(orderCardTitle('#251', '10.12.2026')).toBe('#251 · замовлення від 10.12.2026')
+    expect(orderCardTitle('#251', '10.12.2026')).toBe('#251 · 10.12.2026')
     expect(read('./OrderDetailPage.tsx')).toContain('title={orderCardTitle(formatOrderNo(order), formatDate(order.created_at))}')
   })
 

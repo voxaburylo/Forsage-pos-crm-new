@@ -9,6 +9,7 @@
 import { DEFAULT_TENANT_ID } from '../../db/localTypes'
 import { money, nowIso } from './posShared'
 import { randomUUID } from 'node:crypto'
+import { readDebtTerms } from './debtGuard'
 import { singleDebtReceipt } from './debtReceipts'
 import { LocalPosShifts } from './shifts'
 import { customerPhoneKey, normalizeCustomerBarcode, validateCustomerChanges } from './customerValidation'
@@ -22,11 +23,12 @@ export class LocalPosCustomers extends LocalPosShifts {
     id: string
     full_name: string | null
     phone: string | null
+    card_barcode?: string | null
     debt_balance: number
     deposit_balance: number
   }> {
     return this.db.prepare(`
-      SELECT id, full_name, phone, debt_balance, COALESCE(deposit_balance, 0) AS deposit_balance
+      SELECT id, full_name, phone, card_barcode, debt_balance, COALESCE(deposit_balance, 0) AS deposit_balance
       FROM customers
       WHERE tenant_id = ? AND deleted_at IS NULL AND debt_balance > 0
       ORDER BY debt_balance DESC
@@ -177,7 +179,7 @@ export class LocalPosCustomers extends LocalPosShifts {
       LIMIT 1
     `).get(customerId, tenantId) as any
     if (!row) throw new Error('Клієнта не знайдено')
-    return this.decorateCustomer(row)
+    return { ...this.decorateCustomer(row), debt_terms: readDebtTerms(this.db, tenantId, customerId) }
   }
 
   getCustomerSales(customerId: string, tenantId = DEFAULT_TENANT_ID): any[] {
@@ -458,6 +460,7 @@ export class LocalPosCustomers extends LocalPosShifts {
 
   payDebt(input: {
     operation_id?: string
+    expected_debt?: number
     tenant_id?: string
     customer_id: string
     amount: number
@@ -479,6 +482,9 @@ export class LocalPosCustomers extends LocalPosShifts {
       const customer = this.getCustomerForMoney(input.customer_id, tenantId)
       if (customer.debt_balance <= 0) throw new Error('У клієнта немає боргу')
       if (amount > customer.debt_balance) throw new Error('Сума перевищує борг клієнта')
+      if (input.expected_debt !== undefined && input.expected_debt !== customer.debt_balance) {
+        throw new Error('Борг клієнта змінився. Відкрийте розрахунки знову та звірте суму.')
+      }
       const timestamp = nowIso()
       const saleId = singleDebtReceipt(this.db, tenantId, customer.id, customer.debt_balance)
       const balanceAfter = customer.debt_balance - amount

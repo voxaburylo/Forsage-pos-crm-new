@@ -132,7 +132,8 @@ describe('staff rights switched on by the owner', () => {
     for (const channel of ['desktop:staff:rights', 'desktop:staff:set-right', 'desktop:staff:my-rights']) expect(webRpcChannelAllowed(channel)).toBe(true)
     const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
     // Свої права — лише того, хто увійшов: ідентифікатор не береться з аргументів.
-    expect(main).toContain("handleDesktopIpc('desktop:staff:my-rights', () => {\n    const session = requireDesktopSession()\n    return effectiveStaffRights(requireLocalDatabase(), session.id, session.role)")
+    expect(main).toContain("handleDesktopIpc('desktop:staff:my-rights', () => {\n    const session = requireDesktopSession()")
+    expect(main).toContain('...effectiveStaffRights(db, session.id, session.role), ...managerOrderAccess(db, session.id, session.role)')
   })
 })
 

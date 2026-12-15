@@ -24,14 +24,17 @@ async function main() {
   const actor = { id: randomUUID(), tenant_id: DEFAULT_TENANT_ID, role: 'manager', phone: '+380671110099', full_name: 'Synthetic manager', is_active: true }
   const password = 'synthetic-password-only'
   staff.saveServerUser(actor, password)
+  const other = { ...actor, id: randomUUID(), phone: '+380671110088' }
+  const otherPassword = 'synthetic-other-password'
+  staff.saveServerUser(other, otherPassword)
   const executable = path.join(root, 'synthetic.exe'), bytes = Buffer.from('MZ synthetic file never executed')
   fs.writeFileSync(executable, bytes)
   const source = createPortableReleaseSource({ packaged: true, portableExecutable: executable, releaseId: '20261013T200000-aaaaaaaaaaaa' })
   const hub = new LocalNetworkCoordinator(mainDb.dataRoot, async (channel, args, session) => {
     if (channel === 'desktop:orders:accept-offline') return orders.acceptOfflineOrder(args[0], session)
     throw Error('Unexpected business channel')
-  }, id => id === actor.id ? actor : null, { discovery: false,
-    authenticate: (phone, secret) => staff.loginWithPassword(phone, secret),
+  }, id => [actor, other].find(user => user.id === id) ?? null, { discovery: false,
+    authenticate: (phone, secret) => phone ? staff.loginWithPassword(phone, secret) : staff.loginWithPasswordOnly(secret),
     updateMetadata: () => source.describe(), updateChunk: input => source.chunk(input) })
   const client = new LocalNetworkCoordinator(clientDb.dataRoot, async () => { throw Error('Unexpected local write') }, () => null, { discovery: false })
   const queue = new LanOrderQueue(clientDb, (channel, args, session) => client.invoke(channel, args, session))
@@ -47,7 +50,7 @@ async function main() {
     await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve))
     const port = probe.address().port
     await new Promise(resolve => probe.close(resolve))
-    const config = await hub.update({ mode: 'hub', port, allowedUserId: actor.id })
+    const config = await hub.update({ mode: 'hub', port, allowedUserIds: [actor.id, other.id] })
     await client.pairRemote({ hubAddress: `127.0.0.1:${port}`, accessKey: config.accessKey })
     const profile = await client.loginRemote(actor.phone, password)
     cacheLanIdentity(clientDb, profile, actor.phone, password, config.accessKey)
@@ -60,13 +63,28 @@ async function main() {
     await hub.stop()
     const draft = await gateway.invoke('desktop:orders:save', [{ operation_id: randomUUID(), items: [{ name: 'Synthetic', source_type: 'manual', qty: 1, buy_price: 100, sell_price: 200 }] }], actor)
     assert.equal(draft.lan_sync.state, 'pending')
-    await hub.startConfigured(); await gateway.flush(actor); await gateway.flush(actor)
+    await hub.startConfigured()
+    const signIn = async secret => {
+      const user = await client.loginRemote('', secret)
+      cacheLanIdentity(clientDb, user, user.phone, secret, config.accessKey)
+      return new LocalStaffRepository(clientDb).loginWithPasswordOnly(secret)
+    }
+    const second = await signIn(otherPassword)
+    assert.equal(second.id, other.id)
+    assert.equal(gateway.status(second).pending, 0)
+    await gateway.flush(second)
+    assert.equal(orders.listOrders().length, 0)
+    const first = await signIn(password)
+    assert.equal(first.id, actor.id)
+    assert.equal(gateway.status(first).pending, 1)
+    await gateway.flush(first); await gateway.flush(first)
     assert.equal(orders.listOrders().length, 1)
+    assert.equal(orders.listOrders()[0].manager_id, actor.id)
     for (const table of ['products', 'sales', 'customer_orders', 'inventory_movements', 'supply_invoices', 'sync_outbox']) {
       assert.equal(clientDb.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n, 0)
     }
     console.log(JSON.stringify({ passed: true, electron: process.versions.electron, compiledDist: dist,
-      pair: true, offlineLogin: true, singleOrderAfterReconnect: true, stagedBinary: true, liveDatabaseUsed: false, installed: false }))
+      pair: true, offlineLogin: true, employeeSwitch: true, singleOrderAfterReconnect: true, stagedBinary: true, liveDatabaseUsed: false, installed: false }))
   } finally {
     await hub.stop(); await client.stop(); await queue.settle()
     globalThis.fetch = originalFetch; mainDb.close(); clientDb.close()

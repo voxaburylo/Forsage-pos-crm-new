@@ -61,6 +61,8 @@ import { applyCatalogBatch } from './repositories/catalogBatchWorker'
 import { CatalogAgentRepository } from './repositories/catalogAgentRepository'
 import { createAiInvoiceInWorker, previewAiInvoiceInWorker, commitReceivingInWorker, prewarmAiInvoiceCheck } from './repositories/supplyInvoiceWorker'
 import { LocalInventoryRepository } from './repositories/inventoryRepository'
+import { handOverRequest } from './repositories/orders/handOverRequest'
+import type { DebtApproval } from './repositories/pos/debtGuard'
 import { LocalOrderRepository } from './repositories/orderRepository'
 import { LocalPosRepository } from './repositories/posRepository'
 import { LocalSupplyRepository } from './repositories/supplyRepository'
@@ -118,7 +120,7 @@ import { desktopTenantArgumentPositions, normalizeRemoteTenantArguments, isDeskt
 import { cardBatchCodes, generateCardBatch, isFreeCard, listCardBatches } from './repositories/customerCardBatches'
 import { buildStatusReport } from './link/statusReport'
 import { nightlyCheckTick, readNightlySummary } from './diagnostics/nightlyCheckRunner'
-import { MANAGER_DEPOSIT_ONLY, MANAGER_SALE_DENIED, WEB_ACCESS_PROBE, WEB_WORK_DENIED, canWorkViaWeb, managerCanSell, managerCanTakeDeposit, managerDepositAllowedIds, managerSaleAllowedIds, setManagerDepositAccess, setManagerSaleAccess, setWebWorkAccess, webWorkAllowedIds } from './security/managerSaleAccess'
+import { MANAGER_DEPOSIT_ONLY, MANAGER_SALE_DENIED, WEB_ACCESS_PROBE, WEB_WORK_DENIED, canWorkViaWeb, managerCanSell, managerCanTakeDeposit, managerOrderAccess, managerDepositAllowedIds, managerSaleAllowedIds, setManagerDepositAccess, setManagerSaleAccess, setWebWorkAccess, webWorkAllowedIds } from './security/managerSaleAccess'
 import { employeePricing, setEmployeePricing } from './security/employeePricing'
 import { activeSession } from './security/activeSession'
 import { customerWritePayload } from './security/customerWritePolicy'
@@ -2258,7 +2260,8 @@ app.whenReady().then(async () => {
     setStaffRight(requireLocalDatabase(), id, right, enabled))
   handleDesktopIpc('desktop:staff:my-rights', () => {
     const session = requireDesktopSession()
-    return effectiveStaffRights(requireLocalDatabase(), session.id, session.role)
+    const db = requireLocalDatabase()
+    return { ...effectiveStaffRights(db, session.id, session.role), ...managerOrderAccess(db, session.id, session.role) }
   })
   handleDesktopIpc('desktop:staff:employee-pricing', () => employeePricing(requireLocalDatabase()))
   handleDesktopIpc('desktop:staff:set-employee-pricing', (_event, id: string, value: unknown) =>
@@ -2473,21 +2476,17 @@ app.whenReady().then(async () => {
   handleDesktopIpc('desktop:orders:add-payment', (_event, orderId: string, input: any) =>
     requireLocalOrders().addPayment(orderId, { ...input, user_id: requireDesktopSession().id }),
   )
+  handleDesktopIpc('desktop:orders:partial-issue', (_event, orderId: string, request: Parameters<ReturnType<typeof requireLocalOrders>['partialIssue']>[2]) =>
+    requireLocalOrders().partialIssue(orderId, requireDesktopSession().id, request),
+  )
   handleDesktopIpc('desktop:orders:complete', (_event, orderId: string, input?: any) => {
     const actorId = requireDesktopSession().id
     const securedInput = { ...(input ?? {}), user_id: actorId }
     return requireLocalOrders().completeOrder(orderId, securedInput)
   })
   // 25.11.2026: видача без прийому грошей — внесене зараховується, решта стає боргом клієнта.
-  // Лише ідентифікатор замовлення й (для часткової видачі) вибрані позиції: ні суми, ні способу оплати, ні зміни ззовні не беремо.
-  handleDesktopIpc('desktop:orders:hand-over', (_event, orderId: string, itemIds?: unknown) => {
-    const userId = requireDesktopSession().id
-    if (itemIds === undefined || itemIds === null) return requireLocalOrders().completeOrder(orderId, { user_id: userId, on_debt: true })
-    if (!Array.isArray(itemIds) || itemIds.length === 0 || itemIds.length > 500 || !itemIds.every(id => typeof id === 'string' && id.length <= 64)) {
-      throw new Error('Некоректний список позицій для видачі')
-    }
-    return requireLocalOrders().handOverItems(orderId, { user_id: userId, item_ids: itemIds })
-  })
+  handleDesktopIpc('desktop:orders:hand-over', (_event, orderId: string, itemIds?: unknown, approval?: DebtApproval) =>
+    handOverRequest(requireLocalOrders(), requireDesktopSession().id, orderId, itemIds, approval))
   handleDesktopIpc('desktop:supply:list-suppliers', (_event, input?: any) =>
     requireLocalSupply().listSuppliers(input),
   )

@@ -12,6 +12,7 @@ import { LocalStaffRepository } from '../staffRepository'
 import { addStockQuantity, stockQuantity, subtractStockQuantity } from '../stockQuantity'
 import { lineTotal, money, nowIso, operationId, payloadHash, paymentMethod } from './posShared'
 import { randomUUID } from 'node:crypto'
+import { checkDebt } from './debtGuard'
 import { LocalPosCustomers } from './customers'
 import { assertCheckoutPayload, assertSaleMoney } from './checkoutValidation'
 import { reserveHolders, reservedStockProblem } from './reservedStock'
@@ -756,6 +757,8 @@ export class LocalPosSales extends LocalPosCustomers {
     const total = subtotal - itemDiscountTotal - money(input.discount ?? 0)
     const paidTotal = input.payments.reduce((sum, payment) => sum + money(payment.amount), 0)
     if (paidTotal !== total) throw new Error('LOCAL_SALE_PAYMENT_MISMATCH')
+    const credit = this.summarizePayments(input.payments).debt
+    if (credit > 0) checkDebt(this.db, tenantId, input.customer_id ?? null, credit, input.debt_approval)
     return { shift_id: shiftId, subtotal, total }
   }
 

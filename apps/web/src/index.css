@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+/* Keep payment notices clear of the order total in the top right. */
+body:has([data-order-detail]) [data-toast-stack] {
+  top: auto;
+  bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  left: 1rem;
+  right: auto;
+  max-width: calc(100vw - 2rem);
+}
+
 :root {
   --color-accent: #FFD000;
   --color-bg-admin: #F5F5F5;
