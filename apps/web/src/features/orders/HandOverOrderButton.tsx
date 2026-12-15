@@ -158,7 +158,7 @@ export function HandOverOrderButton({ order, onDone, size, secondary: secondaryS
     <>
       <Button size={size} onClick={start} data-order-hand-over title="Видати товар клієнту; неоплачене стане боргом клієнта"
         {...(secondary ? { variant: 'secondary' as const } : {})}
-        className={`min-h-11 text-sm md:min-h-9 md:py-1.5 ${secondary ? '' : 'bg-slate-800 text-white hover:bg-slate-900'}`}>
+        className="min-h-11 text-sm md:min-h-9 md:py-1.5">
         {arrivedIds.length < openItems.length ? 'Видати частину' : handOverDue(order) > 0 ? 'Видати в борг' : 'Видати клієнту'}
       </Button>
       <Modal open={open} onClose={() => { if (!busy) setOpen(false) }} title={`Видача замовлення ${number}${customer ? ' — ' + customer : ''}`} size="md">
@@ -192,7 +192,7 @@ export function HandOverOrderButton({ order, onDone, size, secondary: secondaryS
           <div className="flex flex-wrap justify-end gap-2 [&>button]:min-h-11 md:[&>button]:min-h-9 md:[&>button]:py-1.5">
             <Button variant="secondary" onClick={() => setOpen(false)} disabled={busy}>Скасувати</Button>
             <Button onClick={handOver} disabled={busy || Boolean(blocked)} data-hand-over-confirm
-              className={plan.debt > 0 ? 'border border-gray-300 bg-white text-red-900 hover:bg-gray-50' : 'bg-slate-800 text-white hover:bg-slate-900'}>
+              className={plan.debt > 0 ? 'border border-gray-300 bg-white text-red-900 hover:bg-gray-50' : ''}>
               {busy ? 'Видача…' : plan.debt > 0 ? `Видати в борг · ${formatMoney(plan.debt)}` : 'Видати'}
             </Button>
           </div>

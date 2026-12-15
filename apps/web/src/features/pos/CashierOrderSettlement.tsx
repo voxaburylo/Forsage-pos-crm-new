@@ -113,7 +113,7 @@ export function CashierOrderSettlement(p: Props) {
     !issue && (remainder || unpriced) ? 'Прийняти аванс' : 'Прийняти'
   const caption = !amount ? (issue ? (onDebt ? 'Видати в борг на ' + money(remainder) : 'Видати товар') : 'Вкажіть суму')
     : action + ' ' + money(amount) + (issue ? ' і видати' : ' без видачі')
-  const submitClass = 'min-h-12 w-full rounded-xl bg-yellow-400 px-3 py-2 text-base font-bold text-black hover:bg-yellow-300 disabled:opacity-50'
+  const submitClass = 'min-h-12 w-full rounded-xl bg-accent px-3 py-2 text-base font-bold text-black hover:bg-accent-dark disabled:opacity-50'
 
   return <div className="space-y-3 pt-1 text-sm">
     {p.breakdown}

@@ -23,7 +23,7 @@ type Props = {
 type Quote = Awaited<ReturnType<typeof quoteIssue>>
 const issueVersion = (order:EnrichedCustomerOrder) => JSON.stringify([issueContents(order),order.updated_at,orderPaidAmount(order)])
 const problem = (e:unknown) => e instanceof Error ? e.message : 'Перевірте зв’язок із головним ПК.'
-const primary = 'min-h-11 rounded-lg bg-slate-800 px-4 py-2 text-base font-semibold text-white hover:bg-slate-900 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600'
+const primary = 'min-h-11 rounded-lg bg-accent px-4 py-2 text-base font-semibold text-black hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50'
 const field = 'min-h-10 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:border-amber-500'
 
 export function InlineOrderIssue(props:Props) {

@@ -1,3 +1,8 @@
+async function checkPaymentColor(button){
+  await button.evaluate(el=>el.blur())
+  await button.page().mouse.move(1,1)
+  await button.page().waitForFunction(el=>getComputedStyle(el).backgroundColor==='rgb(255, 208, 0)' && getComputedStyle(el).color==='rgb(0, 0, 0)',await button.elementHandle(),{timeout:4000})
+}
 // Повна сторінка замовлень та окремий список для керованих оновлень. Дані каси й каталогу тестові.
 /* global fixture */
 import process from 'node:process'
@@ -404,6 +409,7 @@ try {
   assert.ok(!await review.isChecked())
   await page.locator('[data-inline-issue-credit]').uncheck()
   await page.locator('[data-inline-issue-method]').selectOption('card')
+  await checkPaymentColor(confirm)
   await snap('three')
   await page.setViewportSize({width:375,height:812})
   await confirm.scrollIntoViewIfNeeded()
@@ -411,6 +417,7 @@ try {
   await page.locator('[data-inline-issue-credit]').check()
   await page.locator('[data-inline-issue-amount]').fill('300')
   await confirm.scrollIntoViewIfNeeded()
+  await checkPaymentColor(confirm)
   await snap('phone-debt')
   await page.locator('[data-inline-issue-credit]').uncheck()
   await page.locator('[data-inline-issue-method]').selectOption('card')

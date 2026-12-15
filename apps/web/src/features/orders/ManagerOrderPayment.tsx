@@ -181,7 +181,7 @@ function PaymentButton({ order, onChanged, actor, role, compact, children }: Pro
         {cents === null && <p className="text-sm text-red-600">Вкажіть суму з точністю до копійок.</p>}
         <div className="mt-4 flex flex-wrap justify-end gap-2 [&>button]:min-h-11 md:[&>button]:min-h-9 md:[&>button]:py-1.5">
           <Button variant="secondary" disabled={busy} onClick={() => setOpening(null)}>Скасувати</Button>
-          <Button className="bg-slate-800 text-white hover:bg-slate-900" disabled={busy || cents === null} onClick={() => { if (cents !== null) void start(opening.shortcut, cents) }}>Відкрити зміну</Button>
+          <Button disabled={busy || cents === null} onClick={() => { if (cents !== null) void start(opening.shortcut, cents) }}>Відкрити зміну</Button>
         </div>
       </div>
     </div>, document.body)}

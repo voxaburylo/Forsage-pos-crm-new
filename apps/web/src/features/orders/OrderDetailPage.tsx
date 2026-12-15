@@ -463,7 +463,7 @@ export default function OrderDetailPage() {
             </>
           )}
           {canUseCash && canComplete && (
-            <Button onClick={openOrderPaymentInPos} className="bg-slate-800 hover:bg-slate-900 text-white">
+            <Button onClick={openOrderPaymentInPos}>
               {remaining > 0 ? <><span className="sm:hidden">Оплата</span><span className="hidden sm:inline">Оплата / видача в касі</span></> : <span>Видати товар</span>}
             </Button>
           )}

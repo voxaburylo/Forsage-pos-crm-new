@@ -71,7 +71,7 @@ export function OrderPaymentDialog(p: Props) {
         <div className="flex gap-2">
           <button type="button" disabled={p.saving} onClick={p.cancel} className="rounded-lg bg-gray-700 px-3 py-3 text-sm">Скасувати</button>
           <button type="button" data-confirm-order-payment disabled={p.saving || !validAmount} onClick={p.submit}
-            className="min-h-12 min-w-0 flex-1 rounded-lg bg-emerald-700 px-2 py-2 font-semibold hover:bg-emerald-600 disabled:opacity-50">
+            className="min-h-12 min-w-0 flex-1 rounded-lg bg-accent px-2 py-2 font-semibold text-black hover:bg-accent-dark disabled:opacity-50">
             {p.saving ? 'Обробка…' : <>{accept}{validAmount && <> · <span className="inline-block">{formatMoney(p.amountCents)}</span></>}</>}
           </button>
         </div>

@@ -1,3 +1,8 @@
+async function checkPaymentColor(button){
+  await button.evaluate(el=>el.blur())
+  await button.page().mouse.move(1,1)
+  await button.page().waitForFunction(el=>getComputedStyle(el).backgroundColor==='rgb(255, 208, 0)' && getComputedStyle(el).color==='rgb(0, 0, 0)',await button.elementHandle(),{timeout:4000})
+}
 // Browser exercise of the customer list, protected debt dialog and sidebar navigation. Synthetic IPC only.
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
@@ -168,6 +173,7 @@ try{
  assert(await btn(page,/Прийняти/).isDisabled())
  await amount.fill('600,00')
  await btn(page,'Картка').click()
+ await checkPaymentColor(btn(page,/Прийняти/))
  await shot(page,'partial')
  await btn(page,/Прийняти/).dblclick()
  await waitClosed(page)
@@ -246,7 +252,7 @@ try{
    }
    await p.getByLabel('Сума погашення, грн').fill('25,50')
    await btn(p,'Переказ').click()
-   if(role==='cashier')await shot(p,'phone-pay')
+   if(role==='cashier'){await checkPaymentColor(btn(p,/Прийняти/));await shot(p,'phone-pay')}
    await p.evaluate(()=>{window.sample.lost=true})
    await btn(p,/Прийняти/).click()
    await btn(p,'Звірити з касою').click()

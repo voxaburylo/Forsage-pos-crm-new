@@ -43,11 +43,11 @@ export function OrderCardSettlement({ order, access, disabled, start, children, 
         {deposit && <div role="group" aria-label="Прийняти оплату" className="flex flex-wrap gap-2">
           <Button type="button" variant="secondary" onClick={() => start('deposit')}>Передоплата</Button>
           {due > 0 && <Button type="button" variant={part && !whole ? 'secondary' : 'primary'}
-            className={part && !whole ? '' : 'bg-slate-800 text-white hover:bg-slate-900'} onClick={() => start('full')}>Повна оплата</Button>}
+            onClick={() => start('full')}>Повна оплата</Button>}
         </div>}
         {(part || handOver) && <div role="group" aria-label="Видати товар" className="flex flex-wrap gap-2 md:[&:not(:first-child)]:border-l md:[&:not(:first-child)]:border-slate-200 md:[&:not(:first-child)]:pl-4">
           {part && <Button type="button" variant={whole ? 'secondary' : 'primary'}
-            className={whole ? '' : 'bg-slate-800 text-white hover:bg-slate-900'} onClick={() => start('partial')}>Видати частину</Button>}
+            onClick={() => start('partial')}>Видати частину</Button>}
           {handOver && children}
         </div>}
       </fieldset>

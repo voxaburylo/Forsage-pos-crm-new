@@ -125,7 +125,7 @@ export function OrderInlineView({
           {draft ? (
             <Button variant="secondary" icon={<FilePen size={14} />} onClick={onEditDraft}>Редагувати чернетку</Button>
           ) : canUseCash && canComplete && (
-            <Button onClick={onPay} className="bg-slate-800 text-white hover:bg-slate-900">{remaining > 0 ? 'Оплата / видача в касі' : 'Видати товар'}</Button>
+            <Button onClick={onPay}>{remaining > 0 ? 'Оплата / видача в касі' : 'Видати товар'}</Button>
           )}
           {order.chat_id && (
             <Button size="sm" variant="secondary" icon={<MessageSquare size={14} />} onClick={() => onOpenChat(order.chat_id!)}>

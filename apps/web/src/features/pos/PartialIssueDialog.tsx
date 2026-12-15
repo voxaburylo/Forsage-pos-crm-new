@@ -184,7 +184,7 @@ export function PartialIssueDialog({order,shiftId,close,done}:Props) {
         <div className="flex gap-2">
           <button type="button" disabled={saving} onClick={cancel} className="rounded-lg border border-gray-500 px-3 py-3 text-sm">Скасувати</button>
           <button type="button" data-issue-part-confirm disabled={!valid || saving} onClick={submit}
-            className="flex-1 rounded-lg bg-emerald-700 px-2 py-3 font-semibold text-white disabled:opacity-40">
+            className="flex-1 rounded-lg bg-accent px-2 py-3 font-semibold text-black hover:bg-accent-dark disabled:opacity-40">
             {saving ? 'Видаємо…' : debt > 0 ? 'Видати з боргом' : amount ? 'Оплатити й видати' : 'Видати вибране'}
           </button>
         </div>

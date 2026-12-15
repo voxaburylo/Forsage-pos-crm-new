@@ -136,7 +136,7 @@ export function DebtEditor({ customer: c, action, match, onSaved, onClose }: Pro
       <div className="flex flex-wrap justify-end gap-2">
         <Button className={buttonClass} variant="secondary" disabled={busy} onClick={()=>review?setReview(false):close()}>{review?'Назад':'Скасувати'}</Button>
         {!ready && error && <Button className={confirmClass} onClick={()=>{setError('');setAttempt(n=>n+1)}}>Звірити з касою</Button>}
-        {ready && <Button className={confirmClass} loading={busy} disabled={needsShift ? openingCash==null || openingCash>maxDebt : !valid}
+        {ready && <Button className={editing ? confirmClass : buttonClass} loading={busy} disabled={needsShift ? openingCash==null || openingCash>maxDebt : !valid}
           onClick={event=>{ if (event.detail < 2) void apply() }}>
           {needsShift?'Відкрити зміну':editing ? (review?'Підтвердити коригування':'Перевірити зміни') :
             entry.cents ? 'Прийняти '+formatMoney(entry.cents) : 'Прийняти оплату'}
