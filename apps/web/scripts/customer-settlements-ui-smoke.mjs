@@ -3,6 +3,7 @@
 /* global fixture */
 import process from 'node:process'
 import { checkOrderScroll } from './order-scroll-check.mjs'
+import { checkInlineCashier } from './cashier-inline-check.mjs'
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
 import { checkSettlements } from './settlement-safety.mjs'
@@ -21,7 +22,19 @@ const mocks = {
   '@/features/customers/customerApi': 'export const customerApi={get:async id=>{fixture.customerReads++;if(fixture.readError)throw Error("offline");if(fixture.delayDebt)await new Promise(done=>(window.pendingReads??=[]).push(done));return{data:{id,bonus_balance:0,debt_terms:{balance:fixture.customer.debt_balance,limit:fixture.limit??0},...fixture.customer}}}}',
   '@/features/admin/adminApi': 'export const adminApi={getSettings:async()=>({data:{bank_terminal_enabled:false,default_debt_limit_kopecks:fixture.limit??0}})}',
   '@/lib/api': 'export const api={get:async()=>{throw Error("Unexpected network API")}}',
-  '@/lib/desktopBridge': 'export const desktopBridge=()=>({fiscal:{getConfig:async()=>({enabled:false})},pos:{payDebt:async()=>({data:{}})},orders:{listReady:async()=>structuredClone(fixture.orders),handOver:async()=>{throw Error("bridge handOver must go through posOrderApi")}},catalog:{}})',
+  '@/lib/desktopBridge': `export const desktopBridge=()=>({
+    fiscal:{getConfig:async()=>({enabled:false})},pos:{payDebt:async()=>({data:{}})},
+    orders:{
+      partialIssue:fixture.split?async(id,body)=>{
+        if(!fixture.plan)throw Error("preview not available")
+        if(body.action==='preview')return{plan:fixture.plan}
+        fixture.issuedPart={id,...body}
+        fixture.orders=fixture.orders.filter(x=>x.id!==id)
+        return{receipt:{sale_id:'s1',rest_order_id:'rest',rest_order_number:439}}
+      }:undefined,
+      listReady:async()=>structuredClone(fixture.orders),handOver:async()=>{throw Error("bridge handOver must go through posOrderApi")}
+    },catalog:{}
+  })`,
   '@/features/pos/posCustomerMoneyApi': `export const posCustomerMoneyApi={
     payDebt:async(id,body)=>{fixture.debtPayments.push({id,...body});if(fixture.failDebt)throw Error("тестова відмова");fixture.customer.debt_balance-=body.amount;return{data:{}}},
     getDeposit:async()=>({data:{balance:fixture.customer.deposit_balance??0}}),
@@ -35,8 +48,16 @@ const mocks = {
       return {data:structuredClone(rows.filter(o=>!customer_id||customer_id===o.customer.id))}
     },
     canHandOver:()=>true,
-    handOver:async(id,itemIds)=>{fixture.handOvers.push(id);fixture.handOverItems.push(itemIds??null);if(itemIds)return{data:{success:true,sale_id:'s2',sale_number:'L-2',debt_amount:0,moved_to_account:2000,rest_order_number:78}};const o=fixture.orders.find(x=>x.id===id);const debt=o.total_amount-o.total_paid;fixture.orders=fixture.orders.filter(x=>x.id!==id);fixture.customer.debt_balance+=debt;return{data:{success:true,sale_id:'s1',sale_number:'L-1',debt_amount:debt}}},
-    addPayment:async(id,body)=>{fixture.orderPayments.push({id,...body});if(fixture.delayPayment)await new Promise(done=>window.finishPayment=done);const o=fixture.orders.find(x=>x.id===id);o.total_paid+=body.amount;return{data:{},order:structuredClone(o)}},
+    handOver:async(id,itemIds,approval)=>{fixture.handOvers.push(id);fixture.approval=approval;fixture.handOverItems.push(itemIds??null);if(fixture.failIssue)throw Error("Тестова помилка видачі");if(itemIds)return{data:{success:true,sale_id:'s2',sale_number:'L-2',debt_amount:0,moved_to_account:2000,rest_order_number:78}};const o=fixture.orders.find(x=>x.id===id);const debt=o.total_amount-o.total_paid;fixture.orders=fixture.orders.filter(x=>x.id!==id);fixture.customer.debt_balance+=debt;return{data:{success:true,sale_id:'s1',sale_number:'L-1',debt_amount:debt}}},
+    addPayment:async(id,body)=>{
+      if(fixture.repeat&&!body.confirm_repeat)throw Error("Такий самий платіж за це замовлення вже внесено щойно")
+      fixture.orderPayments.push({id,...body})
+      if(fixture.delayPayment)await new Promise(done=>window.finishPayment=done)
+      const o=fixture.orders.find(x=>x.id===id)
+      o.total_paid+=body.amount
+      if(fixture.lostReply)throw Error("Втрачено відповідь після запису платежу")
+      return{data:{},order:structuredClone(o)}
+    },
     complete:async(id,body)=>{fixture.completed.push({id,...body});if(fixture.failIssue)throw Error("Тестова помилка видачі");fixture.orders=fixture.orders.filter(x=>x.id!==id);return{data:{}}}}`,
   '@/features/orders/orderItemPhotos': 'export const useOrderItemPhotos=()=>({})',
 }
@@ -48,6 +69,8 @@ import{usePOSStore}from'/src/stores/posStore.ts';import{PaymentModal}from'/src/f
 import{DebtPaymentModal}from'/src/features/pos/DebtPaymentModal.tsx';import{ToastContainer}from'/src/components/ui/Toast.tsx';import{HandOverOrderButton}from'/src/features/orders/HandOverOrderButton.tsx';import'/src/index.css';
 const params=new URLSearchParams(location.search);const view=params.get('view');
 window.receiptDebt=()=>usePOSStore.getState().customer?.debtBalance;const s=usePOSStore.getState();s.replaceOpenReceipts([]);
+if(view==='orders'&&!fixture.noShift)s.setCurrentShift({id:'shift-test'});
+window.changeShift=()=>s.setCurrentShift({id:'another-shift'});
 s.setCustomer({id:'client-1',name:'Тест',phone:'0670000000',debtBalance:fixture.cachedDebt??1,tierDiscountPct:0,tierName:null,vipLevel:'standard',riskProfile:'low'});
 s.addItem({productId:'part',sku:'TEST-1',name:'Тестовий товар',unit:'шт',qty:1,unitPrice:10000,discount:0,qtyOnHand:10});
 const customer={id:'client-1',full_name:'Тест',phone:'0670000000',debt_balance:fixture.customer.debt_balance,deposit_balance:fixture.customer.deposit_balance};
@@ -92,6 +115,7 @@ try {
     return page
   }
   const fx = (page) => page.evaluate(() => ({ ...window.fixture }))
+  await checkInlineCashier({ open, readyOrder, fx, shots: process.env.SETTLEMENTS_SHOTS })
   await checkOrderScroll({ open, readyOrder })
 
   // 1. Покупка 100 грн + борг 500 грн готівкою: касир бере 600, продаж отримує 100, борг — окремий запис 500.

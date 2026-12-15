@@ -1,12 +1,26 @@
 import { describe, expect, it } from 'vitest'
 import type { EnrichedCustomerOrder as Order } from '@/features/inventory/pickingApi'
-import { issueAmounts, issueSelection, issueRemainders, checkIssueSnapshot } from './inlineIssueModel'
+import { issueAmounts, issueSelection, issueRemainders, checkIssueSnapshot, issueCount, changeIssueLine, allowIssueChoice } from './inlineIssueModel'
 
 const item = {id:'a',product_id:'p1',name:'Фільтр',item_status:'arrived',source_type:'warehouse',qty:2,sell_price:10000}
 const order = {id:'o',customer_id:'c',customer:{id:'c'},status:'ready',updated_at:'v1',total_amount:30000,discount_amount:3000,
   total_paid:0,prepayment:5000,items:[item,{...item,id:'b',qty:1}]} as unknown as Order
 
 describe('issue from an expanded order row',()=>{
+  it('changes only the chosen quantities, never the warehouse or supplier status',()=>{
+    const choice=issueSelection(order)
+    const split=issueSelection(order,changeIssueLine(choice,'a','1'))
+    const single=issueSelection(order,changeIssueLine(split,'b',null))
+    expect(single.lines).toEqual([{id:'a',qty:1}])
+    expect(issueCount(single)).toBe('1 з 2 поз.')
+    expect(single.available).toEqual(order.items)
+    expect(issueSelection(order,changeIssueLine(single,'a',null)).error).toContain('Виберіть')
+    const only=issueSelection({...order,items:[order.items[0]]})
+    expect(allowIssueChoice(only,false)).toBe(false)
+    expect(allowIssueChoice(only,true)).toBe(true)
+    expect(issueCount(only)).toBe('2 з 2 шт.')
+    expect(issueCount(issueSelection(order,{a:'bad'}))).not.toContain('NaN')
+  })
   it('keeps split units, omitted lines and invalid edits distinct from picked stock',()=>{
     expect(issueRemainders(issueSelection(order))).toEqual({})
     expect(issueRemainders(issueSelection(order,{a:'1',b:null}))).toEqual({

@@ -16,7 +16,7 @@ describe('one-tap clear in every search field the camera types into', () => {
   it('till search, goods search and stock-count search all have it', () => {
     expect(read('../features/pos/SearchPanel.tsx')).toContain("<ClearFieldButton visible={query !== ''} onClear={() => { setQuery(''); inputRef.current?.focus() }}")
     expect(read('../features/products/ProductsPage.tsx')).toContain("<ClearFieldButton visible={search !== ''} onClear={() => handleSearchChange('')}")
-    expect(read('../features/inventory/ActiveSession.tsx')).toContain("<ClearFieldButton visible={query !== ''} onClear={() => { setQuery(''); setSelected(null); setQuickCreateOpen(false); inputRef.current?.focus() }}")
+    expect(read('../features/inventory/ActiveSession.tsx')).toContain("<ClearFieldButton visible={!selectedBusy && query !== ''} onClear={() => { setQuery(''); setSelected(null); setQuickCreateOpen(false); inputRef.current?.focus() }}")
     // Текст не заходить під хрестик і значок камери.
     expect(read('../features/products/ProductsPage.tsx')).toContain('w-full pl-9 pr-20 py-2.5')
     expect(read('../features/pos/SearchPanel.tsx')).toContain('pl-10 pr-12 rounded-xl')

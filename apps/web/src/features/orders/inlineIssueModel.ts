@@ -6,6 +6,25 @@ import { ACTIVE_ORDER_STATUSES } from './orderStatus'
 
 export type IssueSelection = Record<string, string | null>
 
+type Choice = ReturnType<typeof issueSelection>
+
+export function allowIssueChoice(choice:Choice,sale:boolean) {
+  const {available,lines}=choice
+  return available.length>1 || lines.length!==available.length ||
+    (sale && available.some(i=>i.qty>1 && Number.isInteger(i.qty)))
+}
+
+export function changeIssueLine(choice:Choice,lineId:string,value:string|null):IssueSelection {
+  const picked = Object.fromEntries(choice.lines.map(i => [i.id,String(i.qty)]))
+  return {...picked,[lineId]:value}
+}
+
+export function issueCount({active,lines,error}:Choice) {
+  return active.length===1 && !error && active[0].item_type!=='service'
+    ? (lines[0]?.qty ?? 0)+' з '+active[0].qty+' шт.'
+    : lines.length+' з '+active.length+' поз.'
+}
+
 /** A reservation is not a physical pick. Only non-stock services skip the shelf step. */
 export function pickedForIssue(item: Item, status: string) {
   return Boolean(item.product_id) && (item.item_status === 'arrived' ||

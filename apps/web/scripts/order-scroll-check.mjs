@@ -1,5 +1,7 @@
+/* global fixture */
 // The cash desk must keep its scroll position during slow background reads.
 import assert from 'node:assert/strict'
+import process from 'node:process'
 
 export async function checkOrderScroll({ open, readyOrder }) {
   for (const mode of ['desktop', 'mobile']) {
@@ -19,8 +21,10 @@ export async function checkOrderScroll({ open, readyOrder }) {
     await list.getByText('Client 123', { exact: false }).last().waitFor()
     const last = list.locator('[data-checkout-order="123"]')
     await last.locator('[aria-expanded="false"]').click()
-    const payment = last.getByRole('button', { name: 'Передоплата', exact: true })
+    const payment = last.locator('[data-cashier-submit]')
     await payment.waitFor()
+    const amount = last.getByLabel('Сума зараз')
+    await amount.fill('175,50')
     const bottom = await list.evaluate(el => {
       el.scrollTop = el.scrollHeight
       return el.scrollTop
@@ -43,6 +47,7 @@ export async function checkOrderScroll({ open, readyOrder }) {
     await list.getByText('Updated', { exact: false }).last().waitFor()
     const after = await position()
     assert.equal(await payment.isEnabled(), true, 'enable payments after the list is current')
+    assert.equal(await amount.inputValue(), '175,50', 'keep cashier input during a background read')
     console.log('Order scroll', mode, { timer, bottom, during, after })
     assert.equal(during, bottom)
     assert.equal(after, bottom)

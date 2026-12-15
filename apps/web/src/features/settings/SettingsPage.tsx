@@ -513,17 +513,14 @@ export default function SettingsPage() {
                     <Database size={18} className="text-emerald-600" />
                     <h3 className="text-sm font-semibold text-emerald-900">Локальна база на цьому ПК</h3>
                   </div>
-                  <p className="text-xs text-emerald-700">
-                    SQLite-база цього ПК — основне джерело для каси, товарів, пошуку, накладних і ревізії.
-                    Сервер отримує дані для перегляду. Зворотне завантаження в робочу базу заборонене.
-                    Перевірені резервні копії локальної бази — в окремому блоці нижче.
-                  </p>
-                  {desktopRuntime && (
-                    <p className="mt-2 truncate rounded-lg bg-white/70 px-2 py-1 font-mono text-[11px] text-emerald-800">
-                      {desktopRuntime.databasePath}
-                    </p>
-                  )}
                   <BuildInfoSummary build={desktopRuntime?.build} />
+                  <p className="mt-2 text-sm text-emerald-900">Зворотне завантаження в робочу базу заборонене.</p>
+                  {desktopRuntime && (
+                    <details className="mt-2 text-sm text-emerald-900">
+                      <summary className="cursor-pointer font-medium">Розташування бази</summary>
+                      <p className="mt-1 select-all break-all rounded-lg bg-white/70 px-2 py-1 font-mono">{desktopRuntime.databasePath}</p>
+                    </details>
+                  )}
                   {desktopRuntime?.stagedUpdateReleaseId && (
                     <p role="status" className="mt-2 rounded-lg bg-white/80 px-2 py-1 text-xs font-medium text-emerald-900">
                       Нову версію завантажено з головного ПК. Вона встановиться сама, коли ви закриєте програму.
@@ -1112,8 +1109,8 @@ export default function SettingsPage() {
             <CreditCard size={18} className="text-yellow-500" />
             <h3 className="text-sm font-semibold text-gray-800">Реквізити продавця</h3>
           </div>
-          <p className="text-xs text-gray-400 -mt-2">
-            Використовуються в рахунку-фактурі та видатковій накладній. У програмі каси зберігаються в базі головного ПК — їх бачать усі ПК каси (у вебі — лише на цьому пристрої). Кнопка «Зберегти реквізити» нижче.
+          <p className="text-sm text-gray-600 -mt-2">
+            {isDesktopRuntime() ? 'Для рахунків і накладних на всіх ПК каси.' : 'У вебі реквізити зберігаються тільки на цьому пристрої.'}
           </p>
           <Input label="Назва (ФОП / ТОВ)" value={seller.name}
             onChange={(e) => setSellerField('name', e.target.value)}

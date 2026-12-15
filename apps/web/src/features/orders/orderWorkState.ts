@@ -21,6 +21,7 @@ export function orderWorkState(order: Candidate): WorkState | null {
 
 export type IssueResult = { message: string; rest?: { id: string; number: number } }
 export interface WorkControl {
+  verified?: import('./ordersPageModel').CustomerOrder
   id: string
   state: WorkState
   keepStage: boolean

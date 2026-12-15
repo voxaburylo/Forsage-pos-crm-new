@@ -1,7 +1,7 @@
 import { parseInventoryNumber } from './inventoryInput'
 import { stockDifference } from './inventoryDelta'
-import { memo } from 'react'
-import { Printer, Trash2 } from 'lucide-react'
+import { memo, useState } from 'react'
+import { Pencil, Printer, Trash2 } from 'lucide-react'
 import { formatMoney } from '@/lib/utils'
 import { InventoryQuantityInput, type InventoryQuantityDraft, type InventoryQuantitySaved } from './InventoryQuantityInput'
 import { InventoryProductInput, type InventoryProductDraft, type InventoryProductField } from './InventoryProductInput'
@@ -45,13 +45,15 @@ export interface InventoryItem {
 // Один рядок товару в ревізії: кількість і ціна редагуються прямо тут.
 // Незбережений ввід і початкове значення поля зберігаються окремо від відповіді БД.
 function InventoryRowBase({
-  item, isActive, canEditPrice, selected,
+  item, isActive, canEditPrice, selected, onCardBusy, removed,
   quantityDraft, onQuantityDraft, onQuantityDiscard,
   productDrafts, onProductDraft, onSetProduct,
   onToggleSelect, onSetQty, onMarkup, quickPercents, onPrintLabel, labelPrinting, highlighted, onRemove, onCardSaved,
 }: {
   /** Повну картку збережено — ревізія перечитує назву, ціни й залишок. */
   onCardSaved: () => void
+  onCardBusy: (busy: boolean) => void
+  removed: boolean
   item: InventoryItem
   isActive: boolean
   canEditPrice: boolean
@@ -80,7 +82,10 @@ function InventoryRowBase({
     onSave={draft => onSetProduct(field, draft)} />
   const count = quantityDraft ? parseInventoryNumber(quantityDraft.value) : item.counted_stock
   const diff = count === null ? null : stockDifference(count, item.expected_stock)
-  const editable = canEditPrice && isActive && product
+  const hasDraft = Object.values(productDrafts ?? {}).some(Boolean)
+  const [mode, setMode] = useState<'count' | 'edit' | 'card'>(hasDraft ? 'edit' : 'count')
+  const editable = canEditPrice && isActive && product && (mode === 'edit' || hasDraft)
+  const editLabel = hasDraft ? 'Спочатку збережіть або відкиньте правки' : editable ? 'Згорнути поля товару' : 'Редагувати дані й ціни'
   return (
     <div id={`inventory-row-${item.id}`} className="inv-row" data-highlight={highlighted} data-selected={selected}>
       <div className="inv-description">
@@ -89,7 +94,7 @@ function InventoryRowBase({
             className="mt-1 h-4 w-4 shrink-0 rounded border-gray-300" />
         )}
         <div className="min-w-0 flex-1">
-          {editable ? productInput('name') : <p className="font-semibold">{product?.name ?? 'Товар'}</p>}
+          {editable ? productInput('name') : <p className="text-base font-semibold">{product?.name ?? 'Товар'}</p>}
           {item.needs_recount && <p className="text-sm font-semibold text-amber-800">Був рух товару. Перерахуйте й введіть фактичну кількість ще раз.</p>}
           <div className="inv-codes">
             <div className="inv-sku">Арт. {editable ? productInput('sku') : <span>{product?.sku || '—'}</span>}</div>
@@ -97,11 +102,18 @@ function InventoryRowBase({
             {product?.storage_bin && <span className="font-semibold text-blue-700">{product.storage_bin}</span>}
           </div>
         </div>
+        {product && isActive && canEditPrice && mode !== 'card' && (
+          <button type="button" data-inventory-edit aria-expanded={!!editable} title={editLabel} aria-label={editLabel}
+            disabled={hasDraft} onClick={() => setMode(editable ? 'count' : 'edit')}>
+            <Pencil size={17} /><span>{editable ? 'Згорнути' : 'Дані й ціни'}</span>
+          </button>
+        )}
       </div>
+      {removed ? <p role="alert" className="text-sm font-semibold text-amber-800">Рядок прибрано з ревізії. Завершіть роботу з карткою товару.</p> : <>
       <div className="inv-numbers">
         <div><span>Було · {unit}</span><strong>{item.expected_stock}</strong></div>
         <div className="inv-fact"><span>Факт · {unit}</span>
-          {isActive ? <InventoryQuantityInput current={item} draft={quantityDraft} disabled={!product}
+          {isActive ? <InventoryQuantityInput current={item} unit={unit} draft={quantityDraft} disabled={!product}
             onDraft={onQuantityDraft} onDiscard={onQuantityDiscard} onSave={onSetQty} /> : <strong>{item.counted_stock}</strong>}
         </div>
         <div><span>Різниця</span>
@@ -111,11 +123,11 @@ function InventoryRowBase({
         </div>
       </div>
       <div className="inv-prices">
-        <div><span>Закупка, ₴</span>{editable ? productInput('purchase_price') : <strong>{formatMoney(product?.purchase_price ?? 0)}</strong>}</div>
-        <div><span>Продаж, ₴</span>{editable ? productInput('retail_price') : <strong>{formatMoney(product?.retail_price ?? 0)}</strong>}</div>
+        <div><span>Закупка{editable && ', ₴'}</span>{editable ? productInput('purchase_price') : <strong>{product?.purchase_price == null ? '—' : formatMoney(product.purchase_price)}</strong>}</div>
+        <div><span>Продаж{editable && ', ₴'}</span>{editable ? productInput('retail_price') : <strong>{formatMoney(product?.retail_price ?? 0)}</strong>}</div>
       </div>
       <div className="inv-tools">
-        {canEditPrice && isActive && (
+        {editable && (
           <select
             value="" aria-label="Націнка"
             title="Розрахувати ціну: за таблицею націнки або швидкий відсоток"
@@ -136,15 +148,17 @@ function InventoryRowBase({
           <button type="button" onClick={onPrintLabel} disabled={labelPrinting} aria-label="Надрукувати етикетки"
             className="rounded-lg bg-yellow-50 p-1.5 text-yellow-700 hover:bg-yellow-100 disabled:opacity-50"><Printer size={14} /></button>
         )}
-        {isActive && (
+        {isActive && mode !== 'card' && (
           <button type="button" onClick={onRemove} aria-label="Прибрати"
             className="rounded-lg bg-red-50 p-1.5 text-red-600 hover:bg-red-100"><Trash2 size={14} /></button>
         )}
       </div>
+      </>}
       {/* Слово власника 01.12.2026: у ревізії редагувати товар повністю — згорнуте, щоб не заважало рахувати. */}
       {product && isActive && canEditPrice && (
         <div className="inv-full">
-          <InventoryFullCard productId={product.id} onSaved={() => onCardSaved()} />
+          <InventoryFullCard productId={product.id} onSaved={() => onCardSaved()} onBusy={onCardBusy}
+            disabled={hasDraft} open={mode === 'card'} onOpen={v => setMode(v ? 'card' : 'count')} />
         </div>
       )}
     </div>
@@ -157,6 +171,7 @@ function InventoryRowBase({
 // логічно стабільні (closure над item + стабільними сеттерами стану).
 export const InventoryRow = memo(InventoryRowBase, (prev, next) =>
   prev.item === next.item &&
+  prev.removed === next.removed &&
   prev.quantityDraft === next.quantityDraft &&
   prev.productDrafts === next.productDrafts &&
   prev.isActive === next.isActive &&

@@ -1,4 +1,5 @@
 import { formatMoney } from '@/lib/utils'
+import { useState } from 'react'
 import type { Product } from '@/types/product'
 import { InventoryFullCard } from './InventoryFullCard'
 
@@ -10,12 +11,15 @@ export interface InventorySelectedInfo {
 }
 
 /** Шапка вибраного товару: назва, коди, залишки, ціни, «вже рахували» і згорнута повна картка товару. */
-export function InventorySelectedHead({ selected, onClose, onCardSaved }: {
+export function InventorySelectedHead({ selected, onClose, onCardSaved, busy, onBusy }: {
   selected: InventorySelectedInfo
+  busy: boolean
+  onBusy: (busy: boolean) => void
   onClose: () => void
   /** Повну картку збережено — екран оновлює ціни й назву вибраного товару. */
   onCardSaved: (product: Product) => void
 }) {
+  const [open, setOpen] = useState(false)
   return (
     <>
       <div className="border-b border-gray-100 pb-3">
@@ -27,7 +31,7 @@ export function InventorySelectedHead({ selected, onClose, onCardSaved }: {
             </p>
             {selected.storage_bin && <p className="mt-1 text-xs text-blue-600">Комірка: {selected.storage_bin}</p>}
           </div>
-          <button onClick={onClose} className="text-sm text-gray-400 hover:text-gray-700">Закрити</button>
+          <button disabled={busy} onClick={onClose} className="text-sm text-gray-600 hover:text-gray-700">Закрити</button>
         </div>
       </div>
 
@@ -57,7 +61,8 @@ export function InventorySelectedHead({ selected, onClose, onCardSaved }: {
           Цей товар уже рахували. Додавайте кількість лише якщо це інша коробка, полиця або залишок, який ще не врахували.
         </div>
       )}
-      <InventoryFullCard productId={selected.id} onSaved={onCardSaved} />
+      <InventoryFullCard productId={selected.id} onSaved={onCardSaved}
+        open={open} onOpen={setOpen} disabled={false} onBusy={onBusy} />
     </>
   )
 }

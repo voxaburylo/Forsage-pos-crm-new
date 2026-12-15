@@ -22,15 +22,15 @@ import { SETTINGS_RARE_ORDER, SETTINGS_SAVE_ORDER, settingsBlockOrder } from './
  */
 export interface SettingsTabMeta { id: string; label: string; hint: string; desktopOnly?: boolean; ownerOnly?: boolean }
 export const SETTINGS_TABS = [
-  { id: 'shop', label: 'Магазин', hint: 'Назва, адреса, телефон, реквізити для документів' },
-  { id: 'prices', label: 'Продаж і ціни', hint: 'Для магазину · націнки, знижки, повернення й борг' },
-  { id: 'till', label: 'Каса і друк', hint: 'Принтери цього ПК, чек і ПРРО' },
+  { id: 'shop', label: 'Магазин', hint: 'Контакти й реквізити продавця' },
+  { id: 'prices', label: 'Продаж і ціни', hint: 'Націнки, знижки та ліміти' },
+  { id: 'till', label: 'Каса і друк', hint: 'Принтери, чеки й ПРРО' },
   { id: 'suppliers', label: 'Постачальники', hint: 'Омега, GPL, Автотехнікс, Еліт, пошук фото', ownerOnly: true },
-  { id: 'site', label: 'Сайт', hint: 'Контакти й продавець на сайті, лічильники, кому відкрито розділ «Сайт»', ownerOnly: true },
-  { id: 'telegram', label: 'Повідомлення', hint: 'Telegram: звіти й тривоги власнику, канали клієнтам' },
-  { id: 'ai', label: 'ШІ-помічник', hint: 'Ключ, правила помічника, витрати' },
-  { id: 'copies', label: 'Копії й безпека', hint: 'На цьому ПК · хмара, флешка, відновлення бази', desktopOnly: true },
-  { id: 'pc', label: 'Цей компʼютер', hint: 'Мережа з ПК менеджера, версія, журнал проблем', desktopOnly: true },
+  { id: 'site', label: 'Сайт', hint: 'Контакти, лічильники й доступ', ownerOnly: true },
+  { id: 'telegram', label: 'Повідомлення', hint: 'Telegram, звіти й сповіщення' },
+  { id: 'ai', label: 'ШІ-помічник', hint: 'Ключ, правила й витрати' },
+  { id: 'copies', label: 'Копії й безпека', hint: 'Синхронізація й відновлення', desktopOnly: true },
+  { id: 'pc', label: 'Цей компʼютер', hint: 'Мережа, версія й помилки', desktopOnly: true },
 ] as const satisfies readonly SettingsTabMeta[]
 
 /** Які розділи бачить цей вхід: «Постачальники» — лише власник; розділи головного ПК — лише в програмі на ПК. */
@@ -94,7 +94,7 @@ export function settingsSectionVisible(section: { tab: SettingsTabId; title: str
       ['Резервні копії', 'резервна копія резервная копия бэкап backup'],
       ['Категорії бренди', 'категорія категории категория бренды товары фильтры фільтри групи артикул'],
       ['Матриця націнок', 'націнки наценка наценки прайс ціна цены округление'],
-      ['Локальна мережа', 'офлайн оффлайн offline локальная сеть підключення менеджера менеджер інтернет интернет подключение соединение пк кассы касса'],
+      ['Локальна мережа', 'офлайн оффлайн offline локальная сеть підключення менеджера менеджер інтернет интернет подключение соединение пк кассы касса порт адреса код доступу зв’язок'],
       ['Принтер етикеток', 'штрихкод штрих-код печать этикеток этикетки ценники принтер етикетки'],
       ['Друк чека', 'печать чека чеков принтер кассы автоматическая автопечать'],
       ['Правила продажу', 'скидка скидки максимальная продажа отрицательный остаток минус'],
@@ -114,6 +114,11 @@ type State = {
   listOpen: boolean; setListOpen: (open: boolean) => void
 }
 const SettingsTabsContext = createContext<State | null>(null)
+export function useCopiesSection() {
+  const tabs = useContext(SettingsTabsContext)
+  if (!tabs) return false
+  return settingsSectionVisible({ tab: 'copies', title: 'Копія на сервері синхронізація відправка' }, tabs.active, tabs.query, tabs.showRare)
+}
 
 /** Відкрито за посиланням на розділ (?tab=…) — на телефоні одразу розділ, а не список. */
 const openedByLink = () => { try { return Boolean(new URLSearchParams(window.location.search).get('tab')) } catch { return false } }
@@ -178,7 +183,7 @@ export function SettingsSection({ tab, title, hint, rare, children }: { tab: Set
       style={{ order: settingsBlockOrder(title, rare) }}
       className="[&:has(>:not([data-settings-hint]))]:mt-6 [&>*:first-child]:mt-0 [&>#pos-quick-settings>*]:mt-0">
       {children}
-      {hint && <p className="mt-1.5 px-1 text-xs text-gray-500 only:hidden" data-settings-hint>{hint}</p>}
+      {hint && (query.trim() || rare) && <p className="mt-1.5 px-1 text-sm text-gray-600 only:hidden" data-settings-hint>{hint}</p>}
     </div>
   )
 }

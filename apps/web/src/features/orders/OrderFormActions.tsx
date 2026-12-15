@@ -55,7 +55,7 @@ export function OrderFormActions(props: {
     ? 'Чернетка товар не бронює. «Оформити замовлення» бронює складські позиції. Замовлення постачальнику менеджер робить окремо.'
     : 'Збереження оновлює бронь складських позицій. Замовлення постачальнику менеджер робить окремо.'
   return (
-    <div className="sticky bottom-0 z-20 rounded-xl border border-gray-200 bg-white px-3 py-2 shadow-[0_-6px_16px_-6px_rgba(0,0,0,0.18)] sm:px-4" data-order-form-actions>
+    <div className="sticky bottom-0 z-20 border-t border-gray-200 bg-white py-3" data-order-form-actions>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex flex-wrap items-center gap-2">
           {totalKop !== undefined && (
@@ -66,8 +66,8 @@ export function OrderFormActions(props: {
           {/* 05.12.2026 (пакет 170, власник: «кнопка для зручного копіювання й відправки у Вайбер»; «простота й лаконічність»):
               на виду — лише «Для Вайбера»; документи (рахунок-фактура, видаткова накладна, бланк) — у «Ще» і на ПК.
               Рахунок і накладну з виду друкують із картки збереженого замовлення (OrderDocumentButtons). */}
-          <ViberCopyButton size="sm" disabled={!hasValidItems} text={viberText} />
-          <details className="relative" data-order-form-more>
+          {hasValidItems && <ViberCopyButton size="sm" disabled={!hasValidItems} text={viberText} />}
+          <details className={hasValidItems ? 'relative' : 'hidden'} data-order-form-more>
             <summary className="cursor-pointer rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium">Документи</summary>
             <div className="absolute bottom-full left-0 mb-2 min-w-56 rounded-xl border border-gray-200 bg-white p-2 shadow-lg flex flex-col gap-1">
               <Button variant="secondary" icon={<FileText size={14} />} disabled={!hasValidItems} onClick={() => onPrint('invoice')} title="Рахунок клієнту до оплати">Рахунок-фактура</Button>

@@ -16,7 +16,8 @@ describe('order form without duplicated controls', () => {
     expect(orderFormHasInput({ customerId: 'c1' })).toBe(true)
     expect(orderFormHasInput({ comment: ' передзвонити ' })).toBe(true)
     expect(orderFormHasInput({ newVehVin: 'WF0AXXGCDAKM12345' })).toBe(true)
-    expect(read('OrderFormPage.tsx')).toContain('{(discardPrompt || orderFormHasInput(snapshot)) && <button')
+    expect(read('OrderFormPage.tsx')).toContain('{(discardPrompt || orderFormHasInput(snapshot)) && <details')
+    expect(read('OrderFormPage.tsx')).toContain('Відкинути незбережені правки')
   })
 
   it('no «back» arrows in step headers: the step buttons on top and «Назад» below already do it', () => {

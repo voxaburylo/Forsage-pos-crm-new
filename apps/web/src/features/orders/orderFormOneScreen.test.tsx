@@ -34,7 +34,8 @@ describe('order form header: customer and car in one line', () => {
     expect(html).toMatch(/⚠ Борг: 1\s500,00/)
     expect(html).toContain('Renault Clio (2012)')
     expect(html).toContain('VF1BR2V0H47347161')
-    expect(html.match(/змінити/g)).toHaveLength(2)
+    expect(html).toContain('aria-label="Змінити клієнта"')
+    expect(html).toContain('aria-label="Змінити авто"')
     const guest = renderToStaticMarkup(<OrderFormHeader customerName={null} customerPhone={null} debtKop={0} vehicle={null} vehicleChoosing={false} onChangeCustomer={noop} onChangeVehicle={noop} />)
     expect(guest).toContain('Гість')
     expect(guest).not.toContain('Авто:')
@@ -55,7 +56,7 @@ describe('order form header: customer and car in one line', () => {
     expect(form).not.toContain('Клієнта обрано')
     expect(form).not.toContain('border-green-100 bg-green-50/40')
     // «Специфікація замовлення» лишилась лише на телефоні (крок із кнопкою «назад»).
-    expect(form).toMatch(/\{!isDesktop && \(\s+<div className="bg-white border border-gray-100 rounded-2xl px-3 py-2[^\n]*data-order-phone-header>/)
+    expect(form).toMatch(/\{!isDesktop && \(\s+<div [^\n]*data-order-phone-header>/)
     expect(form).not.toContain("Специфікація замовлення") // 11.12.2026: заголовок прибрано, сума одним рядком
     expect(form.split('\n').length).toBeLessThan(2000)
   })
@@ -73,7 +74,7 @@ describe('order line: the name takes the whole width, the price follows the mark
     expect(html).toContain('за сіткою')
     expect(html).toContain('180,00')
     // Назва не в сітці колонок: поле тягнеться на всю ширину рядка.
-    expect(html).toMatch(/<label class="relative min-w-0 flex-1">/)
+    expect(html).toContain('class="relative min-w-0 flex-1"')
   })
   it('does not reveal or request a protected purchase price', () => {
     expect(render(line({buy_price:'123.45',sell_price:'310'}),false)).not.toMatch(/123\.45|Націнка|Закупка|Вкажіть закупку|data-order-line-buy/)
@@ -198,8 +199,10 @@ describe('one search table on screen', () => {
         focus={{ ...focus, onExpand: noop }} onPickOurs={noop} onPickProduct={noop} onPickOffer={noop} onPickPlain={noop} onSearch={noop} />)
     const html = focused({ focused: true, hidden: 4, waiting: false })
     expect(html).toContain('data-search-focus="exact"')
-    expect(html).toContain('За номером «ZZ-900»: 1')
-    expect(html).toContain('у нас 3 шт')
+    expect(html).toContain('За номером')
+    expect(html).toContain('3 шт')
+    expect(html).toContain('Порівняти ціни')
+    expect(html).not.toContain('<table')
     expect(html).toContain('Показати схожі й аналоги (4)')
     expect(html).toContain('data-search-compact')   // телефон — той самий короткий перелік
     for (const noise of ['Київ 1', 'дн.', 'Наш склад', 'шукати цей номер']) expect(html).not.toContain(noise)
@@ -208,8 +211,7 @@ describe('one search table on screen', () => {
     expect(waiting).toContain('Шукаю «ZZ-900» у постачальників…')
     expect(waiting).toContain('Показати схожі й аналоги (2)')
     expect(waiting).not.toContain('data-avail-pick')
-    // Кнопку натиснули (або номера ніде немає) — повна таблиця, як раніше.
-    expect(focused({ focused: false, hidden: 0, waiting: false })).toContain('Знайдено: 1')
+    expect(focused({ focused: false, hidden: 0, waiting: false })).toContain('Результати')
   })
   it('while replacing a line only our cards are offered', () => {
     const rows = buildOrderSearchRows({ query: 'ZZ-900', local: [product('b', '89834', 'Сайлентблок без залишку', 0)], direct: [offer], crosses: null }).filter(row => row.kind === 'ours')

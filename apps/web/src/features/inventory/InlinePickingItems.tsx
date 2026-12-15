@@ -67,10 +67,10 @@ function OrderPicking(props: InlinePickingProps) {
   const changed = Boolean(cell.trim()) && cell.trim() !== (order.pickup_cell ?? '').trim()
   const locked = disabled || busy || !active
   return <section data-inline-picking={order.id} aria-label="Позиції замовлення" className="min-w-0 bg-white text-sm text-slate-800">
-    <div className="flex flex-wrap items-center justify-between gap-2 py-2">
-      <h3 className="text-base font-semibold text-slate-900">
+    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pb-2 pt-1">
+      {props.issueHeading ?? <h3 className="text-base font-semibold text-slate-900">
         {total ? <>Збірка <span className={ready ? 'text-emerald-700' : 'text-slate-600'}>{picked} з {total}</span></> : 'Позиції'}
-      </h3>
+      </h3>}
       {active && hasStock && <label className="flex min-h-10 min-w-0 flex-[1_1_15rem] items-center gap-2 rounded-lg border border-slate-300 px-2.5 focus-within:border-amber-500 focus-within:ring-1 focus-within:ring-amber-400 sm:max-w-xs">
         <Barcode size={19} aria-hidden="true" className="shrink-0 text-slate-500" />
         <input ref={input} data-picking-scan data-scan-field aria-label="Сканування товару зі складу" placeholder="Штрихкод або артикул"
@@ -99,7 +99,7 @@ function OrderPicking(props: InlinePickingProps) {
         const bin = stock && activePickItem(item) && (item.storage_bin || (item.product_id && bins[item.product_id]))
         const needed = activePickItem(item) && !item.product_id
         return <li key={item.id} data-picking-item={item.id} data-picked={done ? 'yes' : 'no'}
-          className="flex min-w-0 items-center gap-1.5 py-2 sm:gap-3">
+          className="flex min-w-0 items-center gap-1 py-1.5 sm:gap-3 sm:py-2">
           {stock && clickable && ['pending', 'arrived'].includes(item.item_status)
             ? <label className="flex h-11 w-10 shrink-0 cursor-pointer items-center justify-center">
               <input type="checkbox" data-picking-toggle={item.id} checked={done} disabled={locked}
@@ -110,19 +110,20 @@ function OrderPicking(props: InlinePickingProps) {
             : <span className="flex w-10 shrink-0 justify-center">{done && <Check aria-hidden="true" size={20} className="text-emerald-700" />}</span>}
           <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
             <div className="flex items-baseline justify-between gap-2">
-              <span className="font-medium text-slate-900">{item.name}</span>
+              <span className="font-semibold text-slate-900">{item.name}</span>
               {!props.issueNotes?.[item.id] && <strong className="shrink-0 tabular-nums">{item.qty}{item.item_type !== 'service' ? ' шт.' : ''}</strong>}
             </div>
-            {props.issueNotes?.[item.id] && <p data-picking-issue className="mt-1 font-semibold text-blue-800">{props.issueNotes[item.id]}</p>}
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600">
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-slate-600">
               {item.sku && <span className="font-mono">{item.sku}</span>}
-              {bin && <span data-picking-bin className="font-semibold text-slate-900">Полиця {bin}</span>}
-              {arrival
+              {bin && <span data-picking-bin>Полиця {bin}</span>}
+              <span className="ml-auto max-w-full">{arrival
                 ? <SupplierArrivalToggle item={item} disabled={locked} onChange={status => toggle(item, status)} />
-                : <span className={done ? 'font-medium text-emerald-700' : ''}>{stateText(item)}</span>}
+                : <span className={done ? 'font-medium text-emerald-700' : ''}>{stateText(item)}</span>}</span>
               {needed && <span className="font-medium text-amber-800">Без картки товару</span>}
               {progress && <span data-picking-progress className="font-semibold text-blue-800">{progress}</span>}
             </div>
+            {props.issueNotes?.[item.id] && <p data-picking-issue data-inline-issue-rest className="mt-0.5 font-medium text-blue-800">{props.issueNotes[item.id]}</p>}
+            {props.issueLine?.(item)}
             {message.error && message.itemId === item.id &&
               <p data-picking-message role="alert" className="mt-1 font-medium text-red-700">{message.text}</p>}
           </div>

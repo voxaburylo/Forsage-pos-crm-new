@@ -1,6 +1,9 @@
 // Actual order form; all services and storage belong to isolated browser contexts.
+/* global fixture */
+import { Buffer } from 'node:buffer'
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
+import process from 'node:process'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
@@ -26,7 +29,7 @@ const mocks={
   '@/stores/authStore':'export const useAuthStore=select=>select({session:{user:{id:"staff",app_metadata:{tenant_id:"test"}}}})',
   '@/components/ui/Toast':'export const toast={error:m=>fixture.errors.push(m),warning:m=>fixture.warnings.push(m),success:m=>fixture.messages.push(m)};export function ToastContainer(){return null}',
   // Як у програмі: сторінку гортає блок <main> (Layout), а не вікно — від цього залежить закріплена нижня панель бланка.
-  '@/components/Layout':'export function Layout({children,title}){return <main id="app-main-scroll" style={{height:"100vh",overflowY:"auto"}}><h1>{title}</h1>{children}</main>}',
+  '@/components/Layout':'export function Layout({children,title,actions}){return <main id="app-main-scroll" style={{height:"100vh",overflowY:"auto"}}><h1>{title}</h1>{actions}{children}</main>}',
 }
 const entry=`import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,useLocation}from'react-router-dom';import Form from '/src/features/orders/OrderFormPage.tsx';import '/src/index.css';function Location(){return <div data-testid="location">{useLocation().pathname}</div>}createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={[fixture.route]}><Location/><Routes><Route path='/orders/new' element={<Form/>}/><Route path='/orders/:id/edit' element={<Form/>}/><Route path='*' element={<p>Saved destination</p>}/></Routes></MemoryRouter>);`
 const bootstrap=`
@@ -49,7 +52,9 @@ if(window.testMode==='keys'){localStorage.setItem('test:seeded','1');fixture.cro
 if(!localStorage.getItem('test:seeded')){localStorage.setItem('test:seeded','1');if(window.testCorrupt)localStorage.setItem(fixture.key,'broken');else if(!fixture.route.includes('/edit'))localStorage.setItem(fixture.key,JSON.stringify({version:1,data:{items:[{name:'Фільтр тестовий',sku:'W67',qty:'2',sell_price:'50',buy_price:'30',supplier_id:'',source_type:'supplier'}],step:3}}));}
 if(fixture.mode==='vehicle') {const draft=JSON.parse(localStorage.getItem(fixture.key));Object.assign(draft.data,{step:2,selectedCustomer:a,customerId:'a',showAddVehicle:true,newVehVin:'WVWZZZ1JZXW000001',newVehBrand:'Volkswagen',newVehModel:'Original',newVehYear:'2001',loadedVehicleInfo:{make:'Before',model:'Photo',vin:'BEFOREPHOTO'}});localStorage.setItem(fixture.key,JSON.stringify(draft));}
 `
-const server=await createServer({cacheDir:createSmokeCache(),configFile:false,root:path.join(root,'apps/web'),logLevel:'error',esbuild:{jsx:'automatic'},resolve:{alias:{'@':path.join(root,'apps/web/src')}},server:{host:'127.0.0.1',port:0},plugins:[tailwindcss(),{
+const server=await createServer({cacheDir:createSmokeCache(),configFile:false,root:path.join(root,'apps/web'),logLevel:'error',
+  optimizeDeps:{entries:[],noDiscovery:true,include:['react','react/jsx-runtime','react/jsx-dev-runtime','react-dom','react-dom/client','react-router-dom','lucide-react','zustand','zustand/middleware','zustand/shallow']},
+  esbuild:{jsx:'automatic'},resolve:{dedupe:['react','react-dom'],alias:{'@':path.join(root,'apps/web/src')}},server:{host:'127.0.0.1',port:0,hmr:false,watch:null},plugins:[tailwindcss(),{
   name:'order-recovery-fixture',enforce:'pre',resolveId(id){if(id==='virtual:order-recovery.tsx'||Object.hasOwn(mocks,id))return '\0'+id},
   async load(id){if(id==='\0virtual:order-recovery.tsx')return transformWithEsbuild(entry,'fixture.tsx',{loader:'tsx',jsx:'automatic'});let source=id.startsWith('\0')?mocks[id.slice(1)]:undefined;for(const[name,mock]of Object.entries(mocks))if(id.replaceAll('\\','/').replace(/\.tsx?$/,'').endsWith('/src/'+name.slice(2)))source=mock;if(source)return transformWithEsbuild(source,'mock.tsx',{loader:'tsx',jsx:'automatic'})},
   configureServer(server){server.middlewares.use('/order-recovery-test',async(_req,res)=>{res.setHeader('content-type','text/html; charset=utf-8');res.end(await server.transformIndexHtml('/order-recovery-test','<html><body><div id="root"></div><script>'+bootstrap+'</script><script type="module" src="/@id/__x00__virtual:order-recovery.tsx"></script></body></html>'))})},
@@ -57,7 +62,7 @@ const server=await createServer({cacheDir:createSmokeCache(),configFile:false,ro
 let browser
 try{
   await server.listen();browser=await chromium.launch({headless:true});const base=server.resolvedUrls.local[0],errors=[],blocked=[]
-  async function setup(mode='normal',route='/orders/new',corrupt=false){
+  const setup=async(mode='normal',route='/orders/new',corrupt=false)=>{
     const page=await browser.newPage({viewport:{width:1400,height:1000}})
     page.on('pageerror',error=>{errors.push(error.message);console.error(error.message)})
     await page.route('**/*',r=>new URL(r.request().url()).origin===new URL(base).origin?r.continue():(blocked.push(r.request().url()),r.abort()))
@@ -75,7 +80,7 @@ try{
   assert.match(rendered, /400[,.]00/)
   assert.match(rendered, /330[,.]00/)
   assert.match(await deposit.locator('[data-order-form-total]').innerText(), /До сплати:\s*330[,.]00/)
-  assert.match(await deposit.locator('[data-order-items-header]').innerText(), /1 поз\. · к-сть 2/)
+  assert.match(await deposit.locator('[data-order-lines-title]').innerText(), /1 поз\. · к-сть 2/)
   if(shots)await deposit.screenshot({path:path.join(shots,'order-with-deposit.png')})
   await deposit.close()
   const durable=await setup()
@@ -93,7 +98,8 @@ try{
   await drafted.addInitScript(()=>{window.testMode='autodraft';window.testRoute='/orders/new'})
   await drafted.goto(base+'order-recovery-test')
   await drafted.waitForFunction(()=>fixture.writes.length===1&&localStorage.getItem(fixture.key)===null)
-  await drafted.getByText('Почніть із пошуку товару',{exact:false}).waitFor()
+  await drafted.getByRole('button',{name:'Новий рядок'}).waitFor()
+  await drafted.locator('[data-order-line]').waitFor({state:'detached'})
   assert.equal(await drafted.getByLabel('Кількість',{exact:true}).count(),0)
   assert.deepEqual(await drafted.evaluate(()=>{const w=fixture.writes[0];return {id:w.id??null,source:w.body.source,status:w.body.initial_status??null,name:w.body.items[0].name,qty:w.body.items[0].qty,op:/^auto-draft-/.test(w.body.operation_id)}}),{id:null,source:'mobile_draft',status:null,name:'Фільтр тестовий',qty:2,op:true})
   assert.ok(await drafted.evaluate(()=>fixture.messages.some(m=>m.includes('Чернетки'))))
@@ -119,7 +125,7 @@ try{
   assert.match(await corrupt.getByRole('alert').innerText(),/не перезаписано/)
   assert.equal(await corrupt.evaluate(()=>localStorage.getItem(fixture.key)),'broken');assert.equal(await corrupt.evaluate(()=>fixture.writes.length),0);await corrupt.close()
   const edit=await setup('normal','/orders/order/edit')
-  await edit.getByRole('button',{name:'змінити',exact:true}).first().click()
+  await edit.getByRole('button',{name:'Змінити клієнта',exact:true}).click()
   await edit.getByRole('button',{name:/Другий клієнт/}).click()
   await edit.waitForFunction(()=>document.body.textContent.includes('New Current'))
   await edit.evaluate(()=>{fixture.resolveCustomer();fixture.resolveOldVehicle()})
@@ -194,7 +200,7 @@ try{
   await save(cancelled).click();await waitSaved(cancelled)
   assert.equal(await cancelled.evaluate(()=>fixture.writes[0].body.vehicle_info.vin),'BEFOREPHOTO');await cancelled.close()
   const switched=await setup('vehicle');await photo(switched);await switched.waitForFunction(()=>fixture.photoRequests.length===1)
-  await switched.getByRole('button',{name:'змінити',exact:true}).first().click()
+  await switched.getByRole('button',{name:'Змінити клієнта',exact:true}).click()
   await switched.getByRole('button',{name:/Другий клієнт/}).click()
   await switched.waitForFunction(()=>document.body.textContent.includes('New Current'))
   await switched.evaluate(()=>fixture.photoRequests[0].resolve({vin:'WRONGCLIENT',make:'Wrong',model:'Old photo'}))
@@ -226,11 +232,20 @@ try{
   await pasted.evaluate(()=>{const dt=new DataTransfer();dt.items.add(new File([new Uint8Array([137,80,78,71])],'cart.png',{type:'image/png'}));document.body.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}))})
   await pasted.waitForFunction(()=>fixture.recognized.length===2)
   assert.equal(await pasted.evaluate(()=>fixture.recognized[1].instruction),'IMAGE')
-  assert.equal(await pasted.getByRole('button',{name:'📋 Вставити з буфера'}).count(),1)
+  await pasted.getByRole('button',{name:'Скрин або буфер'}).click()
+  assert.equal(await pasted.getByRole('button',{name:'Вставити з буфера'}).count(),1)
+  const rowsBefore=await pasted.locator('[data-order-line]').count()
+  const [chooser]=await Promise.all([pasted.waitForEvent('filechooser'),pasted.getByRole('button',{name:'Скрин кошика'}).click()])
+  assert.equal(chooser.isMultiple(),true)
+  await chooser.setFiles(['cart-1.png','cart-2.png'].map(name=>({name,mimeType:'image/png',buffer:Buffer.from(name)})))
+  await pasted.waitForFunction(before=>fixture.recognized.length===4 && document.querySelectorAll('[data-order-line]').length===before+4,rowsBefore)
+  assert.deepEqual(await pasted.evaluate(()=>fixture.recognized.slice(2).map(photo=>photo.instruction)),['IMAGE','IMAGE'])
+  assert.equal(await pasted.locator('[data-order-items-header] input[type=file]').inputValue(),'','same files can be selected again')
   await pasted.close()
   // 30.11.2026 (план замовлень, пакет А): новий бланк без миші. Курсор — у пошуку клієнта; Enter вибирає єдиного знайденого;
   // на складі порожньо — Enter бере перший рядок «Де є»; «Новий рядок» ставить курсор у назву; панель «Оформити» видно одразу.
-  const keys=await browser.newPage({viewport:{width:1400,height:800}})
+  // Після ущільнення форма вміщується на більшості моніторів. Починаємо з низького вікна для перевірки прокрутки.
+  const keys=await browser.newPage({viewport:{width:1400,height:520}})
   keys.on('pageerror',error=>{errors.push(error.message);console.error(error.message)})
   await keys.route('**/*',r=>new URL(r.request().url()).origin===new URL(base).origin?r.continue():(blocked.push(r.request().url()),r.abort()))
   await keys.addInitScript(()=>{window.testMode='keys';window.testRoute='/orders/new'})
@@ -244,6 +259,9 @@ try{
   assert.ok(atTop.scroll<=40&&atTop.top>=0&&atTop.bottom<=atTop.view,'the bar is visible without scrolling: '+JSON.stringify(atTop))
   assert.ok(atTop.height<=70,'the bar is one row high: '+JSON.stringify(atTop))
   assert.equal(await bar.getByRole('button',{name:'Оформити замовлення',exact:true}).isVisible(),true)
+  await keys.setViewportSize({width:1400,height:800})
+  const regularBar=await barInView()
+  assert.ok(regularBar.top>=0 && regularBar.bottom<=regularBar.view && regularBar.height<=70)
   // Телефон клієнта набирається там, де стоїть курсор; один знайдений — Enter вибирає.
   await keys.keyboard.type('222');await keys.waitForFunction(()=>document.getElementById('root').innerText.includes('Другий клієнт')&&!document.getElementById('root').innerText.includes('Перший клієнт'))
   await keys.keyboard.press('Enter')
@@ -252,20 +270,27 @@ try{
   await keys.keyboard.type('ZZ-900')
   await keys.waitForFunction(()=>[...document.querySelectorAll('button[data-avail-pick]')].some(b=>b.offsetParent!==null))
   // 05.12.2026 (власник: «перевантажено… вбив каталожний номер — саме він і підтягується»): за номером — один стислий
-  // рядок із самим товаром, без складів і строків; аналоги — за кнопкою «Показати схожі й аналоги».
-  await keys.locator('[data-search-similar]').waitFor()
+  // Сам товар та підтверджені аналоги разом, без нульових номерів. Детальне порівняння лише на запит.
+  await keys.locator('[data-search-rows]').getByText('ANALOGBRAND YY-100').waitFor()
   const focusBox=keys.locator('[data-order-search-table]')
   assert.equal(await focusBox.getAttribute('data-search-focus'),'exact')
   const focusText=(await focusBox.innerText()).replace(/\s+/g,' ')
-  assert.match(focusText,/За номером «ZZ-900»: 1/)
-  assert.match(focusText,/Сайлентблок тестовий ZZ-900.*Омега, GPL.*410,00.*Додати/,'the item itself: '+focusText)
-  for(const noise of['YY-100','ZEROBRAND','ПЛТВ','Київ 1','дн.','Наш склад'])assert.equal(focusText.includes(noise),false,'the focused search is free of «'+noise+'»: '+focusText)
-  assert.equal((await keys.locator('[data-search-similar]').innerText()).trim(),'Показати схожі й аналоги (2)')
+  assert.match(focusText,/За номером.*TESTBRAND ZZ-900.*Сайлентблок тестовий.*GPL.*Омега.*410,00.*Аналоги.*YY-100/,'the item itself: '+focusText)
+  for(const noise of['ZEROBRAND','ПЛТВ','Київ 1','дн.','Наш склад'])assert.equal(focusText.includes(noise),false,'the focused search is free of «'+noise+'»: '+focusText)
+  assert.equal(await focusBox.locator('table').count(),0)
   if(shots)await keys.screenshot({path:path.join(shots,'order-search-focus-pc.png')})
-  await keys.locator('[data-search-similar]').click()
+  await keys.locator('[data-search-compare]').click()
   await keys.waitForFunction(()=>document.querySelector('[data-order-search-table]')?.textContent?.includes('YY-100'))
-  assert.equal(await focusBox.getAttribute('data-search-focus'),null,'the button opens the full table')
+  await focusBox.locator('table').waitFor()
+  for(const text of ['Наш склад','Омега','GPL']) assert.ok((await focusBox.locator('thead').textContent()).includes(text))
+  await keys.setViewportSize({width:390,height:844})
+  await focusBox.locator('tbody').getByText('Омега',{exact:true}).first().waitFor()
+  assert.ok(await focusBox.evaluate(box=>box.scrollWidth<=box.clientWidth+1),'comparison fits a phone')
+  await keys.setViewportSize({width:1400,height:800})
   assert.equal((await focusBox.innerText()).includes('дн.'),false,'the full table has no delivery terms either')
+  await keys.locator('[data-search-close-comparison]').click()
+  assert.equal(await focusBox.locator('table').count(),0)
+  assert.equal(await keys.locator('input[placeholder^="Артикул"]').inputValue(),'ZZ-900')
   await keys.locator('input[placeholder^="Артикул"]').first().focus()
   await keys.keyboard.press('Enter')
   await keys.waitForFunction(()=>[...document.querySelectorAll('input[data-order-line-name]')].some(i=>i.value.includes('Сайлентблок тестовий')))
@@ -307,7 +332,17 @@ try{
   await keys.waitForFunction(()=>{const all=[...document.querySelectorAll('input[data-order-line-name]')];return all.length===2&&document.activeElement===all[1]})
   await keys.keyboard.type('Втулка стабілізатора')
   // Пакет Б: клієнт і авто — одним рядком над пошуком; «Специфікації» на ПК немає.
-  assert.match(await keys.locator('[data-order-form-header]').innerText(),/Другий клієнт[\s\S]*222[\s\S]*змінити/)
+  assert.match(await keys.locator('[data-order-form-header]').innerText(),/Другий клієнт[\s\S]*222/)
+  assert.equal(await keys.getByRole('button',{name:'Змінити клієнта'}).isEnabled(),true)
+  await keys.getByRole('button',{name:'Скрин або буфер'}).click()
+  await keys.getByRole('button',{name:'Скрин кошика'}).waitFor()
+  await keys.getByRole('button',{name:'Вставити з буфера'}).waitFor()
+  await keys.keyboard.press('Escape')
+  assert.equal(await keys.locator('[data-order-paste-clipboard]').count(),0)
+  await keys.getByLabel('Дії із замовленням').click()
+  await keys.getByRole('button',{name:'Відкинути незбережені правки'}).click()
+  await keys.getByRole('button',{name:'Продовжити редагування'}).click()
+  assert.equal(await keys.locator('[data-order-line]').count(),2)
   assert.equal(await keys.getByText('Специфікація замовлення').count(),0)
   // Закупку ввели — ціна продажу сама за сіткою; людина виправила — програма більше не чіпає.
   const manual=keys.locator('[data-order-line]').nth(1)

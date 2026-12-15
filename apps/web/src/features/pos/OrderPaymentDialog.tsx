@@ -1,8 +1,8 @@
 import { useId, type ReactNode } from 'react'
 import { formatMoney } from '@/lib/utils'
 
-const labels = { cash: 'Готівка', card: 'Термінал', transfer: 'Переказ', account: 'З рахунку', bonus: 'Бонуси' }
-type Method = keyof typeof labels
+export const orderPaymentMethods = { cash: 'Готівка', card: 'Термінал', transfer: 'Переказ', account: 'З рахунку', bonus: 'Бонуси' }
+type Method = keyof typeof orderPaymentMethods
 type Props = {
   number: number | string; name: string; total: number; paid: number; due: number; breakdown: ReactNode
   full: boolean; amount: string; amountCents: number; unpriced: boolean; setAmount: (value: string) => void
@@ -18,7 +18,7 @@ export function OrderPaymentDialog(p: Props) {
   const title = !p.full ? 'Передоплата' : issue ? 'Оплата й видача' : 'Лише оплата'
   const validAmount = !p.invalid && p.amountCents > 0
   const accept = !p.full ? 'Внести передоплату' : issue ? 'Оплатити і видати товар' : 'Прийняти оплату'
-  const available = (Object.keys(labels) as Method[]).filter(key =>
+  const available = (Object.keys(orderPaymentMethods) as Method[]).filter(key =>
     key === 'account' ? p.account > 0 : key === 'bonus' ? p.bonus > 0 : true)
   return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-2">
     <section role="dialog" aria-modal="true" aria-labelledby={field + '-title'}
@@ -50,7 +50,7 @@ export function OrderPaymentDialog(p: Props) {
               className={`min-h-11 rounded-lg border px-1 py-2 text-sm font-semibold ${p.method === key
                 ? 'border-yellow-400 bg-yellow-400 text-gray-950' : 'border-gray-500 bg-gray-900 text-gray-100 hover:bg-gray-700'}
                 ${key === 'account' || key === 'bonus' ? 'col-span-3' : ''}`}>
-              {labels[key]}{key === 'account' ? ' · ' + formatMoney(p.account) : key === 'bonus' ? ' · ' + formatMoney(p.bonus) : ''}
+              {orderPaymentMethods[key]}{key === 'account' ? ' · ' + formatMoney(p.account) : key === 'bonus' ? ' · ' + formatMoney(p.bonus) : ''}
             </button>)}
           </div>
           {p.fiscalAvailable

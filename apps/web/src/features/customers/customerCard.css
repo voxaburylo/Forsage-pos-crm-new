@@ -6,6 +6,10 @@
 .customer-sheet .cc-panel { min-width: 0; background: #fff; border: 1px solid #e1e5eb; border-radius: 14px; padding: 14px 16px; }
 .customer-sheet .cc-section { display: flex; align-items: center; gap: 8px; font-size: 15px; line-height: 22px; font-weight: 700; margin-bottom: 12px; }
 .customer-sheet .cc-section svg { color: #69778c; flex-shrink: 0; }
+.customer-sheet .cc-panel:has([data-add-car]) .cc-section { margin-bottom: 0; }
+.customer-sheet .cc-panel:has([data-add-car]), .customer-sheet details.cc-panel:not([open]) { align-self: start; padding-block: 7px; }
+.customer-sheet details.cc-panel > summary { line-height: 24px; }
+.customer-sheet [data-customer-extras] > summary { padding-block: 4px; }
 .customer-sheet :is(.cc-contacts, .cc-columns, .cc-car, .cc-details, .cc-pair) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .customer-sheet :is(.cc-contacts, .cc-columns, .cc-car, .cc-details, .cc-pair) > * { min-width: 0; }
 .customer-sheet .cc-car { grid-template-columns: repeat(2, minmax(0,1fr)); }

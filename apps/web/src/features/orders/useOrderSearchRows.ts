@@ -35,10 +35,17 @@ export function useOrderSearchRows(input: { search: string; searchResults: Produ
     () => focusSearchRows({ query: search, rows: allRows, expanded: expandedFor === needle, waiting: supplierAnswers.directLoading && patient }),
     [search, allRows, expandedFor, needle, supplierAnswers.directLoading, patient],
   )
-  const searchColumns = useMemo(() => searchSupplierColumns(focus.rows), [focus.rows])
+  // Спочатку точні збіги, далі підтверджені аналоги. Не підставляємо схожий номер замість точного.
+  const searchRows = useMemo(() => {
+    if (!focus.focused || focus.waiting || replacing) return focus.rows
+    const exact = new Set(focus.rows)
+    return [...focus.rows, ...allRows.filter(row => !exact.has(row) && (row.mark === 'analog' || row.mark === 'cross'))]
+  }, [focus, allRows, replacing])
+  const searchColumns = useMemo(() => searchSupplierColumns(searchRows), [searchRows])
   const searchFocus = useMemo(
-    () => ({ focused: focus.focused, hidden: focus.hidden, waiting: focus.waiting, onExpand: () => setExpandedFor(needle) }),
-    [focus.focused, focus.hidden, focus.waiting, needle],
+    () => ({ focused: focus.focused, exactCount: focus.focused ? focus.rows.length : 0,
+      hidden: allRows.length - searchRows.length, waiting: focus.waiting, onExpand: () => setExpandedFor(needle) }),
+    [focus, allRows.length, searchRows.length, needle],
   )
-  return { supplierAnswers, searchRows: focus.rows, searchColumns, searchFocus }
+  return { supplierAnswers, searchRows, searchColumns, searchFocus }
 }

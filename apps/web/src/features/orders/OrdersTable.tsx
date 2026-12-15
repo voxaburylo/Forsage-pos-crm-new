@@ -119,15 +119,12 @@ export function OrdersTable({ orders, loading, search, verifiedSearch, setSearch
   }
 
   return (
-    <div ref={pageTop} className="flex-1 overflow-y-auto min-w-0 bg-gray-50/50" data-order-list-scroll
+    <div ref={pageTop} className="flex-1 overflow-y-auto min-w-0 bg-white" data-order-list-scroll
       onClickCapture={e=>{if(work.busy && !(e.target as Element).closest('[data-order-work]')){e.preventDefault();e.stopPropagation()}}}>
-      <div className="max-w-7xl mx-auto space-y-4 p-4 md:p-6 box-content">
-        {/* Header */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <h2 className="text-lg md:text-xl font-bold text-gray-900">База замовлень</h2>
-          <div className="flex items-center gap-2 w-full md:w-auto">
-            <div className="relative flex-1 md:w-85">
-              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+      <div className="max-w-7xl mx-auto pb-4 md:px-5 box-content">
+        <div className="flex flex-col gap-1 px-4 pt-3 pb-1 md:flex-row md:flex-wrap md:items-center md:gap-3 md:px-0 md:pb-3">
+            <div className="relative min-w-0 md:flex-1 md:basis-64">
+              <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -148,32 +145,28 @@ export function OrdersTable({ orders, loading, search, verifiedSearch, setSearch
                   else pageTop.current?.querySelector<HTMLInputElement>('[data-picking-scan]')?.focus()
                 }}
                 data-order-list-search aria-label="Пошук замовлень за всі дні" disabled={work.busy}
-                placeholder="Пошук: №, клієнт, телефон, товар, авто…"
-                className={`w-full bg-white border border-gray-200 rounded-lg pl-9 ${search ? 'pr-9' : 'pr-4'} py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400`}
+                placeholder="Клієнт, №, телефон, товар, авто…"
+                className="h-11 w-full rounded-xl border border-slate-200 bg-slate-100 pl-10 pr-10 text-base text-slate-950 placeholder:text-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-400"
               />
               {search && (
                 <button type="button" onClick={() => setSearch('')}
-                  className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+                  className="absolute right-0 top-0 flex size-11 items-center justify-center rounded-xl text-slate-600 hover:bg-slate-200"
                   aria-label="Очистити пошук" title="Очистити пошук (Esc)">
                   <X size={14} />
                 </button>
               )}
             </div>
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 md:gap-3">
+            {!search.trim() && <OrderStatusTabs value={statusTab} onChange={onStatusTab} className="[&_select]:h-10 [&_select]:border-0 [&_select]:pl-0 [&_select]:pr-3 [&_select]:text-sm [&_select]:font-semibold" />}
+            <OrderSearchScopeHint search={search} tab={statusTab} day={day} />
+            <OrderListDayBar sort={sort} day={day} onSort={onSort} onDay={onDay} searching={!!search.trim()} />
           </div>
-        </div>
-
-        {/* Фільтр за статусом — доступний прямо у списку (раніше був лише в інбоксі чатів) */}
-        {/* 12.12.2026: поруч — порядок («Нові зверху»…) і день (OrderListDayBar.tsx). */}
-        <div className="-mt-2 flex flex-wrap items-center gap-2">
-          {!search.trim() && <OrderStatusTabs value={statusTab} onChange={onStatusTab} />}
-          <OrderListDayBar sort={sort} day={day} onSort={onSort} onDay={onDay} searching={!!search.trim()} />
-          <OrderSearchScopeHint search={search} tab={statusTab} day={day} />
         </div>
 
         {picked.size > 0 && (
           <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm shadow-md" data-orders-bulk>
-            <span className="font-semibold text-gray-900">Вибрано замовлень: {picked.size}</span>
-            <span className="text-gray-600">{toMark.length || toArrive.length ? '· ' + [toMark.length ? `замовити: ${toMark.length} поз.` : '', toArrive.length ? `чекаємо: ${toArrive.length} поз.` : ''].filter(Boolean).join(' · ') : '· у вибраних нічого замовляти чи приймати'}</span>
+            <span className="font-semibold text-gray-900">Вибрано · {picked.size}</span>
+            {!toMark.length && !toArrive.length && <span className="text-slate-600">Немає позицій для замовлення чи приймання</span>}
             <span className="flex-1" />
             <Button size="sm" loading={marking} disabled={toMark.length === 0} onClick={() => void markPickedOrdered()} data-orders-bulk-ordered>Замовлено постачальнику{toMark.length > 0 ? ` (${toMark.length})` : ''}</Button>
             <Button size="sm" variant="secondary" loading={marking} disabled={toArrive.length === 0} onClick={() => void markPickedArrived()} data-orders-bulk-arrived>Приїхало{toArrive.length > 0 ? ` (${toArrive.length})` : ''}</Button>
@@ -187,7 +180,7 @@ export function OrdersTable({ orders, loading, search, verifiedSearch, setSearch
         <OrdersDesktopList orders={work.rows} loading={loading} search={search} picked={picked}
           control={work.control} panel={work.panel}
           phone={(o,control)=><OrderPhoneCard key={o.id} order={o} search={search} picked={picked.has(o.id)} canDelete={canDelete}
-            work={control}
+            work={control} grouped={sortGroupsByDay(sort)} selecting={picked.size>0}
             onPick={on => setPicked(current => { const next = new Set(current); if (on) next.add(o.id); else next.delete(o.id); return next })}
             onOpen={() => onQuickView(o)} onQuickOrder={() => onQuickOrder(o)} onRepeat={() => startRepeatOrder(o, open)} onDelete={() => onDelete(o)} />}
           onPick={(order, on) => setPicked(current => { const next = new Set(current); if (on) next.add(order.id); else next.delete(order.id); return next })}

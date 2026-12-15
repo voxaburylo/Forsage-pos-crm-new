@@ -10,7 +10,7 @@ export async function readOrderList<T>(read: () => Promise<{ data: T[] }>, error
   }
 }
 
-export function orderItemPreview<T extends { name: string; sku?: string | null; is_draft_note?: boolean; item_status?: string | null }>(items: readonly T[], search: string) {
+export function orderItemPreview<T extends { name: string; sku?: string | null; is_draft_note?: boolean; item_status?: string | null }>(items: readonly T[], search: string, limit = 3) {
   const positions = items.filter(item => !item.is_draft_note)
   const tokens = search.trim().toLocaleLowerCase('uk-UA').split(/\s+/).filter(Boolean)
   const matches = (item: T) => {
@@ -24,6 +24,6 @@ export function orderItemPreview<T extends { name: string; sku?: string | null; 
     return state + (matches(item) ? 0 : 4)
   }
   const sorted = positions.sort((a, b) => priority(a) - priority(b))
-  const visible = sorted.slice(0, 3)
+  const visible = sorted.slice(0, limit)
   return { items: visible, total: positions.length, remaining: positions.length - visible.length }
 }

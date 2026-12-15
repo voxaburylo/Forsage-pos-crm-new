@@ -48,8 +48,9 @@ export function useOrderWork(orders:CustomerOrder[], scroller:RefObject<HTMLDivE
     if(!item)return
     // Only move when opening. Scans, payments and background reads keep the user's position.
     const rect=item.getBoundingClientRect(), viewport=list.getBoundingClientRect()
-    if (rect.top < viewport.top || viewport.bottom - rect.top < Math.min(520,viewport.height-12))
-      list.scrollBy(0,rect.top-viewport.top-8)
+    const phone = window.matchMedia('(max-width: 767px)').matches
+    if (phone || rect.top < viewport.top || viewport.bottom - rect.top < Math.min(520,viewport.height-12))
+      list.scrollBy(0,rect.top-viewport.top-(phone?0:8))
   },[scroller,selectedId])
 
   const control=(order:CustomerOrder):WorkControl|undefined=>{
@@ -57,7 +58,8 @@ export function useOrderWork(orders:CustomerOrder[], scroller:RefObject<HTMLDivE
     const expanded=order.id===selectedId
     if(!expanded && (!allowed || !state))return
     return {
-      id:order.id, expanded, keepStage:needsSeparateStage(order), outsidePage:expanded && !found,
+      id:order.id, expanded, verified:expanded ? current?.verified : undefined,
+      keepStage:needsSeparateStage(order), outsidePage:expanded && !found,
       waiting:expanded ? 0 : itemsToMarkArrived([order]).length, arrive:()=>onArrival(order),
       state:state ?? {label:'Згорнути',ready:0,pending:0,count:0},disabled:busy || marking,
       toggle:()=>{
@@ -69,7 +71,7 @@ export function useOrderWork(orders:CustomerOrder[], scroller:RefObject<HTMLDivE
   }
   const panel=(order:CustomerOrder)=>order.id===selectedId ?
     <Suspense fallback={<div role="status" className="bg-white p-3">Відкриваємо збірку…</div>}>
-      <WorkPanel key={order.id} id={order.id} version={found ? found.updated_at : 'outside-page'} onBusy={setBusy} disabled={marking}
+      <WorkPanel inList key={order.id} id={order.id} version={found ? found.updated_at : 'outside-page'} onBusy={setBusy} disabled={marking}
         onVerified={verified=>select(previous=>previous?.id===verified.id && previous.scope===scope
           ? {...previous,verified} : previous)}
         onReload={reload}

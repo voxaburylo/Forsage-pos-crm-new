@@ -3,9 +3,9 @@ import { desktopBridge } from '@/lib/desktopBridge'
 import { useWritesToMainPc } from '@/lib/mainPcData'
 import { formatMoney } from '@/lib/utils'
 import { pickingApi, type EnrichedCustomerOrder } from '@/features/inventory/pickingApi'
-import { InlinePickingItems } from '@/features/inventory/InlinePickingItems'
+import { OrderPickAndSelect } from './OrderPickAndSelect'
 import { InlineOrderIssue } from './InlineOrderIssue'
-import { issueRemainders, issueSelection, type IssueSelection } from './inlineIssueModel'
+import type { IssueSelection } from './inlineIssueModel'
 import type { DisplayRights } from './inlineIssueApi'
 import { customerName } from './customerLabel'
 import { formatOrderNo } from './orderActions'
@@ -15,6 +15,7 @@ import type { CustomerOrder } from './orderApi'
 
 export type OrderWorkPanelProps = {
   id: string
+  inList?: boolean
   version?: string
   disabled?: boolean
   onBusy: (busy:boolean)=>void
@@ -23,7 +24,7 @@ export type OrderWorkPanelProps = {
   onIssued: (result:IssueResult)=>void
 }
 
-export default function OrderWorkPanel({id,version,disabled,onBusy,onReload,onIssued,onVerified}: OrderWorkPanelProps) {
+export default function OrderWorkPanel({id,version,disabled,onBusy,onReload,onIssued,onVerified,inList}: OrderWorkPanelProps) {
   const online=useWritesToMainPc()
   const [detail,setDetail]=useState<EnrichedCustomerOrder>()
   const [rights,setRights]=useState<DisplayRights>()
@@ -103,26 +104,26 @@ export default function OrderWorkPanel({id,version,disabled,onBusy,onReload,onIs
   const locked=Boolean(disabled || !online || error || checking)
   const paid=detail && orderPaidAmount(detail)
   return <section aria-label="Збірка й видача" id={'order-work-'+id} data-order-work={id}
-    className="min-w-0 rounded-b-xl border border-t-0 border-amber-300 bg-white px-3 py-3 text-left text-slate-900 shadow-sm lg:px-5">
+    className="min-w-0 border-b border-slate-300 bg-white px-4 pb-3 text-left text-slate-900 lg:px-5 lg:pt-3">
     {(error || !online) && <p role="alert" className="mb-2 rounded-lg bg-red-50 p-3 text-sm text-red-800">
       {online?error:'З’єднання втрачено. Звірте замовлення перед продовженням.'}{' '}
       <button type="button" disabled={!online||checking||issuing||picking} className="font-semibold underline" onClick={()=>void read()}>Оновити</button>
     </p>}
     {!detail && !error && online && <p role="status" className="p-3 text-sm text-slate-600">Звіряємо позиції з касою…</p>}
-    {detail && <div data-work-context className="sticky top-0 z-10 -mx-3 flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2 text-sm lg:hidden">
+    {detail && <div data-work-context className={'sticky top-0 z-10 -mx-4 items-center gap-2 border-b border-slate-200 bg-white px-4 py-2 text-sm lg:hidden '+(inList?'hidden md:flex':'flex')}>
       <strong>{formatOrderNo(detail)}</strong>
       <span className="min-w-0 flex-1 truncate font-medium">{detail.customer ? customerName(detail.customer) : 'Без клієнта'}</span>
       <span className="shrink-0 tabular-nums">Всього <b>{formatMoney(orderPayable(detail))}</b></span>
     </div>}
-    {detail && <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,34%)]">
+    {detail && <div className="grid min-w-0 items-start lg:gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,34%)]">
       <div className="min-w-0">
-        <InlinePickingItems order={detail} issueNotes={issueRemainders(issueSelection(detail,selection))}
+        <OrderPickAndSelect order={detail} rights={rights} selection={selection} onSelection={setSelection} locked={locked||picking||issuing}
           onRefresh={refreshAfterWrite} onBusy={pickBusy} disabled={issuing || !!disabled || !online || !!error}/>
       </div>
-      <div className="min-w-0 space-y-3 border-t pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
+      <div className="min-w-0 pt-3 lg:border-l lg:border-slate-200 lg:pl-4 lg:pt-0">
         <div className="flex flex-wrap justify-between gap-x-2 text-sm tabular-nums text-slate-600">
           <span className="hidden lg:inline">Замовлення <strong className="text-slate-900">{formatMoney(orderPayable(detail))}</strong></span>
-          {!!paid && <span className="text-emerald-800">Внесено <strong>{formatMoney(paid)}</strong></span>}
+          {!!paid && <span className="flex flex-1 justify-between gap-1 lg:flex-none">Внесено <strong className="text-slate-900">{formatMoney(paid)}</strong></span>}
         </div>
         <InlineOrderIssue order={detail} displayRights={rights} selection={{value:selection,set:setSelection}}
           onRefresh={refreshAfterWrite} onBusy={issueBusy} disabled={locked||picking} onIssued={issued}/>

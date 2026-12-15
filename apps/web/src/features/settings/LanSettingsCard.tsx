@@ -9,9 +9,9 @@ import { PhoneWifiCard } from './PhoneWifiCard'
 import { LanAllowedStaff, lanStaffCandidates, type LanStaffAccess } from './LanAllowedStaff'
 
 function modeDescription(mode: DesktopLanMode): string {
-  if (mode === 'hub') return 'Головна база магазину. Компʼютер менеджера працює з нею напряму через локальну мережу.'
-  if (mode === 'client') return 'Робоче місце менеджера. Дані магазину беруться з головного ПК; без звʼязку можна зберігати замовлення для передавання пізніше.'
-  return 'Звичайна автономна робота цього компʼютера без підключення інших робочих місць.'
+  if (mode === 'hub') return 'На цьому ПК зберігається база магазину.'
+  if (mode === 'client') return 'Замовлення можна зберегти офлайн. Для складу потрібен звʼязок із касою.'
+  return 'Робота без інших компʼютерів.'
 }
 
 export function LanSettingsCard() {
@@ -26,6 +26,8 @@ export function LanSettingsCard() {
   const [port, setPort] = useState(3210)
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
+  const [problem, setProblem] = useState('')
+  const [reload, setReload] = useState(0)
 
   const applyStatus = (value: DesktopLanStatus) => {
     setStatus(value)
@@ -39,11 +41,15 @@ export function LanSettingsCard() {
 
   useEffect(() => {
     if (!lan) return
-    lan.getStatus().then(applyStatus).catch(() => {})
+    let active = true
+    setProblem('')
+    lan.getStatus().then(value => { if (active) applyStatus(value) })
+      .catch(() => { if (active) setProblem('Не вдалося прочитати налаштування мережі.') })
     desktopBridge()?.catalog.listStaff?.()
       .then((rows) => setStaff(lanStaffCandidates(rows ?? [])))
       .catch(() => setStaff([]))
-  }, [lan])
+    return () => { active = false }
+  }, [lan, reload])
 
   const hubUrls = useMemo(
     () => (status?.addresses ?? []).map((address) => `http://${address}:${status?.port ?? port}`),
@@ -51,8 +57,14 @@ export function LanSettingsCard() {
   )
 
   if (!lan) return null
+  if (!status) return <Card className="text-sm">
+    {problem ? <div role="alert">{problem} <button className="underline" type="button" onClick={() => setReload(n => n + 1)}>Повторити</button></div> : 'Читаю налаштування мережі…'}
+  </Card>
+  const changed = status.mode !== mode || status.hubAddress !== hubAddress || status.accessKey !== accessKey || status.port !== port
 
   async function save() {
+    if (saving || testing) return
+    setProblem('')
     setSaving(true)
     try {
       const next = await lan!.update({ mode, port, hubAddress, accessKey, allowedUserIds, staffAccess })
@@ -63,20 +75,26 @@ export function LanSettingsCard() {
           ? 'Компʼютер менеджера підключено до каси'
           : 'Локальну мережу вимкнено')
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Не вдалося зберегти налаштування мережі')
+      // Older desktop versions write the configuration before attempting the connection.
+      // Check its actual state without replacing the user's draft.
+      await lan!.getStatus().then(setStatus).catch(() => {})
+      setProblem(error instanceof Error ? error.message : 'Не вдалося зберегти налаштування мережі')
     } finally {
       setSaving(false)
     }
   }
 
   async function test() {
+    if (saving || testing || changed || mode !== 'client' || typeof lan?.test !== 'function') return
+    setProblem('')
     setTesting(true)
     try {
-      const next = await lan!.update({ mode: 'client', port, hubAddress, accessKey, allowedUserId: '' })
-      applyStatus(next)
+      const next = await lan.test()
+      setStatus(next)
+      if (!next.connected) throw new Error(next.lastError || 'Головний ПК недоступний')
       toast.success('Звʼязок із головним ПК працює')
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Головний ПК недоступний')
+      setProblem(error instanceof Error ? error.message : 'Головний ПК недоступний')
     } finally {
       setTesting(false)
     }
@@ -92,17 +110,18 @@ export function LanSettingsCard() {
       <div className="flex items-start gap-3 border-b border-blue-100 pb-3">
         <Network size={20} className="mt-0.5 text-blue-600" />
         <div>
-          <h3 className="text-sm font-semibold text-gray-900">Робота компʼютерів через локальну мережу</h3>
-          <p className="mt-1 text-xs text-gray-500">Працює без інтернету. Головна база залишається на ПК каси. Прихід, ревізія та інші складські операції потребують звʼязку з ним.</p>
+          <h3 className="text-base font-semibold text-gray-900">Звʼязок із касою</h3>
         </div>
       </div>
 
       {/* 05.12.2026 (власник: «вибір — випадаючим меню»): три картки режиму — один список, опис вибраного — під ним. */}
+      <fieldset disabled={saving || testing} className="min-w-0 space-y-3">
       <div className="space-y-1">
         <OptionSelect value={mode} onChange={setMode} label="Режим цього компʼютера" className="h-9 text-sm" data-lan-mode
           options={[{ id: 'standalone', label: 'Окремий компʼютер' }, { id: 'hub', label: 'Головний ПК каси' }, { id: 'client', label: 'ПК менеджера' }]} />
-        <p className="text-[11px] leading-4 text-gray-500">{modeDescription(mode)}</p>
+        <p className="text-sm text-gray-600">{modeDescription(mode)}</p>
       </div>
+      {problem && <p role="alert" className="break-words text-sm font-semibold text-red-700">{problem}</p>}
 
       {mode === 'hub' && (
         <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
@@ -111,6 +130,8 @@ export function LanSettingsCard() {
             {status?.running ? 'Головний ПК доступний у мережі' : 'Збережіть, щоб увімкнути головний ПК'}
           </div>
           <LanAllowedStaff staff={staff} value={allowedUserIds} onChange={setAllowedUserIds} access={staffAccess} onAccessChange={setStaffAccess} />
+          {status.mode === 'hub' && (hubUrls.length > 0 || status.accessKey) && <details className="text-sm">
+          <summary className="cursor-pointer font-medium">Адреса та код для ПК менеджера</summary>
           {hubUrls.length > 0 && (
             <div>
               <p className="mb-1 text-xs font-semibold text-gray-600">Адреса для ПК менеджера</p>
@@ -120,7 +141,6 @@ export function LanSettingsCard() {
                   {url} <Copy size={13} />
                 </button>
               ))}
-              <p className="mt-2 text-[11px] text-emerald-800">Новий ПК шукає головний автоматично. Якщо пошук заблоковано мережею, скопіюйте цю адресу та введіть її вручну на екрані підключення.</p>
             </div>
           )}
           {status?.accessKey && (
@@ -132,13 +152,25 @@ export function LanSettingsCard() {
               </button>
             </div>
           )}
-          <p className="text-[11px] leading-4 text-emerald-800">Якщо Windows запитає дозвіл для мережі — дозвольте. Надійніше після збереження натиснути «Перевірити готовність» нижче: перевірка покаже, чи пропускає Windows другий ПК, і допоможе це виправити.</p>
-          <p className="text-[11px] leading-4 text-emerald-800">Перевірене оновлення програми передається на ПК менеджера через цю мережу. Воно встановлюється після звичайного закриття програми менеджером, не перериваючи відкриту роботу; база магазину при цьому не копіюється.</p>
+          </details>}
         </div>
       )}
 
       {mode === 'client' && (
-        <div className="grid gap-3 rounded-xl border border-blue-200 bg-white p-4 md:grid-cols-2">
+        <div className="space-y-3 rounded-xl border border-blue-200 bg-white p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            {!problem && !changed && <span role="status" className={`text-sm font-semibold ${status.connected ? 'text-emerald-700' : 'text-red-700'}`}>
+              {status.connected ? 'Підключено до головного ПК' : status.lastError || 'Немає звʼязку'}
+            </span>}
+            {changed ? <p className="text-sm font-medium text-amber-900">Нові дані ще не перевірено. «Зберегти мережу» застосує їх і перевірить звʼязок.</p> :
+              typeof lan.test !== 'function' ? <p className="text-sm text-amber-900">У цій версії перевірка без збереження недоступна.</p> :
+              <Button type="button" variant="secondary" loading={testing} onClick={test}>
+                <RefreshCw size={15} /> Перевірити збережений звʼязок
+              </Button>}
+          </div>
+          <details open={status.mode !== 'client'} data-lan-details>
+          <summary className="cursor-pointer text-sm font-medium">Адреса та код підключення</summary>
+          <div className="mt-2 grid gap-3 md:grid-cols-2">
           <label className="block">
             <span className="mb-1 block text-xs font-semibold text-gray-600">Адреса головного ПК</span>
             <input value={hubAddress} onChange={(event) => setHubAddress(event.target.value)}
@@ -147,35 +179,30 @@ export function LanSettingsCard() {
           </label>
           <label className="block">
             <span className="mb-1 block text-xs font-semibold text-gray-600">Код підключення з ПК каси</span>
-            <input value={accessKey} onChange={(event) => setAccessKey(event.target.value.trim())}
+            <input type="password" autoComplete="off" value={accessKey} onChange={(event) => setAccessKey(event.target.value.trim())}
               className="w-full rounded-lg border border-gray-200 px-3 py-2.5 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-blue-200" />
           </label>
-          <div className="md:col-span-2 flex flex-wrap items-center gap-3">
-            <Button type="button" variant="secondary" loading={testing} onClick={test}>
-              <RefreshCw size={15} /> Перевірити звʼязок
-            </Button>
-            {status?.mode === 'client' && (
-              <span className={`text-xs font-semibold ${status.connected ? 'text-emerald-600' : 'text-red-600'}`}>
-                {status.connected ? 'Підключено до головного ПК' : status.lastError || 'Немає звʼязку'}
-              </span>
-            )}
           </div>
-          <p className="md:col-span-2 text-[11px] leading-4 text-gray-600">Код зберігається після початкового підключення — для щоденної роботи вводьте лише свій логін і пароль. Якщо адреса головного ПК змінилася, уточніть її в його налаштуваннях. Оновлення надходить від головного ПК і застосовується лише після звичайного закриття цієї програми.</p>
+          </details>
         </div>
       )}
 
-      {status && status.mode !== 'standalone' && status.mode === mode && <LanReadinessPanel lan={lan} />}
+      {!changed && status.mode !== 'standalone' && <LanReadinessPanel lan={lan} />}
       {status?.mode === 'hub' && mode === 'hub' && <PhoneWifiCard />}
 
-      <div className="flex items-center justify-between gap-3">
-        <label className="flex items-center gap-2 text-xs text-gray-500">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <details className="text-sm" onInvalidCapture={event => { event.currentTarget.open = true }}>
+        <summary className="cursor-pointer">Порт{status.port !== port ? ' · змінено' : ''}</summary>
+        <label className="flex items-center gap-2 text-sm text-gray-700">
           Порт
           <input type="number" min={1024} max={65535} value={port}
             onChange={(event) => setPort(Number(event.target.value) || 3210)}
             className="w-24 rounded-lg border border-gray-200 bg-white px-2 py-1.5" />
         </label>
-        <Button type="button" loading={saving} onClick={save}>Зберегти мережу</Button>
+        </details>
+        {(mode !== 'client' || changed) && <Button type="button" loading={saving} onClick={save}>Зберегти мережу</Button>}
       </div>
+      </fieldset>
     </Card>
   )
 }

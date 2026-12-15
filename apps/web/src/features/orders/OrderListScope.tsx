@@ -18,8 +18,8 @@ export function OrderSearchScopeHint({ search, tab, day }: { search: string; tab
   if (!label) return null
   return (
     <p className="text-sm text-slate-600" role="status" data-order-search-scope>
-      <strong className="text-slate-900">Пошук за всі дні</strong> · Активні, виконані, архівні й скасовані замовлення.
-      <span className="block sm:ml-2 sm:inline">Після очищення — «{label}»{day && ' · ' + orderDayLabel(day)}.</span>
+      <strong className="text-slate-900">Пошук за всі дні</strong>
+      {(tab!=='all'||day) && <span> · Після очищення «{label}»{day && ' · ' + orderDayLabel(day)}</span>}
     </p>
   )
 }

@@ -27,7 +27,7 @@ const mocks = {
   '@/lib/api': 'export const api={get:()=>{throw new Error("Unexpected remote read")},post:()=>{throw new Error("Unexpected remote write")}}',
   '@/stores/authStore': 'const getState=()=>({session:{user:{id:"synthetic-owner",app_metadata:{role:fixture.role}}},offlineMode:false}); export const useAuthStore=Object.assign(select=>select(getState()),{getState})',
   '@/components/ui/Toast': 'export const toast={error:m=>fixture.errors.push(m),warning:m=>fixture.errors.push(m),success:m=>fixture.messages.push(m)};export function ToastContainer(){return null}',
-  '@/components/Layout': 'export function Layout({children,title,onBack,actions}){return <main id="app-main-scroll"><h1>{title}</h1>{onBack&&<button onClick={onBack}>Назад</button>}{actions}{children}</main>}',
+  '@/components/Layout': 'export function Layout({children,title,onBack,actions}){return <main id="app-main-scroll" className="app-main h-[calc(100dvh-3rem)] overflow-auto p-4"><h1>{title}</h1>{onBack&&<button onClick={onBack}>Назад</button>}{actions}{children}</main>}',
 }
 const entry = `
 import React,{useEffect,useState}from'react';import{createRoot}from'react-dom/client';import{createMemoryRouter,RouterProvider,Routes,Route,useNavigate,useLocation}from'react-router-dom';
@@ -85,6 +85,9 @@ try {
   const card = await setup()
   await card.getByRole('button', { name: 'Зберегти картку', exact: true }).waitFor()
   await card.getByRole('heading', { name: 'Автомобілі (0)' }).waitFor()
+  assert.equal(await card.getByLabel('Марка *',{exact:true}).isVisible(),false)
+  assert.equal(await card.getByLabel('Бонусів на рахунку, грн').isVisible(),false)
+  assert.match(await card.locator('[data-customer-pricing] summary').innerText(),/000123 · знижка 5%/)
   assert.deepEqual(await card.evaluate(() => fixture.loadCounts), { contact: 1, garage: 1, balance: 1 })
   await card.getByRole('button', { name: 'Зберегти картку', exact: true }).click()
   assert.equal(await card.evaluate(() => fixture.writes.length), 0, 'an unchanged card does not create an update')
@@ -139,26 +142,49 @@ try {
   await card.getByText('До сплати 40,00 ₴', { exact: true }).waitFor()
   assert.equal(await card.getByText('SYNTHETIC-ORDER', { exact: true }).count(), 1)
   await card.getByText('Нове', { exact: true }).waitFor()
-  const shots = process.env.CUSTOMER_SHOTS
+  const shots = process.env.CUSTOMER_SHOTS || process.env.LEARN_SHOTS
+  assert.match(await card.locator('[data-current-rate]').innerText(), /Знижка в касі 5%/)
+  assert.equal(await card.getByLabel('Email',{exact:true}).isVisible(),false)
   if (shots) {
     await card.locator('[data-customer-detail]').screenshot({path: path.join(shots, 'customer-pc.png')})
-    await card.setViewportSize({ width:375, height:667 })
-    await card.locator('[data-customer-detail]').screenshot({path: path.join(shots, 'customer-phone.png')})
-    assert.equal(await card.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
-    await card.setViewportSize({ width:1440, height:1100 })
   }
+  await card.setViewportSize({width:375,height:667})
+  await card.locator('[data-customer-detail]').evaluate(el=>el.scrollIntoView({block:'start'}))
+  const saveVisible=await card.getByRole('button',{name:'Зберегти картку',exact:true}).evaluate(el=>{
+    const box=el.getBoundingClientRect()
+    return box.y>=0&&box.bottom<=innerHeight&&el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2))
+  })
+  if(shots){
+    await card.locator('#app-main-scroll').screenshot({path:path.join(shots,'customer-viewport.png')})
+    const contentHeight=await card.locator('[data-customer-detail]').evaluate(el=>el.scrollHeight)
+    await card.setViewportSize({width:375,height:contentHeight+180})
+    await card.locator('[data-customer-detail]').screenshot({path:path.join(shots,'customer-phone.png')})
+  }
+  assert.ok(saveVisible,'Save is reachable without scrolling in the contact step')
+  assert.equal(await card.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+  await card.setViewportSize({width:1440,height:1100})
   await card.getByRole('button', {name:/Історія · Клієнт винен/}).click()
   assert.equal(await card.getByLabel('Вид історії').inputValue(), 'debt')
   await card.getByRole('button', {name:/Історія · Кошти клієнта/}).click()
   assert.equal(await card.getByLabel('Вид історії').inputValue(), 'deposit')
   await card.getByLabel('Вид історії').selectOption('sales')
+  const extras = card.locator('[data-customer-extras] > summary')
+  await extras.click()
   await card.getByRole('button', { name: 'Власний тег', exact: true }).waitFor()
+  const extraEmail=card.getByLabel('Email',{exact:true})
+  await extraEmail.fill('incorrect')
+  await extras.click()
+  await card.getByRole('button', { name: 'Зберегти картку', exact: true }).click()
+  await extraEmail.waitFor()
+  assert.equal(await card.evaluate(()=>fixture.writes.length),0)
+  await extraEmail.clear()
   await card.getByLabel("Ім'я", { exact: true }).fill('Edited client')
   await card.getByRole('button', { name: 'СТО', exact: true }).click()
   await card.getByRole('button', { name: 'Зберегти картку', exact: true }).click()
   await card.waitForFunction(() => fixture.writes.filter(w => w.kind === 'customer').length === 1)
   assert.equal(await card.getByTestId('location').textContent(), '/customers/a')
   assert.deepEqual(await card.evaluate(() => fixture.writes[0].body.tags), ['VIP', 'Власний тег', 'СТО'])
+  await card.getByRole('button',{name:'+ Авто',exact:true}).click()
   await card.getByLabel('Марка *', { exact: true }).fill('Honda')
   await card.getByLabel('Модель *', { exact: true }).fill('Civic')
   await card.getByRole('button', { name: 'Додати автомобіль', exact: true }).click()
@@ -182,6 +208,8 @@ try {
 
   const sequence = await setup()
   await sequence.getByLabel("Ім'я", { exact: true }).fill('Card and car draft')
+  await sequence.getByRole('button',{name:'+ Авто',exact:true}).click()
+  assert.equal(await sequence.locator(':focus').getAttribute('data-customer-field'),'brand')
   await sequence.getByLabel('Марка *', { exact: true }).fill('Toyota')
   await sequence.getByLabel('Модель *', { exact: true }).fill('Corolla')
   const saveCard = sequence.getByRole('button', { name: 'Зберегти картку', exact: true })
@@ -205,6 +233,7 @@ try {
   assert.equal(await sequence.evaluate(() => fixture.cars.length), 1, 'Retrying card save must not recreate the saved car')
   assert.equal(await sequence.evaluate(() => fixture.writes.filter(w => w.kind === 'car').length), 2)
   await sequence.getByLabel("Ім'я", { exact: true }).fill('Keep card changes')
+  await sequence.getByRole('button',{name:'+ Авто',exact:true}).click()
   await sequence.getByLabel('Марка *', { exact: true }).fill('Discard car only')
   await sequence.getByRole('button', { name: 'Скасувати', exact: true }).click()
   assert.equal(await sequence.getByLabel('Марка *', { exact: true }).inputValue(), '')
@@ -237,6 +266,12 @@ try {
   const cashier = await setup('/customers/a', 'cashier')
   await cashier.getByRole('button', { name: 'Зберегти картку', exact: true }).waitFor()
   assert.equal(await cashier.getByLabel('Бонусів на рахунку, грн').count(), 0)
+  await cashier.locator('[data-customer-pricing] summary').click()
+  await cashier.getByLabel('Персональна знижка, %', { exact: true }).fill('110')
+  await cashier.locator('[data-customer-pricing] summary').click()
+  await cashier.getByRole('button', { name: 'Зберегти картку', exact: true }).click()
+  assert.equal(await cashier.getByLabel('Персональна знижка, %',{exact:true}).isVisible(),true)
+  assert.equal(await cashier.evaluate(()=>fixture.writes.length),0)
   await cashier.getByLabel('Персональна знижка, %', { exact: true }).fill('8')
   await cashier.getByRole('button', { name: 'Зберегти картку', exact: true }).click()
   await cashier.waitForFunction(() => fixture.writes.length === 1)

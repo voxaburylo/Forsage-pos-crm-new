@@ -7,7 +7,7 @@ import { parseCustomerMoney } from '@/features/customers/customerUi'
 import { toast } from '@/components/ui/Toast'
 import { settlementAccess } from './orderSettlementText'
 import { orderPaidAmount } from './orderMoney'
-import { issueContents, issueSelection, issueAmounts, issueRemainders, type IssueSelection } from './inlineIssueModel'
+import { issueContents, issueSelection, issueAmounts, issueRemainders, issueCount, changeIssueLine, allowIssueChoice, type IssueSelection } from './inlineIssueModel'
 import { inlineAccess, openIssueShift, PaymentRecorded, PaymentUnverified, quoteIssue, submitIssue,
   type DisplayRights, type InlineMethod, type IssueAccess, type IssueActor, type IssueResult } from './inlineIssueApi'
 
@@ -23,7 +23,7 @@ type Props = {
 type Quote = Awaited<ReturnType<typeof quoteIssue>>
 const issueVersion = (order:EnrichedCustomerOrder) => JSON.stringify([issueContents(order),order.updated_at,orderPaidAmount(order)])
 const problem = (e:unknown) => e instanceof Error ? e.message : 'Перевірте зв’язок із головним ПК.'
-const primary = 'min-h-11 rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600'
+const primary = 'min-h-11 rounded-lg bg-[#ffcf0a] px-4 py-2 text-base font-semibold text-slate-950 hover:bg-yellow-400 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600'
 const field = 'min-h-10 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:border-amber-500'
 
 export function InlineOrderIssue(props:Props) {
@@ -130,8 +130,7 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
   }
   function changeQty(lineId:string,value:string|null) {
     resetConfirmations()
-    const picked = Object.fromEntries(lines.map(i => [i.id,String(i.qty)]))
-    setSelected({...picked,[lineId]:value})
+    setSelected(changeIssueLine(choice,lineId,value))
   }
   async function run(kind:'issue'|'open'|'refresh') {
     if (lock.current || frozen || (kind==='issue' && !canSubmit)) return
@@ -188,27 +187,25 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
   }
   if (!visible) return null
   if (initialCustomer!==customerId) return <p role="alert" className="text-red-800">Змінився клієнт. Відкрийте замовлення заново та звірте оплату.</p>
-  const canChoose = customerId && (available.length>1 || lines.length!==available.length ||
-    (access?.sale && available.some(i=>i.qty>1 && Number.isInteger(i.qty))))
+  const canChoose = !selection && customerId && allowIssueChoice(choice,!!access?.sale)
   const message = error || rights.error || choice.error || current?.error || invalid ||
     (missingPayment ? 'Очікуємо підтвердження попередньої оплати від каси. Не приймайте гроші повторно.' : '') ||
     (lostSaleRight ? 'Змінилися права на оплату. Звірте з касиром введені '+received+' грн.' : '') ||
     (unsupported ? 'Недостатньо коштів. Виберіть інший спосіб оплати.' : '')
-  const label = debt ? 'Видати в борг'
-    : partial ? (amount ? 'Оплатити й видати частину' : 'Видати частину') : amount ? 'Оплатити й видати' : 'Видати'
-  const quantityLabel = choice.active.length === 1 && !choice.error && choice.active[0].item_type!=='service'
-    ? (lines[0]?.qty ?? 0) + ' з ' + choice.active[0].qty + ' шт.'
-    : lines.length + ' з ' + choice.active.length + ' поз.'
+  const label = debt ? 'Видати в борг' : partial ? 'Видати частину' : 'Видати'
+  const quantityLabel = issueCount(choice)
 
-  const notes = issueRemainders(choice)
+  const notes = selection ? {} : issueRemainders(choice)
   const paymentLabel = invalid ? 'Перевірте суму'
-    : debt && amount ? 'Прийняти '+formatMoney(amount)+' й видати · у борг '+formatMoney(debt)
-    : label+' · '+(amount || debt ? formatMoney(amount || debt) : 'оплачено '+formatMoney(plan?.total ?? 0))
+    : missingApproval ? 'До сплати '+formatMoney(due)
+    : debt && amount ? 'Прийняти '+formatMoney(amount)+' і видати'
+    : amount ? 'Прийняти '+formatMoney(amount)+(partial?' і видати частину':' і видати')
+    : label+' · '+(debt ? formatMoney(debt) : 'оплачено '+formatMoney(plan?.total ?? 0))
 
-  return <section data-inline-issue aria-label="Видача" className="mt-3 border-t border-slate-200 bg-white pt-3 text-sm text-slate-900">
+  return <section data-inline-issue aria-label="Видача" className="bg-white pt-2 text-sm text-slate-900">
     {success ? <p role="status" data-inline-issue-success className="font-semibold text-emerald-800">{success}</p>
     : <fieldset disabled={frozen} className="min-w-0 space-y-2 disabled:opacity-70">
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-2 empty:hidden">
         {canChoose && <details data-inline-issue-lines className="min-w-0 flex-auto">
           <summary className="min-h-10 cursor-pointer py-2 font-medium text-blue-800">До видачі {quantityLabel} · змінити</summary>
           {available.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-1">
@@ -225,9 +222,10 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
         </details>}
         {available.filter(i=>notes[i.id] && (available.length-lines.length<=1 || lines.some(l=>l.id===i.id))).map(i=><p key={i.id} data-inline-issue-rest
           className="basis-full font-medium text-blue-900 [overflow-wrap:anywhere]">{i.name} · {notes[i.id]}</p>)}
-        {available.length-lines.length>1 && <p className="text-blue-900">Відкладено з готових · {available.length-lines.length} поз.</p>}
-        {partial && plan && <div className="text-slate-700">
-          <b>Видаємо на {formatMoney(plan.total)}</b> · у новому замовленні залишиться на {formatMoney(plan.rest)}
+        {!selection && available.length-lines.length>1 && <p className="text-blue-900">Відкладено з готових · {available.length-lines.length} поз.</p>}
+        {partial && plan && <div className="grid basis-full gap-2 tabular-nums text-slate-700">
+          <div className="flex flex-wrap justify-between gap-x-1"><span>У нове замовлення</span><span>{formatMoney(plan.rest)}</span></div>
+          {plan.total!==due && <div className="flex flex-wrap justify-between gap-x-1"><span>Видаємо на</span><b className="text-slate-900">{formatMoney(plan.total)}</b></div>}
           {plan.surplus > 0 && <div className="text-amber-800">На рахунок клієнта +{formatMoney(plan.surplus)}</div>}
         </div>}
       </div>
@@ -236,22 +234,30 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
       {!message && !plan && !needsShift && <p role="status">Звіряємо з касою…</p>}
       {!retry && !choice.error && plan &&
         <div className="flex flex-wrap items-center justify-between gap-1 font-semibold tabular-nums">
-          <span>{partial ? 'За вибране до сплати' : 'До сплати'}</span>
+          <span>{partial && !selection ? 'За вибране до сплати' : 'До сплати'}</span>
           <span className="text-lg">{formatMoney(due)}</span>
         </div>}
-      {!retry && !choice.error && plan && due>0 && customerId && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <label className="inline-flex items-center gap-2 py-1">
-          <input type="checkbox" data-inline-issue-credit className="size-5 accent-amber-500" checked={credit}
-            onChange={e=>{resetConfirmations();setReceived('0');setCreditFor(e.target.checked ? draftKey : '')}}/>
-          Залишок за видане — у борг
-        </label>
-        {useDebt && access?.sale && <label>Отримано, грн <input inputMode="decimal" data-inline-issue-amount data-scanner-ignore="true"
-          className={field+' w-28'} value={paidChanged ? '0' : received} onChange={e=>{
+      {!retry && !choice.error && plan && access?.sale && !needsShift && due>0 && <div className="flex flex-wrap items-center gap-2">
+        {amount>0 && <select aria-label="Спосіб оплати" data-inline-issue-method className={field+' min-w-0 flex-1 basis-28'}
+          value={method} onChange={e=>{resetConfirmations();setMethod(e.target.value as InlineMethod)}}>
+          <option value="cash">Готівка</option><option value="card">Термінал</option><option value="transfer">Переказ</option>
+          {(access.account>0 || method==='account') && <option value="account">З рахунку · {formatMoney(access.account)}</option>}
+          {((!partial && access.bonus>0) || method==='bonus') && <option value="bonus" disabled={partial}>Бонуси · {partial ? 'лише повна видача' : formatMoney(access.bonus)}</option>}
+        </select>}
+        {useDebt && <label className="flex min-h-11 min-w-44 flex-1 items-center justify-between gap-2 whitespace-nowrap rounded-lg border border-slate-300 pl-3 text-slate-600 focus-within:border-amber-500">Зараз, ₴ <input aria-label="Отримано, грн" inputMode="decimal" data-inline-issue-amount data-scanner-ignore="true"
+          className="min-h-10 w-20 min-w-0 flex-1 rounded-lg bg-white px-2 text-right text-base font-semibold text-slate-900 outline-none" value={paidChanged ? '0' : received} onChange={e=>{
             resetConfirmations()
             if (paidChanged && uncertain) setUncertain({...uncertain,paid:orderPaidAmount(order)})
             setReceived(e.target.value)
           }}/></label>}
-        {debt>0 && !invalid && <span className="font-medium text-red-800">У борг {formatMoney(debt)}{after!==debt && <> · загалом {formatMoney(after)}</>}</span>}
+      </div>}
+      {!retry && !choice.error && plan && due>0 && customerId && <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <label className="inline-flex min-h-10 items-center gap-2 font-medium">
+          <input type="checkbox" data-inline-issue-credit className="size-5 accent-amber-500" checked={credit}
+            onChange={e=>{resetConfirmations();setReceived('0');setCreditFor(e.target.checked ? draftKey : '')}}/>
+          Решта в борг
+        </label>
+        {debt>0 && !invalid && <span data-inline-issue-debt className="font-semibold text-red-800">{formatMoney(debt)}{after!==debt && <> · загалом {formatMoney(after)}</>}</span>}
         {over && <label className="inline-flex items-center gap-2 font-medium text-red-800">
           <input type="checkbox" data-inline-issue-limit checked={!limited} className="size-5 accent-red-700"
             onChange={e=>setApproved(e.target.checked ? signature : '')}/>
@@ -274,15 +280,9 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
           className={field+' w-28'} value={opening} placeholder="0,00" onChange={e=>setOpening(e.target.value)}/></label>
         <button type="button" data-inline-issue-open-shift className={primary} disabled={cash==null} onClick={()=>void run('open')}>Відкрити свою зміну</button>
       </div> : !retry && !choice.error && plan && <div className="flex flex-wrap items-center gap-2">
-        {amount>0 && access?.sale && <select aria-label="Спосіб оплати" data-inline-issue-method className={field}
-          value={method} onChange={e=>{resetConfirmations();setMethod(e.target.value as InlineMethod)}}>
-          <option value="cash">Готівка</option><option value="card">Термінал</option><option value="transfer">Переказ</option>
-          {(access.account>0 || method==='account') && <option value="account">З рахунку · {formatMoney(access.account)}</option>}
-          {((!partial && access.bonus>0) || method==='bonus') && <option value="bonus" disabled={partial}>Бонуси · {partial ? 'лише повна видача' : formatMoney(access.bonus)}</option>}
-        </select>}
-        {missingApproval ? <span className="text-slate-600">Прийом оплати — у касира. Видача без оплати можлива за згодою на борг.</span>
+        {missingApproval ? <span className="text-slate-600">Оплату приймає касир. Без оплати потрібна згода на борг.</span>
           : <span className="text-slate-600">Без фіскального чека</span>}
-        <button type="button" data-inline-issue-confirm className={primary+' grow basis-52'} disabled={!canSubmit} onClick={()=>void run('issue')}>
+        <button type="button" data-inline-issue-confirm className={primary+' w-full min-h-12'} disabled={!canSubmit} onClick={()=>void run('issue')}>
           {busy ? 'Зачекайте…' : paymentLabel}
         </button>
       </div>}

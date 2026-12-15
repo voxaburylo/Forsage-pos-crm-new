@@ -24,7 +24,7 @@ const mocks = {
   '@/lib/vehicleOcr': 'export const recognizeVehicleImage=()=>{throw Error("Unexpected paid OCR")}',
   '@/stores/authStore': 'export const useAuthStore=Object.assign(select=>select(fixture.auth),{getState:()=>fixture.auth})',
   '@/components/ui/Toast': 'export const toast={error:m=>fixture.errors.push(m),warning:m=>fixture.warnings.push(m),success:m=>fixture.messages.push(m)};export function ToastContainer(){return null}',
-  '@/components/Layout': 'export function Layout({children,title}){return <main><h1>{title}</h1>{children}</main>}',
+  '@/components/Layout': 'export function Layout({children,title,actions}){return <main><h1>{title}</h1>{actions}{children}</main>}',
   '@/components/Sidebar': 'export function Sidebar(){return null}',
 }
 const entry = `import React from'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,useNavigate}from'react-router-dom';import Form from'/src/features/orders/OrderFormPage.tsx';import Orders from'/src/features/orders/OrdersPage.tsx';import'/src/index.css';
@@ -251,7 +251,7 @@ try {
     assert.equal(await panel.evaluate(element=>element.scrollTop),before)
     await scrollPage.close()
     const preview = await setup('/orders?search=SKU-29', false, width)
-    await preview.locator('p:visible').filter({ hasText: /^Позицій: 29 · ще 26$/ }).waitFor()
+    await preview.locator('[data-order-more-items]:visible').first().waitFor()
     // 06.12.2026: список на ПК — картки замовлень (OrdersDesktopList.tsx), а не рядки таблиці.
     const content = preview.locator(width > 500 ? '[data-order-card]' : '[data-order-phone-card]').first()
     const text = await content.innerText()
@@ -278,7 +278,13 @@ try {
     } else assert.match(text, /Фільтр 29[\s·]+SKU-29/)
     if (process.env.ORDER_SHOTS) await content.screenshot({ path: `${process.env.ORDER_SHOTS}/orders-list-row-${width}.png` })
     assert.match(text, /Скасовано/)
-    assert.match(text, /Позицій: 29 · ще 26/)
+    const rest=content.locator('[data-order-more-items]')
+    assert.match(await rest.innerText(),width>500?/Ще 27 із 29/:/\+27/)
+    await rest.click()
+    assert.ok((await content.innerText()).includes('Фільтр 25'))
+    assert.equal((await content.innerText()).includes('Фільтр 28'),false)
+    await rest.click()
+    assert.equal((await content.innerText()).includes('Фільтр 25'),false)
     assert.ok(text.indexOf('Фільтр 29') < text.indexOf('Фільтр 0'), 'matching final item is first')
     assert.doesNotMatch(text, /Фільтр 28/, 'draft note is not a product position')
     assert.equal(await preview.evaluate(() => fixture.writes.length), 0)

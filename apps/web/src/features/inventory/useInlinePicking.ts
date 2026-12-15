@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { productApi } from '@/features/products/productApi'
 import { invoiceActionError } from '@/features/suppliers/invoiceActions'
 import { playErrorTone, playSuccessBeep } from '@/lib/audioService'
@@ -12,6 +12,8 @@ import { exactScanProducts } from './pickingScan'
 export type InlinePickingProps = {
   order: Order
   issueNotes?: Record<string,string>
+  issueHeading?: ReactNode
+  issueLine?: (item:Item)=>ReactNode
   onRefresh: () => Promise<void>
   onBusy: (busy: boolean) => void
   disabled: boolean

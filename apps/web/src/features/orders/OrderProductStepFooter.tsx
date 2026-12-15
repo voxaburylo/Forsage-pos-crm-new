@@ -1,4 +1,6 @@
 import { Button } from '@/components/ui'
+import { ArrowRight } from 'lucide-react'
+import { formatMoney } from '@/lib/utils'
 import { useLayoutEffect, useRef } from 'react'
 
 export function focusOrderPurchase() {
@@ -14,12 +16,12 @@ type Props={
   lineCount:number
   hasItems:boolean
   missing:boolean
-  back:()=>void
+  toPay:number
   next:()=>void
   saveDraft:()=>void
 }
 
-export function OrderProductStepFooter({lineCount,hasItems,missing,back,next,saveDraft}:Props) {
+export function OrderProductStepFooter({lineCount,hasItems,missing,toPay,next,saveDraft}:Props) {
   const footer = useRef<HTMLDivElement>(null)
   const previous = useRef(lineCount)
   useLayoutEffect(()=>{
@@ -43,14 +45,18 @@ export function OrderProductStepFooter({lineCount,hasItems,missing,back,next,sav
     })
     return ()=>cancelAnimationFrame(frame)
   },[lineCount])
-  return <div ref={footer} className="sticky bottom-0 z-10 rounded-b-xl border-t border-gray-200 bg-white px-3 py-2">
+  return <div ref={footer} className="sticky bottom-0 z-10 mt-auto border-t border-gray-200 bg-white py-3">
+    <div className="mb-3 flex items-center justify-between gap-2 text-base font-medium">
+      До сплати <strong className="text-lg tabular-nums">{formatMoney(toPay)}</strong>
+    </div>
     {missing && <div className="flex flex-wrap items-center justify-between gap-x-2 text-sm" data-purchase-required>
       <span role="status" className="font-medium text-amber-900">Для оформлення вкажіть закупку.</span>
       <button type="button" className="min-h-10 font-semibold text-blue-800 underline" onClick={saveDraft}>Зберегти чернетку</button>
     </div>}
     <div className="flex items-center justify-between gap-2">
-      <Button variant="secondary" onClick={back}>Назад</Button>
-      <Button disabled={!hasItems} onClick={missing ? focusOrderPurchase : next}>{missing ? 'До закупки' : 'Далі'}</Button>
+      <Button className="min-h-12 w-full text-base" disabled={!hasItems} onClick={missing ? focusOrderPurchase : next}>
+        {missing ? 'До закупки' : 'Далі'}<ArrowRight size={18} />
+      </Button>
     </div>
   </div>
 }

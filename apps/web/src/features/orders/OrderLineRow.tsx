@@ -1,6 +1,7 @@
 import { agreedOrderPrice, manualOrderPrice } from './orderManualPrice'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ChevronDown, Trash2, X } from 'lucide-react'
+import { ChevronDown, MoreHorizontal, Trash2, X } from 'lucide-react'
+import { partHeading } from './orderSearchSummary'
 import type { Product } from '@/types/product'
 import { orderLineAmounts } from './orderMoney'
 import { formatMoney } from '@/lib/utils'
@@ -85,7 +86,7 @@ interface Props {
   onPickAnalogCard?: (product: Product, code: string) => void
 }
 
-const field = 'w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 min-h-10 text-base lg:min-h-9 lg:text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300'
+const field = 'w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 min-h-11 text-base lg:min-h-9 lg:text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300'
 const caption = 'mb-0.5 block text-[13px] text-gray-700'
 
 
@@ -119,7 +120,7 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
   // Телефон: другорядні поля згорнуті; рядок без закупки чи постачальника відкритий одразу — там є що заповнити.
   const backorder = row.source_type === 'supplier'
   const needPurchase = showPurchase && missingPurchase(row)
-  const [more, setMore] = useState(backorder && !(orderNumber(row.buy_price ?? '0') > 0))
+  const [more, setMore] = useState(backorder && !row.supplier_id && !row.supplier_hint && !(orderNumber(row.buy_price ?? '0') > 0))
   const locked = !!row.item_status && row.item_status !== 'pending'
   const service = row.item_type === 'service'
   const shortage = !backorder && !service && row.stock !== undefined && orderNumber(row.qty) > row.stock
@@ -128,10 +129,14 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
   // 07.12.2026 (перевірка власника): скасована чи повернута позиція в «Разом» не входить, але виглядала як звичайна —
   // зі своєю сумою й «Під замовлення». Тепер вона сіра, з позначкою, а сума закреслена.
   const outOfTotal = row.item_status === 'canceled' || row.item_status === 'returned'
+  const phone = !desktop && typeof window !== 'undefined'
+  const compact = phone && !more && !locked && !service && !!row.name.trim() && !!(row.sku || row.product_id || row.supplier_id)
+  const heading = compact ? partHeading(row.name, row.sku) : null
 
   // 04.12.2026: один список «Де взяти» — наш склад і склади постачальників цього номера, найдешевший першим.
   const source = !locked && !service ? (
-    <OrderLineSourcePicker row={row} index={index} showPurchase={showPurchase} clientPrice={priced.sell_price} supplierName={supplierName} onSelection={setOfferSupplier} onShortage={setSupplyWarning} onPatch={onPatch} onPickOurCard={product => onPickOurCard?.(product)} />
+    <OrderLineSourcePicker row={row} index={index} showPurchase={showPurchase} compact={compact} clientPrice={priced.sell_price} supplierName={supplierName} onSelection={setOfferSupplier} onShortage={setSupplyWarning}
+      onPatch={patch => { if (compact && patch.source_type === 'supplier' && !patch.supplier_id && !patch.supplier_hint) setMore(true); onPatch(patch) }} onPickOurCard={product => onPickOurCard?.(product)} />
   ) : outOfTotal ? <span className="whitespace-nowrap rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-600" data-order-line-out>{row.item_status === 'canceled' ? 'Скасовано' : 'Повернуто'} · не в сумі</span>
     : <span className={backorder ? 'whitespace-nowrap text-xs text-orange-700' : 'whitespace-nowrap text-xs text-green-700'}>{backorder ? 'Під замовлення' : 'Зі складу'}</span>
   const stock = !backorder && row.stock !== undefined && !service ? <span className="whitespace-nowrap text-xs text-gray-500">Доступно: {row.stock}</span> : null
@@ -140,10 +145,11 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
   const car = <OrderLineCarSelect value={row.car_key} index={index} onChange={key => onPatch({ car_key: key })} />
 
   return (
-    <div className={(outOfTotal ? 'bg-gray-50 opacity-60 ' : backorder ? 'bg-amber-50/40 ' : '') + 'px-3 py-2 sm:px-4'} data-order-line={backorder ? 'supplier' : 'warehouse'}>
+    <div className={compact ? 'bg-white pb-5' : (outOfTotal ? 'bg-gray-50 opacity-60 ' : '') + 'py-2 sm:px-3'} data-order-line={backorder ? 'supplier' : 'warehouse'}>
       {/* Рядок 1: номер, назва на всю ширину, джерело й дії. */}
-      <div className="flex items-center gap-2">
-        <span className="w-5 shrink-0 text-sm font-semibold text-gray-500">{index + 1}</span>
+      <div className={compact ? 'flex min-h-12 items-center justify-between gap-2 border-b border-gray-200' : 'flex items-center gap-2'}>
+        {compact ? <h3 className="text-lg font-bold">{index ? 'Позиція ' + (index + 1) : 'Запчастини'}</h3> :
+          <span className="w-5 shrink-0 text-sm font-semibold text-gray-500">{index + 1}</span>}
         {/* 24.11.2026 (план C2): мініатюра зі скриншота кошика чи довідника; невдалу можна прибрати. */}
         {row.photo_data_url && (
           <span className="relative shrink-0" data-order-form-photo>
@@ -153,8 +159,8 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
           </span>
         )}
         {/* 05.12.2026 (власник: «стрілочка зліва на початку вводу номенклатури — вибираю аналог, і артикул міняється»). */}
-        {!locked && !service && <OrderLineAnalogPicker row={row} index={index} onPatch={patch => onPatch({ ...patch, ...agreedOrderPrice(row) })} onPickCard={(product, code) => onPickAnalogCard?.(product, code)} />}
-        <label className="relative min-w-0 flex-1">
+        {!locked && !service && <OrderLineAnalogPicker row={row} index={index} phoneHeading={compact} onPatch={patch => onPatch({ ...patch, ...agreedOrderPrice(row) })} onPickCard={(product, code) => onPickAnalogCard?.(product, code)} />}
+        <label className={compact ? 'hidden' : 'relative min-w-0 flex-1'}>
           <span className="sr-only">Назва запчастини, бренд *</span>
           <input data-order-line-name value={row.name} ref={nameInput} onChange={(event) => onPatch({ name: event.target.value, article_warning: '', name_manual: true })}
             onFocus={() => { before.current.name = row.name }} onBlur={() => onNameCommitted?.(committed('name', row.name))}
@@ -170,18 +176,25 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
         </label>
         <div className="hidden shrink-0 items-center gap-2 lg:flex">{desktop && source}{stock}{car}{replace}</div>
         {outOfTotal && <span className="shrink-0 lg:hidden">{source}</span>}
-        <button type="button" onClick={onRemove} title="Видалити рядок" aria-label={`Видалити позицію ${index + 1}`} className="shrink-0 rounded p-2.5 text-red-600 hover:bg-red-50"><Trash2 size={16} /></button>
+        {!compact && <button type="button" onClick={onRemove} title="Видалити рядок" aria-label={`Видалити позицію ${index + 1}`} className="shrink-0 rounded p-2.5 text-red-600 hover:bg-red-50"><Trash2 size={16} /></button>}
       </div>
+      {heading && <button type="button" aria-label={'Деталі позиції ' + (index + 1) + ', ' + row.name} onClick={() => setMore(true)} data-order-line-more
+        className="mt-2 flex min-h-12 w-full items-start justify-between gap-2 py-1.5 text-left">
+        <span className="min-w-0 break-words"><b className="block text-base font-semibold">{heading.head}</b>
+          <span className="block text-sm text-gray-600">{heading.detail}</span></span>
+        <MoreHorizontal size={20} className="mt-0.5 shrink-0" />
+      </button>}
+      {phone && !locked && !service && <div className={compact || more ? 'mb-2' : 'hidden'}>{source}</div>}
       {/* 06.12.2026 (огляд зручності, «Виправляй все»): на телефоні довга назва обрізалась у полі («Фильтр масляный MANN…») —
           під полем вона видна повністю, з переносом. */}
       {clipped && <p className="ml-7 mt-0.5 break-words text-sm text-gray-700 lg:hidden" data-order-line-full-name>{row.name}</p>}
 
       {/* Рядок 2: на телефоні — кількість, продаж, сума (решта під «ще»); на ПК — усі поля в один ряд. */}
-      <div className="mt-1.5 grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2 lg:ml-7 lg:flex lg:flex-wrap">
+      <div className={compact ? 'grid items-end gap-2 ' + (showPurchase ? 'grid-cols-3' : 'grid-cols-2') : 'mt-1.5 grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2 lg:ml-7 lg:flex lg:flex-wrap'}>
         {/* 06.12.2026: артикул на телефоні видно одразу, не під «ще». 10.12.2026 (огляд зручності, «Выправляй все»): на
             телефоні позиція займала ~пів екрана — артикул і закупка тепер в одному ряду (по половині), на ПК без змін. */}
-        <div className="col-span-4 -order-1 flex items-end gap-2 lg:contents">
-        <label className="min-w-0 flex-1 lg:order-1 lg:w-36 lg:flex-none" data-order-line-sku-block>
+        <div className={compact ? 'contents' : 'col-span-4 -order-1 flex items-end gap-2 lg:contents'}>
+        <label className={compact ? 'hidden' : 'min-w-0 flex-1 lg:order-1 lg:w-36 lg:flex-none'} data-order-line-sku-block>
           <span className={caption}>Артикул / OEM</span>
           {/* 03.12.2026: номер у полі артикулу при порожній назві теж підтягує назву (як з поля назви). */}
           <input value={row.sku} onChange={(event) => onPatch({ sku: event.target.value, article_warning: '' })} className={field} data-order-line-sku
@@ -190,7 +203,7 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
         </label>
         {/* 05.12.2026 (пакет 169, власник: «менеджер має бачити ціну закупки й ціну продажу»): закупка видна й на телефоні. */}
         {showPurchase && <div className="flex items-end gap-1 lg:order-3" data-order-line-buy-block>
-          <label className="w-24 sm:w-28">
+          <label className={compact ? 'min-w-0' : 'w-24 sm:w-28'}>
               <span className={caption}>Закупка, грн</span>
               {/* 05.12.2026: Enter у закупці теж рахує ціну за сіткою (раніше — лише коли курсор виходив з поля). */}
               <input inputMode="decimal" value={row.buy_price ?? '0'} onChange={(event) => onPatch({ buy_price: event.target.value, buy_manual:true })} data-order-line-buy
@@ -199,24 +212,34 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
                 onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onBuyCommitted(committed('buy', row.buy_price ?? '0')) } }}
                 onFocus={(event) => { before.current.buy = row.buy_price ?? '0'; event.target.select() }} className={field + ' min-w-0 aria-invalid:border-amber-600 aria-invalid:ring-1 aria-invalid:ring-amber-500'} />
           </label>
-              <select value="" aria-label={`Націнка позиції ${index + 1}`} title="Розрахувати ціну продажу"
+              {!compact && <select value="" aria-label={`Націнка позиції ${index + 1}`} title="Розрахувати ціну продажу"
                 onChange={(event) => { const value = event.target.value; if (value === 'table') onMarkupTable(); else if (value) onMarkup(Number(value)) }}
                 className="min-h-10 w-20 shrink-0 rounded-lg border border-gray-200 bg-white px-1 text-[13px] lg:min-h-9 lg:w-24">
                 <option value="">Націнка</option>
                 <option value="table">За таблицею</option>
                 {markupOptions.map((percent) => <option key={percent} value={percent}>{percent}%</option>)}
-              </select>
+              </select>}
         </div>}
         </div>
-        <label className="lg:order-2 lg:w-20">
+        <label className={compact ? '-order-1' : 'lg:order-2 lg:w-20'}>
           <span className={caption}>Кількість</span>
           <input type="number" min="0" step="1" value={row.qty} onChange={(event) => onPatch({ qty: event.target.value })} className={field} aria-invalid={shortage} />
         </label>
-        <label className="lg:order-4 lg:w-36">
-          <span className={caption + ' lg:whitespace-nowrap'}>Продаж, грн{row.sell_auto ? <span className="text-gray-400" data-sell-auto> · за сіткою</span> : null}</span>
+        <div className="relative lg:order-4 lg:w-36"><label>
+          <span className={caption + ' lg:whitespace-nowrap'}>Продаж, грн{row.sell_auto && !compact ? <span className="text-gray-400" data-sell-auto> · за сіткою</span> : null}</span>
           <input inputMode="decimal" value={row.sell_price} onChange={(event) => onPatch(manualOrderPrice(event.target.value))}
-            onFocus={(event) => event.target.select()} className={field + ' font-bold text-gray-950 ring-1 ring-amber-300'} />
+            onFocus={(event) => event.target.select()} className={field + (compact ? ' font-semibold' + (showPurchase ? ' pr-7' : '') : ' font-bold text-gray-950 ring-1 ring-amber-300')} />
         </label>
+        {compact && showPurchase && <span className="absolute bottom-0 right-0 flex h-11 w-7 items-center justify-center rounded-lg focus-within:ring-2 focus-within:ring-amber-400">
+          <ChevronDown size={16} />
+          <select value="" aria-label={`Націнка позиції ${index + 1}`} title="Розрахувати ціну продажу"
+            className="absolute inset-0 h-full w-full opacity-0"
+            onChange={event => { const value = event.target.value; if (value === 'table') onMarkupTable(); else if (value) onMarkup(Number(value)) }}>
+            <option value="">Націнка</option><option value="table">За таблицею</option>
+            {markupOptions.map(percent => <option key={percent} value={percent}>{percent}%</option>)}
+          </select>
+        </span>}
+        </div>
         {discountableLine(row, cardPct) && (
           <label className={`${more ? 'block' : 'hidden'} col-span-2 order-last lg:block lg:order-4 lg:w-20`}>
             <span className={caption}>Знижка, %</span>
@@ -229,15 +252,15 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
         )}
         {/* 11.12.2026 (незручність 15): у збережених рядках поля «Знижка, %» немає — на ПК тримаємо його місце, щоб «Сума» й «Постачальник» стояли в одну колонку. */}
         {cardPct !== undefined && !discountableLine(row, cardPct) && <span className="hidden lg:order-4 lg:block lg:w-20" aria-hidden data-line-discount-gap />}
-        <p className="pb-1.5 text-right text-sm text-gray-700 lg:order-5 lg:w-24" data-order-line-sum>
+        <p className={compact ? (deposit || priced !== row || orderNumber(row.qty) !== 1 ? 'col-span-full text-right text-sm' : 'hidden') : 'pb-1.5 text-right text-sm text-gray-700 lg:order-5 lg:w-24'} data-order-line-sum>
           <span className={caption + ' text-right'}>Сума</span>
           <span className={outOfTotal ? 'font-semibold text-gray-400 line-through' : 'font-semibold'}>{formatMoney(sum)}</span>
           {priced !== row && <small className="block text-green-700">{row.discount_input?.trim() ? 'Знижка' : 'Картка'} −{formatMoney(Math.round((orderNumber(row.sell_price) - orderNumber(priced.sell_price)) * 100 * orderNumber(row.qty || '0')))}</small>}
           {deposit > 0 && !outOfTotal && <small className="block text-amber-700">у т. ч. застава {formatMoney(deposit)}</small>}
         </p>
-        <button type="button" onClick={() => setMore(!more)} aria-expanded={more} className="flex min-h-10 items-center gap-0.5 rounded px-1 py-1 text-sm font-medium text-blue-700 lg:hidden" data-order-line-more>
+        {!compact && <button type="button" onClick={() => setMore(!more)} aria-expanded={more} className="flex min-h-10 items-center gap-0.5 rounded px-1 py-1 text-sm font-medium text-blue-700 lg:hidden" data-order-line-more>
           {more ? 'менше' : 'ще'}<ChevronDown size={14} className={more ? 'rotate-180' : ''} />
-        </button>
+        </button>}
         {/* 02.12.2026 (власник: «рядок постачальника дуже довгий»): на телефоні постачальник і дата — поруч,
             на ПК постачальник — фіксованої ширини, а не на весь залишок рядка. */}
         {/* 05.12.2026 (пакет 170, рекомендація 2): поле дати «Очікуємо» прибрано — дату ставить програма при виборі
@@ -250,9 +273,9 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
           </div>
         </div>}
         {/* Телефон: джерело й заміна — теж під «ще». */}
-        <div className={`col-span-4 flex flex-wrap items-center gap-2 lg:hidden ${more ? '' : 'hidden'}`}>{!desktop && source}{stock}{car}{replace}</div>
+        <div className={`col-span-4 flex flex-wrap items-center gap-2 lg:hidden ${more ? '' : 'hidden'}`}>{!phone && !desktop && source}{stock}{car}{replace}</div>
       </div>
-      {!more && backorder && (offerSupplier || supplierName) && (
+      {!compact && !more && backorder && (offerSupplier || supplierName) && (
         <p className="mt-1 break-words text-sm font-medium text-gray-700 lg:hidden">Постачальник · {offerSupplier || supplierName}</p>
       )}
       {!more && backorder && supplyWarning && <p className="text-sm text-amber-800 lg:hidden">{supplyWarning}</p>}

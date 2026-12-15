@@ -35,17 +35,17 @@ export function SupplierArrivalToggle({ item, disabled = false, onChange }: Supp
   </span>
   return <button type="button" role="switch" aria-checked={arrived} data-picking-arrival={item.id}
       aria-label={'Приїхало · ' + item.name + ' · ' + item.qty + ' шт.'}
+      title={arrived?'Повернути в очікування':'Позначити «Приїхало»'}
       disabled={disabled}
       className="inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-lg text-sm font-medium focus-visible:outline-2 focus-visible:outline-amber-500 disabled:cursor-default"
       onClick={event => {
         event.stopPropagation()
         if (!disabled) onChange(arrived ? 'ordered' : 'arrived')
       }}>
-      <span className={arrived ? 'text-slate-500' : 'font-semibold text-amber-800'}>Чекаємо</span>
-      <span aria-hidden="true" className={'flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 ' +
-        (arrived ? 'justify-end bg-emerald-700' : 'justify-start bg-amber-600')}>
-        <span className="h-4 w-4 rounded-full bg-white shadow-sm" />
+      <span className={arrived ? 'font-medium text-emerald-700' : 'font-medium text-amber-800'}>{arrived?'Приїхало':'Чекаємо'}</span>
+      <span aria-hidden="true" className={'flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 ' +
+        (arrived ? 'justify-end bg-emerald-700' : 'justify-start bg-slate-500')}>
+        <span className="size-3 rounded-full bg-white" />
       </span>
-      <span className={arrived ? 'font-semibold text-emerald-700' : 'text-slate-500'}>Приїхало</span>
     </button>
 }

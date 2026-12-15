@@ -24,7 +24,8 @@ describe('order product search', () => {
     expect(html).toContain('Заміна позиції 2')
     expect(html).toContain('Немає звʼязку')
     expect(html).toContain('data-results')
-    expect(html).toContain('placeholder="Артикул, OEM, назва або штрихкод..."')
+    expect(html).toContain('placeholder="Артикул, OEM, назва…')
+    expect(html).toContain('title="Артикул, OEM, назва або штрихкод"')
   })
 
   it('the order form uses it', () => {

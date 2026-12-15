@@ -6,6 +6,7 @@ import { useSearchParams } from 'react-router-dom'
 import { canIssuePart, PartialIssueDialog } from './PartialIssueDialog'
 import { OrderPaymentDialog } from './OrderPaymentDialog'
 import { CashierOrderList } from './CashierOrderList'
+import { CashierOrderSettlement, type CashierPayment } from './CashierOrderSettlement'
 import { checkoutPages, type Payer } from './cashierSearch'
 import { Package, ChevronDown, Loader2, User } from 'lucide-react'
 import { posOrderApi } from '@/features/pos/posOrderApi'
@@ -18,7 +19,7 @@ import { desktopBridge } from '@/lib/desktopBridge'
 import { customerOrdersSummary } from './customerOrdersSummary'
 import { createReadPoller } from '@/lib/readPoller'
 import { OrderHandoverItems } from './OrderHandoverItems'
-import { orderDebtApproval } from './orderDebtApproval'
+import { orderDebtApproval, type DebtApproval } from './orderDebtApproval'
 import { HandOverOrderButton, handOverConfirmText } from '@/features/orders/HandOverOrderButton'
 import type { OrderShortcut } from '@/features/orders/orderSettlementText'
 
@@ -39,7 +40,7 @@ interface OrderItem {
 const PAYMENT_SAVED = 'forsage:order-payment-saved'
 const ORDER_ISSUED = 'forsage:order-issued'
 
-interface ReadyOrder {
+export interface ReadyOrder {
   id: string
   order_number?: number | null
   customer: { id: string; phone: string; full_name: string | null; card_barcode?: string | null; debt_balance?: number; bonus_balance?: number | null } | null
@@ -135,6 +136,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
   const [search, setSearch] = useState('')
   const [debtors, setDebtors] = useState<Payer[]>([])
   const [readError, setReadError] = useState('')
+  const [staleOrders, setStaleOrders] = useState(false)
   const [scannedId, setScannedId] = useState<string | null>(null)
   const changeSearch = useCallback((text: string, scanCustomer?: string | null) => {
     setSearch(text)
@@ -312,9 +314,11 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         return order
       })
       hasRead.current = true
+      setStaleOrders(false)
       setOrders(next)
     } catch (e) {
       if (generation === loadGeneration.current && (open || isMobileInline)) {
+        setStaleOrders(true)
         if (scope) setOrders([])
         setReadError('Не вдалося оновити замовлення. Перевірте зв’язок із касою.')
         toast.error(getErrorMessage(e, 'Не вдалося завантажити замовлення для видачі'))
@@ -436,7 +440,38 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
   async function handleAddPayment() {
     if (!payOrder || paying || paymentInFlight.current || awaitingPaid.current.has(payOrder.id) ||
         invalidPayment || amountVal <= 0) return
+    return acceptPayment({ order: payOrder, method: payMethod, amount: amountVal,
+      issue: closeAfterPayment, onDebt: false }, payAction)
+  }
+
+  async function settleAtTill(input: CashierPayment) {
+    const { order, amount, issue, onDebt } = input
+    if (locked || loading || staleOrders || !shiftId || paymentInFlight.current || awaitingPaid.current.has(order.id)) return
+    const due = remainingDue(order)
+    if (!Number.isSafeInteger(amount) || amount < 0 || (amount > due && !isUnpricedOrder(order))) return
+    if (issue && !canIssueOrder(order)) return
+    if (onDebt !== (issue && amount < due) || (onDebt && (!order.customer?.id || !posOrderApi.canHandOver()))) return
+    if (issue && !onDebt && needsShelfPick(order) &&
+      !window.confirm('Замовлення ще не зібрано. Ви взяли всі позиції з полиці та перевірили кількість?')) return
+    if (amount > 0) {
+      await acceptPayment(input, amount === due ? 'full' : 'deposit')
+    } else if (issue) {
+      paymentInFlight.current = true
+      try {
+        if (onDebt) await handOverOnDebt(order)
+        else await completeOrder(order)
+      } finally {
+        paymentInFlight.current = false
+      }
+    }
+  }
+
+  async function acceptPayment(
+    { order: payOrder, amount: amountVal, issue: closeAfterPayment, method: payMethod, onDebt, onSend }: CashierPayment,
+    payAction: PaymentAction,
+  ) {
     const remaining = remainingDue(payOrder)
+    const canAcceptOpenDraftDeposit = isUnpricedOrder(payOrder)
     setPaymentError('')
     const orderToComplete = payOrder
     const shouldCompleteAfterPayment = payAction === 'full' && closeAfterPayment && canIssueOrder(orderToComplete)
@@ -452,6 +487,10 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     paymentInFlight.current = true
     setPaying(true)
     try {
+      // Check the customer and agree the new debt BEFORE accepting money.
+      const approval = onDebt ? await approveHandover(payOrder, remaining - amountVal, amountVal) : null
+      if (onDebt && !approval) return
+      if (!embedded && shiftId !== usePOSStore.getState().currentShift?.id) throw Error('Касова зміна змінилась. Перевірте оплату.')
       const payment = {
           ...(payOrder.updated_at ? { expected_order: {
             customer_id: payOrder.customer?.id ?? null, updated_at: payOrder.updated_at,
@@ -473,6 +512,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
       const paymentOptions = { silent: true, timeoutMs: READY_ORDER_WRITE_TIMEOUT_MS }
       let result: unknown
       try {
+        onSend?.()
         result = await posOrderApi.addPayment(payOrder.id, payment, paymentOptions)
       } catch (error) {
         // 22.11.2026 (етап 6): такий самий платіж щойно внесли (можливо, на іншому ПК) — питаємо, а не записуємо вдруге.
@@ -486,10 +526,20 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         ? saved.total_paid : Math.max(payOrder.total_paid || 0, payOrder.prepayment || 0) + amountVal
       window.dispatchEvent(new CustomEvent(PAYMENT_SAVED, { detail: { id: payOrder.id, paid } }))
       paymentAttemptRef.current = null
-      paymentInFlight.current = false
-      closePaymentModal()
+      if (embedded) {
+        paymentInFlight.current = false
+        closePaymentModal()
+      }
 
-      if (shouldCompleteAfterPayment) {
+      if (approval) {
+        try {
+          if (remainingDue({ ...payOrder, total_paid: paid }) !== approval.amount) throw Error('Залишок замовлення змінився.')
+          await issueApprovedDebt(payOrder, approval, amountVal)
+        } catch (error) {
+          toast.error('Оплату збережено. Перевірте видачу на касі. Не повторюйте платіж. ' + getErrorMessage(error, ''))
+          await load()
+        }
+      } else if (shouldCompleteAfterPayment) {
         const issued = await completeOrder(
           { ...orderToComplete, total_paid: paid },
           { skipPaymentCheck: true, quietSuccess: true, method: payMethod === 'card' ? 'card' : 'cash' },
@@ -520,7 +570,11 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         paymentInFlight.current = false
         closePaymentModal()
         await load()
-      } else setPaymentError(message)
+      } else if (embedded) setPaymentError(message)
+      else {
+        toast.error(message)
+        await load()
+      }
     } finally {
       paymentInFlight.current = false
       setPaying(false)
@@ -569,21 +623,31 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     }
   }
 
-  /** 25.11.2026 (рішення власника): видати без повної оплати — неоплачене одразу борг клієнта. */
-  async function handOverOnDebt(order: ReadyOrder) {
-    const remaining = remainingDue(order)
-    if (!order.customer?.id) { toast.error('Неоплачене замовлення видається в борг лише клієнту'); return }
+  function approveHandover(order: ReadyOrder, remaining: number, received = 0) {
+    if (!order.customer?.id) throw Error('Неоплачене замовлення видається в борг лише клієнту')
     const checkPick = needsShelfPick(order) ? 'Збірку не підтверджено. Перевірте товар і кількість перед видачею.\n\n' : ''
+    const before = received ? 'Прийняти ' + formatMoney(received) + ' зараз. ' : ''
+    return orderDebtApproval(order.customer.id, remaining, checkPick + before + handOverConfirmText({
+      number: '№' + (order.order_number ?? order.id.slice(0, 8)), customer: order.customer.full_name ?? order.customer.phone, remaining,
+    }))
+  }
+
+  async function issueApprovedDebt(order: ReadyOrder, approval: DebtApproval, received = 0) {
+    if (!embedded && shiftId !== usePOSStore.getState().currentShift?.id) throw Error('Касова зміна змінилась. Перевірте видачу.')
+    const result = await posOrderApi.handOver(order.id, undefined, approval)
+    window.dispatchEvent(new CustomEvent(ORDER_ISSUED, { detail: { id: order.id } }))
+    const debt = Number(result?.data?.debt_amount ?? 0)
+    const paid = received ? 'Прийнято ' + formatMoney(received) + '. ' : ''
+    toast.success(paid + (debt > 0 ? 'Замовлення видано. Борг клієнта: +' + formatMoney(debt) : 'Замовлення видано!'))
+    await load()
+    onChanged?.()
+  }
+
+  async function handOverOnDebt(order: ReadyOrder) {
     setCompleting(order.id)
     try {
-      const approval = await orderDebtApproval(order.customer.id, remaining, checkPick + handOverConfirmText({ number: '№' + (order.order_number ?? order.id.slice(0, 8)), customer: order.customer.full_name ?? order.customer.phone, remaining }))
-      if (!approval) return
-      const result = await posOrderApi.handOver(order.id, undefined, approval)
-      window.dispatchEvent(new CustomEvent(ORDER_ISSUED, { detail: { id: order.id } }))
-      const debt = Number(result?.data?.debt_amount ?? 0)
-      toast.success(debt > 0 ? `Замовлення видано. Борг клієнта: +${formatMoney(debt)}` : 'Замовлення видано!')
-      await load()
-      onChanged?.()
+      const approval = await approveHandover(order, remainingDue(order))
+      if (approval) await issueApprovedDebt(order, approval)
     } catch (e) {
       const message = getErrorMessage(e, 'Помилка видачі замовлення')
       if (scope) setOrderError(message)
@@ -763,9 +827,12 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
       }, { replace: true })
     }}
     details={order => <>
-      <OrderBreakdown order={order} />
-      <OrderHandoverItems items={order.items ?? []} orderId={order.id} />
-      {renderOrderActions(order, mobileInline ? 'mobile' : 'desktop')}
+      <OrderHandoverItems items={order.items ?? []} orderId={order.id} compact />
+      <CashierOrderSettlement order={order} shiftId={shiftId} locked={locked} loading={loading || staleOrders}
+        reconciling={awaitingPaid.current.has(order.id)}
+        fiscal={fiscal} setFiscal={setFiscal} fiscalAvailable={!localOrderFiscalUnsupported}
+        breakdown={<OrderBreakdown order={order}/>} submit={settleAtTill}
+        split={canIssuePart(order) ? () => setPartial(order) : undefined} />
     </>} />
 
   if (isMobileInline) {

@@ -15,7 +15,6 @@ import { posCustomerMoneyApi } from '@/features/pos/posCustomerMoneyApi'
 import { CustomerBalances } from './CustomerBalances'
 import { DebtEditor } from './DebtEditor'
 import { useDebtAccess } from './useDebtAccess'
-import { customerDiscountPct } from './customerDiscount'
 import { customerCashPath } from './customerUi'
 import { CustomerHistory, type ShowCustomerHistory } from './CustomerHistory'
 import { CustomerActiveOrders, activePreview, customerOrderStatus } from './CustomerActiveOrders'
@@ -215,16 +214,16 @@ export default function CustomerDetailPage() {
                 </button>
               </div>
             </div>
-            <div>
-              <p className="text-xs text-gray-400 mb-0.5">Email</p>
-              <p className="break-all text-sm text-gray-800">{customer.email ?? '—'}</p>
-            </div>
-            <div>
-              <p className="text-xs text-gray-400 mb-0.5">Дата народження</p>
+            {customer.email && <div>
+              <p className="text-sm text-gray-600 mb-0.5">Email</p>
+              <p className="break-all text-sm text-gray-800">{customer.email}</p>
+            </div>}
+            {customer.birth_date && <div>
+              <p className="text-sm text-gray-600 mb-0.5">Дата народження</p>
               <p className="text-sm font-medium text-gray-800">
-                {customer.birth_date ? customer.birth_date.slice(0, 10).split('-').reverse().join('.') : '—'}
+                {customer.birth_date.slice(0, 10).split('-').reverse().join('.')}
               </p>
-            </div>
+            </div>}
           </div>
 
           <div className="grid grid-cols-2 gap-4 mt-3 pt-3 border-t border-gray-100">
@@ -234,12 +233,7 @@ export default function CustomerDetailPage() {
                 {customer.client_status === 'sto' ? 'СТО' : 'Звичайний клієнт'}
               </p>
             </div>
-            <div>
-              <p className="text-xs text-gray-400 mb-0.5">{customer.loyalty_mode === 'cashback' ? 'Накопичення бонусів' : 'Знижка в касі'}</p>
-              <p className="text-sm font-semibold text-gray-900">{customer.loyalty_mode === 'cashback' ? (customer.discount_pct ?? 0) : customerDiscountPct(customer)}%</p>
-            </div>
           </div>
-          {customer.loyalty_mode !== 'cashback' && customer.price_tier && <p className="mt-2 text-sm text-gray-600">Ціновий рівень · {customer.price_tier.name}</p>}
           {customer.primary_vin && <p className="mt-2 break-all font-mono text-sm">VIN · {customer.primary_vin}</p>}
 
           {customer.tags.length > 0 && (
@@ -265,7 +259,7 @@ export default function CustomerDetailPage() {
         </Card>}
 
         {/* Замовлення клієнта */}
-        {(otherOrders.length > 0 || !activeOrders.length) && <Card padding="none">
+        {(otherOrders.length > 0 || (!activeOrders.length && (ordersLoading || errors.Замовлення))) && <Card padding="none">
           <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <ClipboardList size={16} className="text-gray-400" />

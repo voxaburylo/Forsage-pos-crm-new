@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Car, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
@@ -18,17 +18,7 @@ import { groupOrdersByDay } from './orderListDays'
 import { OrderArrivalAction, OrderWorkToggle } from './OrderWorkToggle'
 import type { WorkControl } from './orderWorkState'
 
-/**
- * Список замовлень на ПК (06.12.2026, слово власника до знімка «База замовлень»: «купа вільного місця, інформація не
- * впорядкована; найважливіше винеси сюди, розміри раціональніше, чітко відділи замовлення від замовлення»; і «масові
- * дії: вибираю пʼять і для всіх натискаю “замовлено постачальнику”»).
- *
- * Було: таблиця, де рядки ділила ледь помітна лінія, а між станом і кнопками лишалась порожнеча на третину екрана.
- * Тепер кожне замовлення — окрема картка з кольоровою смужкою стану зліва; колонка запчастин забирає вільну ширину;
- * авто стоїть біля клієнта; кількість — у кінці рядка запчастини; замість порожнього місця під сумою — «Оплачено»
- * або «Борг». Зліва — галочка для масових дій (панель дій — у OrdersPage.tsx).
- * Винесено з OrdersPage.tsx окремим файлом — правило власника про великі файли.
- */
+/** Рядок списку і розгорнута збірка мають залишатися разом при оновленні. */
 type StageColor = 'green' | 'orange' | 'red' | 'blue' | 'gray' | 'yellow'
 export interface ListOrder {
   lan_sync?: { state: 'pending' | 'blocked' | 'cached'; message: string }
@@ -45,10 +35,6 @@ const SOURCE_BADGE: Record<string, string> = { site: 'Сайт', telegram_bot: '
 const STAGE_BADGE: Record<StageColor, string> = {
   green: 'bg-green-50 text-green-700', red: 'bg-red-50 text-red-700', yellow: 'bg-yellow-50 text-yellow-800',
   orange: 'bg-orange-50 text-orange-700', blue: 'bg-blue-50 text-blue-700', gray: 'bg-gray-100 text-gray-700',
-}
-const STAGE_EDGE: Record<StageColor, string> = {
-  green: 'border-l-green-500', red: 'border-l-red-400', yellow: 'border-l-yellow-400',
-  orange: 'border-l-orange-400', blue: 'border-l-blue-400', gray: 'border-l-gray-300',
 }
 /** Одна сітка для шапки й рядків: галочка · замовлення · клієнт і авто · запчастини (уся вільна ширина) · сума · стан і дії. */
 // Остання колонка — сталої ширини, а не «за вмістом»: кожна картка — своя сітка, і з «auto» колонки не збігались би між рядками.
@@ -83,13 +69,14 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
   /** 12.12.2026: заголовок кожного дня (список іде за днем створення) і стан-кнопка з діями (OrderStageMenu.tsx). */
   groupByDay?: boolean; onStageAction?: (order: T, action: OrderStageAction) => void
 }) {
+  const [moreItems,setMoreItems] = useState('')
   const allPicked = orders.length > 0 && orders.every(order => picked.has(order.id))
   return (
     <div className={phone ? 'min-w-0' : 'hidden overflow-x-auto md:block'} data-orders-list>
-      <div className="space-y-2">
-        <div className={`${GRID} hidden px-3 text-[13px] font-semibold uppercase tracking-wide text-gray-400 xl:grid`}>
+      <div className="min-w-0">
+        <div className={`${GRID} hidden px-3 py-2 text-sm font-medium text-slate-600 xl:grid`}>
           <label className="-m-1 flex cursor-pointer items-center p-1"><input type="checkbox" className="h-4 w-4" aria-label="Вибрати всі замовлення на сторінці" checked={allPicked} onChange={event => onPickAll(event.target.checked)} /></label>
-          <span>Замовлення</span><span>Клієнт і авто</span><span>Запчастини</span><span>Сума</span><span className="text-right">Стан і дії</span>
+          <span>№</span><span>Клієнт і авто</span><span>Запчастини</span><span>Розрахунок</span><span className="text-right">Стан</span>
         </div>
         {loading && orders.length === 0 && (
           <div className="animate-pulse space-y-2" aria-label="Завантаження замовлень">
@@ -99,15 +86,16 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
         {!loading && orders.length === 0 && (
           <div className="rounded-xl border border-gray-200 bg-white px-5 py-12 text-center">
             <p className="text-sm font-medium text-gray-600">{search ? 'Нічого не знайдено' : 'Тут поки порожньо'}</p>
-            <p className="mt-1 text-sm text-gray-400">{search ? 'Спробуйте інший запит — №, ім’я, телефон чи авто' : 'Створіть перше замовлення, щоб воно з’явилося тут'}</p>
+
           </div>
         )}
         {(groupByDay ? groupOrdersByDay(orders) : [{ day: '', orders }]).map(group => (
-          <div key={group.day || 'all'} className="space-y-2">
+          <div key={group.day || 'all'} className="min-w-0">
           {group.day && <OrderDayHeader day={group.day} count={group.orders.length} />}
           {group.orders.map(order => {
           const paid = orderPaidAmount(order)
-          const preview = orderItemPreview(order.items, search)
+          const more = moreItems===order.id
+          const preview = orderItemPreview(order.items,search,more?Infinity:2)
           const hasDebt = orderHasDebt(order, paid)
           const stage = stageOf(order)
           const color = (stage.color in STAGE_BADGE ? stage.color : 'gray') as StageColor
@@ -119,22 +107,22 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
           const stageInAction = work && (expanded || (!work.keepStage && stage.label!=='Прибуло — подзвонити'))
           return (
             <div key={order.id} data-work-row={order.id}>
-            {phone && <div className="md:hidden space-y-3">{phone(order,work)}</div>}
+            {phone && <div className={expanded?'sticky top-0 z-10 md:hidden':'md:hidden'}>{phone(order,work)}</div>}
             <div className="hidden md:block">
             <div key={order.id} onClick={() => onOpen(order)} data-order-card={order.id}
-              className={`${GRID} cursor-pointer border border-l-4 bg-white px-3 py-2.5 text-sm shadow-sm transition-colors ${STAGE_EDGE[color]} ${expanded?'rounded-t-xl border-amber-300': 'rounded-xl hover:border-gray-300 '+(isPicked ? 'border-yellow-300 bg-yellow-50/40' : 'border-gray-200')}`}>
+              className={`${GRID} cursor-pointer border-b px-3 py-3 text-sm transition-colors ${expanded ? 'border-amber-200 bg-amber-50/60' : isPicked ? 'border-amber-200 bg-yellow-50' : 'border-slate-200 bg-white hover:bg-slate-50'}`}>
               <label className="-m-1 flex cursor-pointer items-center p-1" onClick={event => event.stopPropagation()}>
                 <input type="checkbox" className="h-4 w-4" disabled={work?.outsidePage} aria-label={'Вибрати замовлення ' + formatOrderNo(order)} checked={isPicked} onChange={event => onPick(order, event.target.checked)} />
               </label>
 
               <div className={'min-w-0 ' + AT.order}>
                 <div className="flex flex-wrap items-center gap-x-1.5">
-                  <span className="text-base font-bold leading-tight text-gray-900">{formatOrderNo(order)}</span>
+                  <span title={formatDateTime(order.created_at)} className="text-base font-semibold leading-tight text-slate-900">{formatOrderNo(order)}</span>
                   {/* 11.12.2026 («Так, усі 9»): позначка лише для замовлень, що прийшли не з магазину й не з ПК, — «Сайт», «Telegram». */}
                   {SOURCE_BADGE[order.source] && <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-600">{SOURCE_BADGE[order.source]}</span>}
-                  <span className="text-[13px] text-gray-600 xl:hidden">{formatDate(order.created_at)}</span>
+                  {!group.day && <span className="text-sm text-slate-600 xl:hidden">{formatDate(order.created_at)}</span>}
                 </div>
-                <div className="mt-0.5 text-[13px] text-gray-600 max-xl:hidden" title={formatDateTime(order.created_at)}>{formatDate(order.created_at)}</div>
+                {!group.day && <div className="mt-0.5 text-sm text-slate-600 max-xl:hidden" title={formatDateTime(order.created_at)}>{formatDate(order.created_at)}</div>}
               </div>
 
               <div className={'min-w-0 ' + AT.client}>
@@ -165,7 +153,7 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                     {/* 12.12.2026 (власник: «каталожные номера немного крупнее и чтоб копировалось по нажатию»). */}
                     {item.sku && (
                       <button type="button" title="Скопіювати номер" data-order-item-sku
-                        className="shrink-0 rounded px-1 font-mono text-[13px] font-semibold text-gray-700 hover:bg-gray-100 hover:text-gray-900"
+                        className="max-w-[42%] shrink-0 rounded px-1 font-mono text-[13px] font-semibold [overflow-wrap:anywhere] text-gray-700 hover:bg-gray-100 hover:text-gray-900"
                         onClick={event => { event.stopPropagation(); copy(item.sku ?? '', 'Номер скопійовано') }}>
                         {item.sku}
                       </button>
@@ -173,19 +161,25 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                     <span className="w-9 shrink-0 text-right tabular-nums text-gray-600">× {item.qty}</span>
                   </div>
                 ))}
-                {!expanded && preview.remaining > 0 && <p className="text-[13px] text-gray-600">Позицій: {preview.total} · ще {preview.remaining}</p>}
+                {!expanded && preview.total>2 && <button type="button" data-order-more-items aria-expanded={more}
+                  className="rounded py-1 text-sm font-medium text-blue-700 hover:underline"
+                  onClick={e=>{e.stopPropagation();setMoreItems(more?'':order.id)}}>
+                  {more?'Згорнути позиції':'Ще '+preview.remaining+' із '+preview.total}
+                </button>}
                 {preview.total === 0 && <p className="text-sm text-gray-400">Без позицій</p>}
-                {order.comment && <p className="line-clamp-2 break-words text-sm italic text-amber-700" title={order.comment}>📝 {order.comment}</p>}
+                {order.comment && <p className="line-clamp-2 break-words text-sm text-amber-800" title={order.comment}>{order.comment}</p>}
               </div>
 
               <div className={AT.sum}>
-                {/* 07.12.2026: сума й борг — зі знижкою (orderMoney.ts), як рахує каса. */}
-                <div className="font-bold tabular-nums text-gray-900">{formatMoney(orderPayable(order))}</div>
-                {expanded ? null : hasDebt
-                  ? <div className="mt-0.5 inline-block rounded bg-amber-50 px-1.5 py-0.5 text-sm font-semibold text-amber-900">{orderBalanceLabel(order.status)} {formatMoney(orderDue(order))}</div>
-                  : order.total_amount > 0 && orderDue(order) === 0 && !isDraftOrder(order) && order.status !== 'canceled'
-                    ? <div className="mt-0.5 inline-block rounded bg-green-50 px-1.5 py-0.5 text-[13px] font-semibold text-green-700">Оплачено</div> : null}
-                {!expanded && hasDebt && paid > 0 && <div className="mt-0.5 text-[13px] text-blue-600">Сплачено {formatMoney(paid)}</div>}
+                {!expanded && <div className="tabular-nums" title={'Сума '+formatMoney(orderPayable(order))}>
+                  {hasDebt && <div className="text-sm text-slate-600">{orderBalanceLabel(order.status)}</div>}
+                  <b className={'text-base '+(hasDebt && ['completed','archived'].includes(order.status)?'text-red-800':'text-slate-950')}>
+                    {formatMoney(hasDebt?orderDue(order):orderPayable(order))}
+                  </b>
+                  {hasDebt && paid>0 && <div className="text-sm text-slate-600">Внесено {formatMoney(paid)}</div>}
+                  {!hasDebt && order.total_amount>0 && orderDue(order)===0 && !isDraftOrder(order) && order.status!=='canceled'
+                    && <div className="text-sm font-medium text-emerald-700">Оплачено</div>}
+                </div>}
               </div>
 
               <div className={'flex flex-col items-end gap-1.5 ' + AT.actions}>

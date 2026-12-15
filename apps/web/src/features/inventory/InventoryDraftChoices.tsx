@@ -19,12 +19,11 @@ export function InventoryReviewLink({ count, reveal }: { count: number; reveal: 
 }
 
 /** A conflict is a decision between two values, never an implicit retry on focus loss. */
-export function InventoryDraftChoices({ changed, disabled, stored, entered, quantity, save, discard }: {
+export function InventoryDraftChoices({ changed, disabled, stored, entered, save, discard }: {
   changed: boolean
   disabled: boolean
   stored: string
   entered: string
-  quantity?: boolean
   save: () => void
   discard: () => void
 }) {
@@ -33,7 +32,7 @@ export function InventoryDraftChoices({ changed, disabled, stored, entered, quan
       className="inv-review mt-1 min-w-0 rounded-lg border border-amber-300 bg-amber-50 p-2 text-left text-sm text-amber-950">
       {changed ? <div role="alert" className="grid gap-1">
         <p>У базі <b>{stored}</b></p>
-        <p>{quantity ? 'Ваш підрахунок' : 'Ваше значення'} <b>{entered || '—'}</b></p>
+        <p>Ваше значення <b>{entered || '—'}</b></p>
       </div> : <p role="status">Не збережено</p>}
       <div className="mt-2 flex flex-wrap gap-1.5">
         <button type="button" disabled={disabled}

@@ -17,6 +17,7 @@ import { useUnsavedChanges } from '@/hooks/useUnsavedChanges'
 
 import { CustomerContacts, CustomerColumns, CustomerCarInputs, CustomerExtras } from './CustomerFields'
 import { customerVehicleProblem } from './customerEntry'
+import { customerDiscountPct } from './customerDiscount'
 
 interface Props {
   customer: Customer | null
@@ -51,6 +52,7 @@ export function CustomerEditor({ customer, open, onClose, onSaved, onRefresh, on
   const [tiers, setTiers] = useState<PriceTier[]>([])
   const [cars, setCars] = useState<CustomerVehicle[]>([])
   const [car, setCar] = useState<VehicleDraft>(EMPTY_CAR)
+  const [addingCar, setAddingCar] = useState(false)
   const [carBaseline, setCarBaseline] = useState(() => JSON.stringify(EMPTY_CAR))
   const [deposit, setDeposit] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
@@ -63,6 +65,9 @@ export function CustomerEditor({ customer, open, onClose, onSaved, onRefresh, on
   const [revision, setRevision] = useState(0)
   const [initialForm, setInitialForm] = useState('')
   const carSaveId = useId()
+  useLayoutEffect(() => {
+    if (addingCar) document.getElementById(carSaveId)?.closest('form')?.querySelector<HTMLInputElement>('[data-customer-field="brand"]')?.focus()
+  }, [addingCar, carSaveId])
   const carSequenceId = useId()
   const carDirty = JSON.stringify(car) !== carBaseline
   const dirty = Boolean(current && (JSON.stringify(form) !== initialForm || carDirty))
@@ -86,6 +91,7 @@ export function CustomerEditor({ customer, open, onClose, onSaved, onRefresh, on
     setCarsState('loading')
     setActionKind(null)
     setTiers([])
+    setAddingCar(false)
     setCar(EMPTY_CAR)
     setCarBaseline(JSON.stringify(EMPTY_CAR))
     setLoading(true)
@@ -112,6 +118,7 @@ export function CustomerEditor({ customer, open, onClose, onSaved, onRefresh, on
   }
 
   function clearCar() {
+    setAddingCar(false)
     setCar(EMPTY_CAR)
     setCarBaseline(JSON.stringify(EMPTY_CAR))
   }
@@ -121,6 +128,7 @@ export function CustomerEditor({ customer, open, onClose, onSaved, onRefresh, on
     if (carDirty && !confirm('Перейти до іншого автомобіля без збереження введених змін автомобіля?')) return
     const selected = { id: item.id, brand: item.brand, model: item.model, year: item.year ? String(item.year) : '', vin: item.vin ?? '', notes: item.notes ?? '' }
     setCar(selected)
+    setAddingCar(false)
     setCarBaseline(JSON.stringify(selected))
   }
 
@@ -202,6 +210,13 @@ export function CustomerEditor({ customer, open, onClose, onSaved, onRefresh, on
     finally { attempt.finish() }
   }
 
+  const editingCar = addingCar || !!car.id || carDirty
+  const saved = customerEditorValues(current ?? {})
+  const cardDirty = (['discount_pct', 'price_tier_id', 'bonus_balance', 'card_barcode', 'loyalty_mode'] as const)
+    .some(key => form[key] !== saved[key])
+  const rate = current?.loyalty_mode === 'cashback' ? current.discount_pct ?? 0 : customerDiscountPct(current ?? {})
+  const cardTitle = 'Картка' + (current?.card_barcode ? ' ' + current.card_barcode : '') +
+    (current?.loyalty_mode === 'cashback' ? ' · бонуси ' : ' · знижка ') + String(rate).replace('.', ',') + '%'
   const content = !current ? <div className="py-12 text-center text-sm text-gray-500"><p>{loadError || 'Завантаження...'}</p>{loadError && <Button variant="secondary" onClick={() => setRevision((n) => n + 1)}>Повторити</Button>}</div> :
     <form onSubmit={submit} className="customer-sheet">
       {!inline && <div className="mb-3"><CustomerBalances customer={current} deposit={deposit}/></div>}
@@ -209,7 +224,8 @@ export function CustomerEditor({ customer, open, onClose, onSaved, onRefresh, on
         <CustomerContacts phone={form.phone} name={form.full_name} status={form.client_status} call={inline}
           copy={() => copyText(form.phone, 'Телефон')} onPhone={v => set('phone', v)} onName={v => set('full_name', v)}
           onStatus={canManageStatus ? v => set('client_status', v as 'client' | 'sto') : undefined}/>
-        <CustomerColumns count={carsState === 'ready' ? cars.length : undefined} garage={<>
+        <CustomerColumns count={carsState === 'ready' ? cars.length : undefined} cardTitle={cardTitle} cardDirty={cardDirty}
+          addCar={carsState === 'ready' && !editingCar ? () => setAddingCar(true) : undefined} garage={<>
           {current.primary_vin && !cars.some(item => item.vin === current.primary_vin) &&
             <p className="mb-3 break-all rounded-lg bg-slate-50 px-3 py-2 font-mono text-sm">VIN · {current.primary_vin}</p>}
           {carsState !== 'ready' && <p role="status" className="mb-3 text-sm text-gray-500">{carsState === 'loading' ? 'Завантажуємо автомобілі…' : 'Не вдалося завантажити автомобілі. Натисніть «Оновити дані» нижче.'}</p>}
@@ -226,20 +242,22 @@ export function CustomerEditor({ customer, open, onClose, onSaved, onRefresh, on
                   className="shrink-0 rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-600"><Trash2 size={16}/></button>
               </div>)}
             </div>}
-            {cars.length > 0 && <p className="mb-2 text-xs font-medium text-slate-600">{car.id ? 'Редагування автомобіля' : 'Ще один автомобіль'}</p>}
+            <div hidden={!editingCar}>
+            {cars.length > 0 && <p className="mb-2 text-sm font-medium text-slate-600">{car.id ? 'Редагування автомобіля' : 'Ще один автомобіль'}</p>}
             <CustomerCarInputs editing {...car} onBrand={v => setCar(c => ({ ...c, brand: v }))} onModel={v => setCar(c => ({ ...c, model: v }))}
               onYear={v => setCar(c => ({ ...c, year: v }))} onVin={v => setCar(c => ({ ...c, vin: v }))} onNotes={v => setCar(c => ({ ...c, notes: v }))}/>
             <div className="mt-3 flex flex-wrap gap-2">
               <Button id={carSaveId} type="button" disabled={!carDirty} variant={carDirty ? 'primary' : 'secondary'} size="sm" loading={savingCar}
                 icon={car.id ? <Save size={14}/> : <Plus size={14}/>} onClick={saveCar}>{car.id ? 'Зберегти автомобіль' : 'Додати автомобіль'}</Button>
-              {(carDirty || car.id) && <Button type="button" variant="secondary" size="sm" onClick={clearCar}>Скасувати</Button>}
+              <Button type="button" variant="secondary" size="sm" onClick={clearCar}>Скасувати</Button>
+            </div>
             </div>
           </fieldset>
         </>} pricing={<>
           <CustomerCardBarcodeField value={form.card_barcode} onChange={v => set('card_barcode', v)} disabled={saving}/>
           {canManageFinancials ? <>
             <div className="cc-pair">
-              <label className="block text-sm font-medium text-gray-700">Процент працює як
+              <label className="block text-sm font-medium text-gray-700">Тип картки
                 <select value={form.loyalty_mode} onChange={e => set('loyalty_mode', e.target.value as 'discount' | 'cashback')} className="mt-1 block w-full rounded-lg border border-gray-200 px-2 font-normal">
                   <option value="discount">Знижка в касі</option><option value="cashback">Накопичення бонусів</option>
                 </select>
@@ -253,20 +271,18 @@ export function CustomerEditor({ customer, open, onClose, onSaved, onRefresh, on
                 {tiers.map(tier => <option key={tier.id} value={tier.id}>{tier.name} ({tier.discount_pct}%)</option>)}
               </select>
             </label>}
-            <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">{form.loyalty_mode === 'cashback'
-              ? 'Бонуси нараховуються за особистим відсотком клієнта. Ціна в чеку не змінюється.'
-              : form.price_tier_id ? 'У касі діє знижка цінової групи. Вона має пріоритет над персональною.'
-              : 'У касі діє персональна знижка з цієї картки.'}</p>
+            {form.loyalty_mode !== 'cashback' && form.price_tier_id &&
+              <p className="text-sm text-amber-900">Діє відсоток рівня замість персонального.</p>}
             <Input label="Бонусів на рахунку, грн" inputMode="decimal" value={form.bonus_balance} onChange={e => set('bonus_balance', e.target.value)}/>
           </> : (
-            <div className="space-y-2 text-xs text-gray-600">
-              {canManageDiscount ? <Input label="Персональна знижка, %" inputMode="decimal" value={form.discount_pct} onChange={(e) => set('discount_pct', e.target.value)} /> : <p>Цей клієнт накопичує бонуси. Процент накопичень змінює менеджер або адміністратор.</p>}
-              {form.loyalty_mode !== 'cashback' && form.price_tier_id && <p className="mt-2">Знижка цінової групи має пріоритет над персональною. Цінову групу змінює менеджер.</p>}
-              <p className="mt-2">Бонусний баланс і ціновий рівень змінює менеджер або адміністратор.</p>
+            <div className="space-y-2 text-sm text-gray-600">
+              {canManageDiscount && <Input label="Персональна знижка, %" inputMode="decimal" value={form.discount_pct} onChange={(e) => set('discount_pct', e.target.value)} />}
+              {form.loyalty_mode !== 'cashback' && form.price_tier_id && <p>Діє відсоток рівня замість персонального.</p>}
+              <p>{form.loyalty_mode === 'cashback' && 'Цей клієнт накопичує бонуси. '}Бонуси й ціновий рівень змінює менеджер або адміністратор.</p>
             </div>
           )}
         </>}/>
-        <CustomerExtras tags={form.tags} onTags={v => set('tags', v)} notes={form.notes} onNotes={v => set('notes', v)}
+        <CustomerExtras compact tags={form.tags} onTags={v => set('tags', v)} notes={form.notes} onNotes={v => set('notes', v)}
           email={form.email} onEmail={v => set('email', v)} birthday={form.birth_date} onBirthday={v => set('birth_date', v)}>
           {canManageFinancials && <details className="mt-3 text-sm"><summary className="cursor-pointer text-gray-600">Додаткові позначки клієнта</summary>
             <div className="cc-pair mt-2">

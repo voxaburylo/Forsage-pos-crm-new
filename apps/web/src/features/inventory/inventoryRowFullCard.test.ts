@@ -9,7 +9,7 @@ describe('the full product card in a revision row', () => {
   it('every counted row of an active revision has the folded full card; saving it reloads the revision', () => {
     const row = read('./InventoryRow.tsx')
     expect(row).toContain('{product && isActive && canEditPrice && (')
-    expect(row).toContain('<InventoryFullCard productId={product.id} onSaved={() => onCardSaved()} />')
+    expect(row).toContain('<InventoryFullCard productId={product.id} onSaved={() => onCardSaved()} onBusy={onCardBusy}')
     const session = read('./ActiveSession.tsx')
     expect(session).toContain("import { InventoryRow, type InventoryItem, type ProductInfo } from './InventoryRow'")
     expect(session).toContain('onCardSaved={() => void load(true)}')

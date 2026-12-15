@@ -114,19 +114,21 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
   const needle = query.trim()
   const [all, setAll] = useState(false)
   const [open, setOpen] = useState<Set<string>>(new Set())
-  useEffect(() => { setAll(false); setOpen(new Set()) }, [needle])
+  const [comparison, setComparison] = useState<{ query: string; index?: number } | null>(null)
+  const comparing = comparison?.query === needle
+  useEffect(() => { setAll(false); setOpen(new Set()); setComparison(null) }, [needle])
+  useEffect(() => {
+    if (comparison?.index == null) return
+    const row = document.querySelectorAll<HTMLElement>('[data-order-search-table] table [data-search-row]')[comparison.index]
+    row?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [comparison])
   useEffect(() => {
     if (activeIndex > 0) document.querySelectorAll('[data-search-active="true"]').forEach(node => { if ((node as HTMLElement).offsetParent !== null) node.scrollIntoView({ block: 'nearest' }) })
   }, [activeIndex])
 
   const list = replacing ? rows.filter(row => row.kind === 'ours') : rows
   const suppliers = replacing ? [] : columns
-  // 05.12.2026: за номером — сам товар одним стислим рядком (OrderSearchFocusList.tsx); повна таблиця — за кнопкою.
-  if (focus && (focus.waiting || (focus.focused && list.length > 0))) {
-    return <OrderSearchFocusList query={query} rows={list} activeIndex={activeIndex} replacing={replacing} showPurchase={showPurchase} focus={focus} status={status}
-      onPick={row => pickSearchRow(row, replacing, onPickOurs, onPickOffer)} onPickPlain={onPickPlain} />
-  }
-  if (!list.length) {
+  if (!list.length && !focus?.waiting) {
     if (!status.article || replacing) return null
     if (status.loading) return <p className="mt-2 text-sm text-gray-400" data-search-status>Шукаю в постачальників і аналоги…</p>
     if (typeof status.copyAt === 'string') return <p className="mt-2 text-sm text-amber-700" data-search-status data-search-copy>У локальній копії прайсів{copyTime(status.copyAt) ? ` від ${copyTime(status.copyAt)}` : ''} такого номера немає.</p>
@@ -139,6 +141,11 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
   const hidden = list.length - shown
   const moreButton = searchMoreButton(hidden, more)
   const showMore = () => { setAll(true); if (more?.can && !more.loading) more.load() }
+  if (focus && (!comparing || focus.waiting)) {
+    return <OrderSearchFocusList query={query} rows={visible} activeIndex={activeIndex} replacing={replacing} showPurchase={showPurchase} focus={focus} status={status}
+      more={moreButton ? { ...moreButton, onClick: showMore } : undefined} compare={index => setComparison({ query: needle, index })}
+      onPick={row => pickSearchRow(row, replacing, onPickOurs, onPickOffer)} onPickPlain={onPickPlain} />
+  }
   const toggle = (key: string) => setOpen(current => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next })
   const verb = replacing ? 'замінити' : 'під замовлення'
 
@@ -214,7 +221,9 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
   return (
     <section className="mt-3 rounded-xl border border-gray-200 bg-white" data-order-search-table onKeyDown={moveFocus} aria-label="Результати пошуку товару">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-b border-gray-100 px-3 py-1.5">
-        <p className="text-sm font-semibold text-gray-800">Знайдено: {list.length}<span className="hidden md:inline">{suppliers.length ? ' · наш склад, ' + suppliers.join(', ') : ''}</span></p>
+        {comparing ? <button type="button" onClick={() => setComparison(null)} data-search-close-comparison
+          className="min-h-10 text-sm font-semibold text-blue-700">← До списку</button> :
+          <p className="text-sm font-semibold text-gray-800">Знайдено: {list.length}<span className="hidden md:inline">{suppliers.length ? ' · наш склад, ' + suppliers.join(', ') : ''}</span></p>}
         <p className="text-[13px] text-gray-600">
           {!replacing && status.loading ? 'ще шукаю в постачальників… ' : ''}{!replacing && status.offline ? 'постачальників зараз не видно. ' : ''}{!replacing && status.pending ? 'частина кросів ще завантажується з Омеги. ' : ''}
           <span className="hidden md:inline">Enter — {replacing ? 'замінити' : 'додати'} вибраний рядок · ↓↑ — вибір</span>
@@ -225,8 +234,9 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
       </div>
 
       {/* ПК: рядок на товар, колонка на кожного постачальника. */}
-      <table className="hidden w-full text-left md:table" data-search-rows>
-        <thead className="bg-gray-50 text-[13px] uppercase tracking-wide text-gray-600">
+      <div className="max-w-full overflow-x-auto">
+      <table className={comparing ? 'block w-full text-left md:table' : 'hidden w-full text-left md:table'} data-search-rows>
+        <thead className="hidden bg-gray-50 text-[13px] uppercase tracking-wide text-gray-600 md:table-header-group">
           <tr>
             <th className="px-3 py-1.5 font-semibold">Товар</th>
             <th className="px-2 py-1.5 font-semibold">Наш склад</th>
@@ -234,25 +244,30 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
             <th className="px-3 py-1.5 text-right font-semibold">Ціна{suppliers.length ? ' від' : ''}{showPurchase ? ' / закупка' : ''}</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-gray-100 align-top">
+        <tbody className="block divide-y divide-gray-100 align-top md:table-row-group">
           {visible.map((row, index) => (
-            <tr key={row.key} className={rowClass(row, index)} data-search-row={row.kind} data-search-active={index === activeIndex ? 'true' : undefined}>
-              <td className="px-3 py-1.5">{title(row)}</td>
-              <td className="px-2 py-1.5">{oursCell(row)}</td>
-              {suppliers.map(supplier => <td key={supplier} className="px-2 py-1.5">{supplierCell(row, supplier)}</td>)}
-              <td className="whitespace-nowrap px-3 py-1.5 text-right text-sm font-semibold tabular-nums">{row.price != null ? formatMoney(row.price) : '—'}
+            <tr key={row.key} className={'block py-2 md:table-row ' + rowClass(row, index)} data-search-row={row.kind} data-search-active={index === activeIndex ? 'true' : undefined}>
+              <td className="block px-3 py-1.5 md:table-cell">{title(row)}</td>
+              <td className={(row.ours ? 'flex' : 'hidden') + ' items-center justify-between gap-2 px-3 py-1.5 md:table-cell md:px-2'}>
+                <span className="text-sm md:hidden">Наш склад</span>{oursCell(row)}
+              </td>
+              {suppliers.map(supplier => <td key={supplier} className={(row.offers.some(offer => offer.supplier === supplier && offer.total_qty > 0) ? 'flex' : 'hidden') + ' items-center justify-between gap-2 px-3 py-1.5 md:table-cell md:px-2'}>
+                <span className="break-words text-sm md:hidden">{supplier}</span>{supplierCell(row, supplier)}
+              </td>)}
+              <td className={(row.ours ? 'block' : 'hidden') + ' whitespace-nowrap px-3 py-1.5 text-right text-sm font-semibold tabular-nums md:table-cell'}>{row.price != null ? formatMoney(row.price) : '—'}
                 {purchaseText(rowPurchase(row), showPurchase) && <span className="block text-[13px] font-normal text-gray-600" data-search-purchase>{purchaseText(rowPurchase(row), showPurchase)}</span>}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      </div>
 
       {/* Телефон: короткий перелік «назва · виробник і номер» без складів (OrderSearchCompact.tsx). Під час заміни товару — лише наші картки. */}
-      <OrderSearchCompact rows={list} all={all} onAll={showMore} more={more}
-        onPickRow={row => pickSearchRow(row, replacing, onPickOurs, onPickOffer)} onPickPlain={onPickPlain} />
+      {!comparing && <OrderSearchCompact rows={list} all={all} onAll={showMore} more={more}
+        onPickRow={row => pickSearchRow(row, replacing, onPickOurs, onPickOffer)} onPickPlain={onPickPlain} />}
 
       {moreButton && (
-        <button type="button" onClick={showMore} disabled={moreButton.disabled} className="hidden w-full border-t border-gray-100 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-60 md:block" data-search-more>
+        <button type="button" onClick={showMore} disabled={moreButton.disabled} className={(comparing ? '' : 'hidden md:block ') + 'w-full border-t border-gray-100 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-60'} data-search-more>
           {moreButton.label}
         </button>
       )}
