@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { sameSupplierName } from './orderSupplierRank'
 import { Plus } from 'lucide-react'
 import { toast } from '@/components/ui/Toast'
 
@@ -26,6 +27,10 @@ export function SupplierQuickPicker({
   placeholder?: string
 }) {
   const [text, setText] = useState('')
+  const request = useRef(0)
+  useEffect(() => () => { request.current++ }, [value])
+  const match = (name:string) => suppliers.find(s => normalizeSupplierName(s.name) === normalizeSupplierName(name))
+    ?? suppliers.find(s => sameSupplierName(s.name, name))
   const [creating, setCreating] = useState(false)
   const reactListId = useId()
   const listId = `supplier-list-${reactListId.replace(/:/g, '')}`
@@ -37,8 +42,9 @@ export function SupplierQuickPicker({
   }, [value, suppliers])
 
   function applyText(nextText: string) {
+    request.current++
     setText(nextText)
-    const exact = suppliers.find((supplier) => normalizeSupplierName(supplier.name) === normalizeSupplierName(nextText))
+    const exact = match(nextText)
     onChange(exact?.id ?? '')
   }
 
@@ -48,16 +54,17 @@ export function SupplierQuickPicker({
       toast.error('Вкажіть назву постачальника')
       return
     }
-    const exact = suppliers.find((supplier) => normalizeSupplierName(supplier.name) === normalizeSupplierName(name))
+    const exact = match(name)
     if (exact) {
       onChange(exact.id)
       setText(exact.name)
       return
     }
+    const current = ++request.current
     setCreating(true)
     try {
       const created = await onCreate(name)
-      if (created) {
+      if (created && current === request.current) {
         onChange(created.id)
         setText(created.name)
       }
@@ -78,7 +85,7 @@ export function SupplierQuickPicker({
       <datalist id={listId}>
         {suppliers.map((supplier) => <option key={supplier.id} value={supplier.name} />)}
       </datalist>
-      {text.trim() && !suppliers.some((supplier) => normalizeSupplierName(supplier.name) === normalizeSupplierName(text)) && <button
+      {text.trim() && !match(text) && <button
         type="button"
         onClick={handleCreate}
         disabled={creating}

@@ -51,6 +51,6 @@ export function allItemsReadyToIssue(order: { status: string; items?: IssueItem[
 }
 
 export function canIssueOrderFromPos(order: { status: string; items?: IssueItem[] }): boolean {
-  if (!['ready', 'called', 'no_answer'].includes(order.status)) return false
+  if (!['arrived', 'ready', 'called', 'no_answer'].includes(order.status)) return false
   return allItemsReadyToIssue(order)
 }

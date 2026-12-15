@@ -218,3 +218,53 @@ it('restores a correction from a bootstrap in chunks without replaying a delta o
   expect(pos.getSaleForReturn(b).sale.refund_debt.limit).toBe(1000)
   expect(()=>bootstrap.importSnapshot({...server,customer_debt_adjustments:[{...row,tenant_id:randomUUID()}]})).toThrow(/історію/)
 })
+
+it('restores receipt evidence exactly once without debiting the balance again',()=>{
+  const {issue,refund,shift}=fixture()
+  const a=issue()
+  pos.payDebt({customer_id:customer,user_id:user,shift_id:shift,method:'cash',amount:1000,expected_debt:1000})
+  const copy = new LocalSyncRepository(db).listPending(100).find(o=>o.operation_type==='customer.debt_paid')!
+  expect(copy.payload.sale_id).toBe(a)
+  const row={id:randomUUID(),tenant_id:tenant,user_id:user,entity_id:customer,created_at:copy.created_at,
+    new_value:{...copy.payload,operation_id:copy.operation_id}}
+  const snapshot={tenant_id:tenant,exported_at:new Date().toISOString(),customer_debt_payments:[row]}
+  const bootstrap = new LocalBootstrapRepository(db)
+  bootstrap.importSnapshot(snapshot)
+  db.exec("DELETE FROM audit_log WHERE action='customer.debt_paid'")
+  for(const chunk of createPullChangeChunks(bootstrapSnapshotToPullChanges(snapshot)))bootstrap.applySyncChanges(tenant,chunk)
+  expect(history().filter(r=>r.event==='payment')).toHaveLength(1)
+  bootstrap.importSnapshot(snapshot)
+  expect(history().filter(r=>r.event==='payment')).toHaveLength(1)
+  expect(pos.listDebtors()).toHaveLength(0)
+  expect(pos.getSaleForReturn(a).sale.refund_debt.limit).toBe(0)
+  refund(a,'cash')
+  expect(pos.getExpectedCash(user)?.expected_amount).toBe(50000)
+})
+
+it('keeps a single payment for multiple receipts, supports cash returns and protects later debt',()=>{
+  const {issue,refund,shift}=fixture()
+  const a=issue(), b=issue()
+  pos.payDebt({customer_id:customer,user_id:user,shift_id:shift,method:'cash',amount:2000,expected_debt:2000})
+  const c=issue()
+  expect(history().filter(r=>r.event==='payment')).toHaveLength(1)
+  expect(history().find(r=>r.event==='payment')).toMatchObject({amount:-2000,allocations:expect.arrayContaining([expect.objectContaining({id:a,amount:1000}),expect.objectContaining({id:b,amount:1000})])})
+  expect(pos.getSaleForReturn(a).sale.refund_debt.limit).toBe(0)
+  expect(()=>refund(a,'debt_reduction')).toThrow()
+  refund(a,'cash')
+  expect(pos.listDebtors()[0].debt_balance).toBe(1000)
+  expect(pos.getSaleForReturn(c).sale.refund_debt.limit).toBe(1000)
+  expect(pos.getExpectedCash(user)?.expected_amount).toBe(51000)
+})
+
+it('does not report a previous receipt as a new payment after the same balance reappears',()=>{
+  const {issue,shift}=fixture()
+  issue(2)
+  const payment={operation_id:randomUUID(),customer_id:customer,user_id:user,shift_id:shift,method:'cash' as const,amount:1000,expected_debt:2000}
+  pos.payDebt(payment)
+  expect(pos.payDebt(payment).data.debt_balance).toBe(1000)
+  issue()
+  expect(()=>pos.payDebt(payment)).toThrow(/Попередню операцію/)
+  expect(pos.listDebtors()[0].debt_balance).toBe(2000)
+  expect(pos.payDebt({...payment,operation_id:randomUUID()}).data.debt_balance).toBe(1000)
+  expect(history().filter(r=>r.event==='payment')).toHaveLength(2)
+})

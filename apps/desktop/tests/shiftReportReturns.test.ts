@@ -75,10 +75,10 @@ describe('shift report: original sales, shift returns and drawer money are separ
     expect(report()).toMatchObject({ refunds_by_method: { [bank]: 10000, debt: 10000, cash: 0 }, payment_net_total: 0 })
     expect(pos.getExpectedCash('cashier')?.expected_amount).toBe(10000)
   })
-  it('does not attach unallocated customer payments to every open receipt', () => {
+  it('allocates one partial payment only once across two open receipts', () => {
     const a = sale(1, 'debt'), b = sale(1, 'debt')
     pos.payDebt({ customer_id: customer, user_id: 'cashier', shift_id: shift, method: 'card', amount: 500 })
-    for (const id of [a, b]) expect(pos.getSaleForReturn(id).sale.refund_debt.bank_limit).toBe(0)
+    expect([a, b].map(id => pos.getSaleForReturn(id).sale.refund_debt.bank_limit).sort((x, y) => x - y)).toEqual([0, 500])
     expect(report().debt_payments.card).toBe(500)
   })
   it('splits a mixed refund once, including after a restart, and rejects stale and contradictory requests', () => {

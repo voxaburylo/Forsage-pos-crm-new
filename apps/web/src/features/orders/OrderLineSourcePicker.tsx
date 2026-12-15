@@ -5,7 +5,7 @@ import type { Product } from '@/types/product'
 import { copyLabel, offersCopyAt, searchSupplierOffers } from './supplierOfferSearch'
 import {
   autoSourceOption, currentSourceKey, lineSourceOptions, loadLineSources, manyMakers, ourCardForLine, shownSources, sourceHint, sourceLabel, sourcePatch, withoutSupplierNote,
-  type LineSourceData, type LineSourceDeps, type LineSourceOption, type LineSourceRow,
+  type LineSourceData, type LineSourceDeps, type LineSourceRow,
 } from './orderLineSources'
 import { supplierNumberOfLine } from './orderLineArticle'
 import { availableStock, orderNumber } from './orderUx'
@@ -81,11 +81,15 @@ export function OrderLineSourcePicker({ row, index, showPurchase, compact, clien
 
   function choose(value: string) {
     if (value === 'more') { setAll(true); return }
-    if (value === 'warehouse') { onPatch({ name: withoutSupplierNote(row.name, options), source_type: 'warehouse', supplier_id: '', supplier_hint: '', expected_date: '' }); return }
-    if (value === 'supplier') { manualChoice.current = true; onPatch({ name: withoutSupplierNote(row.name, options), source_type: 'supplier', supplier_id: '', supplier_hint: '', expected_date: '' }); return }
     if (value === 'ours') { if (ourCard) onPickOurCard(ourCard); return }
-    const option: LineSourceOption | undefined = options.find(item => item.key === value)
-    if (option) { manualChoice.current = true; onPatch(sourcePatch(row, option, options)) }
+    const name = withoutSupplierNote(row.name, options, supplierName)
+    manualChoice.current = true
+    if (value === 'warehouse' || value === 'supplier') {
+      onPatch({ name, source_manual: true, source_type: value, supplier_id: '', supplier_hint: '', expected_date: '' })
+      return
+    }
+    const option = options.find(item => item.key === value)
+    if (option) onPatch({ name, ...sourcePatch({ ...row, name }, option, options), source_manual: true })
   }
 
   return (

@@ -1,9 +1,14 @@
 import type { CustomerOrderStatus } from './orderApi'
+import { itemReadyToHandOver } from './orderReadiness'
 import { canManuallyChangeOrderStatus } from './orderWorkflow'
 
 export type ContactOutcome = 'called' | 'no_answer'
 
-export function canRecordOrderContact(order: { status: string; lan_sync?: unknown }): boolean {
+export function canRecordOrderContact(order: { status: string; lan_sync?: unknown; items?: readonly {item_status:string;source_type?:string|null}[] }): boolean {
+  if (order.items) {
+    const open = order.items.filter(i=>!['handed','canceled','returned'].includes(i.item_status))
+    if (!open.length || !open.every(i=>itemReadyToHandOver(i,order.status))) return false
+  }
   return !order.lan_sync && ['arrived', 'ready', 'called', 'no_answer'].includes(order.status)
 }
 
@@ -13,7 +18,7 @@ export function contactOutcomeLabel(status: ContactOutcome): string {
 }
 
 export function OrderContactAction({ order, disabled = false, pendingLabel = 'Дзвінок клієнту', onChange }: {
-  order: { status: string; lan_sync?: unknown }
+  order: { status: string; lan_sync?: unknown; items?: readonly {item_status:string;source_type?:string|null}[] }
   disabled?: boolean
   pendingLabel?: string
   onChange: (status: ContactOutcome) => void

@@ -44,7 +44,7 @@ describe('order hand-over not below purchase price, order numbers without repeat
   function order(buy: number, sell: number) {
     const productId = product(buy)
     const saved = orders.saveOrder({
-      tenant_id: DEFAULT_TENANT_ID, manager_id: managerId, customer_id: customerId,
+      initial_status: 'new', tenant_id: DEFAULT_TENANT_ID, manager_id: managerId, customer_id: customerId,
       items: [{ id: randomUUID(), name: 'Колодки s', sku: 'K-1', product_id: productId, buy_price: buy, sell_price: sell, qty: 2, item_status: 'arrived' }],
     })
     return { orderId: saved.id as string, productId }
@@ -87,7 +87,7 @@ describe('order hand-over not below purchase price, order numbers without repeat
   function orderWithoutLinePurchase(cardPurchase: number, sell: number) {
     const productId = product(cardPurchase)
     const saved = orders.saveOrder({
-      tenant_id: DEFAULT_TENANT_ID, manager_id: managerId, customer_id: customerId,
+      initial_status: 'new', tenant_id: DEFAULT_TENANT_ID, manager_id: managerId, customer_id: customerId,
       items: [{ id: randomUUID(), name: 'Колодки s', sku: 'K-1', product_id: productId, buy_price: 0, sell_price: sell, qty: 2, item_status: 'arrived' }],
     })
     return { orderId: saved.id as string, productId }

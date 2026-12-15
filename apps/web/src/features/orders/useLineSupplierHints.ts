@@ -41,18 +41,37 @@ export function useLineSupplierHints<T extends OrderLine>(input: {
   create: (name: string) => Promise<Supplier | null>
 }) {
   const { items, setItems, suppliers, ready, create } = input
-  const tried = useRef(new Set<string>())
+  // A save shares the lookup already in progress for the selected supplier.
+  const pending = useRef(new Map<string, Promise<Supplier | null>>())
   const createRef = useRef(create)
   useEffect(() => { createRef.current = create })
+  function resolve(hint: string) {
+    const active = pending.current.get(hint)
+    if (active) return active
+    const request = createRef.current(hint)
+    pending.current.set(hint, request)
+    return request
+  }
   useEffect(() => {
     if (!ready) return
-    const known = linesWithKnownSuppliers(items, suppliers)
-    if (known) { setItems(known); return }
-    for (const hint of missingSupplierHints(items, suppliers)) {
-      if (tried.current.has(hint)) continue
-      tried.current.add(hint)
-      // Нова картка потрапить у список постачальників — і наступний прохід проставить її в рядки.
-      void createRef.current(hint)
+    if (linesWithKnownSuppliers(items, suppliers)) {
+      setItems(current => linesWithKnownSuppliers(current, suppliers) ?? current)
     }
+    for (const hint of missingSupplierHints(items, suppliers)) void resolve(hint)
   }, [items, suppliers, ready, setItems])
+
+  return async function forSave<U extends Pick<OrderLine, 'supplier_id' | 'supplier_hint'>>(rows: U[]) {
+    const linked = linesWithKnownSuppliers(rows, suppliers) ?? rows
+    const hints = missingSupplierHints(linked, suppliers)
+    if (!hints.length) return linked
+    if (!ready) throw Error('Список постачальників ще не завантажився. Повторіть збереження.')
+    const results = await Promise.all(hints.map(resolve))
+    const missing = results.findIndex(result => !result?.id)
+    if (missing >= 0) {
+      pending.current.delete(hints[missing])
+      throw Error('Не вдалося прив’язати постачальника «' + hints[missing] + '». Виберіть картку вручну або повторіть збереження.')
+    }
+    return linked.map(row => row.supplier_hint && !row.supplier_id
+      ? { ...row, supplier_id: results[hints.indexOf(row.supplier_hint)]!.id, supplier_hint: '' } : row)
+  }
 }

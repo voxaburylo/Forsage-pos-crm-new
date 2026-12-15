@@ -50,7 +50,7 @@ describe('order hand-over with the unpaid rest on the customer debt', () => {
   function order(input: { paid: number; withCustomer?: boolean; status?: string }) {
     const productId = product()
     const saved = orders.saveOrder({
-      tenant_id: DEFAULT_TENANT_ID, manager_id: managerId, customer_id: input.withCustomer === false ? null : customerId,
+      initial_status: 'new', tenant_id: DEFAULT_TENANT_ID, manager_id: managerId, customer_id: input.withCustomer === false ? null : customerId,
       items: [{ id: randomUUID(), name: 'Фільтр', sku: 'F-1', product_id: productId, buy_price: 200, sell_price: 1000, qty: 3, item_status: input.status ?? 'arrived' }],
     })
     if (input.paid > 0) orders.addPayment(saved.id, { tenant_id: DEFAULT_TENANT_ID, user_id: cashierId, shift_id: shiftId, amount: input.paid, method: 'cash' })
@@ -116,7 +116,7 @@ describe('order hand-over with the unpaid rest on the customer debt', () => {
     const first = product(), second = product()
     const firstItem = randomUUID(), secondItem = randomUUID()
     const saved = orders.saveOrder({
-      tenant_id: DEFAULT_TENANT_ID, manager_id: managerId, customer_id: customerId, comment: 'Ремонт ходової',
+      initial_status: 'new', tenant_id: DEFAULT_TENANT_ID, manager_id: managerId, customer_id: customerId, comment: 'Ремонт ходової',
       items: [
         { id: firstItem, name: 'Фільтр', sku: 'F-1', product_id: first, buy_price: 200, sell_price: 1000, qty: 1, item_status: 'arrived' },
         { id: secondItem, name: 'Колодки', sku: 'K-1', product_id: second, buy_price: 500, sell_price: 2000, qty: 1, item_status: secondStatus },
@@ -213,7 +213,7 @@ describe('order hand-over with the unpaid rest on the customer debt', () => {
     // Чернетка броні не тримає — її складський товар видати не можна.
     const draft = orders.saveOrder({ tenant_id: DEFAULT_TENANT_ID, manager_id: managerId, customer_id: customerId,
       items: [{ id: randomUUID(), name: 'Олива s', sku: 'O-1', product_id: stock, buy_price: 200, sell_price: 1000, qty: 1, source_type: 'warehouse' }] })
-    expect(() => orders.completeOrder(draft.id, { user_id: managerId, on_debt: true })).toThrow(/готові до видачі/)
+    expect(() => orders.completeOrder(draft.id, { user_id: managerId, on_debt: true })).toThrow(/не можна видати/)
   })
 
   it('the manager may hand over without the sale permission; from 27.11.2026 the web may too (through the main PC)', () => {
@@ -222,5 +222,27 @@ describe('order hand-over with the unpaid rest on the customer debt', () => {
     expect(isDesktopChannelAllowed('desktop:orders:hand-over', 'storekeeper')).toBe(false)
     expect(isManagerSaleChannel('desktop:orders:hand-over')).toBe(false)
     expect(WEB_MONEY_CHANNELS).not.toContain('desktop:orders:hand-over')
+  })
+
+  it('rejects a ready line on a draft, even via the direct command',()=>{
+    const draft=orders.saveOrder({customer_id:customerId,items:[{name:'Фільтр',product_id:product(),item_status:'arrived',qty:1,sell_price:1000,buy_price:200}]})
+    expect(()=>orders.completeOrder(draft.id,{user_id:managerId,on_debt:true})).toThrow(/не можна/)
+    expect(()=>orders.handOverItems(draft.id,{user_id:managerId,item_ids:[draft.items[0].id]})).toThrow()
+    expect(debt()).toBe(5000)
+  })
+
+  it('rejects equal-price substitutions and stale phone confirmations after reassignment',()=>{
+    const {orderId}=order({paid:0})
+    const first=orders.getOrder(orderId)
+    const called=orders.updateOrderStatus(orderId,'called',undefined,first.updated_at)
+    const second=orders.saveOrder({expected_updated_at:called.updated_at,customer_id:null,
+      items:[{...called.items[0],product_id:product(),name:'Підшипник'}]},orderId)
+    expect(second.status).toBe('ready')
+    expect(()=>orders.updateOrderStatus(orderId,'no_answer',undefined,called.updated_at)).toThrow(/змінилося/)
+    const changed=orders.saveOrder({expected_updated_at:second.updated_at,customer_id:customerId,items:second.items},orderId)
+    expect(changed.total_amount).toBe(first.total_amount)
+    expect(()=>orders.completeOrder(orderId,{user_id:managerId,on_debt:true,debt_approval:{
+      expected_updated_at:first.updated_at,customerId,amount:3000,balance:5000,limit:0}})).toThrow(/змінилося/)
+    expect(debt()).toBe(5000)
   })
 })

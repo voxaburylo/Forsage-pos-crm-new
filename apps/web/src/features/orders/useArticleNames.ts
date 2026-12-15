@@ -61,6 +61,7 @@ export function useArticleNames<T extends OrderLine>(input: {
     // Поки шукали, рядок могли змінити чи видалити: підставляємо лише в той самий рядок із тим самим текстом.
     const same = (item: T) => lineKey(item) === key && text(item) === query && item.product_id === row.product_id
       && item.name === row.name && item.sku === row.sku && item.supplier_id === row.supplier_id
+      && item.source_type === row.source_type && item.supplier_hint === row.supplier_hint && item.source_manual === row.source_manual
     const bare = field === 'sku' || isBareArticle(query) || (!!explicitMaker(query) && /\d/.test(query))
     // Номера немає: у рядку лишається він сам, а дані попереднього товару (ціни, постачальник, картка) прибираємо.
     // Рядок, де вже стоїть лише цей номер, не чіпаємо (інакше кожен прохід курсором стирав би введену ціну).

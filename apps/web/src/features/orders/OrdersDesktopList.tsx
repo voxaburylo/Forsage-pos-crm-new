@@ -22,7 +22,7 @@ import type { WorkControl } from './orderWorkState'
 /** Рядок списку і розгорнута збірка мають залишатися разом при оновленні. */
 export interface ListOrder {
   lan_sync?: { state: 'pending' | 'blocked' | 'cached'; message: string }
-  id: string; order_number: number | null; kp_number: string | null; status: string; source: string
+  sale_id?:string|null; id: string; order_number: number | null; kp_number: string | null; status: string; source: string
   prepayment: number; total_amount: number; total_paid: number; discount_amount?: number | null; comment: string | null; created_at: string
   vehicle_info: { make?: string; model?: string; year?: number; vin?: string } | null
   customer: { id: string; phone: string; full_name: string | null } | null
@@ -176,7 +176,7 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                     {formatMoney(hasDebt?orderDue(order):orderPayable(order))}
                   </b>
                   {hasDebt && paid>0 && <div className="text-sm text-slate-600">Внесено {formatMoney(paid)}</div>}
-                  {!hasDebt && order.total_amount>0 && orderDue(order)===0 && !isDraftOrder(order) && order.status!=='canceled'
+                  {!hasDebt && order.total_amount>0 && orderDue(order)===0 && !isDraftOrder(order) && order.status!=='canceled' && (order.status!=='archived' || !!order.sale_id)
                     && <div className="text-sm font-medium text-emerald-700">Оплачено</div>}
                 </div>}
               </div>

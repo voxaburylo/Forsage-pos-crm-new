@@ -61,7 +61,7 @@ export function OrderPhoneCard(props: Props) {
   const [showAll,setShowAll] = useState(false)
   const preview = orderItemPreview(o.items,search,showAll ? Infinity : 2)
   const hasDebt = orderHasDebt(o, paid)
-  const openOrder = !isDraftOrder(o) && o.status!=='canceled'
+  const openOrder = !isDraftOrder(o) && o.status!=='canceled' && (o.status!=='archived' || !!o.sale_id)
   const due = orderDue(o)
   const conf = orderStageOr(o, STATUS_CONFIG[o.status] ?? { label: o.status, color: 'gray' as BadgeColor })
   const number = formatOrderNo(o)

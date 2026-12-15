@@ -20,10 +20,11 @@ const failed = 'Не вдалося звірити операцію з касо�
 
 export function DebtEditor({ customer: c, action, match, onSaved, onClose }: Props) {
   const [actor] = useState(() => useAuthStore.getState().session?.user.id)
-  const editing = action === 'adjust'
+  const adding = action === 'add'
+  const editing = action !== 'pay'
   const original = c.debt_balance
   const originalText = (original / 100).toLocaleString('uk-UA', {minimumFractionDigits: 2, maximumFractionDigits: 2})
-  const [amount,setAmount] = useState(originalText)
+  const [amount,setAmount] = useState(adding ? '' : originalText)
   const [method,setMethod] = useState<Method>('cash')
   const [reason,setReason] = useState('')
   const [opening,setOpening] = useState('')
@@ -88,7 +89,7 @@ export function DebtEditor({ customer: c, action, match, onSaved, onClose }: Pro
       if (row?.id !== c.id || row.debt_balance !== entry.balance) throw Error(failed)
       const receipt = usePOSStore.getState()
       if (receipt.customer?.id === c.id) receipt.setCustomer({...receipt.customer,debtBalance:row.debt_balance})
-      toast.success((editing ? 'Борг скориговано. ' : 'Отримано '+formatMoney(entry.cents)+'. ') +
+      toast.success((adding ? 'Борг додано. ' : editing ? 'Борг скориговано. ' : 'Отримано '+formatMoney(entry.cents)+'. ') +
         (row.debt_balance ? 'Залишок '+formatMoney(row.debt_balance) : 'Борг закрито.'))
       onSaved(c.id,row.debt_balance)
     } catch (e) {
@@ -99,7 +100,7 @@ export function DebtEditor({ customer: c, action, match, onSaved, onClose }: Pro
     } finally { lock.current=false; setBusy(false) }
   }
   const close = () => { if (!lock.current) onClose() }
-  return <Modal open onClose={close} title={editing?'Коригування боргу':'Погашення боргу'}>
+  return <Modal open onClose={close} title={adding?'Додати борг':editing?'Коригування боргу':'Погашення боргу'}>
     <div className="space-y-4 text-sm text-slate-900" data-debt-dialog={action}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 break-words"><strong className="text-base font-semibold">{c.full_name || 'Без імені'}</strong><div className="text-sm text-slate-600">{c.phone}</div>
@@ -114,22 +115,22 @@ export function DebtEditor({ customer: c, action, match, onSaved, onClose }: Pro
         {(openingCash == null || openingCash>maxDebt) && <span className="text-sm text-red-700">Вкажіть коректну суму.</span>}
       </label>}
       {ready && !needsShift && <fieldset disabled={busy} className="min-w-0 space-y-3">
-        {!review && <label className="block font-medium">{editing ? 'Новий залишок боргу, грн' : 'Сума погашення, грн'}
+        {!review && <label className="block font-medium">{adding ? 'Додати до боргу, грн' : editing ? 'Новий залишок боргу, грн' : 'Сума погашення, грн'}
           <input ref={field} value={amount} onFocus={e=>e.target.select()} inputMode="decimal" className={amountClass}
             onChange={e=>setAmount(e.target.value)} />
         </label>}
         {editing ? <>
-          {!review ? <label className="block">Причина коригування
+          {!review ? <label className="block">{adding ? 'За що виник борг' : 'Причина коригування'}
             <textarea className={inputClass} rows={2} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} />
-          </label> : <p className="whitespace-pre-wrap break-words">{reason}</p>}
+          </label> : <p className="whitespace-pre-wrap break-words">{adding && <strong className="block">Додати {formatMoney(entry.cents ?? 0)}</strong>}{reason}</p>}
           <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Гроші в касу не надходять. Сума й причина залишаться в історії боргу.</p>
         </> : <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1">
           {(Object.keys(methods) as Method[]).map(key=><button type="button" key={key} aria-pressed={method===key} onClick={()=>setMethod(key)}
             className={'min-h-11 rounded-md text-sm font-medium md:min-h-9 '+(method===key?'bg-white text-slate-950 shadow-sm':'text-slate-600')}>{methods[key]}</button>)}
         </div>}
-        {entry.error && (!editing || amount !== originalText || reason) && <p role="alert" className="text-sm text-red-700">{entry.error}</p>}
+        {entry.error && (!adding || amount || reason) && (!editing || amount !== originalText || reason) && <p role="alert" className="text-sm text-red-700">{entry.error}</p>}
         {entry.balance != null && <div className="flex flex-wrap items-center justify-between gap-2">
-          <span>{editing?'Після коригування':'Після оплати'}</span>
+          <span>{adding?'Новий борг':editing?'Після коригування':'Після оплати'}</span>
           <strong className={'text-base font-semibold tabular-nums '+(entry.balance?'text-slate-900':'text-emerald-700')}>{formatMoney(entry.balance)}</strong>
         </div>}
       </fieldset>}
@@ -138,7 +139,7 @@ export function DebtEditor({ customer: c, action, match, onSaved, onClose }: Pro
         {!ready && error && <Button className={confirmClass} onClick={()=>{setError('');setAttempt(n=>n+1)}}>Звірити з касою</Button>}
         {ready && <Button className={editing ? confirmClass : buttonClass} loading={busy} disabled={needsShift ? openingCash==null || openingCash>maxDebt : !valid}
           onClick={event=>{ if (event.detail < 2) void apply() }}>
-          {needsShift?'Відкрити зміну':editing ? (review?'Підтвердити коригування':'Перевірити зміни') :
+          {needsShift?'Відкрити зміну':editing ? (review?(adding?'Підтвердити борг':'Підтвердити коригування'):'Перевірити зміни') :
             entry.cents ? 'Прийняти '+formatMoney(entry.cents) : 'Прийняти оплату'}
         </Button>}
       </div>

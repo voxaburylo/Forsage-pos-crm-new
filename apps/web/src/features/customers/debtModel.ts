@@ -2,7 +2,7 @@ import type { Customer, PaginatedCustomers } from '@/types/customer'
 import { parseMoneyInput, moneyFormatHint } from '@/lib/parseMoneyInput'
 
 export type Debtor = Pick<Customer, 'id' | 'full_name' | 'phone' | 'debt_balance' | 'card_barcode' | 'client_status'>
-export type DebtAction = 'pay' | 'adjust'
+export type DebtAction = 'pay' | 'adjust' | 'add'
 export type DebtSelection = { customer: Debtor; action: DebtAction; match?: string }
 export const debtRoles = ['owner', 'admin', 'cashier', 'manager']
 export const changedDebt = 'Борг змінився. Закрийте вікно й перевірте актуальну суму.'
@@ -10,13 +10,14 @@ export const maxDebt = 2_147_483_647
 
 export function debtEntry(action: DebtAction, current: number, text: string, reason: string) {
   const cents = parseMoneyInput(text)
-  const editing = action === 'adjust'
-  if (!Number.isSafeInteger(current) || current <= 0) return { error: changedDebt }
+  const editing = action !== 'pay'
+  if (!Number.isSafeInteger(current) || current < 0 || (current === 0 && action !== 'add')) return { error: changedDebt }
   if (cents == null || cents > maxDebt) return { error: cents != null ? 'Завелика сума.' : moneyFormatHint }
+  if (action === 'add' && (cents === 0 || cents > maxDebt - current)) return { error: 'Перевірте суму нового боргу.' }
   if (!editing && cents === 0) return { error: 'Вкажіть суму понад 0 грн.' }
   if (!editing && cents > current) return { error: 'Сума перевищує борг клієнта.' }
-  if (editing && cents === current) return { error: 'Введіть новий залишок боргу.' }
-  const balance = editing ? cents : current - cents
+  if (action === 'adjust' && cents === current) return { error: 'Введіть новий залишок боргу.' }
+  const balance = action === 'add' ? current + cents : editing ? cents : current - cents
   if (editing && (!reason.trim() || reason.length > 500)) return { balance, error: 'Вкажіть причину коригування до 500 символів.' }
   return { cents, balance, error: '' }
 }

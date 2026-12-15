@@ -2,6 +2,7 @@ import type { LocalDatabase } from '../../db/localDatabase'
 
 export interface DebtApproval {
   customerId: string | null
+  expected_updated_at?: string
   expected_picked_at?: string
   amount: number
   balance?: number

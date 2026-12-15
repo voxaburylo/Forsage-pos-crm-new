@@ -31,6 +31,25 @@ describe('posted invoice marks waiting order items as arrived', () => {
   })
   const statuses = (orderId: string) => orders.getOrder(orderId).items.map((item: { item_status: string }) => item.item_status)
 
+  it('keeps the replacement supplier on disk and ignores an invoice from the old one',()=>{
+    for(const id of ['omega','technics']) db.prepare('INSERT INTO suppliers(id,tenant_id,name,created_at,updated_at) VALUES(?,?,?,?,?)').run(id,DEFAULT_TENANT_ID,id,now(),now())
+    product('filter','W6789','Фільтр')
+    const original = order(null,[{name:'Фільтр',sku:'W6789',supplier_id:'omega',item_status:'ordered'}])
+    orders.saveOrder({expected_updated_at:original.updated_at,items:[{...original.items[0],supplier_id:'technics'}]},original.id)
+    db.close()
+    db=new LocalDatabase(root)
+    orders=new LocalOrderRepository(db)
+    expect(orders.getOrder(original.id).items[0].supplier_id).toBe('technics')
+    expect(orders.listPendingItems('omega')).toHaveLength(0)
+    expect(orders.listPendingItems('technics')).toHaveLength(1)
+    for (const supplier of ['omega','technics']) {
+      invoice(supplier,'posted',[['filter',1]])
+      db.prepare('UPDATE supply_invoices SET supplier_id=? WHERE id=?').run(supplier,supplier)
+      orders.applyInvoiceArrival(supplier)
+      expect(statuses(original.id)).toEqual([supplier==='omega'?'ordered':'arrived'])
+    }
+  })
+
   it('matches by exact article, links the card, and returns who to call', () => {
     product('p-ball', 'CB0269', 'Опора шарова CTR CB0269'); product('p-other', 'ZZ-900', 'Інший товар')
     customer('c-1', 'Іван', '+380501112233')
@@ -38,7 +57,7 @@ describe('posted invoice marks waiting order items as arrived', () => {
     invoice('inv-1', 'posted', [['p-ball', 2], ['p-other', 5]])
     const result = orders.applyInvoiceArrival('inv-1')
     expect(result.already_applied).toBe(false)
-    expect(result.orders).toEqual([{ order_id: waiting.id, order_number: waiting.order_number, customer_name: 'Іван', customer_phone: '+380501112233',
+    expect(result.orders).toEqual([{ updated_at:expect.any(String), order_id: waiting.id, order_number: waiting.order_number, customer_name: 'Іван', customer_phone: '+380501112233',
       items: [{ name: 'Шарова опора', qty: 2 }], complete: false }])
     expect(statuses(waiting.id)).toEqual(['arrived', 'pending'])
     expect(orders.getOrder(waiting.id).items[0].product_id).toBe('p-ball')
@@ -119,5 +138,21 @@ describe('posted invoice marks waiting order items as arrived', () => {
     expect(orders.applyInvoiceArrival('inv-8').orders[0]).toMatchObject({ complete: false })
     expect(orders.getOrder(waiting.id).status).toBe('ordered')
     expect(statuses(waiting.id)).toEqual(['arrived', 'ordered'])
+  })
+
+  it('reserves two separate receipts for the placed order, skipping drafts and warehouse rows',()=>{
+    product('part','FLT-50','Фільтр',5)
+    const item={name:'Фільтр',sku:'FLT-50',product_id:'part',source_type:'supplier',item_status:'ordered',qty:1,sell_price:1000}
+    const draft=orders.saveOrder({items:[item]})
+    const shelf=orders.saveOrder({initial_status:'new',items:[{...item,source_type:'warehouse',item_status:'pending'}]})
+    const active=order(null,[{...item,qty:2}])
+    for (const id of ['split-a','split-b']) invoice(id,'posted',[['part',1]])
+    expect(orders.applyInvoiceArrival('split-a').shortages[0].available).toBe(1)
+    expect(orders.applyInvoiceArrival('split-a').already_applied).toBe(true)
+    expect(statuses(active.id)).toEqual(['ordered'])
+    expect(orders.applyInvoiceArrival('split-b').orders.map(o=>o.order_id)).toEqual([active.id])
+    expect(statuses(active.id)).toEqual(['arrived'])
+    expect(statuses(draft.id)).toEqual(['ordered'])
+    expect(statuses(shelf.id)).toEqual(['pending'])
   })
 })

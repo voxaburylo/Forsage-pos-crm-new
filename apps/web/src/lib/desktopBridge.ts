@@ -850,7 +850,7 @@ export interface ForsageDesktopBridge {
     save?: (input: any, id?: string) => Promise<any>
     getSaveResult?: (operationId: string, id?: string) => Promise<any | null>
     delete?: (id: string, tenantId?: string) => Promise<{ success: true }>
-    updateStatus?: (id: string, status: string, tenantId?: string) => Promise<any>
+    updateStatus?: (id: string, status: string, tenantId?: string, expected?: string) => Promise<any>
     updateItemStatus?: (orderId: string, itemId: string, status: string, tenantId?: string, expectedUpdatedAt?: string) => Promise<any>
     setPickupCell?: (orderId: string, cell: string, expectedUpdatedAt: string) => Promise<import('@/features/inventory/pickingApi').EnrichedCustomerOrder>
     confirmPackages?: (orderId: string, expectedUpdatedAt: string) => Promise<import('@/features/inventory/pickingApi').EnrichedCustomerOrder>
@@ -875,7 +875,7 @@ export interface ForsageDesktopBridge {
     suggestParts?: (query: string) => Promise<Array<{ name: string; sku: string; buy_price: number; sell_price: number; supplier_id: string | null; supplier_name: string | null; last_used_at: string; photo?: string | null }>>
     /** 22.11.2026: проведена накладна відмічає «прибуло» в замовленнях і повертає список «кому подзвонити». */
     arrivalFromInvoice?: (invoiceId: string) => Promise<{
-      orders: Array<{ order_id: string; order_number: number; customer_name: string | null; customer_phone: string | null; items: Array<{ name: string; qty: number }>; complete: boolean }>
+      orders: Array<{ updated_at?:string; order_id: string; order_number: number; customer_name: string | null; customer_phone: string | null; items: Array<{ name: string; qty: number }>; complete: boolean }>
       shortages: Array<{ order_number: number; name: string; needed: number; available: number }>
       already_applied: boolean
     }>

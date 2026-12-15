@@ -47,8 +47,9 @@ export function OrderArrivalModal() {
     try {
       // Модуль замовлень підвантажуємо лише тут: вікно живе поруч із маршрутами і не має гальмувати старт.
       const { orderApi } = await import('./orderApi')
-      const { data } = await orderApi.updateStatus(orderId, status, undefined, { silent: true })
+      const { data } = await orderApi.updateStatus(orderId, status, undefined, { silent: true, expected_updated_at:arrival?.orders.find(row=>row.order_id===orderId)?.updated_at })
       if (data?.id !== orderId || data.status !== status) throw new Error('Не отримано підтвердження дзвінка. Перевірте стан замовлення.')
+      setArrival(prev=>prev && {...prev,orders:prev.orders.map(row=>row.order_id===orderId?{...row,updated_at:data.updated_at}:row)})
       setOutcomes(prev => ({ ...prev, [orderId]: status }))
       toast.success(contactOutcomeLabel(status))
     } catch (error) {

@@ -28,7 +28,7 @@ import { CarSuggestInput } from './CarSuggestInput'
 import { brandSuggestions, modelSuggestions } from './carCatalog'
 import { OrderCustomerOption } from './OrderCustomerOption'
 import { OrderProductStepFooter, focusOrderPurchase } from './OrderProductStepFooter'
-import { cardWithSource } from './orderLineSources'
+import { cardWithSource, withoutSupplierNote } from './orderLineSources'
 import { useVinAutofill } from './useVinAutofill'
 import { useOrderCars } from './useOrderCars'
 import { carNumber, carRowId, rowsWithCars, vehicleInfoWithCars, type OrderExtraCar } from './orderCars'
@@ -1182,7 +1182,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   }
 
   // 05.12.2026 (пакет 167): постачальник у рядку ставиться сам за назвою з підключення (useLineSupplierHints.ts).
-  useLineSupplierHints<ItemRow>({ items, setItems, suppliers, ready: suppliersReady, create: createSupplierFromName })
+  const linkSuppliers = useLineSupplierHints<ItemRow>({ items, setItems, suppliers, ready: suppliersReady, create: createSupplierFromName })
 
   // Сума до сплати: знижка береться з картки клієнта у касі, у замовленні її не дублюємо.
   const discountKop = Math.min(orderDiscountKop, totalKop)
@@ -1221,7 +1221,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       vehicle_info: withDraftList(vehicleInfoWithCars(vehicleInfo, validItems, cars.extraCars),draftHint,action==='save',customerId,manualContact,sourceLines),
       comment: [isUrgent ? '[ТЕРМІНОВО]' : '', comment.trim()].filter(Boolean).join(' ') || null,
       items: validItems.map((row) => ({
-        id: carRowId(row), name: row.name.trim(), sku: row.sku.trim() || null,
+        id: carRowId(row),
+        name: row.source_type === 'supplier' && !row.name_manual && !row.product_id
+          ? withoutSupplierNote(row.name.trim(), [], row.supplier_hint || suppliers.find(s => s.id === row.supplier_id)?.name)
+          : row.name.trim(),
+        sku: row.sku.trim() || null,
         product_id: row.product_id || null,
         qty: orderNumber(row.qty),
         sell_price: Math.round(orderNumber(row.sell_price) * 100),
@@ -1234,6 +1238,12 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       })),
     }
     try {
+      if (validItems.some(row => row.supplier_hint && !row.supplier_id)) {
+        const linked = await linkSuppliers(validItems)
+        payload.items.forEach((item, index) => {
+          if (item.source_type === 'supplier') item.supplier_id = linked[index].supplier_id || null
+        })
+      }
       if (!writeOrderFormDraft(backupKey, snapshotRef.current)) throw new Error('Не вдалося зберегти форму на пристрої. Запис замовлення не розпочато.')
       const attempt = isDesktopRuntime() ? beginOrderSaveAttempt(backupKey, payload, id, action === 'order') : null
       if (attempt) setPendingSave(attempt)

@@ -62,11 +62,12 @@ describe('documents after canonical balances were already applied',()=>{
     expect(Number((await state.db.query('SELECT debt_balance FROM customers')).rows[0].debt_balance)).toBe(0)
   })
   it.each(['card','transfer'])('records a %s repayment only once in the original shift without cash',async method=>{
-    const operation=op({amount:2000,method,shift_id:shift})
+    const evidence={sale_id:randomUUID(),event_id:randomUUID(),debt_balance:0}
+    const operation=op({amount:2000,method,shift_id:shift,...evidence})
     await applyCustomerDebtPaid(tenant,user,operation)
     await applyCustomerDebtPaid(tenant,user,operation)
     const events=(await state.db.query("SELECT new_value FROM audit_log WHERE action='DEBT_PAYMENT'")).rows
-    expect(events).toEqual([{new_value:{amount:2000,method,shift_id:shift,operation_id:operation.operation_id}}])
+    expect(events).toEqual([{new_value:{amount:2000,method,shift_id:shift,operation_id:operation.operation_id,...evidence}}])
     expect((await state.db.query('SELECT * FROM cash_operations')).rows).toHaveLength(0)
   })
   it('copies a historic withdrawal without withdrawing it twice from the current balance',async()=>{

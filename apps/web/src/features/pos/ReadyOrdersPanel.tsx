@@ -545,7 +545,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
       if (approval) {
         try {
           if (remainingDue({ ...payOrder, total_paid: paid }) !== approval.amount) throw Error('Залишок замовлення змінився.')
-          await issueApprovedDebt(payOrder, approval, amountVal)
+          await issueApprovedDebt(saved?.id === payOrder.id ? saved : payOrder, approval, amountVal)
         } catch (error) {
           toast.error('Оплату збережено. Перевірте видачу на касі. Не повторюйте платіж. ' + getErrorMessage(error, ''))
           await load()
@@ -647,7 +647,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
 
   async function issueApprovedDebt(order: ReadyOrder, approval: DebtApproval, received = 0) {
     if (!embedded && shiftId !== usePOSStore.getState().currentShift?.id) throw Error('Касова зміна змінилась. Перевірте видачу.')
-    const result = await posOrderApi.handOver(order.id, undefined, approval)
+    const result = await posOrderApi.handOver(order.id, undefined, {...approval,expected_updated_at:order.updated_at})
     window.dispatchEvent(new CustomEvent(ORDER_ISSUED, { detail: { id: order.id } }))
     const debt = Number(result?.data?.debt_amount ?? 0)
     const paid = received ? 'Прийнято ' + formatMoney(received) + '. ' : ''

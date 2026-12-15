@@ -14,7 +14,7 @@ import { vehicleInfoWithCars } from './orderCars'
  */
 export interface AbandonedForm {
   items: ReadonlyArray<{ name: string; sku: string; qty: string; sell_price: string; buy_price?: string; product_id?: string | null
-    supplier_id: string; source_type?: string; item_type?: string; expected_date?: string }>
+    supplier_id: string; supplier_hint?: string; source_type?: string; item_type?: string; expected_date?: string }>
   customerId?: string
   selectedVehicle?: { brand?: string; model?: string; year?: number | null; vin?: string | null } | null
   loadedVehicleInfo?: { make?: string; model?: string; year?: number; vin?: string } | null
@@ -74,6 +74,9 @@ export function saveAbandonedForm(backupKey: string, form: AbandonedForm,
   create: (payload: CreateOrderPayload) => Promise<{ data: CustomerOrder }>, onSaved?: (order: CustomerOrder) => void): Promise<CustomerOrder | null> {
   const running = inFlight.get(backupKey)
   if (running) return running
+  // Preserve the original form locally until the selected supplier has an ID.
+  if (form.items.some(row => row.source_type === 'supplier' && row.supplier_hint && !row.supplier_id))
+    return Promise.reject(Error('Постачальника ще не прив’язано. Бланк залишено на пристрої.'))
   const payload = abandonedFormPayload(form)
   const task = (async () => {
     if (!payload) { removeOrderFormDraft(backupKey); localStorage.removeItem(opKey(backupKey)); return null }

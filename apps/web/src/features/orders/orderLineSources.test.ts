@@ -39,6 +39,7 @@ describe('«Де взяти» in an order line', () => {
   it('keeps a manual purchase and a pending supplier link when later results arrive', () => {
     const card = { ...row, product_id: 'p1', supplier_id: '' }
     expect(autoSourceOption({ ...card, buy_manual: true }, options, 'supplier')).toBeNull()
+    expect(autoSourceOption({ ...card, source_manual: true }, options, 'supplier')).toBeNull()
     expect(autoSourceOption({ ...card, supplier_hint: 'Омега' }, options, 'supplier')).toBeNull()
   })
 
@@ -191,7 +192,7 @@ describe('the cross clears the whole line; a name typed by hand keeps no warehou
     expect(line).not.toContain('<option value="warehouse">')
     const picker = read('./OrderLineSourcePicker.tsx')
     expect(picker).toContain('aria-label={`Джерело позиції ${index + 1}`}')
-    expect(picker).toContain('onPatch(sourcePatch(row, option, options))')
+    expect(picker).toContain('...sourcePatch({ ...row, name }, option, options), source_manual: true')
     expect(read('./OrderLines.tsx')).toContain('lineWithOurCard(rows, idx, product)')
     expect(read('./OrderSearchTable.tsx')).toContain('data-chip-price')
   })

@@ -43,6 +43,7 @@ export interface LineSourceRow {
   name_manual?: boolean
   sell_manual?: boolean
   buy_manual?: boolean
+  source_manual?: boolean
   supplier_hint?: string
   article_warning?: string
 }
@@ -153,13 +154,13 @@ function notedSupplier(name: string, suppliers: readonly string[]): string | nul
   const at = base.lastIndexOf(' (')
   if (!(at > 0 && base.endsWith(')'))) return null
   const inner = base.slice(at + 2, -1)
-  return suppliers.find(supplier => inner === supplier || inner.startsWith(supplier + ', ')) ?? null
+  return suppliers.find(supplier => sameSupplierName(inner.split(', ')[0], supplier)) ?? null
 }
 
 /** Хвіст назви «(Омега)», який програма дописала при виборі постачальника: при зміні постачальника міняємо і його. */
-export function withoutSupplierNote(name: string, options: readonly LineSourceOption[]) {
+export function withoutSupplierNote(name: string, options: readonly LineSourceOption[], previous = '') {
   const base = name.trimEnd()
-  return notedSupplier(base, options.map(option => option.supplier)) ? base.slice(0, base.lastIndexOf(' (')) : name
+  return notedSupplier(base, [...options.map(option => option.supplier), previous]) ? base.slice(0, base.lastIndexOf(' (')) : name
 }
 
 function withSupplierNote(name: string, option: LineSourceOption, suppliers: readonly string[]): string {
@@ -202,7 +203,7 @@ export function sourcePatch(row: LineSourceRow, option: LineSourceOption, option
  * Збережені позиції (є id), рядки з уже вписаною закупкою й вибір людини («вкажу сам») не чіпаємо.
  */
 export function autoSourceOption(row: LineSourceRow & { id?: string }, options: readonly LineSourceOption[], currentKey: string): LineSourceOption | null {
-  if (row.article_warning || row.id || row.buy_manual || row.source_type !== 'supplier' || currentKey !== 'supplier' || row.supplier_id || row.supplier_hint) return null
+  if (row.source_manual || row.article_warning || row.id || row.buy_manual || row.source_type !== 'supplier' || currentKey !== 'supplier' || row.supplier_id || row.supplier_hint) return null
   // Закупка нашої картки — від минулого приходу, а не від постачальника цього замовлення: її не вважаємо вписаною людиною.
   if (!row.product_id && (orderNumber(row.buy_price ?? '0') || 0) > 0) return null
   if (manyMakers(options)) return null

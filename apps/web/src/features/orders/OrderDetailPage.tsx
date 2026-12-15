@@ -314,7 +314,7 @@ export default function OrderDetailPage() {
         await load()
         return
       }
-      const result = await orderApi.updateStatus(id, status, undefined, { silent: true })
+      const result = await orderApi.updateStatus(id, status, undefined, { silent: true, expected_updated_at:order.updated_at })
       const contact = status === 'called' || status === 'no_answer'
       if (contact && (result.data?.id !== id || result.data.status !== status)) {
         throw new Error('Не вдалося підтвердити результат дзвінка. Перевірте замовлення.')
@@ -605,7 +605,7 @@ export default function OrderDetailPage() {
                     className="min-h-11 md:min-h-9 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm font-medium text-gray-800 outline-none focus:ring-2 focus:ring-slate-400"
                     aria-label="Загальний статус замовлення"
                   >
-                    {[order.status, ...allowedOrderStatusTransitions(order.status)].map((status) => (
+                    {[order.status, ...allowedOrderStatusTransitions(order.status).filter(next=>!['called','no_answer'].includes(next) || canRecordOrderContact(order))].map((status) => (
                       <option key={status} value={status}>{status===order.status ? conf.label : STATUS_CONFIG[status]?.label ?? status}</option>
                     ))}
                   </select>

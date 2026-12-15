@@ -2445,9 +2445,10 @@ app.whenReady().then(async () => {
   handleDesktopIpc('desktop:orders:delete', (_event, id: string, tenantId?: string) =>
     requireLocalOrders().deleteOrder(id, tenantId),
   )
-  handleDesktopIpc('desktop:orders:update-status', (_event, id: string, status: string, tenantId?: string) =>
-    requireLocalOrders().updateOrderStatus(id, status, tenantId),
-  )
+  handleDesktopIpc('desktop:orders:update-status', (_event, id: string, status: string, tenantId?: string, expected?: string) => {
+    if (['called','no_answer'].includes(status) && !expected) throw Error('Оновіть замовлення перед дзвінком.')
+    return requireLocalOrders().updateOrderStatus(id, status, tenantId, expected)
+  })
   const canReceivePackage = () => {
     const actor = requireDesktopSession()
     return effectiveStaffRights(requireLocalDatabase(), actor.id, actor.role).receiving
@@ -2516,8 +2517,10 @@ app.whenReady().then(async () => {
     return requireLocalOrders().completeOrder(orderId, securedInput)
   })
   // 25.11.2026: видача без прийому грошей — внесене зараховується, решта стає боргом клієнта.
-  handleDesktopIpc('desktop:orders:hand-over', (_event, orderId: string, itemIds?: unknown, approval?: DebtApproval) =>
-    handOverRequest(requireLocalOrders(), requireDesktopSession().id, orderId, itemIds, approval))
+  handleDesktopIpc('desktop:orders:hand-over', (_event, orderId: string, itemIds?: unknown, approval?: DebtApproval) => {
+    if (!approval?.expected_updated_at && !approval?.expected_picked_at) throw Error('Оновіть замовлення перед видачею.')
+    return handOverRequest(requireLocalOrders(), requireDesktopSession().id, orderId, itemIds, approval)
+  })
   handleDesktopIpc('desktop:supply:list-suppliers', (_event, input?: any) =>
     requireLocalSupply().listSuppliers(input),
   )

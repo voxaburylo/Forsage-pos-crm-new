@@ -13,6 +13,20 @@ describe('local cashier money retry identity', () => {
     vi.stubGlobal('localStorage', { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => data.set(k, v), removeItem: (k: string) => data.delete(k) })
   })
   afterEach(() => vi.unstubAllGlobals())
+  it('retires a confirmed old payment without automatically charging again',async()=>{
+    const body={amount:500,method:'card' as const,expected_debt:1000}
+    mocks.pay.mockRejectedValueOnce(new Error('reply lost'))
+      .mockRejectedValueOnce(new Error('Попередню операцію вже проведено. Баланс змінився.'))
+      .mockResolvedValueOnce({data:{debt_balance:500}})
+    await expect(posCustomerMoneyApi.payDebt('c',body)).rejects.toThrow('reply lost')
+    await expect(posCustomerMoneyApi.payDebt('c',body)).rejects.toThrow('Баланс змінився')
+    expect(mocks.pay).toHaveBeenCalledTimes(2)
+    const first = mocks.pay.mock.calls[0][0].operation_id
+    expect(mocks.pay.mock.calls[1][0].operation_id).toBe(first)
+    await posCustomerMoneyApi.payDebt('c',body)
+    expect(mocks.pay.mock.calls[2][0].operation_id).not.toBe(first)
+  })
+
   it('keeps a correction distinct from cash and sends the same operation id after a lost reply',async()=>{
     const body={expected_debt:12000,debt_balance:7000,reason:'Акт звірки'}
     mocks.adjust.mockRejectedValueOnce(new Error('reply lost')).mockResolvedValueOnce({data:{id:'c',debt_balance:7000}})

@@ -28,7 +28,7 @@ export function replaceOrderProduct<T extends { qty: string; sell_price: string;
   if (row.product_id === product.id) return row
   const stock = availableStock(product)
   return {
-    ...row, article_warning: '', photo_data_url: '', supplier_hint: '', name_manual: false, sell_auto: false, sell_manual: true,
+    ...row, source_manual: false, article_warning: '', photo_data_url: '', supplier_hint: '', name_manual: false, sell_auto: false, sell_manual: true,
     product_id: product.id, core_deposit_amount: product.requires_core_return ? product.core_deposit_amount : undefined, name: product.name, sku: product.sku ?? '', stock,
     buy_price: kopecksToHryvnia(product.purchase_price ?? 0), supplier_id: '', expected_date: '',
     item_status: 'pending' as const,

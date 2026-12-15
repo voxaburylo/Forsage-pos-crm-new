@@ -7,7 +7,7 @@ import { normalizeSearchText } from './catalogRepository'
 import { LocalSecondarySyncImporter } from './secondarySyncImporter'
 import { MAX_OUTBOX_ATTEMPTS } from './outboxPolicy'
 import { LocalSupplierCatalogRepository } from './supplierCatalogRepository'
-import { restoreDebtAdjustments } from './pos/restoreDebtAdjustments'
+import { restoreDebtAdjustments, restoreDebtPayments } from './pos/restoreDebtAdjustments'
 import {
   mergePulledShopSettingsPreservingPending,
   parseStoredSettings,
@@ -167,6 +167,7 @@ export class LocalBootstrapRepository {
         counts.customers++
       }
       restoreDebtAdjustments(this.db, tenantId, changes.customer_debt_adjustments)
+      restoreDebtPayments(this.db, tenantId, changes.customer_debt_payments)
 
       for (const customerId of changes.deleted_customer_ids ?? []) {
         this.markDeleted('customers', tenantId, customerId, appliedAt)
@@ -453,6 +454,7 @@ export class LocalBootstrapRepository {
         counts.customers++
       }
       restoreDebtAdjustments(this.db, tenantId, snapshot.customer_debt_adjustments)
+      restoreDebtPayments(this.db, tenantId, snapshot.customer_debt_payments)
 
       for (const vehicle of snapshot.customer_vehicles ?? []) {
         this.upsertCustomerVehicle(tenantId, vehicle, importedAt)

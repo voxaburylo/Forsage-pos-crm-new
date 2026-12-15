@@ -57,6 +57,7 @@ export interface OrderLine {
    * картки постачальника програми. Бланк сам знаходить або створює таку картку (useLineSupplierHints.ts).
    */
   article_warning?: string
+  source_manual?: boolean
   supplier_hint?: string
   /** 10.12.2026: позиція наступного авто замовлення (orderCars.ts); немає — перше авто. */
   car_key?: string
@@ -271,7 +272,7 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
         {!offerSupplier && backorder && <div className={`${more ? 'block' : 'hidden'} col-span-4 lg:contents`} data-order-line-supplier>
           <div className="min-w-0 lg:order-6 lg:w-56">
             <span className={caption}>Постачальник</span>
-            <SupplierQuickPicker suppliers={suppliers} value={row.supplier_id} onChange={(value) => onPatch({ supplier_id: value, supplier_hint: '' })} onCreate={onCreateSupplier}
+            <SupplierQuickPicker suppliers={suppliers} value={row.supplier_id} onChange={(value) => onPatch({ supplier_id: value, supplier_hint: '', source_manual: true, expected_date: '' })} onCreate={onCreateSupplier}
               placeholder={row.supplier_hint ? row.supplier_hint : 'Пошук або новий'} />
           </div>
         </div>}

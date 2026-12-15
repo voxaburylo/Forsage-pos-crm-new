@@ -535,7 +535,7 @@ try {
         assert.match(confirmations[0],/понад ліміт/)
         const calls = await receipt()
         assert.equal(calls.handOver.length,1)
-        assert.deepEqual(calls.handOver[0].approval,{customerId:'customer-a',amount:126000,balance:50000,limit:150000,confirmed:true})
+        assert.deepEqual(calls.handOver[0].approval,{customerId:'customer-a',amount:126000,balance:50000,limit:150000,confirmed:true,expected_updated_at:'v1'})
         assert.equal(calls.payments.length,0)
       } else if (name==='cashier-full') {
         await snapshot('cashier-inline')

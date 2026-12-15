@@ -11,6 +11,7 @@ import { itemReadyToHandOver } from './orderReadiness'
 
 type HandOverItem = { id: string; name: string; sku?: string | null; product_id?: string | null; qty: number; sell_price: number; core_deposit_amount?: number | null; item_status?: string | null; source_type?: string | null }
 type HandOverOrder = {
+  updated_at?: string
   id: string; status?: string | null; order_number?: number | null; kp_number?: string | null
   total_amount: number; discount_amount?: number | null; total_paid?: number | null; prepayment?: number | null
   customer_id?: string | null; customer?: { id: string; phone: string; full_name: string | null } | null
@@ -138,7 +139,7 @@ export function HandOverOrderButton({ order, onDone, size, secondary: secondaryS
       const approval = await orderDebtApproval(order.customer_id || order.customer?.id || null, plan.debt,
         plan.debt > 0 ? [checkPick, handOverConfirmText({ number, customer, remaining: plan.debt })].filter(Boolean).join('\n\n') : undefined)
       if (!approval) return
-      const result = await posOrderApi.handOver(order.id, plan.whole ? undefined : [...selected], approval)
+      const result = await posOrderApi.handOver(order.id, plan.whole ? undefined : [...selected], { ...approval, expected_updated_at:order.updated_at })
       const debt = Number(result?.data?.debt_amount ?? 0)
       const toAccount = Number(result?.data?.moved_to_account ?? 0)
       const rest = result?.data?.rest_order_number

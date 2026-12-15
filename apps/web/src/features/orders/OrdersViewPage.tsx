@@ -93,6 +93,10 @@ function ReadOnlyNote() {
 
 function PaymentBadge({ order }: { order: CustomerOrder }) {
   if (order.status === 'canceled' || (!order.total_amount && !orderPaidAmount(order))) return null
+  if (order.status === 'archived' && !order.sale_id) return null
+  if (['lead','quoted'].includes(order.status)) return null
+  if (orderGroup(order.status) === 'done' && orderDebt(order)>0)
+    return <Badge color="gray">Видано в борг {formatMoney(orderDebt(order))}</Badge>
   const state = orderPaymentState(order)
   if (state === 'paid') return <Badge color="green">Оплачено</Badge>
   if (state === 'partial') return <Badge color="yellow">{orderBalanceLabel(order.status)} {formatMoney(orderDebt(order))}</Badge>
@@ -194,7 +198,7 @@ function OrderView({ id, onBack }: { id: string; onBack: () => void }) {
             <p className="flex justify-between"><span className="text-gray-500">Сума</span><b>{formatMoney(order.total_amount)}</b></p>
             {order.discount_amount > 0 && <p className="flex justify-between"><span className="text-gray-500">Знижка</span><span>{formatMoney(order.discount_amount)}</span></p>}
             <p className="flex justify-between"><span className="text-gray-500">Оплачено</span><span>{formatMoney(orderPaidAmount(order))}</span></p>
-            {orderDebt(order) > 0 && <p className="flex justify-between"><span className="text-gray-500">{orderBalanceLabel(order.status)}</span><b>{formatMoney(orderDebt(order))}</b></p>}
+            {orderGroup(order.status) !== 'done' && orderDebt(order) > 0 && <p className="flex justify-between"><span className="text-gray-500">{orderBalanceLabel(order.status)}</span><b>{formatMoney(orderDebt(order))}</b></p>}
             {payments.length > 0 && (
               <div className="pt-2 text-xs text-gray-500">
                 {payments.map((payment: any, index: number) => (

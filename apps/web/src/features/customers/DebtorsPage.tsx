@@ -134,7 +134,7 @@ export function DebtorsPage() {
         {visible.map(({customer:c,match,exact}) => <li key={c.id} data-debtor
           className={'grid items-center gap-x-1 gap-y-0.5 py-2 [content-visibility:auto] [contain-intrinsic-size:auto_76px] @md:gap-x-3 ' + grid}>
           <button type="button" className={'min-h-11 min-w-0 pr-1 text-left [overflow-wrap:anywhere] hover:text-blue-800 ' + (hasActions ? 'row-span-2 @md:row-span-1' : '')} title="Картка клієнта"
-            onClick={()=>open('/customers/'+encodeURIComponent(c.id))}>
+            onClick={()=>open('/customers/'+encodeURIComponent(c.id)+'?history=debt')}>
             <strong className="break-words text-base font-semibold">{c.full_name || c.phone || 'Без імені'}</strong>
             {c.client_status==='sto' && !/^сто\s/i.test(c.full_name || '') && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-bold text-slate-700">СТО</span>}
             {c.full_name && c.phone && <div className="text-sm tabular-nums text-slate-600">{c.phone}</div>}

@@ -20,7 +20,7 @@ const mocks={
   '@/features/orders/orderCartScreenshot':'export const CART_TEXT_INSTRUCTION="TEXT";export async function recognizeCartScreenshot(file,instruction){fixture.recognized.push({type:file.type,size:file.size,instruction:instruction??"IMAGE"});return{rows:[{name:"Фільтр оливи",sku:"oc-90",qty:"2",buy_price:"150"},{name:"Колодки дискові",sku:"XYZ-77",qty:"1",buy_price:"900"}],skipped:0}}',
   '@/features/customers/customerApi':'export const customerApi=window.fixture.customers',
   '@/features/customers/customerVehiclesApi':'export const customerVehiclesApi=window.fixture.vehicles',
-  '@/features/suppliers/supplierApi':'export const supplierApi={list:async()=>({data:[]})}',
+  '@/features/suppliers/supplierApi':'export const supplierApi={list:async()=>({data:fixture.suppliers??[]}),create:({name})=>new Promise(resolve=>{(fixture.creating??=[]).push(name);fixture.link=()=>resolve({data:{name,id:"technics"}})})}',
   '@/features/admin/adminApi':'export const adminApi={getSettings:async()=>({data:{quick_percents:[]}})}',
   '@/features/admin/pricingApi':'export const pricingApi={autoRetail:()=>new Promise(resolve=>fixture.resolvePrice=resolve)}',
   // 30.11.2026: таблиця «Де є» читає товари постачальників — у сценарії клавіатури вони вигадані, в решті сценаріїв порожні.
@@ -36,6 +36,13 @@ const bootstrap=`
 window.forsageDesktop={};window.fixture={recognized:[],errors:[],warnings:[],messages:[],writes:[],lookups:[],photoRequests:[],vinRequests:[],mode:window.testMode??'normal',route:window.testRoute??'/orders/new'};
 const a={id:'a',full_name:'Перший клієнт',phone:'111',debt_balance:0},b={id:'b',full_name:'Другий клієнт',phone:'222',debt_balance:0};
 fixture.base={id:'order',status:'lead',updated_at:'r1',customer_id:'a',customer:a,vehicle_info:{make:'Old',model:'Original',vin:'OLDVIN'},total:10000,total_paid:0,items:[{id:'line',name:'Фільтр тестовий',sku:'W67',qty:2,sell_price:5000,buy_price:3000,source_type:'supplier',item_status:'pending',item_type:'product'}]};
+if(fixture.mode==='supplier'){
+  fixture.suppliers=[{id:'omega',name:'Омега'}]
+  Object.assign(fixture.base.items[0],{supplier_id:'omega',name:'Фільтр тестовий (Омега)',sku:'W6789'})
+  fixture.offers=['Омега','Автотехнікс'].map((supplier,i)=>({supplier,supplier_id:i?null:'omega',number:'W6789',external_id:'w'+i,name:'Фільтр тестовий',retail_price:5000+i*500,purchase_price:3000+i*500,total_qty:9,stock:[{warehouse:'Київ',qty:9,days_to_ship:1}]}))
+  const saved=localStorage.getItem('test:saved')
+  if(saved){fixture.base=JSON.parse(saved);fixture.suppliers.push({id:'technics',name:'Автотехнікс'})}
+}
 if(fixture.mode==='note'){
   Object.assign(fixture.base,{customer_id:null,customer:null,order_number:122,vehicle_info:{vin:'WVWZZZ1JZXW000001',draft_note:{name:'Микола',phone:'0970000000'}},
     comment:'Самовивіз',items:[{id:'lamp',name:'Лампа',qty:1},{id:'filter',name:'Фільтр',qty:1}]})
@@ -79,6 +86,31 @@ try{
   }
   const save=p=>p.getByRole('button',{name:/^(Зберегти чернетку|Зберегти зміни)$/})
   const waitSaved=p=>p.waitForFunction(()=>document.querySelector('[data-testid=location]').textContent==='/orders/created'||document.querySelector('[data-testid=location]').textContent==='/orders/order')
+  const changed=await setup('supplier','/orders/order/edit')
+  const choice=changed.getByLabel('Джерело позиції 1')
+  await choice.locator('option').filter({hasText:'Автотехнікс'}).waitFor({state:'attached'})
+  assert.match(await choice.inputValue(),/Омега/)
+  await choice.selectOption({index:await choice.evaluate(el=>[...el.options].findIndex(o=>o.text.includes('Автотехнікс')))})
+  await changed.keyboard.press('Control+s')
+  await changed.waitForFunction(()=>!!fixture.link)
+  assert.equal(await changed.evaluate(()=>fixture.writes.length),0)
+  await changed.evaluate(()=>fixture.link())
+  await waitSaved(changed)
+  assert.deepEqual(await changed.evaluate(()=>fixture.creating),['Автотехнікс'])
+  assert.equal(await changed.evaluate(()=>fixture.writes.length),1)
+  const savedLine=await changed.evaluate(()=>fixture.writes[0].body.items[0])
+  assert.equal(savedLine.supplier_id,'technics')
+  assert.equal(savedLine.name,'Фільтр тестовий')
+  await changed.reload()
+  await choice.locator('option').filter({hasText:'Автотехнікс'}).waitFor({state:'attached'})
+  assert.match(await choice.inputValue(),/Автотехнікс/)
+  await choice.selectOption('supplier')
+  await changed.locator('[data-order-line-supplier] input').first().fill('Техникс')
+  await changed.waitForFunction(()=>document.querySelector('[data-order-line-source] select').value.includes('Автотехнікс'))
+  await save(changed).click()
+  await waitSaved(changed)
+  assert.equal(await changed.evaluate(()=>fixture.writes[0].body.items[0].supplier_id),'technics')
+  await changed.close()
   const deposit=await setup('deposit','/orders/order/edit')
   await deposit.locator('[data-order-line-sum]').filter({hasText:/застава/}).first().waitFor()
   const rendered=await deposit.locator('body').innerText()

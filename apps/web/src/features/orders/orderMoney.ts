@@ -7,7 +7,7 @@
  * замовлення зі знижкою 500 грн показували з «Борг 500 грн»: список, картка, редагування, квитанція, Вайбер.
  * Сплачено — більше з «внесено» і «передоплата», як у касі.
  */
-export interface MoneyOrder { status?: string; total_amount: number; discount_amount?: number | null; total_paid?: number | null; prepayment?: number | null }
+export interface MoneyOrder { sale_id?: string | null; status?: string; total_amount: number; discount_amount?: number | null; total_paid?: number | null; prepayment?: number | null }
 
 const kop = (value: unknown) => Math.max(0, Math.round(Number(value) || 0))
 
@@ -35,6 +35,6 @@ export function orderPaidAmount(order: MoneyOrder): number {
 
 /** Залишок до оплати; скасоване не винне нічого. */
 export function orderDue(order: MoneyOrder): number {
-  if (order.status === 'canceled') return 0
+  if (order.status === 'canceled' || (order.status === 'archived' && !order.sale_id)) return 0
   return Math.max(0, orderPayable(order) - orderPaidAmount(order))
 }

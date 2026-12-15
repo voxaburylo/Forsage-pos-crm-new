@@ -267,7 +267,7 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       save: (input: unknown, id?: string) => ipcRenderer.invoke('desktop:orders:save', input, id),
       getSaveResult: (operationId: string, id?: string) => ipcRenderer.invoke('desktop:orders:get-save-result', operationId, id),
       delete: (id: string, tenantId?: string) => ipcRenderer.invoke('desktop:orders:delete', id, tenantId),
-      updateStatus: (id: string, status: string, tenantId?: string) => ipcRenderer.invoke('desktop:orders:update-status', id, status, tenantId),
+      updateStatus: (id: string, status: string, tenantId?: string, expected?: string) => ipcRenderer.invoke('desktop:orders:update-status', id, status, tenantId, expected),
       updateItemStatus: (orderId: string, itemId: string, status: string, tenantId?: string, expectedUpdatedAt?: string) =>
         ipcRenderer.invoke('desktop:orders:update-item-status', orderId, itemId, status, tenantId,
           ...(expectedUpdatedAt === undefined ? [] : [expectedUpdatedAt])),

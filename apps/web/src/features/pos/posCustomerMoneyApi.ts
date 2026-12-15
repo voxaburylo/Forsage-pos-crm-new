@@ -2,7 +2,7 @@ import { api } from '@/lib/api'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { requestDesktopSync } from '@/features/products/productApi'
 import { useAuthStore } from '@/stores/authStore'
-import { durableLocalRequest } from '@/lib/durableLocalRequest'
+import { clearPendingLocalRequest, durableLocalRequest } from '@/lib/durableLocalRequest'
 import { moneyOnlyAtTill } from '@/lib/moneyOnlyAtTill'
 
 const READ_TIMEOUT_MS = 10_000
@@ -12,6 +12,19 @@ type MoneyMethod = 'cash' | 'card' | 'transfer'
 
 function userId(): string | undefined {
   return useAuthStore.getState().session?.user?.id ?? undefined
+}
+
+// Only a confirmed earlier receipt can retire a stale retry key. A timeout
+// keeps the same id. Never auto-submit a second payment on reconciliation.
+async function debtRequest<T>(scope: string, payload: unknown, send: (id:string)=>Promise<T>) {
+  return durableLocalRequest(scope,payload,async id=>{
+    try { return await send(id) }
+    catch (error) {
+      if (error instanceof Error && error.message.includes('Попередню операцію вже проведено. Баланс змінився.'))
+        clearPendingLocalRequest(scope,id)
+      throw error
+    }
+  })
 }
 
 function localPos() {
@@ -62,7 +75,7 @@ export const posCustomerMoneyApi = {
     const local = localPos()
     if (local?.payDebt) {
       const payload = { ...body, customer_id: customerId, user_id: userId() }
-      const result = await durableLocalRequest('customer-debt:' + userId(), payload, operation_id => local.payDebt!({ ...payload, operation_id }))
+      const result = await debtRequest('customer-debt:' + userId(), payload, operation_id => local.payDebt!({ ...payload, operation_id }))
       requestDesktopSync()
       return result
     }
@@ -74,7 +87,7 @@ export const posCustomerMoneyApi = {
     const actor = userId()
     if (!adjust || !actor) return moneyOnlyAtTill()
     const payload = { ...body, customer_id: customerId, user_id: actor }
-    const result = await durableLocalRequest('customer-adjust-debt:' + actor, payload,
+    const result = await debtRequest('customer-adjust-debt:' + actor, payload,
       operation_id => adjust({ ...payload, operation_id }))
     requestDesktopSync()
     return result

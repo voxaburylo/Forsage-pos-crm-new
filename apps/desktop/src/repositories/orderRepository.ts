@@ -36,7 +36,7 @@ function pageInteger(value: unknown, fallback: number, min: number, max: number)
 function parseJson(value: string | null): any { if (!value) return null; try { return JSON.parse(value) } catch { return null } }
 
 const ACTIVE_STATUSES = ['lead', 'quoted', 'new', 'in_progress', 'ordered', 'arrived', 'called', 'no_answer', 'ready']
-const NON_ISSUEABLE = new Set(['canceled', 'archived'])
+const NON_ISSUEABLE = new Set(['lead', 'quoted', 'canceled', 'archived'])
 const TERMINAL_STATUSES = new Set(['completed', 'canceled', 'archived'])
 const MANUAL_ORDER_STATUSES = new Set(['lead', 'quoted', 'new', 'in_progress', 'ordered', 'arrived', 'called', 'no_answer', 'ready'])
 const MANUAL_ITEM_STATUSES = new Set(['pending', 'ordered', 'arrived', 'canceled'])
@@ -73,7 +73,7 @@ function canChangeOrderStatus(from: string, to: string): boolean {
 }
 
 export interface OrderPartSuggestion { name: string; sku: string; buy_price: number; sell_price: number; supplier_id: string | null; supplier_name: string | null; last_used_at: string; photo?: string | null }
-export interface InvoiceArrivalOrder { order_id: string; order_number: number; customer_name: string | null; customer_phone: string | null; items: Array<{ name: string; qty: number }>; complete: boolean }
+export interface InvoiceArrivalOrder { updated_at: string; order_id: string; order_number: number; customer_name: string | null; customer_phone: string | null; items: Array<{ name: string; qty: number }>; complete: boolean }
 export interface InvoiceArrivalShortage { order_number: number; name: string; needed: number; available: number }
 export type { SupplierOrderLine } from './orders/supplierOrderLines'
 type LocalOrderItemState = { item_status: string; source_type: string | null; sell_price: number; qty: number; core_deposit_amount: number }
@@ -289,7 +289,8 @@ export class LocalOrderRepository {
     }
     const orderNumber = existing?.order_number ?? this.nextOrderNumber(tenantId, timestamp)
     if (existing && hasInitialStatus(input)) throw new Error('Початковий стан задається лише при створенні замовлення')
-    const status = existing?.status ?? initialOrderStatus(input)
+    const reassigned = existing && (existing.customer_id ?? null) !== (input.customer_id ?? null)
+    const status = reassigned && ['called','no_answer'].includes(existing.status) ? 'new' : existing?.status ?? initialOrderStatus(input)
     // Payment totals are a ledger projection and may only be changed by POS operations.
     const totalPaid = existing?.total_paid ?? 0
     const prepayment = existing?.prepayment ?? 0
@@ -512,16 +513,20 @@ export class LocalOrderRepository {
     return { orders: orderIds.length, customers, kept_customers: kept }
   }
 
-  updateOrderStatus(orderId: string, status: string, tenantId = DEFAULT_TENANT_ID): any {
-    return this.db.transaction(() => this.updateOrderStatusInTransaction(orderId, status, tenantId))
+  updateOrderStatus(orderId: string, status: string, tenantId = DEFAULT_TENANT_ID, expected?: string): any {
+    return this.db.transaction(() => this.updateOrderStatusInTransaction(orderId, status, tenantId, expected))
   }
 
-  private updateOrderStatusInTransaction(orderId: string, status: string, tenantId: string): any {
+  private updateOrderStatusInTransaction(orderId: string, status: string, tenantId: string, expected?: string): any {
     const timestamp = this.nextTimestamp(tenantId, orderId)
     const order = this.getOrder(orderId, tenantId)
     if (!order) throw new Error('Замовлення не знайдено')
     if (TERMINAL_STATUSES.has(String(order.status))) {
       throw new Error('Статус завершеного, скасованого або архівного замовлення змінювати не можна')
+    }
+    if (expected !== undefined && order.updated_at !== expected) throw Error('Замовлення змінилося. Перевірте клієнта й позиції.')
+    if (status === 'called' || status === 'no_answer') {
+      if (orderStatusFromItems('new',order.items) !== 'ready') throw Error('Не всі позиції готові. Перевірте прибуття товару.')
     }
     if (!MANUAL_ORDER_STATUSES.has(status)) {
       throw new Error('Видача та скасування замовлення виконуються тільки окремою безпечною дією в касі')
@@ -537,7 +542,7 @@ export class LocalOrderRepository {
     `).run(effective, timestamp, timestamp, orderId, tenantId)
     // Чернетка → оформлене: тепер бронюємо; і навпаки.
     this.syncOrderReserves(orderId, tenantId)
-    this.addOutbox(tenantId, 'customer_order', orderId, 'order.status_updated', { id: orderId, status }, timestamp)
+    this.addOutbox(tenantId, 'customer_order', orderId, 'order.status_updated', { id: orderId, status, customer_id: order.customer_id ?? null }, timestamp)
     // Сервер перевіряє перехід стану («чернетка → до видачі» він не знає), тому готовність іде окремим знімком замовлення.
     if (effective !== status) this.addOutbox(tenantId, 'customer_order', orderId, 'order.updated', this.getOrder(orderId, tenantId), timestamp)
     return this.getOrder(orderId, tenantId)
@@ -962,18 +967,41 @@ export class LocalOrderRepository {
         remember(skuKey(row.sku), row.product_id)
         for (const cross of this.db.prepare('SELECT cross_number FROM product_cross_numbers WHERE product_id = ? AND tenant_id = ? AND deleted_at IS NULL').all(row.product_id, tenantId) as Array<{ cross_number: string }>) remember(skuKey(cross.cross_number), row.product_id)
       }
-      const waiting = this.db.prepare(`SELECT i.id, i.order_id, i.name, i.sku, i.product_id, i.qty, o.order_number
+      const waiting = this.db.prepare(`SELECT i.id, i.order_id, i.name, i.sku, i.product_id, i.qty, i.updated_at, o.order_number
         FROM customer_order_items i JOIN customer_orders o ON o.id = i.order_id AND o.tenant_id = i.tenant_id
         WHERE i.tenant_id = ? AND i.deleted_at IS NULL AND o.deleted_at IS NULL AND i.item_status IN ('pending', 'ordered')
-          AND i.item_type <> 'service' AND i.source_type='supplier' AND o.status NOT IN ('lead','quoted','completed','canceled','archived')
+          AND i.item_type <> 'service' AND i.source_type='supplier'
+          AND o.status NOT IN ('lead','quoted','completed','canceled','archived')
+          AND (i.item_status='ordered' OR (o.status='ordered' AND i.item_status='pending'))
           AND (i.supplier_id IS NULL OR ? IS NULL OR i.supplier_id=?)
-        ORDER BY o.created_at ASC, i.created_at ASC`).all(tenantId,invoice.supplier_id,invoice.supplier_id) as Array<{ id: string; order_id: string; name: string; sku: string | null; product_id: string | null; qty: number; order_number: number }>
+        ORDER BY i.item_status='ordered' DESC,o.created_at, o.order_number, i.created_at, i.rowid`)
+        .all(tenantId,invoice.supplier_id ?? null,invoice.supplier_id ?? null) as Array<{ updated_at:string; id: string; order_id: string; name: string; sku: string | null; product_id: string | null; qty: number; order_number: number }>
       const touched = new Map<string, Array<{ name: string; qty: number }>>(), shortages: InvoiceArrivalShortage[] = []
       for (const item of waiting) {
-        const productId = item.product_id ?? productBySku.get(skuKey(item.sku)) ?? null
+        const productId = item.product_id ?? productBySku.get(skuKey(item.sku))
         if (!productId || !left.has(productId)) continue
-        const need = num(item.qty), available = left.get(productId) ?? 0
-        if (available < need) { shortages.push({ order_number: item.order_number, name: item.name, needed: need, available }); continue }
+        // Only quantities from previous posted invoices for this unchanged
+        // line may be carried forward. Reserving the actual stock is atomic.
+        const partKey = 'order-arrival-part:' + JSON.stringify([tenantId,item.order_id,item.id,productId])
+        const prior = this.db.prepare('SELECT value_json FROM app_meta WHERE key=?').get(partKey) as {value_json:string}|undefined
+        const part = prior && JSON.parse(prior.value_json)
+        const need = num(item.qty), receivedNow = left.get(productId) ?? 0
+        const receipts: Record<string, number> = part?.version === item.updated_at ? part.receipts ?? {} : {}
+        for (const id of Object.keys(receipts)) {
+          const posted = this.db.prepare("SELECT 1 FROM supply_invoices WHERE id=? AND tenant_id=? AND status='posted' AND deleted_at IS NULL").get(id,tenantId)
+          if (!posted) delete receipts[id]
+        }
+        const carried = Object.values(receipts).reduce((sum,qty)=>sum+qty,0)
+        const available = Math.round((receivedNow + carried)*1000)/1000
+        if (available < need) {
+          if (receivedNow > 0) {
+            this.db.prepare('INSERT OR REPLACE INTO app_meta(key,value_json,updated_at) VALUES(?,?,?)')
+              .run(partKey,JSON.stringify({version:item.updated_at,receipts:{...receipts,[invoiceId]:receivedNow}}),nowIso())
+            left.set(productId,0)
+          }
+          shortages.push({ order_number: item.order_number, name: item.name, needed: need, available })
+          continue
+        }
         try {
           // Окрема вкладена транзакція на позицію: якщо резерв неможливий (залишок пішов у мінус раніше),
           // ця позиція лишається «чекаємо», а решта накладної відмічається як слід.
@@ -988,6 +1016,7 @@ export class LocalOrderRepository {
           shortages.push({ order_number: item.order_number, name: item.name, needed: need, available: 0 })
           continue
         }
+        this.db.prepare('DELETE FROM app_meta WHERE key=?').run(partKey)
         left.set(productId, subtractStockQuantity(available, need))
         touched.set(item.order_id, [...(touched.get(item.order_id) ?? []), { name: item.name, qty: need }])
       }
@@ -995,7 +1024,7 @@ export class LocalOrderRepository {
         const order = this.getOrder(orderId, tenantId)
         this.addOutbox(tenantId, 'customer_order', orderId, 'order.updated', order, this.nextTimestamp(tenantId, orderId))
         const customer = order.customer_id ? this.db.prepare('SELECT full_name, phone FROM customers WHERE id = ? AND tenant_id = ?').get(order.customer_id, tenantId) as { full_name: string | null; phone: string | null } | undefined : undefined
-        return { order_id: orderId, order_number: order.order_number, customer_name: customer?.full_name ?? null, customer_phone: customer?.phone ?? null,
+        return { updated_at: order.updated_at, order_id: orderId, order_number: order.order_number, customer_name: customer?.full_name ?? null, customer_phone: customer?.phone ?? null,
           items, complete: order.status === 'ready' }
       })
       const result = { orders, shortages }
@@ -1295,7 +1324,17 @@ export class LocalOrderRepository {
     on_debt?: boolean
     debt_approval?: DebtApproval
   } = {}): { data: { success: true; sale_id: string; sale_number: string; debt_amount?: number } } {
-    return this.db.transaction(() => this.completeOrderInTransaction(orderId, input))
+    return this.db.transaction(() => {
+      this.verifyIssueVersion(orderId, input.tenant_id ?? DEFAULT_TENANT_ID, input.debt_approval)
+      return this.completeOrderInTransaction(orderId, input)
+    })
+  }
+
+  private verifyIssueVersion(id:string, tenant:string, approval?:DebtApproval) {
+    if (approval?.expected_updated_at === undefined) return
+    const current = this.getOrder(id,tenant)
+    if (current?.status !== 'completed' && current?.updated_at !== approval.expected_updated_at)
+      throw Error('Замовлення змінилося. Звірте товар, кількість та клієнта перед видачею.')
   }
 
   /**
@@ -1333,6 +1372,7 @@ export class LocalOrderRepository {
       const tenantId = input.tenant_id ?? DEFAULT_TENANT_ID
       const order = this.getOrder(orderId, tenantId)
       if (!order) throw new Error('Замовлення не знайдено')
+      this.verifyIssueVersion(orderId,tenantId,input.debt_approval)
       if (TERMINAL_STATUSES.has(String(order.status)) || NON_ISSUEABLE.has(order.status)) throw new Error('Це замовлення вже закрите — видачу не проведено')
       const wanted = new Set((Array.isArray(input.item_ids) ? input.item_ids : []).map(String))
       if (input.debt_approval?.expected_picked_at !== undefined)

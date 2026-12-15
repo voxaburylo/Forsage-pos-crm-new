@@ -1155,7 +1155,7 @@ export default function OrdersPage() {
     setStatusChangeBusy(true)
     orderCacheRef.current.clear()
     try {
-      const response = await orderApi.updateStatus(orderId, status as any, callbackAt, { silent: true })
+      const response = await orderApi.updateStatus(orderId, status as any, callbackAt, { silent: true, expected_updated_at: orders.find(row=>row.id===orderId)?.updated_at })
       if ((status === 'called' || status === 'no_answer') && (response.data?.id !== orderId || response.data.status !== status)) {
         throw new Error('Не отримано підтвердження дзвінка. Перевірте стан замовлення.')
       }
