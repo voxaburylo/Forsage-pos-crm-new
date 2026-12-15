@@ -40,10 +40,12 @@ describe('POS barcode source priority', () => {
       source.indexOf('async function fetchAnalogs'),
     )
     const onlineLookup = scanner.indexOf('/api/v1/search/barcode/')
-    const onlineCatch = scanner.indexOf('} catch {', onlineLookup)
+    const onlineCatch = scanner.indexOf('} catch (error) {', onlineLookup)
     const catchBlock = scanner.slice(onlineCatch)
 
-    expect(catchBlock).toContain('Не вдалося перевірити актуальний товар')
+    expect(onlineCatch).toBeGreaterThan(onlineLookup)
+    expect(catchBlock).toContain('scanRejected(normalizedCode, error)')
+    expect(source).toContain('Не вдалося перевірити актуальний товар')
     expect(catchBlock).not.toContain('searchProductsOffline')
     expect(catchBlock).not.toContain('findProductByScanOffline')
   })

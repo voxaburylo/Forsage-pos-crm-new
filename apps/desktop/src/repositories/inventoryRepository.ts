@@ -3,6 +3,7 @@ import type { LocalDatabase } from '../db/localDatabase'
 import { DEFAULT_TENANT_ID, type LocalProductUpsert } from '../db/localTypes'
 import { LocalCatalogRepository } from './catalogRepository'
 import { inventoryRecounts } from './inventoryRecounts'
+import { exactProductCodes, CODE_CONFLICT } from './exactProductCodes'
 import { addStockQuantity, stockQuantity, subtractStockQuantity } from './stockQuantity'
 import { assertDocumentRevision, documentRevision } from './documentRevision'
 import { applyInventoryProductEdits, type InventoryProductEdit } from './inventoryProductEdits'
@@ -129,7 +130,7 @@ export class LocalInventoryRepository {
              created_at, completed_at
       FROM inventory_sessions
       WHERE tenant_id = ? AND deleted_at IS NULL AND status <> 'cancelled'
-      ORDER BY created_at DESC
+      ORDER BY status DESC, created_at DESC, id DESC
       LIMIT ? OFFSET ?
     `).all(tenantId, limit, offset) as any[]
     if (!rows.some(row => row.status === 'in_progress')) return rows
@@ -605,23 +606,8 @@ export class LocalInventoryRepository {
   private findProductByCode(code: string, tenantId: string): any | null {
     const normalized = String(code ?? '').trim()
     if (!normalized) return null
-    // One card may store its primary barcode in both tables. Only distinct matching cards conflict.
-    const matches = this.db.prepare(`
-      SELECT id FROM products
-      WHERE tenant_id = ? AND sku = ? AND deleted_at IS NULL AND is_active = 1
-      UNION
-      SELECT id FROM products
-      WHERE tenant_id = ? AND barcode = ? AND deleted_at IS NULL AND is_active = 1
-      UNION
-      SELECT p.id FROM product_barcodes b
-      JOIN products p ON p.id = b.product_id AND p.tenant_id = b.tenant_id
-      WHERE b.tenant_id = ? AND b.barcode = ? AND b.deleted_at IS NULL
-        AND p.deleted_at IS NULL AND p.is_active = 1
-      LIMIT 2
-    `).all(tenantId, normalized, tenantId, normalized, tenantId, normalized) as Array<{ id: string }>
-    if (matches.length > 1) {
-      throw new Error('Код відповідає кільком товарам. Скан не додано. Виберіть товар зі списку.')
-    }
+    const matches = exactProductCodes(this.db, tenantId, normalized)
+    if (matches.length > 1) throw new Error(CODE_CONFLICT)
     return matches.length ? this.findProductById(matches[0].id, tenantId) : null
   }
 

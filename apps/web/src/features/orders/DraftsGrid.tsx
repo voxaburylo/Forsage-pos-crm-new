@@ -57,7 +57,7 @@ function draftCountLabel(count: number) {
 export function DraftsGrid({ orders, loading, onLoad, offset, onPrevPage, onNextPage, onPage, hasMore, writeTimeoutMs, statusTab, onStatusTab }: DraftsGridProps) {
   const { open } = useViewNavigation('/orders?tab=drafts')
   const drafts = orders.filter(isDraftOrder)
-  const pageTop = usePageTop<HTMLDivElement>(offset)
+  const pageTop = usePageTop<HTMLDivElement>(offset, loading, 'drafts')
 
   async function handleDelete(orderId: string, clientName: string) {
     if (!confirm(`Видалити чернетку для "${clientName}"?`)) return

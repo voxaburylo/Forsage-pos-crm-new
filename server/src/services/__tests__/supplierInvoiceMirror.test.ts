@@ -12,7 +12,7 @@ vi.mock('../../db/pg.js', () => ({ runTransaction: (fn: any) => state.db.transac
 })) }))
 vi.mock('../../db/supabase.js', () => ({ db: { rpc: () => { throw Error('stock RPC forbidden') } } }))
 import { applySupplierInvoiceCreated, applySupplierInvoiceUpdated, applySupplierInvoicePosted, applySupplierInvoiceCancelled, applySupplierInvoiceDeleted, applySupplierInvoicePaymentAdded } from '../sync/supplierHandlers.js'
-import { applySupplierMerged } from '../sync/supplierHandlers.js'
+import { applySupplierMerged, applySupplierDeleted } from '../sync/supplierHandlers.js'
 import { MVP_TENANT_ID } from '../../config/constants.js'
 import { supplierCatalogMergeSchema } from '../sync/supplierCatalogMerge.js'
 import { applySupplierCatalogItemUpsert, applySupplierCatalogImported, applySupplierCatalogItemDeleted } from '../supplierCatalogSyncService.js'
@@ -66,6 +66,24 @@ beforeEach(async () => {
   await state.db.query('INSERT INTO suppliers(id,tenant_id,deleted_at) VALUES($1,$2,NULL)', [supplier, tenant])
   await state.db.query("INSERT INTO shifts VALUES($1,$2,'closed',0)", [shift, tenant])
   await state.db.query("INSERT INTO auth.users VALUES($1,jsonb_build_object('tenant_id',$2::text))", [actor, tenant])
+})
+it.each(['draft', 'prepaid', 'debt'])('refuses delayed supplier deletion with %s invoice', async mode => {
+  const op = operation(mode === 'draft' ? 0 : 75)
+  await apply(op)
+  if (mode === 'debt') await state.db.exec("UPDATE supply_invoices SET status='posted'")
+  const deletion = { ...op, operation_type:'supplier.deleted', aggregate_id:supplier, payload:{id:supplier} }
+  await expect(applySupplierDeleted(tenant, deletion)).rejects.toMatchObject({code:'SUPPLIER_OPEN_INVOICE'})
+  expect((await rows('SELECT deleted_at FROM suppliers'))[0].deleted_at).toBeNull()
+  expect((await rows('SELECT paid_amount FROM supply_invoices'))[0].paid_amount).toBe(op.payload.paid_amount)
+})
+it('allows deletion after settlement and keeps the original tombstone on retry', async () => {
+  const op = operation(200)
+  await apply(op)
+  await state.db.exec("UPDATE supply_invoices SET status='posted'")
+  const deletion = { ...op, operation_type:'supplier.deleted', aggregate_id:supplier, payload:{id:supplier} }
+  await applySupplierDeleted(tenant, deletion)
+  await applySupplierDeleted(tenant, {...deletion, created_at:at})
+  expect((await rows('SELECT deleted_at FROM suppliers'))[0].deleted_at.toISOString()).toBe(applied)
 })
 function paymentOperation(invoice: any, amount = 75): any {
   return { ...invoice, operation_id: randomUUID(), sequence: 2, operation_type: 'supplier_invoice.payment_added',

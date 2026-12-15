@@ -1,4 +1,5 @@
 import type { CustomerOrderStatus } from './orderApi'
+export const ACTIVE_ORDER_STATUSES = 'new,in_progress,ordered,arrived,called,no_answer,ready'
 
 const TERMINAL_ORDER_STATUSES = new Set<CustomerOrderStatus>(['completed', 'canceled', 'archived'])
 const COMPLETED_ORDER_STATUSES = new Set<CustomerOrderStatus>(['completed', 'archived'])

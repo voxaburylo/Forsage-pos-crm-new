@@ -2,7 +2,8 @@
  * Дрібниці списку замовлень (11.12.2026, перевірка вкладки «Замовлення», незручності 9 і 11; власник: «так»).
  * Новий код — окремим файлом (OrdersPage.tsx понад 1 500 рядків).
  */
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
+import { useAuthStore } from '@/stores/authStore'
 import { ORDER_STATUS_TABS } from './OrderStatusTabs'
 
 /** Підпис під полем пошуку: пошук діє лише в поточній вкладці — і як шукати в усіх активних. `null` — підказка не потрібна. */
@@ -22,17 +23,33 @@ export function OrderSearchScopeHint({ search, tab, onAll }: { search: string; t
   )
 }
 
-/**
- * Після «Наступна / Попередня сторінка» список відкривається згори: раніше екран лишався внизу нової сторінки.
- * Перше відкриття не чіпаємо — місце після повернення з картки відновлює useViewScroll.
- */
-export function usePageTop<T extends HTMLElement>(offset: number) {
+const orderPositions = new Map<string, { view: string; top: number }>()
+
+/** The order list owns a scroller outside Layout. Restore once on return, after rows arrive. */
+export function usePageTop<T extends HTMLElement>(offset: number, loading: boolean, view: string) {
   const ref = useRef<T>(null)
-  const shown = useRef(offset)
-  useEffect(() => {
-    if (shown.current === offset) return
-    shown.current = offset
-    ref.current?.scrollTo({ top: 0 })
-  }, [offset])
+  const scope = useAuthStore(s => JSON.stringify([s.session?.user?.app_metadata?.tenant_id, s.session?.user?.id, s.session?.user?.app_metadata?.role]))
+  const pending = useRef(false)
+  useLayoutEffect(() => {
+    const node = ref.current
+    if (!node) return
+    const key = offset + ':' + view
+    const previous = orderPositions.get(scope)
+    pending.current = previous?.view === key && previous.top > 0
+    if (!pending.current) node.scrollTop = 0
+    const stop = () => { pending.current = false }
+    node.addEventListener('wheel', stop)
+    node.addEventListener('pointerdown', stop)
+    return () => {
+      if (!pending.current) orderPositions.set(scope, { view: key, top: node.scrollTop })
+      node.removeEventListener('wheel', stop)
+      node.removeEventListener('pointerdown', stop)
+    }
+  }, [scope, offset, view])
+  useLayoutEffect(() => {
+    if (loading || !pending.current || !ref.current) return
+    pending.current = false
+    ref.current.scrollTop = orderPositions.get(scope)?.top ?? 0
+  }, [scope, loading, offset, view])
   return ref
 }

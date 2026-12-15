@@ -5,9 +5,11 @@ import { AppError } from '../middleware/errorHandler.js'
 import { db } from '../db/supabase.js'
 import { runTransaction } from '../db/pg.js'
 import { logAction } from '../services/auditService.js'
+import { exactProduct } from '../services/exactProduct.js'
 
 const router = Router()
 router.use(requireAuth)
+const productSelect = 'id,sku,name,barcode,additional_barcodes,unit,qty_on_hand,retail_price,purchase_price,storage_bin'
 
 const COUNTER_ROLES = ['owner', 'admin', 'manager', 'cashier', 'storekeeper', 'sto_viewer'] as const
 const MANAGER_ROLES = ['owner', 'admin', 'cashier', 'storekeeper'] as const
@@ -114,9 +116,11 @@ router.get('/', requireRole(...COUNTER_ROLES), async (req, res, next) => {
     // порядку і свіжа губилась усередині списку.
     const { data, error, count } = await db.from('inventory_sessions').select('*', { count: 'exact' })
       .eq('tenant_id', req.user!.tenant_id)
+      .order('status', { ascending: false })
       .order('created_at', { ascending: false })
       .order('completed_at', { ascending: false, nullsFirst: true })
       .order('started_at', { ascending: false, nullsFirst: true })
+      .order('id', { ascending: false })
       .range(from, to)
     if (error) throw new AppError('DB_ERROR', error.message, 500)
     const total = count ?? 0
@@ -232,32 +236,13 @@ router.get('/:id/product', requireRole(...COUNTER_ROLES), async (req, res, next)
     let product: any = null
     if (parsedQuery.product_id) {
       const byId = await db.from('products')
-        .select('id,sku,name,barcode,additional_barcodes,unit,qty_on_hand,retail_price,purchase_price,storage_bin')
+        .select(productSelect)
         .eq('tenant_id', req.user!.tenant_id).is('deleted_at', null)
         .eq('id', parsedQuery.product_id).maybeSingle()
+      if (byId.error) throw new AppError('DB_ERROR', byId.error.message, 500)
       product = byId.data
     }
-    if (!product && code) {
-      const byBarcode = await db.from('products')
-        .select('id,sku,name,barcode,additional_barcodes,unit,qty_on_hand,retail_price,purchase_price,storage_bin')
-        .eq('tenant_id', req.user!.tenant_id).is('deleted_at', null)
-        .eq('barcode', code).maybeSingle()
-      product = byBarcode.data
-    }
-    if (!product && code) {
-      const bySku = await db.from('products')
-        .select('id,sku,name,barcode,additional_barcodes,unit,qty_on_hand,retail_price,purchase_price,storage_bin')
-        .eq('tenant_id', req.user!.tenant_id).is('deleted_at', null)
-        .ilike('sku', code).limit(1).maybeSingle()
-      product = bySku.data
-    }
-    if (!product && code) {
-      const additional = await db.from('products')
-        .select('id,sku,name,barcode,additional_barcodes,unit,qty_on_hand,retail_price,purchase_price,storage_bin')
-        .eq('tenant_id', req.user!.tenant_id).is('deleted_at', null)
-        .contains('additional_barcodes', [code]).limit(1).maybeSingle()
-      product = additional.data
-    }
+    if (!parsedQuery.product_id && code) product = await exactProduct(req.user!.tenant_id, productSelect, code)
     if (!product) throw new AppError('NOT_FOUND', 'Товар не знайдено', 404)
 
     const { data: item } = await db.from('inventory_items')
@@ -315,7 +300,6 @@ router.post('/:id/scan', requireRole(...COUNTER_ROLES), async (req, res, next) =
     const sessionId = String(req.params.id)
     await requireInventorySession(sessionId, req.user!.tenant_id, true)
 
-    const productSelect = 'id,sku,name,barcode,additional_barcodes,unit,qty_on_hand,retail_price,purchase_price,storage_bin'
     let product: any = null
 
     if (parsed.data.product_id) {
@@ -328,50 +312,7 @@ router.post('/:id/scan', requireRole(...COUNTER_ROLES), async (req, res, next) =
     }
 
     const code = parsed.data.barcode
-    if (!product && code) {
-      const byBarcode = await db.from('products')
-        .select(productSelect)
-        .eq('tenant_id', req.user!.tenant_id).is('deleted_at', null)
-        .eq('barcode', code).maybeSingle()
-      if (byBarcode.error) throw new AppError('DB_ERROR', byBarcode.error.message, 500)
-      product = byBarcode.data
-    }
-
-    if (!product && code) {
-      const barcodeRow = await db.from('product_barcodes')
-        .select('product_id')
-        .eq('tenant_id', req.user!.tenant_id)
-        .eq('barcode', code)
-        .is('deleted_at', null)
-        .maybeSingle()
-      if (barcodeRow.error) throw new AppError('DB_ERROR', barcodeRow.error.message, 500)
-      if (barcodeRow.data?.product_id) {
-        const byExtraBarcode = await db.from('products')
-          .select(productSelect)
-          .eq('tenant_id', req.user!.tenant_id).is('deleted_at', null)
-          .eq('id', barcodeRow.data.product_id).maybeSingle()
-        if (byExtraBarcode.error) throw new AppError('DB_ERROR', byExtraBarcode.error.message, 500)
-        product = byExtraBarcode.data
-      }
-    }
-
-    if (!product && code) {
-      const bySku = await db.from('products')
-        .select(productSelect)
-        .eq('tenant_id', req.user!.tenant_id).is('deleted_at', null)
-        .ilike('sku', code).limit(1).maybeSingle()
-      if (bySku.error) throw new AppError('DB_ERROR', bySku.error.message, 500)
-      product = bySku.data
-    }
-
-    if (!product && code) {
-      const additional = await db.from('products')
-        .select(productSelect)
-        .eq('tenant_id', req.user!.tenant_id).is('deleted_at', null)
-        .contains('additional_barcodes', [code]).limit(1).maybeSingle()
-      if (additional.error) throw new AppError('DB_ERROR', additional.error.message, 500)
-      product = additional.data
-    }
+    if (!parsed.data.product_id && code) product = await exactProduct(req.user!.tenant_id, productSelect, code)
 
     if (!product?.id) throw new AppError('NOT_FOUND', 'Товар не знайдено', 404)
 

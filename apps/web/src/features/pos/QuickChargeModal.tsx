@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useDialogEscape } from '@/hooks/useDialogEscape'
 import { X } from 'lucide-react'
 import { usePOSStore } from '@/stores/posStore'
+import { parseMoneyInput, moneyFormatHint } from '@/lib/parseMoneyInput'
 import { toast } from '@/components/ui/Toast'
 import { searchProductsOffline } from '@/lib/offlineDB'
 import { useAuthStore } from '@/stores/authStore'
@@ -37,7 +38,7 @@ export function QuickChargeModal({
   const isTire = kind === 'tire_service'
   // Шиномонтаж, який уже є в цьому чеку: повторне введення — явний вибір «додати» чи «замінити» (23.11.2026).
   const existingTire = isTire ? store.items.find((item) => item.sku === TIRE_SERVICE_SKU) ?? null : null
-  const enteredKop = Math.round(Number(amount.trim().replace(',', '.')) * 100)
+  const enteredKop = parseMoneyInput(amount) ?? 0
   const enteredValid = Number.isSafeInteger(enteredKop) && enteredKop > 0
   // Знижка клієнта, що ляже на вільну суму (видно ще до «Додати в чек»).
   const customerPct = isTire ? 0 : store.automaticDiscountPct
@@ -56,9 +57,9 @@ export function QuickChargeModal({
 
   async function add() {
     if (savingRef.current) return
-    const normalizedAmount = amount.trim().replace(',', '.')
-    const price = Math.round(Number(normalizedAmount) * 100)
-    if (!Number.isFinite(price) || price <= 0) {
+    const price = parseMoneyInput(amount)
+    if (price === null) { toast.error(moneyFormatHint); return }
+    if (price <= 0) {
       toast.error('Вкажіть суму більше 0')
       return
     }
@@ -159,10 +160,11 @@ export function QuickChargeModal({
         <div className="space-y-4">
           <div>
             <label className="mb-1 block text-xs text-gray-400">{customerPct > 0 ? 'Ціна до знижки, ₴' : 'Сума до оплати, ₴'}</label>
-            <input autoFocus type="number" min="0.01" step="0.01" inputMode="decimal"
+            <input autoFocus inputMode="decimal"
               value={amount} onChange={(e) => setAmount(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') add() }}
               className="w-full rounded-xl border border-gray-700 bg-[#2C2C2C] px-4 py-3 text-center text-2xl font-bold outline-none focus:border-yellow-400" />
+            {amount && parseMoneyInput(amount) === null && <p role="alert" className="mt-2 text-sm text-red-300">{moneyFormatHint}</p>}
             {customerPct > 0 && (
               <p className="mt-2 text-sm text-orange-300" data-free-sale-discount>
                 Знижка клієнта {customerPct}%{afterDiscount != null ? ` — до оплати ${formatMoney(afterDiscount)}` : ''}

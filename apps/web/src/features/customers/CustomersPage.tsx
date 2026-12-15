@@ -1,5 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { customerPhoneFromSearch } from './customerCreateModel'
 import { Plus, Users, Copy, Phone, Edit, Trash2, Search, Download, X as XIcon, Car, Loader2, ArrowUp, Barcode } from 'lucide-react'
 import { customerApi } from './customerApi'
 import { customerGroupsApi, type CustomerGroup } from './customerGroupsApi'
@@ -17,6 +18,8 @@ import { useListViewState, useViewNavigation } from '@/hooks/useViewNavigation'
 const PER_PAGE = 50
 
 export default function CustomersPage() {
+  const navigate = useNavigate()
+  const location = useLocation()
   const navigation = useViewNavigation('/customers')
   const session = useAuthStore((state) => state.session)
   const offlineMode = useAuthStore((state) => state.offlineMode)
@@ -271,7 +274,11 @@ export default function CustomersPage() {
       actions={<>
         {/* План B2 (23.11.2026): пачка нових штрихкодів карток для друкарні — власник чи адміністратор. */}
         {['owner', 'admin'].includes(role) && writable && <Button variant="secondary" icon={<Barcode size={16} />} onClick={() => navigation.open('/customers/cards')}>Картки для друку</Button>}
-        {canEditCard && <Button icon={<Plus size={16} />} onClick={() => navigation.open('/customers/new')}>
+        {canEditCard && <Button icon={<Plus size={16} />} onClick={() => {
+          const phone = customerPhoneFromSearch(search)
+          if (!phone) return navigation.open('/customers/new')
+          navigate('/customers/new', { state: { phone, scopeKey, returnView: { to: location.pathname + location.search, state: location.state } } })
+        }}>
           Новий клієнт
         </Button>}
       </>}

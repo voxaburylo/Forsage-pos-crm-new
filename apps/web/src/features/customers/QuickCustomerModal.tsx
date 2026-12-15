@@ -10,6 +10,7 @@ import type { PriceTier } from '@/features/admin/pricingApi'
 import { CustomerContacts, CustomerColumns, CustomerCarInputs, CustomerExtras } from './CustomerFields'
 import { customerDiscountText } from './customerUi'
 import { customerVehicleProblem } from './customerEntry'
+import { CustomerPhoneNotice } from './CustomerPhoneNotice'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { canEditCustomerCard, canManageCustomerStatus } from './customerEditPermissions'
 import { CustomerCardBarcodeField } from './CustomerCardBarcodeField'
@@ -379,6 +380,7 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
                 ))}
               </div>
             )}/>
+            <CustomerPhoneNotice phone={phone} />
             <CustomerColumns garage={<>
               <CustomerCarInputs brand={carBrand} model={carModel} year={carYear} vin={carVin} notes={carNotes}
                 onBrand={setCarBrand} onModel={setCarModel} onYear={setCarYear} onVin={setCarVin} onNotes={setCarNotes}/>

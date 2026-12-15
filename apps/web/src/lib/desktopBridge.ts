@@ -137,6 +137,7 @@ export interface NegativeStockRow {
 }
 
 export interface DesktopProduct {
+  matched_barcode?: string
   matched_cross_number?: string
   cross_numbers_count?: number
   id: string
@@ -1067,7 +1068,7 @@ export function desktopProductToProduct(product: DesktopProduct): Product {
     sku: product.sku,
     name: product.name,
     barcode: product.barcode,
-    additional_barcodes: null,
+    additional_barcodes: product.matched_barcode ? [product.matched_barcode] : null,
     cross_numbers_count: product.cross_numbers_count,
     matched_cross_number: product.matched_cross_number,
     brand_id: brandId,
@@ -1077,7 +1078,7 @@ export function desktopProductToProduct(product: DesktopProduct): Product {
     retail_price: product.retail_price,
     qty_on_hand: Number(product.qty_on_hand),
     qty_reserved: Number(product.qty_reserved ?? 0),
-    qty_available: Number(product.qty_available ?? product.qty_on_hand),
+    qty_available: Number(product.qty_available ?? (Number(product.qty_on_hand) - Number(product.qty_reserved ?? 0)).toFixed(9)),
     reorder_point: Number(product.reorder_point ?? 0),
     notes: product.notes ?? null,
     is_active: product.is_active === 1,

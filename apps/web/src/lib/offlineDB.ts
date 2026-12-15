@@ -19,6 +19,7 @@
 import { normalizeCatalogSearchQuery, articleSearchTerms } from '../../../desktop/src/lib/catalogSearchQuery'
 import { isDesktopRuntime } from './desktopBridge'
 import { catalogComparator } from './catalogOrder'
+import { uniqueScannedProduct } from '@/features/products/productCodeConflict'
 import { catalogLanguageTokenGroups } from '../../../desktop/src/lib/catalogLanguageSearch'
 
 /** Одна перевірка на всі входи в чергу продажів — щоб не покладатися на памʼять. */
@@ -287,18 +288,17 @@ export async function findProductByScanOffline(
     const scopeRequest = tx.objectStore('meta').get('cache_scope')
     const candidates: any[] = []
 
-    if (store.indexNames.contains('by_barcode')) {
-      const barcodeRequest = store.index('by_barcode').get(code)
-      barcodeRequest.onsuccess = () => { if (barcodeRequest.result) candidates.push(barcodeRequest.result) }
-    }
-    if (store.indexNames.contains('by_additional_barcode')) {
-      const additionalRequest = store.index('by_additional_barcode').get(code)
-      additionalRequest.onsuccess = () => { if (additionalRequest.result) candidates.push(additionalRequest.result) }
+    for (const index of ['by_barcode', 'by_additional_barcode']) {
+      if (!store.indexNames.contains(index)) continue
+      for (const key of new Set([code, code.replace(/[\s\-./_]/g, '') || code])) {
+        const barcodeRequest = store.index(index).getAll(key)
+        barcodeRequest.onsuccess = () => { candidates.push(...barcodeRequest.result) }
+      }
     }
     if (store.indexNames.contains('by_sku')) {
       for (const sku of [...new Set([code, code.toUpperCase(), normalizedSku])]) {
-        const skuRequest = store.index('by_sku').get(sku)
-        skuRequest.onsuccess = () => { if (skuRequest.result) candidates.push(skuRequest.result) }
+        const skuRequest = store.index('by_sku').getAll(sku)
+        skuRequest.onsuccess = () => { candidates.push(...skuRequest.result) }
       }
     }
 
@@ -307,7 +307,8 @@ export async function findProductByScanOffline(
         resolve(null)
         return
       }
-      resolve(candidates.find((product) => product.is_active !== false) ?? null)
+      try { resolve(uniqueScannedProduct(candidates)) }
+      catch (error) { reject(error) }
     }
     tx.onerror = () => reject(tx.error)
   })

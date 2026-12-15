@@ -107,6 +107,7 @@ try {
     await page.waitForFunction(() => fixture.debtPayments.length === 1, null, { timeout: 7000 })
     const state = await fx(page)
     assert.equal(state.sales.length, 1); assert.equal(state.sales[0][0], 'cash'); assert.equal(state.sales[0][1], 10000, 'sale gets only its own cash')
+    assert.equal(state.debtPayments[0].expected_debt, 50000)
     assert.deepEqual({ id: state.debtPayments[0].id, amount: state.debtPayments[0].amount, method: state.debtPayments[0].method }, { id: 'client-1', amount: 50000, method: 'cash' })
     await page.close()
   }

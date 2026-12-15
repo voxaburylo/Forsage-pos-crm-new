@@ -1,3 +1,6 @@
+import { parseMoneyInput, moneyFormatHint } from '@/lib/parseMoneyInput'
+import { ReadFailure } from '@/components/ui/ReadFailure'
+import { useLatestRequest } from '@/hooks/useLatestRequest'
 import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { Plus, TrendingDown } from 'lucide-react'
@@ -49,11 +52,16 @@ export default function CashflowPage() {
   const [shiftId, setShiftId] = useState('')
   const noOpenShift = desktop && !loading && !shiftId
 
+  const [loadFailed, setLoadFailed] = useState(false)
+  const requests = useLatestRequest(desktop)
   async function load() {
+    const current = requests.begin()
+    setLoadFailed(false)
     setLoading(true)
     try {
       if (desktop) {
         const shiftResponse = await shiftApi.current({ silent: true })
+        if (!current()) return
         const currentShiftId = shiftResponse.data?.id ?? ''
         setShiftId(currentShiftId)
         setCategories([])
@@ -67,6 +75,7 @@ export default function CashflowPage() {
           cashOperationApi.list(currentShiftId),
           cashOperationApi.summary(currentShiftId),
         ])
+        if (!current()) return
         const localOps: CashOp[] = opsResponse.data.map((operation) => ({
           ...operation,
           expense_category_id: null,
@@ -82,22 +91,32 @@ export default function CashflowPage() {
         api.get<{ data: ExpenseCategory[] }>('/api/v1/expense-categories'),
         api.get<{ data: CashSummary }>('/api/v1/cash-operations/summary'),
       ])
+      if (!current()) return
       setOps(opsResponse.data)
       setTotalOps(opsResponse.total)
       setCategories(categoryResponse.data)
       setSummary(summaryResponse.data)
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Помилка завантаження')
+    } catch {
+      if (current()) setLoadFailed(true)
     } finally {
-      setLoading(false)
+      if (current()) setLoading(false)
     }
   }
 
-  useEffect(() => { void load() }, [])
+  useEffect(() => { void load() }, [desktop])
+
+  function closeCashOperation() {
+    if (savingRef.current) return
+    setModalOpen(false)
+    setAmount('')
+    setNote('')
+    setCategoryId('')
+  }
 
   async function handleSave() {
-    if (savingRef.current) return
-    const kopecks = Math.round(parseFloat(amount || '0') * 100)
+    if (savingRef.current || loading || loadFailed) return
+    const kopecks = parseMoneyInput(amount)
+    if (kopecks === null) { toast.error(moneyFormatHint); return }
     if (kopecks <= 0) { toast.error('Вкажіть суму'); return }
     if (!desktop && etype === 'out' && !categoryId) { toast.error('Виберіть категорію витрат'); return }
     if (desktop && !shiftId) { toast.error('Спочатку відкрийте касову зміну'); return }
@@ -129,6 +148,11 @@ export default function CashflowPage() {
     }
   }
 
+  if (loading || loadFailed) return <Layout title="Каса та витрати">
+    {loadFailed ? <ReadFailure message="Не вдалося звірити касові операції та залишок. Оновіть дані перед внесенням або витратою." retry={load} />
+      : <p role="status">Звіряємо касові операції…</p>}
+  </Layout>
+
   return (
     <Layout title="Каса та витрати">
       <div className="max-w-4xl space-y-4">
@@ -157,7 +181,7 @@ export default function CashflowPage() {
         </div>
 
         {/* Кнопки */}
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <Button
             icon={<Plus size={16} />}
             disabled={loading || noOpenShift}
@@ -241,9 +265,9 @@ export default function CashflowPage() {
       </div>
 
       {/* Modal */}
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={etype === 'in' ? 'Внесення готівки' : 'Витрата з каси'} size="sm">
-        <div className="space-y-4">
-          <Input label="Сума (грн) *" type="number" min="0.01" step="0.01" value={amount}
+      <Modal open={modalOpen} onClose={closeCashOperation} title={etype === 'in' ? 'Внесення готівки' : 'Витрата з каси'} size="sm">
+        <fieldset disabled={saving} className="min-w-0 space-y-4">
+          <Input label="Сума (грн) *" inputMode="decimal" value={amount} error={amount && parseMoneyInput(amount) === null ? moneyFormatHint : undefined}
             onChange={(e) => setAmount(e.target.value)} placeholder="0.00" autoFocus />
           {!desktop && etype === 'out' && (
             <div>
@@ -260,9 +284,9 @@ export default function CashflowPage() {
           <Input label="Коментар" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Оплата за інтернет..." />
           <div className="flex gap-3">
             <Button onClick={handleSave} loading={saving} className="flex-1">Зберегти</Button>
-            <Button variant="secondary" onClick={() => setModalOpen(false)}>Скасувати</Button>
+            <Button variant="secondary" onClick={closeCashOperation}>Скасувати</Button>
           </div>
-        </div>
+        </fieldset>
       </Modal>
     </Layout>
   )

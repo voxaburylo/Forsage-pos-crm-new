@@ -4,6 +4,7 @@ import { orderApi, type CustomerOrder } from './orderApi'
 import { formatOrderNo } from './orderActions'
 import { orderStage } from './orderStage'
 import { orderPayable } from './orderMoney'
+import { ACTIVE_ORDER_STATUSES } from './orderStatus'
 
 /**
  * «У клієнта вже є відкрите замовлення» (30.11.2026, план замовлень, пакет Б, п. 10).
@@ -13,7 +14,7 @@ import { orderPayable } from './orderMoney'
  * відкрити потрібне, щоб дописати позиції туди, а не плодити друге замовлення. Чернетки не рахуються.
  * Лише читання; не вдалося прочитати — бланк працює як раніше, без підказки.
  */
-export const OPEN_ORDER_STATUSES = 'new,in_progress,ordered,arrived,called,no_answer,ready'
+export const OPEN_ORDER_STATUSES = ACTIVE_ORDER_STATUSES
 const STATUS_TEXT: Record<string, string> = {
   new: 'нове', in_progress: 'в роботі', ordered: 'замовлено', arrived: 'прибуло', called: 'клієнту повідомлено', no_answer: 'клієнт не відповів', ready: 'до видачі',
 }

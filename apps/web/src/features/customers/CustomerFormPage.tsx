@@ -17,7 +17,8 @@ import { useScopedAction } from '@/hooks/useScopedAction'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges'
 import { CustomerCreationLoyaltyFields } from './CustomerCreationLoyaltyFields'
-import { customerCreationLoyaltyPayload, type CustomerLoyaltyMode } from './customerCreateModel'
+import { customerCreationLoyaltyPayload, customerPhoneFromSearch, type CustomerLoyaltyMode } from './customerCreateModel'
+import { CustomerPhoneNotice } from './CustomerPhoneNotice'
 
 interface FormData {
   phone:         string
@@ -46,7 +47,7 @@ export default function CustomerFormPage() {
   const { id } = useParams<{ id: string }>()
   const location = useLocation()
   if (id && id !== 'new') return <Navigate to={`/customers/${id}`} replace state={location.state} />
-  return <CustomerForm />
+  return <CustomerForm key={location.key} />
 }
 
 function CustomerForm() {
@@ -59,12 +60,15 @@ function CustomerForm() {
 
   // План B2 (23.11.2026): «Новий клієнт із цією карткою» — каса передає код вільної картки в адресі.
   const cardFromLink = cardCodeFromParam(new URLSearchParams(useLocation().search).get('card'))
-  const [form, setForm]     = useState<FormData>(() => cardFromLink ? { ...EMPTY, card_barcode: cardFromLink } : EMPTY)
   const [tiers, setTiers]   = useState<PriceTier[]>([])
   const userId = useAuthStore((s) => s.session?.user.id ?? '')
+  const [initial] = useState(() => cardFromLink ? { ...EMPTY, card_barcode: cardFromLink } : ({ ...EMPTY,
+    phone: userId && location.state?.scopeKey === userId && typeof location.state?.phone === 'string'
+      ? customerPhoneFromSearch(location.state.phone) : '' }))
+  const [form, setForm] = useState<FormData>(initial)
   const action = useScopedAction(`new:${userId}:${role ?? ''}`)
   const saving = action.busy
-  const leave = useUnsavedChanges(JSON.stringify(form) !== JSON.stringify({ ...EMPTY, card_barcode: cardFromLink ?? '' }), saving)
+  const leave = useUnsavedChanges(JSON.stringify(form) !== JSON.stringify(initial), saving)
 
   useEffect(() => {
     pricingApi.listTiers().then((res) => setTiers(res.data)).catch(() => {})
@@ -128,6 +132,7 @@ function CustomerForm() {
         <fieldset disabled={saving || !canEdit} className="space-y-3">
           <CustomerContacts autoFocus phone={form.phone} name={form.full_name} status={form.client_status}
             onPhone={v => set('phone', v)} onName={v => set('full_name', v)} onStatus={canManageStatus ? v => set('client_status', v) : undefined}/>
+          {canEdit && <CustomerPhoneNotice phone={form.phone} />}
           <CustomerColumns garage={<>
             <CustomerCarInputs brand={form.car_brand} model={form.car_model} year={form.car_year} vin={form.car_vin}
               onBrand={v => set('car_brand', v)} onModel={v => set('car_model', v)} onYear={v => set('car_year', v)} onVin={v => set('car_vin', v)}/>

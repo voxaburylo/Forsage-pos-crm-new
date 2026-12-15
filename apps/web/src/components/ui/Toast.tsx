@@ -11,6 +11,7 @@ interface ToastData {
   type: ToastType
   message: string
   action?: ToastAction
+  untilDismissed?: boolean
 }
 
 let toastCounter = 0
@@ -18,16 +19,16 @@ const listeners: Array<(toast: ToastData) => void> = []
 const recentlyShown = new Map<string, number>()
 const TOAST_DEDUPE_MS = 1_500
 
-export function toast(message: string, type: ToastType = 'success', action?: ToastAction) {
+export function toast(message: string, type: ToastType = 'success', action?: ToastAction, untilDismissed = false) {
   const key = `${type}:${message}`
   const now = Date.now()
   if (now - (recentlyShown.get(key) ?? 0) < TOAST_DEDUPE_MS) return
   recentlyShown.set(key, now)
-  const data: ToastData = { id: ++toastCounter, type, message, ...(action ? { action } : {}) }
+  const data: ToastData = { id: ++toastCounter, type, message, untilDismissed, ...(action ? { action } : {}) }
   listeners.forEach((l) => l(data))
 }
 toast.success = (m: string) => toast(m, 'success')
-toast.error   = (m: string, action?: ToastAction) => toast(m, 'error', action)
+toast.error   = (m: string, action?: ToastAction, untilDismissed = false) => toast(m, 'error', action, untilDismissed)
 toast.warning = (m: string, action?: ToastAction) => toast(m, 'warning', action)
 
 const ICONS = {
@@ -41,7 +42,12 @@ export function ToastContainer() {
 
   useEffect(() => {
     const handler = (t: ToastData) => {
-      setToasts((prev) => [...prev, t].slice(-4))
+      setToasts((prev) => {
+        const pending = prev.filter(item => item.untilDismissed)
+        const recent = prev.filter(item => !item.untilDismissed).slice(-2)
+        return [...pending, ...recent, t]
+      })
+      if (t.untilDismissed) return
       // 27.11.2026, огляд: «Додано: …» висіли 4 с і закривали кнопки збереження/оплати — успіх тепер 2,5 с.
       setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== t.id)), t.action ? 12_000 : t.type === 'success' ? 2500 : 4000)
     }

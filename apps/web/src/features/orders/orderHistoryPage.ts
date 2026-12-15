@@ -3,7 +3,7 @@ import { orderApi, type OrderListFilters } from './orderApi'
 /** A scoped, bounded history read; neither a malformed nor a cached page proves
  * that the customer's complete current history has been loaded. */
 export async function readOrderHistoryPage(
-  filters: Pick<OrderListFilters, 'customer_id' | 'chat_id'>,
+  filters: Pick<OrderListFilters, 'customer_id' | 'chat_id' | 'status'>,
   offset = 0,
   limit = 25,
 ) {

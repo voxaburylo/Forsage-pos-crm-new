@@ -35,7 +35,7 @@ export function Input({ label, error, hint, icon, className = '', id, ...props }
           `}
         />
       </div>
-      {error && <p id={`${inputId}-error`} className="mt-1 text-xs text-red-500">{error}</p>}
+      {error && <p id={`${inputId}-error`} role="alert" className="mt-1 text-sm text-red-700">{error}</p>}
       {hint && !error && <p id={`${inputId}-hint`} className="mt-1 text-xs text-gray-400">{hint}</p>}
     </div>
   )

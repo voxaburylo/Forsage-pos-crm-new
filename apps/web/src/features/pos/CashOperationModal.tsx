@@ -3,6 +3,7 @@ import { ArrowDownCircle, ArrowUpCircle } from 'lucide-react'
 import { cashOperationApi } from './cashOperationApi'
 import type { CashOperationType } from '@/types/cashOperation'
 import { Modal, Button, Input } from '@/components/ui'
+import { parseMoneyInput, moneyFormatHint } from '@/lib/parseMoneyInput'
 import { toast } from '@/components/ui/Toast'
 import { formatMoney } from '@/lib/utils'
 
@@ -19,7 +20,7 @@ export function CashOperationModal({ open, shiftId, onClose }: Props) {
   const [source, setSource]   = useState('change_fund')
   const [saving, setSaving]   = useState(false)
   const savingRef = useRef(false)
-  const safeClose = () => { if (!savingRef.current) onClose() }
+  const safeClose = () => { if (!savingRef.current) { reset(); onClose() } }
 
   function reset() {
     setAmount('')
@@ -31,7 +32,8 @@ export function CashOperationModal({ open, shiftId, onClose }: Props) {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (savingRef.current) return
-    const kopecks = Math.round(parseFloat(amount || '0') * 100)
+    const kopecks = parseMoneyInput(amount)
+    if (kopecks === null) { toast.error(moneyFormatHint); return }
     if (kopecks <= 0) { toast.error('Введіть суму більше 0'); return }
 
     savingRef.current = true
@@ -57,7 +59,7 @@ export function CashOperationModal({ open, shiftId, onClose }: Props) {
         <div className="grid grid-cols-2 gap-3">
           <button
             type="button"
-            onClick={() => setType('in')}
+            disabled={saving} onClick={() => { if (type !== 'in') reset() }}
             className={
               'flex flex-col items-center gap-2 py-4 rounded-xl border-2 transition-colors ' +
               (type === 'in'
@@ -72,7 +74,7 @@ export function CashOperationModal({ open, shiftId, onClose }: Props) {
 
           <button
             type="button"
-            onClick={() => setType('out')}
+            disabled={saving} onClick={() => { if (type !== 'out') { reset(); setType('out'); setSource('cashbox') } }}
             className={
               'flex flex-col items-center gap-2 py-4 rounded-xl border-2 transition-colors ' +
               (type === 'out'
@@ -113,9 +115,8 @@ export function CashOperationModal({ open, shiftId, onClose }: Props) {
         {/* Сума */}
         <Input
           label="Сума (грн) *"
-          type="number"
-          min="0.01"
-          step="0.01"
+          inputMode="decimal"
+          error={amount && parseMoneyInput(amount) === null ? moneyFormatHint : undefined}
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
           placeholder="0.00"

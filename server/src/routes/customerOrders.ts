@@ -15,6 +15,7 @@ import { markOrderItemsArrived } from '../services/orderBulkArrivalService.js'
 import { cancelOrderSafely } from '../services/orderCancellationService.js'
 import { runTransaction } from '../db/pg.js'
 import { listCustomerOrders } from './customerOrdersList.js'
+import { assertPaidOrderCustomer } from '../services/paidOrderEdit.js'
 
 const router = Router()
 router.use(requireAuth)
@@ -405,6 +406,7 @@ router.put('/:id/draft', requireRole('owner', 'admin', 'manager'), async (req, r
     if (!['lead', 'quoted'].includes(oldOrder.status)) {
       throw new AppError('NOT_A_DRAFT', 'Редагувати як чернетку можна лише відкриту чернетку', 409)
     }
+    assertPaidOrderCustomer(oldOrder, parsed.data.customer_id)
 
     if (parsed.data.customer_id) {
       const { data: customer } = await db.from('customers').select('id')
@@ -1305,6 +1307,7 @@ router.put('/:id', requireRole('owner', 'admin', 'manager'), async (req, res, ne
     if (['completed', 'canceled', 'archived'].includes(order.status)) {
       throw new AppError('ORDER_IMMUTABLE', 'Завершене, скасоване або архівне замовлення не можна редагувати', 409)
     }
+    assertPaidOrderCustomer(order, parsed.data.customer_id)
 
     // Оновлюємо основні поля
     const updateFields: Record<string, unknown> = { updated_at: new Date().toISOString() }

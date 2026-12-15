@@ -1,3 +1,5 @@
+import { ReadFailure } from '@/components/ui/ReadFailure'
+import { useLatestRequest } from '@/hooks/useLatestRequest'
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { Clock, Bell, Trash2 } from 'lucide-react'
@@ -23,15 +25,19 @@ export default function WaitlistPage() {
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId]   = useState<string | null>(null)
 
+  const [failed, setFailed] = useState(false)
+  const requests = useLatestRequest('waitlist')
   async function load() {
+    const current = requests.begin()
+    setFailed(false)
     setLoading(true)
     try {
       const res = await api.get<{ data: WaitlistEntry[] }>('/api/v1/waitlist')
-      setEntries(res.data)
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Не вдалося завантажити')
+      if (current()) setEntries(res.data)
+    } catch {
+      if (current()) setFailed(true)
     } finally {
-      setLoading(false)
+      if (current()) setLoading(false)
     }
   }
 
@@ -66,16 +72,17 @@ export default function WaitlistPage() {
     }
   }
 
+  if (failed) return <Layout title="Лист очікування"><ReadFailure message="Лист очікування не завантажено. Перевірте з’єднання." retry={load} /></Layout>
   return (
     <Layout title="Лист очікування">
       <div className="max-w-4xl">
         <div className="flex items-center gap-2 mb-4">
           <Clock size={16} className="text-gray-400" />
-          <span className="text-sm text-gray-500">Активні очікування: {entries.filter((e) => e.status === 'waiting').length}</span>
+          <span className="text-sm text-gray-500">Активні очікування: {loading ? '…' : entries.filter((e) => e.status === 'waiting').length}</span>
         </div>
 
         <Card padding="none">
-          <table className="w-full text-sm">
+          <table className="w-full text-sm adaptive-records waitlist-records">
             <thead className="bg-gray-50">
               <tr className="text-xs text-gray-500 uppercase">
                 <th className="text-left px-4 py-3">Клієнт</th>
@@ -99,26 +106,26 @@ export default function WaitlistPage() {
                     <Link className="font-medium text-gray-800 hover:underline hover:text-yellow-700" to={`/products/${e.product_id}`}>{e.product.name}</Link>
                     <div className="text-xs text-gray-400 font-mono">{e.product.sku}</div>
                   </td>
-                  <td className="px-4 py-3 text-right font-semibold">{formatMoney(e.product.retail_price)}</td>
-                  <td className="px-4 py-3 text-right">
+                  <td data-caption="Ціна" className="px-4 py-3 text-right font-semibold">{formatMoney(e.product.retail_price)}</td>
+                  <td data-caption="Залишок" className="px-4 py-3 text-right">
                     {e.product.qty_on_hand > 0
                       ? <span className="text-green-600 font-medium">{e.product.qty_on_hand}</span>
                       : <span className="text-red-400">Нема</span>
                     }
                   </td>
-                  <td className="px-4 py-3 text-center">
+                  <td data-caption="Статус" className="px-4 py-3 text-center">
                     <Badge color={e.status === 'waiting' ? 'orange' : e.status === 'notified' ? 'green' : 'gray'}>
                       {e.status === 'waiting' ? 'Очікує' : e.status === 'notified' ? 'Сповіщено' : 'Виконано'}
                     </Badge>
                   </td>
-                  <td className="px-4 py-3 text-right text-gray-400 text-xs">{formatDate(e.created_at)}</td>
+                  <td data-caption="Дата" className="px-4 py-3 text-right text-gray-600 text-sm">{formatDate(e.created_at)}</td>
                   <td className="px-4 py-3 text-right">
                     <div className="flex items-center justify-end gap-1">
                       {e.status === 'waiting' && (
                         <button
                           onClick={() => handleNotify(e.id)}
                           disabled={busyId === e.id}
-                          className="text-blue-500 hover:text-blue-700 p-1 rounded disabled:opacity-40"
+                          className="text-blue-600 hover:text-blue-700 p-2.5 rounded disabled:opacity-40"
                           title="Сповістити вручну"
                         >
                           <Bell size={14} />
@@ -127,7 +134,7 @@ export default function WaitlistPage() {
                       <button
                         onClick={() => setConfirmDelId(e.id)}
                         disabled={busyId === e.id}
-                        className="text-gray-400 hover:text-red-600 p-1 rounded disabled:opacity-40"
+                        className="text-red-600 hover:text-red-700 p-2.5 rounded disabled:opacity-40"
                         title="Видалити"
                       >
                         <Trash2 size={14} />

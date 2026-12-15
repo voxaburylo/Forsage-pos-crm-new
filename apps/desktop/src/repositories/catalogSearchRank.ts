@@ -18,11 +18,13 @@ export function looksLikeArticleQuery(raw: string): boolean {
 }
 
 /** Частини ORDER BY для пошуку; `availableQty` — вираз доступного залишку. Без запиту — лише наявність. */
-export function catalogSearchRank(raw: string, compact: string, availableQty: string): CatalogRankParts {
+export function catalogSearchRank(raw: string, compact: string, availableQty: string, tenant: string): CatalogRankParts {
   const stock = `CASE WHEN (${availableQty}) > 0 OR p.is_service = 1 THEN 0 ELSE 1 END`
   if (!raw) return { parts: [stock], params: [] }
-  const exact = 'CASE WHEN p.sku IN (?, ?) OR p.barcode IN (?, ?) THEN 0 ELSE 1 END'
-  const exactParams = [raw, compact, raw, compact]
+  const exact = `CASE WHEN p.sku IN (?, ?) OR p.barcode IN (?, ?) OR p.id IN (
+    SELECT product_id FROM product_barcodes WHERE tenant_id = ? AND barcode IN (?, ?) AND deleted_at IS NULL
+  ) THEN 0 ELSE 1 END`
+  const exactParams = [raw, compact, raw, compact, tenant, raw, compact]
   if (!looksLikeArticleQuery(raw)) return { parts: [stock, exact], params: exactParams }
   // Власний номер товару: стоїть у назві чи в артикулі (LIKE у SQLite не зважає на регістр латиниці).
   // 03.12.2026 (тести вкладки «Товари»): «W 67/1» з пробілом ставив першим аналог OC195 (знайдений за кросом), а сам

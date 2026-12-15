@@ -8,6 +8,7 @@ import { pricingApi } from '@/features/admin/pricingApi'
 import { adminApi } from '@/features/admin/adminApi'
 import { productApi } from '@/features/products/productApi'
 import { isAmbiguousInventoryCode } from './inventoryScanRequest'
+import { focusInventorySearch, isNotFoundError, normalizeScanCode } from './inventoryScanInput'
 import { inventoryApi } from '@/features/inventory/inventoryApi'
 import { confirmLabelPrices, loadProductLabelSettings, printLabels } from '@/features/labels/LabelDesigner'
 import { Layout } from '@/components/Layout'
@@ -168,22 +169,6 @@ function persistInventoryLocalDraft(sessionId: string, draft: InventoryDraftPayl
   saveInventoryLocalDraft(sessionId, draft)
 }
 
-
-function normalizeScanCode(value: string): string {
-  return Array.from(value)
-    .filter((character) => {
-      const code = character.charCodeAt(0)
-      return code > 31 && code !== 127 && !/\s/.test(character)
-    })
-    .join('')
-    .trim()
-}
-
-function isNotFoundError(error: unknown): boolean {
-  if ((error as any)?.status === 404) return true
-  const message = error instanceof Error ? error.message : String(error ?? '')
-  return /не\s*знайден|не\s*найден|not\s*found/i.test(message)
-}
 
 export default function ActiveSession() {
   const navigate = useNavigate()
@@ -660,8 +645,10 @@ export default function ActiveSession() {
         toast.success(product.name + ' × ' + (Number.isFinite(counted) ? counted : 1))
         playSuccessBeep()
         setQuickCreateOpen(false)
-        setQuery(''); setSearchResults([])
-        inputRef.current?.focus({ preventScroll: true })
+        if (inputRef.current?.value.trim() === query.trim()) {
+          setQuery(''); setSearchResults([])
+          focusInventorySearch(inputRef.current)
+        }
       })
     } catch (error) {
       playErrorTone()
@@ -970,11 +957,11 @@ export default function ActiveSession() {
       mergeFastScannedItem(item)
       setShowRecent(true)
       setHighlightedItemId(item.id)
-      toast.success((item.product?.name ?? 'Товар') + ' × ' + (Number(item.counted_stock) || 1))
+      toast.success((item.product?.name ?? 'Товар') + ' × ' + Number(item.counted_stock ?? 1))
       playSuccessBeep()
       if (!inventoryDraftSnapshotRef.current.quickCreateOpen && !inputRef.current?.value) {
         setSearchResults([])
-        if (document.activeElement === document.body) inputRef.current?.focus({ preventScroll: true })
+        focusInventorySearch(inputRef.current)
       }
     } catch (error) {
       playErrorTone()
@@ -988,7 +975,7 @@ export default function ActiveSession() {
       } else {
         toast.error(error instanceof Error ? error.message : 'Товар не знайдено')
       }
-      inputRef.current?.focus()
+      focusInventorySearch(inputRef.current)
     }
   }
 
@@ -1011,7 +998,7 @@ export default function ActiveSession() {
       } else {
         toast.error(error instanceof Error ? error.message : 'Товар не знайдено')
       }
-      inputRef.current?.focus()
+      focusInventorySearch(inputRef.current)
     } finally {
       setSearching(false)
     }
@@ -1368,7 +1355,7 @@ export default function ActiveSession() {
                       event.preventDefault(); searchResultsRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
                     }
                   }}
-                  placeholder="Код, назва" title="Артикул, штрихкод або назва"
+                  placeholder="Код, назва" title="Артикул, штрихкод, назва або крос-номер"
                   autoFocus
                   className="w-full rounded-xl border-2 border-yellow-400 bg-white py-3.5 pl-10 pr-12 text-base outline-none focus:border-yellow-500"
                 />

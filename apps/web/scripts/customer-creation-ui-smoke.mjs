@@ -111,7 +111,9 @@ try {
 
   for (const role of ['owner', 'cashier']) {
     const page = await setup('/customers', role)
+    await page.getByPlaceholder(/Телефон, ім’я, VIN/).fill('0671234567')
     await page.getByRole('button', { name: 'Новий клієнт', exact: true }).click()
+    assert.equal(await page.getByLabel('Телефон *', {exact:true}).inputValue(), '+380671234567')
     await page.getByLabel('Телефон *', { exact: true }).fill('0671234567')
     await page.getByLabel("Ім'я", { exact: true }).fill('Клієнт зі списку')
     if (role === 'owner') {

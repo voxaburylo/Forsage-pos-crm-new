@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mergeEmptySupplier } from './supplierMergeSafety.js'
+import { deleteSupplierSafely } from './supplierDeletion.js'
 import { db } from '../db/supabase.js'
 import { runTransaction } from '../db/pg.js'
 import { searchSupplyInvoices } from './supplyInvoiceSearch.js'
@@ -137,16 +138,7 @@ export async function mergeSuppliers(primaryId: string, duplicateId: string, ten
 }
 
 export async function deleteSupplier(id: string, tenantId: string) {
-  await getSupplier(id, tenantId)
-  const deletedAt = new Date().toISOString()
-  const { error } = await db
-    .from(SUPPLIER_TABLE)
-    .update({ deleted_at: deletedAt, updated_at: deletedAt, is_active: false })
-    .eq('id', id)
-    .eq('tenant_id', tenantId)
-    .is('deleted_at', null)
-
-  if (error) throw new AppError('DB_ERROR', error.message, 500)
+  await deleteSupplierSafely(tenantId, id, new Date().toISOString())
 }
 
 // ===================== Приходні накладні =====================
@@ -218,7 +210,10 @@ export async function createSupplyInvoice(userId: string, input: CreateSupplyInv
   const totalKopecks = supplyInvoiceItemsTotal(itemsWithTotal)
 
   // Оплата постачальнику не може перевищувати суму накладної
-  const paidAmount = Math.min(input.paid_amount ?? 0, totalKopecks)
+  const paidAmount = input.paid_amount ?? 0
+  if (paidAmount > totalKopecks) throw new AppError('PAYMENT_TOO_LARGE', 'Сума перевищує борг за накладною', 422)
+  if (paidAmount && !input.supplier_id) throw new AppError('SUPPLIER_REQUIRED', 'Виберіть постачальника перед оплатою.', 422)
+  if (input.supplier_id) await getSupplier(input.supplier_id, tenantId)
 
   const { data: invoice, error: invError } = await db
     .from(INVOICE_TABLE)
@@ -423,6 +418,8 @@ export async function postSupplyInvoice(id: string, userId: string, tenantId: st
   if ((invoice.items?.length ?? 0) === 0) {
     throw new AppError('INVOICE_EMPTY', 'У накладній немає товарів', 422)
   }
+  if (!invoice.supplier_id) throw new AppError('SUPPLIER_REQUIRED', 'Виберіть постачальника перед проведенням.', 422)
+  await getSupplier(invoice.supplier_id, tenantId)
 
   const { error } = await db.rpc('post_supply_invoice', {
     p_invoice_id: id,
@@ -483,12 +480,15 @@ export async function addInvoicePayment(
 ) {
   await runTransaction(async (client) => {
     const invoiceResult = await client.query(
-      `SELECT id, supplier_id, total, COALESCE(paid_amount, 0) AS paid_amount
+      `SELECT id, status, supplier_id, total, COALESCE(paid_amount, 0) AS paid_amount
        FROM supply_invoices WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL FOR UPDATE`,
       [id, tenantId],
     )
     const invoice = invoiceResult.rows[0]
     if (!invoice) throw new AppError('NOT_FOUND', 'Накладну не знайдено', 404)
+    if (invoice.status === 'cancelled') throw new AppError('ALREADY_CANCELLED', 'Не можна оплатити скасовану накладну.', 409)
+    if (!invoice.supplier_id || !(await client.query('SELECT id FROM suppliers WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL FOR KEY SHARE',
+      [invoice.supplier_id, tenantId])).rowCount) throw new AppError('SUPPLIER_REQUIRED', 'Виберіть постачальника перед оплатою.', 422)
     const remaining = Number(invoice.total) - Number(invoice.paid_amount)
     if (amount > remaining) throw new AppError('PAYMENT_TOO_LARGE', 'Сума перевищує борг за накладною', 422)
     await assertCashboxHasFunds(amount, fundSource, shiftId, tenantId)

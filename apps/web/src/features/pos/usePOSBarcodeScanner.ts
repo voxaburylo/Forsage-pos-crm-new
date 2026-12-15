@@ -178,6 +178,7 @@ export function usePOSBarcodeScanner({ onScan }: ScannerOptions) {
       const activeEl = document.activeElement
       if (isExplicitInputMode(activeEl) && Date.now() > prefixGuardUntil) {
         reset()
+        if (activeEl instanceof HTMLElement && activeEl.dataset.scannerManual === 'true') { resetField(); return }
         if (event.key === 'Enter' || event.key === 'Tab') {
           const now = Date.now()
           if (fieldBuf && now - fieldLastAt <= 250 && fieldBurstLooksLikeScan()) {

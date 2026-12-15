@@ -1,3 +1,5 @@
+import { parseMoneyInput, moneyFormatHint } from '@/lib/parseMoneyInput'
+import { ReadFailure } from '@/components/ui/ReadFailure'
 import { invoiceActions, invoiceActionError } from './invoiceActions'
 import { useLatestRequest } from '@/hooks/useLatestRequest'
 import { useState, useEffect, useRef } from 'react'
@@ -34,6 +36,7 @@ export default function InvoiceDetailPage() {
   const actionLock = useRef(false)
   const [labelModal, setLabelModal]       = useState(false)
   const [paymentOpen, setPaymentOpen] = useState(false)
+  const [paymentError, setPaymentError] = useState('')
   const [paymentAmount, setPaymentAmount] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'transfer'>('cash')
   const [fundSource, setFundSource] = useState<'cashbox' | 'owner_funds' | 'bank_account' | 'business_card'>('cashbox')
@@ -65,17 +68,23 @@ export default function InvoiceDetailPage() {
     }
   }
 
+  const [failed, setFailed] = useState(false)
   function load() {
+    setFailed(false)
     const current = requests.begin()
     setLoading(true)
     supplierApi.getInvoice(id!).then((res) => { if (current()) setInvoice(res.data) }).catch(() => {
       if (!current()) return
-      toast.error('Не вдалось завантажити накладну')
-      back()
+      setFailed(true)
     }).finally(() => { if (current()) setLoading(false) })
   }
 
-  useEffect(() => { load() }, [id])
+  useEffect(() => {
+    setPaymentOpen(false)
+    setPaymentNote('')
+    setPaymentError('')
+    load()
+  }, [id])
 
   async function handlePost() {
     if (!actions.canPost || actionLock.current) return
@@ -131,21 +140,23 @@ export default function InvoiceDetailPage() {
 
   async function handleSupplierPayment() {
     if (!invoice || !actions.canPay || actionLock.current) return
-    const amount = Math.round(Number(paymentAmount.trim().replace(',', '.')) * 100)
+    const amount = parseMoneyInput(paymentAmount)
+    if (amount === null) { setPaymentError(moneyFormatHint); return }
     const debt = Math.max(0, invoice.total - (invoice.paid_amount ?? 0))
     if (!Number.isFinite(amount) || amount <= 0 || amount > debt) {
-      toast.error('Перевірте суму оплати')
+      setPaymentError('Сума має бути більшою за нуль і не перевищувати ' + formatMoney(debt))
       return
     }
     actionLock.current = true
+    setPaymentError('')
     setActionLoading(true)
     try {
       const currentShift = fundSource === 'cashbox'
-        ? await shiftApi.current().catch(() => null)
+        ? await shiftApi.current()
         : null
       const shiftId = (currentShift as any)?.data?.id ?? null
       if (fundSource === 'cashbox' && !shiftId) {
-        toast.error('Щоб платити з каси, спочатку відкрийте касову зміну')
+        setPaymentError('Щоб платити з каси, спочатку відкрийте касову зміну')
         return
       }
       await supplierApi.payInvoice(id!, {
@@ -161,7 +172,8 @@ export default function InvoiceDetailPage() {
       setPaymentNote('')
       load()
     } catch (err) {
-      reportActionError(err, 'Помилка оплати')
+      setPaymentError(invoiceActionError(err, 'Запис оплати не підтверджено. Звірте накладну перед наступною оплатою.'))
+      if (err instanceof Error && err.message.includes('DOCUMENT_CONFLICT')) { setPaymentOpen(false); load() }
     } finally {
       actionLock.current = false
       setActionLoading(false)
@@ -169,6 +181,7 @@ export default function InvoiceDetailPage() {
   }
 
 
+  if (failed) return <Layout title="Накладна" onBack={back}><ReadFailure message="Не вдалося завантажити накладну. Перевірте її стан перед наступною дією." retry={load} /></Layout>
   if (loading || !invoice || invoice.id !== id) {
     return <Layout title="Завантаження..."><div className="text-gray-400 text-sm">Завантаження...</div></Layout>
   }
@@ -179,7 +192,7 @@ export default function InvoiceDetailPage() {
       title={`Накладна ${invoice.invoice_number ?? '—'}`}
       onBack={back}
       actions={
-        <div className="flex gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <Button variant="outline" onClick={() => open(`/suppliers/invoices/new?clone=${id}`)}>
             Створити копію
           </Button>
@@ -215,6 +228,8 @@ export default function InvoiceDetailPage() {
         </div>
       }
     >
+      {invoice.status === 'draft' && !invoice.supplier_id && <p role="alert" className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Відредагуйте накладну та виберіть постачальника перед оплатою або проведенням.</p>}
+      {!!invoice.price_review?.length && <p role="alert" className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Звірте ціни в картках після скасування. {invoice.price_review.join(', ')}</p>}
       {actions.cancelled && (
         <div role="status" className="mb-4 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700">
           Накладну скасовано. Вона більше не додає залишків і не створює боргу постачальнику.
@@ -223,7 +238,7 @@ export default function InvoiceDetailPage() {
       )}
       {/* Інформація */}
       <Card className="mb-6">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm [overflow-wrap:anywhere]">
           <div>
             <p className="text-gray-500 text-xs mb-1">Постачальник</p>
             <p className="font-medium">{invoice.supplier?.name ?? '—'}</p>
@@ -234,7 +249,7 @@ export default function InvoiceDetailPage() {
           </div>
           <div>
             <p className="text-gray-500 text-xs mb-1">Сума</p>
-            <p className="font-mono font-bold text-lg">{formatMoney(invoice.total)}</p>
+            <p className="font-mono font-bold text-lg tabular-nums">{formatMoney(invoice.total)}</p>
           </div>
           <div>
             <p className="text-gray-500 text-xs mb-1">Дата</p>
@@ -257,6 +272,7 @@ export default function InvoiceDetailPage() {
                   <span className="text-gray-600">Борг постачальнику: <strong className="text-red-600">{formatMoney(debt)}</strong></span>
                   {actions.canPay && <Button size="sm" variant="outline" disabled={actionLoading}
                     onClick={() => {
+                      setPaymentError('')
                       setPaymentAmount((debt / 100).toFixed(2))
                       setPaymentOpen(true)
                     }}>
@@ -276,7 +292,7 @@ export default function InvoiceDetailPage() {
         <div className="px-4 py-3 border-b border-gray-100">
           <span className="text-sm font-semibold text-gray-800">Позиції ({invoice.items?.length ?? 0})</span>
         </div>
-        <table className="w-full text-sm">
+        <table className="w-full text-sm adaptive-records invoice-records">
           <thead>
             <tr className="text-xs text-gray-500 uppercase border-b border-gray-100">
               <th className="text-left px-4 py-2">Товар</th>
@@ -293,7 +309,7 @@ export default function InvoiceDetailPage() {
                   {item.product?.name ?? '—'}
                   {item.product?.sku && <span className="text-gray-400 text-xs ml-2">({item.product.sku})</span>}
                 </td>
-                <td className="px-2 py-2 font-mono">
+                <td data-caption="Комірка" className="px-2 py-2 font-mono">
                   {item.product?.storage_bin ? (
                     <span className="px-1.5 py-0.5 rounded bg-yellow-50 border border-yellow-200/50 text-yellow-800 text-xs font-bold font-mono">
                       📍 {item.product.storage_bin}
@@ -302,9 +318,9 @@ export default function InvoiceDetailPage() {
                     <span className="text-gray-400 text-xs italic">немає</span>
                   )}
                 </td>
-                <td className="px-2 py-2 text-right">{item.qty} {item.product?.unit ?? ''}</td>
-                <td className="px-2 py-2 text-right font-mono">{formatMoney(item.purchase_price)}</td>
-                <td className="px-4 py-2 text-right font-mono">{formatMoney(item.total)}</td>
+                <td data-caption="Кількість" className="px-2 py-2 text-right">{item.qty} {item.product?.unit ?? ''}</td>
+                <td data-caption="Закупка" className="px-2 py-2 text-right font-mono">{formatMoney(item.purchase_price)}</td>
+                <td data-caption="Сума" className="px-4 py-2 text-right font-mono font-semibold">{formatMoney(item.total)}</td>
               </tr>
             ))}
           </tbody>
@@ -325,9 +341,9 @@ export default function InvoiceDetailPage() {
         invoice={invoice}
       />
     )}
-    <Modal open={paymentOpen} onClose={() => setPaymentOpen(false)} title="Оплата постачальнику" size="sm">
-      <div className="space-y-4">
-        <Input label="Сума, грн" type="number" min="0.01" step="0.01"
+    <Modal open={paymentOpen && !loading && invoice?.id === id} onClose={() => { if (!actionLock.current) setPaymentOpen(false) }} title="Оплата постачальнику" size="sm">
+      <fieldset className="min-w-0 space-y-4" disabled={actionLoading} onChange={() => setPaymentError('')}>
+        <Input label="Сума, грн" error={paymentError} inputMode="decimal" autoFocus
           value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)} />
         <div>
           <label className="mb-1 block text-sm font-medium text-gray-700">Спосіб оплати</label>
@@ -365,7 +381,7 @@ export default function InvoiceDetailPage() {
           <Button variant="secondary" onClick={() => setPaymentOpen(false)} className="flex-1">Скасувати</Button>
           <Button onClick={handleSupplierPayment} loading={actionLoading} className="flex-1">Записати оплату</Button>
         </div>
-      </div>
+      </fieldset>
     </Modal>
     </>
   )

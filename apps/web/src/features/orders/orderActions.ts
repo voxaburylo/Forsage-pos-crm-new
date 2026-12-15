@@ -12,6 +12,9 @@ export function formatOrderNo(o: { order_number?: number | null; kp_number?: str
 
 interface RepeatableItem {
   id?: string
+  item_status?: string
+  item_type?: string
+  source_type?: string
   name: string
   sku?: string | null
   qty?: number
@@ -41,15 +44,20 @@ export function startRepeatOrder(
   const payload = {
     customer_id: order.customer_id ?? null,
     vehicle_info: order.vehicle_info ?? null,
-    items: (order.items ?? []).map((it) => ({
+    items: (order.items ?? []).filter(it => !['canceled', 'returned'].includes(it.item_status ?? '')).map((it) => ({
       ...(it.id && carOf.get(it.id) ? { car_key: carOf.get(it.id) } : {}),
       name: it.name,
       sku: it.sku ?? '',
       qty: String(it.qty ?? 1),
       sell_price: ((it.sell_price ?? 0) / 100).toFixed(2),
+      // Saved prices are already net per line. Do not apply the card discount a second time.
+      sell_manual: (it.sell_price ?? 0) > 0,
+      discount_input: (it.sell_price ?? 0) > 0 ? '0' : '',
+      item_type: it.item_type ?? 'product',
+      source_type: it.source_type ?? (it.product_id ? 'warehouse' : 'supplier'),
       supplier_id: it.supplier_id ?? '',
       product_id: it.product_id ?? null,
-      expected_date: it.expected_date ? it.expected_date.split('T')[0] : '',
+      expected_date: '',
     })),
   }
   sessionStorage.setItem('duplicate_order_payload', JSON.stringify(payload))

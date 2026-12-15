@@ -14,7 +14,7 @@ import type { Product } from '@/types/product'
 import { kopecksToHryvnia } from '@/types/product'
 import { getSpecTemplate } from './productSpecs'
 import { ProductEditor } from './ProductFormPage'
-import { ProductSummary } from './ProductSummary'
+import { ProductSummary, stockParts } from './ProductSummary'
 import { ProductCrossNumbersCard } from './ProductCrossNumbersCard'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
 import { Layout } from '@/components/Layout'
@@ -578,6 +578,7 @@ function ProductDetail() {
           <p className="text-sm text-gray-600">
             Резерв «{product.name}» на 3 дні. Клієнта можна додати пізніше в розділі «Склад → Резерви».
           </p>
+          <p className="text-sm font-medium text-gray-900">{stockParts(product).join(' · ')}</p>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Кількість</label>
             <input aria-label="Кількість резерву" type="text" inputMode="decimal" disabled={writes.busy || reserveRecovery.blocked || reserveRecovery.busy} value={reserveQty} onChange={(e) => setReserveQty(e.target.value)}

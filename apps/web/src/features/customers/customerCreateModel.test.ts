@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { customerCreationLoyaltyPayload, customerPhoneFromSearch } from './customerCreateModel'
+import { customerCreationLoyaltyPayload, customerPhoneFromSearch, exactPhoneMatches } from './customerCreateModel'
+
+it('never auto-selects a partial, fuzzy or ambiguous customer as an exact match', () => {
+  const rows = [{phone:'0671234500'}, {phone:'+38 (067) 123-45-67'}]
+  expect(exactPhoneMatches(rows,'0671234567')).toEqual([rows[1]])
+  expect(exactPhoneMatches(rows,'06712345')).toEqual([])
+  expect(exactPhoneMatches([...rows, {phone:'0671234567'}],'+380671234567')).toHaveLength(2)
+})
 
 describe('safe phone transfer from customer search', () => {
   it.each(['0671234567', '(067) 123-45-67', '380671234567', '+380 (67) 123-45-67', ' +380\u00a067\u00a0123\u00a045\u00a067 '])('transfers %s without a second entry', (input) => {

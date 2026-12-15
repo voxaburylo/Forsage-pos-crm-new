@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { InventoryItem } from './InventoryRow'
-import { inventoryChanges, stockDifference } from './inventoryDelta'
+import { inventoryChanges, inventoryReviewRows, stockDifference } from './inventoryDelta'
 
 it('distinguishes a counted zero from an unchanged row and orders shortages before surpluses', () => {
   const row = (id: string, was: number, now: number) => ({
@@ -10,6 +10,13 @@ it('distinguishes a counted zero from an unchanged row and orders shortages befo
   const original = [row('extra', 2, 5), row('equal', 4, 4), row('short', 3, 2), row('empty', 6, 0)]
   expect(inventoryChanges(original).map(item => [item.id, item.delta])).toEqual([['empty', -6], ['short', -1], ['extra', 3]])
   expect(original[0].id).toBe('extra')
+})
+
+it('lists price issues with unchanged stock separately and omits a fully matching item', () => {
+  const item = { id: 's1', counted_stock: 0, expected_stock: 0, product: { retail_price: 4500 }, observed_retail_price: 3500 } as InventoryItem
+  expect(inventoryReviewRows([item, { ...item, id: 's2', observed_retail_price: 4500 }]))
+    .toMatchObject([{ id: 's1', delta: 0, price: { card: 4500, shelf: 3500 } }])
+  expect(inventoryChanges([item])).toHaveLength(0)
 })
 
 it('shows readable fractional differences in both directions', () => {

@@ -9,6 +9,7 @@ export interface SupplyTerminalReceipt {
   payload: Record<string, unknown>
   current_supplier_id?: string | null
   movement_fingerprint?: string
+  price_review?: string[]
 }
 const key = (tenant: string, id: string) => 'supply-terminal:' + tenant + ':' + id
 const hash = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
@@ -24,6 +25,7 @@ export function readSupplyTerminalReceipt(db: LocalDatabase, tenant: string, id:
     || (receipt.kind === 'cancelled' ? !hash(receipt.after_fingerprint) : receipt.after_fingerprint !== null)
     || !receipt.payload || receipt.payload.id !== id
     || (receipt.movement_fingerprint !== undefined && (receipt.kind !== 'cancelled' || !hash(receipt.movement_fingerprint)))
+    || (receipt.price_review !== undefined && (!Array.isArray(receipt.price_review) || receipt.price_review.some(name => typeof name !== 'string')))
     || (receipt.current_supplier_id !== undefined && (receipt.kind !== 'deleted'
       || !(receipt.current_supplier_id === null || (typeof receipt.current_supplier_id === 'string' && receipt.current_supplier_id.trim()))))) throw conflict()
   return receipt

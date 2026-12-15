@@ -18,6 +18,16 @@ describe('the main block at the top of the product card', () => {
     expect(stockParts(product({ qty_available: undefined, qty_reserved: undefined, qty_on_hand: 1.125, unit: 'л' }))).toEqual(['Доступно 1.125 л', 'мінімум 2 л'])
   })
 
+  it('distinguishes fully reserved stock and over-reserved stock even when only shelf and reserves arrived', () => {
+    const card = (reserved: number) => renderToStaticMarkup(<ProductSummary canSeeMargin
+      product={product({ qty_available: undefined, qty_reserved: reserved, retail_price: 24500 })} />)
+    expect(card(3)).toContain('Усе в резерві')
+    expect(card(3)).toContain('Доступно 0 шт')
+    expect(card(4)).toContain('Бракує для резервів')
+    expect(card(4)).toContain('Доступно -1 шт')
+    expect(card(4)).toContain('text-red-700')
+  })
+
   it('margin is the same as the old «Маржа» block and is hidden without a purchase price', () => {
     expect(marginText(product())).toBe('маржа 105.00 ₴ (29%)')
     expect(marginText(product({ purchase_price: 0 }))).toBeNull()
@@ -37,6 +47,6 @@ describe('the main block at the top of the product card', () => {
     expect(html).not.toContain('закупка')
     expect(html).not.toContain('маржа')
     expect(html).toContain('🚫 Неактивний')
-    expect(renderToStaticMarkup(<ProductSummary product={product({ qty_available: 0, qty_on_hand: 0 })} canSeeMargin />)).toContain('Нема')
+    expect(renderToStaticMarkup(<ProductSummary product={product({ qty_available: 0, qty_on_hand: 0, qty_reserved: 0 })} canSeeMargin />)).toContain('Нема')
   })
 })

@@ -17,6 +17,7 @@ import { useServerStatus } from '@/hooks/useServerStatus'
 import { useAuthStore } from '@/stores/authStore'
 import { desktopBridge, desktopProductToProduct } from '@/lib/desktopBridge'
 import { productApi } from '@/features/products/productApi'
+import { codeConflictMessage, conflictingProducts, isProductCodeConflict } from '@/features/products/productCodeConflict'
 import { productIdFromParam } from '@/features/products/analogModel'
 import { FREE_CARD_EVENT } from '@/features/customers/cardBatchModel'
 import { useSearchParams } from 'react-router-dom'
@@ -58,22 +59,6 @@ function normalizeScanCode(value: string): string {
     .join('')
     .trim()
 }
-
-function addProductToScanIndex(index: Map<string, Product>, product: Product) {
-  const barcodes = [
-    product.barcode,
-    ...(Array.isArray(product.additional_barcodes) ? product.additional_barcodes : []),
-  ].filter(Boolean).map((value) => normalizeScanCode(String(value)))
-  for (const barcode of barcodes) index.set(`barcode:${barcode}`, product)
-  const sku = String(product.sku ?? '').replace(/[\s\-./_]/g, '').toUpperCase()
-  if (sku) index.set(`sku:${sku}`, product)
-}
-
-function findProductInScanIndex(index: Map<string, Product>, code: string): Product | undefined {
-  const normalizedSku = code.replace(/[\s\-./_]/g, '').toUpperCase()
-  return index.get(`barcode:${code}`) ?? index.get(`sku:${normalizedSku}`)
-}
-
 
 export interface SearchPanelHandle {
   focus: () => void
@@ -117,7 +102,10 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
   const searchEpoch             = useRef(0)
   const scanQueue               = useRef<string[]>([])
   const scanQueueRunning        = useRef(false)
-  const scanProductIndex        = useRef<Map<string, Product>>(new Map())
+  const [conflictingCode, setConflictingCode] = useState('')
+  const [chosenFrom, setChosenFrom] = useState<Product[] | null>(null)
+  const conflict = Boolean(query.trim() && (query === conflictingCode || conflictingProducts(query, results)))
+  useEffect(() => { if (conflictingCode && query !== conflictingCode) setConflictingCode('') }, [conflictingCode, query])
   const BARCODE_SERVER_LOOKUP_TIMEOUT_MS = 1_800
 
   useImperativeHandle(ref, () => ({
@@ -140,21 +128,6 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
     },
     scanBarcode: (code: string) => queueBarcodeScan(code),
   }))
-
-  useEffect(() => {
-    // Не читаємо весь каталог у пам'ять при старті каси: на великих базах це
-    // давало хвилини очікування першого локального запуску. Сканер і так має
-    // точні IndexedDB-індекси by_barcode/by_sku; in-memory мапа лишається
-    // коротким кешем тільки для товарів, які вже знайшли в цій зміні.
-    scanProductIndex.current = new Map()
-    const clearSessionScanIndex = () => { scanProductIndex.current = new Map() }
-    window.addEventListener('forsage:offline-products-refreshed', clearSessionScanIndex)
-    window.addEventListener('forsage:offline-stock-updated', clearSessionScanIndex)
-    return () => {
-      window.removeEventListener('forsage:offline-products-refreshed', clearSessionScanIndex)
-      window.removeEventListener('forsage:offline-stock-updated', clearSessionScanIndex)
-    }
-  }, [scopeKey])
 
   useEffect(() => {
     const refresh = () => setOfflineStockVersion((version) => version + 1)
@@ -190,7 +163,11 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
         const desktopCatalog = desktopBridge()?.catalog
         if (desktopCatalog) {
           let localProducts
-          if (desktopCatalog.listProducts) {
+          if (conflictingCode && query === conflictingCode) {
+            localProducts = await desktopCatalog.searchProducts(query, shownLimit)
+            if (epoch !== searchEpoch.current) return
+            setFoundTotal(localProducts.length)
+          } else if (desktopCatalog.listProducts) {
             const localResult = await desktopCatalog.listProducts({
               query: query.trim() || undefined,
               limit: query.trim() ? shownLimit : 50,
@@ -239,6 +216,13 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
           setSupplierResults([])
         }
       } catch {
+        if (conflictingCode && query === conflictingCode) {
+          if (epoch === searchEpoch.current) {
+            setResults([])
+            toast.error('Не вдалося звірити товари. Повторіть сканування або знайдіть товар за назвою.')
+          }
+          return
+        }
         const offlineResults = await searchProductsOffline(query.trim(), 20, scopeKey).catch(() => [])
         if (epoch !== searchEpoch.current) return
         setResults(offlineResults as Product[])
@@ -248,11 +232,14 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
       }
     }, 200)
     return () => clearTimeout(timer.current)
-  }, [query, effectiveOnline, scopeKey, offlineStockVersion, shownLimit])
+  }, [query, effectiveOnline, scopeKey, offlineStockVersion, shownLimit, conflictingCode])
 
   const keyboardPick = useKeyboardPick({
     query, settledQuery, loading, items: results,
-    onPick: (p) => { addToReceipt(p); setQuery(''); setResults([]); setSupplierResults([]) },
+    onPick: (p) => {
+      if (conflict && chosenFrom !== results) { toast.warning(codeConflictMessage); return }
+      addToReceipt(p); setQuery(''); setResults([]); setSupplierResults([])
+    },
   })
 
   // Вибраний стрілками рядок — у полі зору (лише коли рядок змінили стрілками).
@@ -261,6 +248,7 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
   }, [keyboardPick.active])
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !loading && settledQuery === query) setChosenFrom(results)
     if (keyboardPick.onKeyDown(e)) return
     if (e.key === 'Escape') {
       setQuery('')
@@ -273,13 +261,6 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
   function queueBarcodeScan(code: string) {
     const normalizedCode = normalizeScanCode(code)
     if (!normalizedCode) return
-    const immediateProduct = findProductInScanIndex(scanProductIndex.current, normalizedCode)
-    if (immediateProduct) {
-      addToReceipt(immediateProduct)
-      saveRecentItem('recent_scans', normalizedCode)
-      reportScannerStage('added', normalizedCode, immediateProduct.name)
-      return
-    }
     scanQueue.current.push(normalizedCode)
     void drainBarcodeQueue()
   }
@@ -327,6 +308,19 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
     reportScannerStage('added', scannedCode, customer.full_name ?? customer.phone)
     return true
   }
+  function scanRejected(code: string, error: unknown) {
+    playErrorTone()
+    if (isProductCodeConflict(error)) {
+      setChosenFrom(null)
+      setOfflineStockVersion(version => version + 1)
+      setConflictingCode(code)
+      if (query !== code || conflictingCode !== code) { setResults([]); setSupplierResults([]) }
+      setQuery(code)
+      inputRef.current?.focus({ preventScroll: true })
+    } else toast.error('Не вдалося перевірити актуальний товар за штрихкодом. Повторіть сканування.')
+    reportScannerStage('failed', code)
+  }
+
   async function handleBarcodeScan(code: string) {
     const normalizedCode = normalizeScanCode(code)
     if (!normalizedCode) return
@@ -339,26 +333,13 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
       return
     }
 
-    // Сканер і видимий пошук — незалежні канали. Тут навмисно не змінюємо
-    // query/loading/results і не скасовуємо ручний текстовий пошук.
-
-    // Короткий кеш поточної зміни містить лише товари, які вже були перевірені
-    // цим самим шляхом сканування. Старий IndexedDB-кеш тут навмисно не читаємо:
-    // у веб-касі він міг на секунду показати застарілу ціну/залишок і сканер
-    // додавав саме цю картку раніше, ніж приходила актуальна відповідь сервера.
-    const memoryProduct = findProductInScanIndex(scanProductIndex.current, normalizedCode)
-    if (memoryProduct) {
-      addToReceipt(memoryProduct)
-      saveRecentItem('recent_scans', normalizedCode)
-      reportScannerStage('added', normalizedCode, memoryProduct.name)
-      return
-    }
-
-    // Desktop завжди довіряє локальній SQLite, а не браузерному IndexedDB.
-    const desktopProduct = await desktopBridge()?.catalog.findByBarcode(normalizedCode).catch(() => null)
+    // Verify the exact code each time. A cached SKU or another barcode on a
+    // previously scanned card does not prove that this barcode is unique.
+    let desktopProduct
+    try { desktopProduct = await desktopBridge()?.catalog.findByBarcode(normalizedCode) }
+    catch (error) { scanRejected(normalizedCode, error); return }
     if (desktopProduct) {
       const product = desktopProductToProduct(desktopProduct)
-      addProductToScanIndex(scanProductIndex.current, product)
       addToReceipt(product)
       saveRecentItem('recent_scans', normalizedCode)
       reportScannerStage('added', normalizedCode, product.name)
@@ -378,11 +359,10 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
     if (desktopRuntime || !serverReachable) {
       // Лише справжній офлайн-браузер використовує IndexedDB. Онлайн веб-каса
       // переходить нижче до точного серверного endpoint і не бере стару картку.
-      const cachedProduct = desktopRuntime
-        ? null
-        : await findProductByScanOffline(normalizedCode, scopeKey).catch(() => null)
+      let cachedProduct
+      try { cachedProduct = desktopRuntime ? null : await findProductByScanOffline(normalizedCode, scopeKey) }
+      catch (error) { scanRejected(normalizedCode, error); return }
       if (cachedProduct) {
-        addProductToScanIndex(scanProductIndex.current, cachedProduct as Product)
         addToReceipt(cachedProduct as Product)
         saveRecentItem('recent_scans', normalizedCode)
         reportScannerStage('added', normalizedCode, (cachedProduct as Product).name)
@@ -467,7 +447,6 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
         playSuccessBeep()
         reportScannerStage('added', normalizedCode, c.full_name ?? c.phone)
       } else if (result?.type === 'product' && result?.data) {
-        addProductToScanIndex(scanProductIndex.current, result.data as Product)
         addToReceipt(result.data)
         saveRecentItem('recent_scans', normalizedCode)
         reportScannerStage('added', normalizedCode, result.data.name)
@@ -476,13 +455,11 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
         toast.error('Штрих-код не знайдено в базі')
         reportScannerStage('failed', normalizedCode)
       }
-    } catch {
+    } catch (error) {
       // Сервер вважався доступним, тому не підміняємо його помилку старою
       // IndexedDB-карткою з іншою ціною/залишком. Краще не додати товар, ніж
       // непомітно продати не ту позицію. Офлайн-шлях оброблено вище.
-      playErrorTone()
-      toast.error('Не вдалося перевірити актуальний товар за штрихкодом. Повторіть сканування.')
-      reportScannerStage('failed', normalizedCode)
+      scanRejected(normalizedCode, error)
     }
   }
 
@@ -622,6 +599,7 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
       </div>
 
       {/* Нещодавні скани */}
+      {conflict && <p role="alert" className="mb-2 px-1 text-sm font-medium text-amber-300">{codeConflictMessage} ↓↑ та Enter.</p>}
       {query === '' && getRecentItems('recent_scans').length > 0 && (
         <div className="flex flex-wrap gap-1.5 mb-3 px-1 items-center shrink-0">
           <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Нещодавні скани:</span>
@@ -691,7 +669,11 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
                       )}
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 mb-1">
-                          <span className="font-mono text-yellow-400 text-xs">{p.sku}</span>
+                          {conflict ? <div className="break-all text-sm">
+                            <div className="text-yellow-300">Артикул {p.sku}</div>
+                            <div className="text-gray-200">{p.additional_barcodes?.includes(query)
+                              ? 'Дод. штрихкод ' + query : p.barcode ? 'Штрихкод ' + p.barcode : 'Без штрихкоду'}</div>
+                          </div> : <span className="font-mono text-yellow-400 text-xs">{p.sku}</span>}
                           {p.category?.name === 'Кава та напої' && <span className="text-xs">☕</span>}
                           {p.category?.name === 'Снеки та хотдоги' && <span className="text-xs">🌭</span>}
                         </div>
@@ -728,7 +710,7 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
                         )}
                       </div>
                     </div>
-                    {idx === keyboardPick.active && (
+                    {idx === keyboardPick.active && (!conflict || chosenFrom === results) && (
                       <div className="flex items-center gap-1 mt-2 text-yellow-400/60 text-xs">
                         <Plus size={12} />
                         <span>Enter щоб додати · ↓↑ вибір</span>

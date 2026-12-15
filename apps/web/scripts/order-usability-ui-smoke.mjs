@@ -25,7 +25,9 @@ const mocks = {
   '@/components/Layout': 'export function Layout({children,title}){return <main><h1>{title}</h1>{children}</main>}',
   '@/components/Sidebar': 'export function Sidebar(){return null}',
 }
-const entry = `import React from'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route}from'react-router-dom';import Form from'/src/features/orders/OrderFormPage.tsx';import Orders from'/src/features/orders/OrdersPage.tsx';import'/src/index.css';createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={[fixture.start]}><Routes><Route path='/orders/new' element={<Form/>}/><Route path='/orders' element={<Orders/>}/><Route path='/chats' element={<Orders/>}/></Routes></MemoryRouter>);`
+const entry = `import React from'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,useNavigate}from'react-router-dom';import Form from'/src/features/orders/OrderFormPage.tsx';import Orders from'/src/features/orders/OrdersPage.tsx';import'/src/index.css';
+function Back(){const nav=useNavigate();return <button onClick={()=>nav(-1)}>Back</button>}
+createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={[fixture.start]}><Routes><Route path='/orders/new' element={<Form/>}/><Route path='/orders' element={<Orders/>}/><Route path='/orders/:id' element={<Back/>}/><Route path='/chats' element={<Orders/>}/></Routes></MemoryRouter>);`
 const bootstrap = `
 window.forsageDesktop={};window.fixture={start:window.testStart,largeHistory:window.testLargeHistory??false,reads:[],pending:[],writes:[],errors:[],warnings:[],messages:[],historyFail:!window.testLargeHistory,defaultFail:window.testDefaultFail??false,auth:{offlineMode:false,session:{user:{id:'synthetic-staff',app_metadata:{role:'owner',tenant_id:'synthetic'}}}}};
 fixture.customer=(id,name)=>({id,full_name:name,phone:'+380671234567',debt_balance:0});
@@ -34,6 +36,7 @@ fixture.order={id:'synthetic-order',order_number:123,status:'new',source:'walk_i
 fixture.historyRows=[...Array.from({length:230},(_,i)=>({...fixture.order,id:'unrelated-'+i,order_number:1000+i,customer_id:'other',chat_id:'other-chat',customer:fixture.customer('other','Other customer')})),...Array.from({length:14},(_,i)=>({...fixture.order,id:'chat-old-'+i,order_number:2000+i,customer_id:'existing',chat_id:'chat-a',items:[{...fixture.order.items[0],name:'Давнє замовлення чату '+i}]})),...Array.from({length:8},(_,i)=>({...fixture.order,id:'customer-old-'+i,order_number:3000+i,customer_id:'existing',chat_id:'another-chat',items:[{...fixture.order.items[0],name:'Давнє замовлення клієнта '+i}]}))];
 fixture.orders={list:async(offset=0,opts={},limit=200,filters={})=>{fixture.reads.push({kind:'orders',offset,limit,...filters});if(fixture.start.startsWith('/chats')&&fixture.historyFail&&(filters.customer_id||filters.chat_id||limit===200))throw Error('History unavailable');let data=fixture.start.startsWith('/chats')?(fixture.largeHistory?fixture.historyRows:[]):[fixture.order];if(filters.customer_id)data=data.filter(o=>o.customer_id===filters.customer_id);if(filters.chat_id)data=data.filter(o=>o.chat_id===filters.chat_id);return{data:data.slice(offset,offset+limit),meta:{has_more:data.length>offset+limit,offset,per_page:limit}}}};
 fixture.chat={id:'chat-a',channel_id:'channel',platform_chat_id:'test',first_name:'Історія тест',phone:null,unread_count:0,channel:{id:'channel',name:'Synthetic',platform:'telegram'},customer:fixture.customer('existing','Історія клієнта')};
+if(fixture.start.includes('scrollTest')) fixture.orders.list=async()=>({data:Array.from({length:24},(_,i)=>({...fixture.order,id:'o'+i,order_number:i+1})),meta:{has_more:false,offset:0,per_page:50}});
 fixture.api={get:async url=>{if(url==='/api/v1/chats')return{data:[fixture.chat]};if(url.endsWith('/messages'))return{data:[]};throw Error('Unexpected API read '+url)},post:()=>{throw Error('Unexpected API write')},patch:()=>{throw Error('Unexpected API write')}};
 `
 // Keep one prebundled React instance. Dependency rediscovery during navigation
@@ -137,6 +140,17 @@ try {
   await garage.close()
 
   for (const width of [1440, 390]) {
+    const scrollPage = await setup('/orders?scrollTest=1', false, width)
+    const cards = scrollPage.locator(width > 500 ? '[data-order-card]' : '[data-order-phone-card]')
+    const panel = scrollPage.locator('[data-order-list-scroll]')
+    await cards.nth(23).waitFor()
+    const before = await panel.evaluate(element => {element.scrollTop=element.scrollHeight; return element.scrollTop})
+    assert.ok(before > 100)
+    await cards.nth(23).evaluate(element => element.click())
+    await scrollPage.getByRole('button', {name:'Back',exact:true}).click()
+    await cards.nth(23).waitFor()
+    assert.equal(await panel.evaluate(element=>element.scrollTop),before)
+    await scrollPage.close()
     const preview = await setup('/orders?search=SKU-29', false, width)
     await preview.locator('p:visible').filter({ hasText: /^Позицій: 29 · ще 26$/ }).waitFor()
     // 06.12.2026: список на ПК — картки замовлень (OrdersDesktopList.tsx), а не рядки таблиці.

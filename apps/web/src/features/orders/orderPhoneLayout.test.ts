@@ -13,7 +13,7 @@ describe('orders: a denser list and card on the phone, labelled buttons', () => 
     const page = read('./OrdersPage.tsx') + read('./OrdersTable.tsx'), card = read('./OrderPhoneCard.tsx')
     expect(page).toContain('<OrderPhoneCard key={o.id} order={o} search={search}')
     expect(read('./OrdersPage.tsx').split('\n').length).toBeLessThan(1800)
-    for (const part of ['formatDateTime(o.created_at)', 'o.customer.phone', '<OrderCardCars info={o.vehicle_info}', 'Позицій: {preview.total}', 'сплачено {formatMoney(paid)}', 'борг {formatMoney(orderDue(o))}', 'title="Оформити замовлення клієнта"', 'title="Повторити"', 'title="Видалити замовлення"']) expect(card, part).toContain(part)
+    for (const part of ['formatDateTime(o.created_at)', 'o.customer.phone', '<OrderCardCars info={o.vehicle_info}', 'Позицій: {preview.total}', 'сплачено {formatMoney(paid)}', '{orderBalanceLabel(o.status)} {formatMoney(orderDue(o))}', 'title="Оформити замовлення клієнта"', 'title="Повторити"', 'title="Видалити замовлення"']) expect(card, part).toContain(part)
   })
 
   it('the number comes first in the card title', () => {

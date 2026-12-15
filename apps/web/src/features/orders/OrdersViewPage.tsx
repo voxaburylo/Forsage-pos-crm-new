@@ -1,4 +1,5 @@
-import { orderPayable } from './orderMoney'
+import { orderPaidAmount, orderPayable } from './orderMoney'
+import { orderBalanceLabel } from './orderListDebt'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Search, ChevronRight, Monitor } from 'lucide-react'
@@ -84,15 +85,16 @@ export default function OrdersViewPage() {
 function ReadOnlyNote() {
   return (
     <div className="mb-3 flex items-center gap-2 rounded-xl bg-gray-50 px-3 py-2 text-xs text-gray-500">
-      <Monitor size={14} /> Перегляд. Змінювати замовлення, приймати оплату й видавати — у програмі на касі.
+      <Monitor size={14} /> Перегляд копії. Приймати оплату й видавати замовлення можна на касі або в програмі менеджера з відповідними правами.
     </div>
   )
 }
 
 function PaymentBadge({ order }: { order: CustomerOrder }) {
+  if (order.status === 'canceled' || (!order.total_amount && !orderPaidAmount(order))) return null
   const state = orderPaymentState(order)
   if (state === 'paid') return <Badge color="green">Оплачено</Badge>
-  if (state === 'partial') return <Badge color="yellow">Борг {formatMoney(orderDebt(order))}</Badge>
+  if (state === 'partial') return <Badge color="yellow">{orderBalanceLabel(order.status)} {formatMoney(orderDebt(order))}</Badge>
   return <Badge color="red">Не оплачено</Badge>
 }
 
@@ -177,8 +179,8 @@ function OrderView({ id, onBack }: { id: string; onBack: () => void }) {
           <Card className="space-y-1 text-sm">
             <p className="flex justify-between"><span className="text-gray-500">Сума</span><b>{formatMoney(order.total_amount)}</b></p>
             {order.discount_amount > 0 && <p className="flex justify-between"><span className="text-gray-500">Знижка</span><span>{formatMoney(order.discount_amount)}</span></p>}
-            <p className="flex justify-between"><span className="text-gray-500">Оплачено</span><span>{formatMoney(order.total_paid)}</span></p>
-            <p className="flex justify-between"><span className="text-gray-500">Борг</span><b className={orderDebt(order) ? 'text-red-600' : ''}>{formatMoney(orderDebt(order))}</b></p>
+            <p className="flex justify-between"><span className="text-gray-500">Оплачено</span><span>{formatMoney(orderPaidAmount(order))}</span></p>
+            {orderDebt(order) > 0 && <p className="flex justify-between"><span className="text-gray-500">{orderBalanceLabel(order.status)}</span><b>{formatMoney(orderDebt(order))}</b></p>}
             {payments.length > 0 && (
               <div className="pt-2 text-xs text-gray-500">
                 {payments.map((payment: any, index: number) => (

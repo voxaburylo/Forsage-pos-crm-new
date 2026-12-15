@@ -19,6 +19,8 @@ import { captureSupplyCreation, verifyCreatedSupply, supplyCreationConflict } fr
 import { assertDocumentRevision, documentRevision } from './documentRevision'
 import { readSupplyTerminalReceipt, saveSupplyTerminalReceipt, supplyTerminalFingerprint, supplyMovementFingerprint, assertSupplyTerminalMovements, assertDeletedSupplyAbsent, assertSupplyTerminalRetry, assertUnpaidSupplyTerminal } from './supplyTerminalState'
 import { raisedRetailPrice, readRetailSettings } from './supply/retailAfterPurchaseRise'
+import { reserveHolders } from './pos/reservedStock'
+import { rememberSupplyPrices, supplyPriceRollback, type CardPrices } from './supply/priceRollback'
 import { checkedSupplyMoney as checkedMoney, normalizeSupplyItem, checkedAiSupplyUnit, checkedAiSupplyQuantity, checkedAiSupplyPrice } from './supplyValidation'
 
 // Immutable document contents captured with the local transaction, never from
@@ -90,7 +92,14 @@ interface PaymentInput {
 }
 
 export class LocalSupplyRepository {
-  constructor(private readonly db: LocalDatabase) {}
+  constructor(private readonly db: LocalDatabase, private readonly policy: { requireSupplier: boolean } = { requireSupplier: false }) {}
+
+  private checkInvoiceSupplier(id: string | null, tenant: string) {
+    // Internal replay of old unassigned documents is allowed. A non-null
+    // reference must always resolve, including on an existing draft.
+    if (id) this.getSupplier(id, tenant)
+    else if (this.policy.requireSupplier) throw new Error('Виберіть постачальника в накладній перед проведенням або оплатою.')
+  }
 
   listSuppliers(filters: { tenant_id?: string; search?: string; is_active?: string; page?: number; per_page?: number } = {}): { data: any[]; pagination: { page: number; per_page: number; total: number; total_pages: number } } {
     const tenantId = filters.tenant_id ?? DEFAULT_TENANT_ID
@@ -178,14 +187,32 @@ export class LocalSupplyRepository {
 
   deleteSupplier(id: string, tenantId = DEFAULT_TENANT_ID): { ok: true } {
     return this.db.transaction(() => {
-    this.getSupplier(id, tenantId)
-    const timestamp = nowIso()
-    this.db.prepare(`
-      UPDATE suppliers SET deleted_at = ?, dirty_at = ?, updated_at = ?
-      WHERE id = ? AND tenant_id = ?
-    `).run(timestamp, timestamp, timestamp, id, tenantId)
-    this.addOutbox(tenantId, 'supplier', id, 'supplier.deleted', { id }, timestamp)
-    return { ok: true }
+      this.getSupplier(id, tenantId)
+      const open = this.db.prepare(`
+        SELECT invoice_number, status, paid_amount FROM supply_invoices
+        WHERE tenant_id=? AND supplier_id=? AND deleted_at IS NULL
+          AND (status='draft' OR (status='posted' AND total<>paid_amount))
+        ORDER BY status='posted' DESC, paid_amount DESC, created_at DESC LIMIT 1
+      `).get(tenantId, id) as { invoice_number: string | null; status: string; paid_amount: number } | undefined
+      if (open) {
+        const reason = open.status === 'posted' ? 'незакритий розрахунок' : open.paid_amount ? 'чернетка з оплатою' : 'відкрита чернетка'
+        throw new Error(`Постачальника не видалено. Є ${reason}${open.invoice_number ? ' №' + open.invoice_number : ''}. Перевірте накладну.`)
+      }
+      const order = this.db.prepare(`
+        SELECT o.order_number FROM customer_order_items i
+        JOIN customer_orders o ON o.id=i.order_id AND o.tenant_id=i.tenant_id
+        WHERE i.tenant_id=? AND i.supplier_id=? AND i.deleted_at IS NULL
+          AND o.deleted_at IS NULL AND o.status NOT IN ('completed','canceled','cancelled','archived') LIMIT 1
+      `).get(tenantId, id) as { order_number: number } | undefined
+      if (order) throw new Error(`Постачальника не видалено. Перевірте активне замовлення${order.order_number ? ' №' + order.order_number : ''}.`)
+      const timestamp = nowIso()
+      const changed = this.db.prepare(`
+        UPDATE suppliers SET deleted_at = ?, dirty_at = ?, updated_at = ?
+        WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL
+      `).run(timestamp, timestamp, timestamp, id, tenantId)
+      if (changed.changes !== 1) throw new Error('Не вдалося видалити постачальника. Оновіть список.')
+      this.addOutbox(tenantId, 'supplier', id, 'supplier.deleted', { id }, timestamp)
+      return { ok: true }
     })
   }
 
@@ -261,16 +288,15 @@ export class LocalSupplyRepository {
 
   getSupplierDebts(tenantId = DEFAULT_TENANT_ID): any {
     const rows = this.db.prepare(`
-      SELECT s.id AS supplier_id, s.name AS supplier_name, s.phone AS supplier_phone,
-             COALESCE(SUM(CASE WHEN i.status = 'posted' THEN i.total ELSE 0 END), 0) AS total,
-             COALESCE(SUM(CASE WHEN i.status = 'posted' THEN i.paid_amount ELSE 0 END), 0) AS paid,
-             COUNT(CASE WHEN i.status = 'posted' THEN 1 END) AS invoices
-      FROM suppliers s
-      LEFT JOIN supply_invoices i ON i.supplier_id = s.id AND i.tenant_id = s.tenant_id AND i.deleted_at IS NULL
-      WHERE s.tenant_id = ? AND s.deleted_at IS NULL
-      GROUP BY s.id, s.name, s.phone
-      HAVING SUM(CASE WHEN i.status = 'posted' THEN i.total - i.paid_amount ELSE 0 END) <> 0
-      ORDER BY SUM(CASE WHEN i.status = 'posted' THEN i.total - i.paid_amount ELSE 0 END) DESC
+      SELECT COALESCE(i.supplier_id,'none') AS supplier_id,
+             COALESCE(s.name,'Без постачальника') AS supplier_name, s.phone AS supplier_phone,
+             SUM(i.total) AS total, SUM(i.paid_amount) AS paid, COUNT(*) AS invoices
+      FROM supply_invoices i
+      LEFT JOIN suppliers s ON i.supplier_id = s.id AND i.tenant_id = s.tenant_id
+      WHERE i.tenant_id = ? AND i.status = 'posted' AND i.deleted_at IS NULL
+      GROUP BY i.supplier_id, s.name, s.phone
+      HAVING SUM(i.total - i.paid_amount) <> 0
+      ORDER BY SUM(i.total - i.paid_amount) DESC
     `).all(tenantId) as any[]
     const suppliers = rows.map((row) => ({
       ...row,
@@ -354,7 +380,7 @@ export class LocalSupplyRepository {
     const row = this.db.prepare(`
       SELECT i.*, s.name AS supplier_name
       FROM supply_invoices i
-      LEFT JOIN suppliers s ON s.id = i.supplier_id
+      LEFT JOIN suppliers s ON s.id = i.supplier_id AND s.tenant_id = i.tenant_id
       WHERE i.id = ? AND i.tenant_id = ? AND i.deleted_at IS NULL
       LIMIT 1
     `).get(id, tenantId) as any | undefined
@@ -362,6 +388,10 @@ export class LocalSupplyRepository {
     const invoice = this.mapInvoiceRow(row)
     invoice.items = this.listItems(id, tenantId)
     invoice.payments = this.listPayments(id, tenantId)
+    if (invoice.status === 'cancelled') {
+      const review = readSupplyTerminalReceipt(this.db, tenantId, id)?.price_review
+      if (review?.length) invoice.price_review = review
+    }
     invoice.edit_revision = documentRevision([
       invoice.id, invoice.supplier_id, invoice.invoice_number, invoice.status, invoice.notes,
       invoice.total, invoice.paid_amount, invoice.payment_method, invoice.updated_at,
@@ -597,7 +627,7 @@ export class LocalSupplyRepository {
     let verifyInitialPayment: (() => void) | null = null
 
     this.db.transaction(() => {
-      if (input.supplier_id) this.getSupplier(input.supplier_id, tenantId)
+      if (paidAmount || input.supplier_id) this.checkInvoiceSupplier(input.supplier_id ?? null, tenantId)
       const inserted = this.db.prepare(`
         INSERT INTO supply_invoices (
           id, tenant_id, supplier_id, invoice_number, status, total, paid_amount,
@@ -737,13 +767,14 @@ export class LocalSupplyRepository {
     return this.getInvoice(id, tenantId)
   }
 
-  postInvoice(id: string, input: { tenant_id?: string; user_id?: string | null; expected_revision?: string; repeat_confirmation?: string } = {}, source?: unknown): any {
+  postInvoice(id: string, input: { tenant_id?: string; user_id?: string | null; expected_revision?: string; repeat_confirmation?: string } = {}, source?: unknown, pricesBeforeReceiving?: ReadonlyMap<string, CardPrices>): any {
     const tenantId = input.tenant_id ?? DEFAULT_TENANT_ID
     const timestamp = nowIso()
     this.db.transaction(() => {
       const invoice = this.getInvoice(id, tenantId)
       assertDocumentRevision(invoice.edit_revision, input.expected_revision, 'Накладна')
       if (invoice.status !== 'draft') throw new Error('Накладну вже проведено або скасовано')
+      this.checkInvoiceSupplier(invoice.supplier_id, tenantId)
       const items = this.db.prepare(`
         SELECT ii.id, ii.product_id, ii.qty, ii.purchase_price, ii.total,
                p.id AS product_exists, p.name AS product_name, p.deleted_at AS product_deleted_at
@@ -811,6 +842,7 @@ export class LocalSupplyRepository {
       // Queue one full card per product after all repeated invoice rows, in
       // this same transaction, so cancellation/retry cannot duplicate stock.
       const productCopies = productIds.map(productId => queueProductCatalogSnapshot(this.db, productId, tenantId, timestamp))
+      rememberSupplyPrices(this.db, tenantId, id, before.products, products, timestamp, pricesBeforeReceiving)
       verifySupplyWrite(this.db, {
         ...before,
         productQueue: [...before.productQueue, ...productCopies],
@@ -847,6 +879,7 @@ export class LocalSupplyRepository {
     const invoice = this.getInvoice(id, tenantId)
     assertDocumentRevision(invoice.edit_revision, input.expected_revision, 'Накладна')
     if (invoice.status === 'cancelled') throw new Error('Не можна оплатити скасовану накладну')
+    this.checkInvoiceSupplier(invoice.supplier_id, tenantId)
     const remaining = Number(invoice.total ?? 0) - Number(invoice.paid_amount ?? 0)
     const amount = checkedMoney(input.amount, 'Сума оплати')
     if (amount <= 0) throw new Error('Сума оплати має бути більше нуля')
@@ -904,6 +937,8 @@ export class LocalSupplyRepository {
       else assertPostedSupplyMovements(before)
       const products = new Map<string, any>(before.products.map(row => [row.id, row]))
       const reversals: any[] = []
+      const productCopies: ReturnType<typeof queueProductCatalogSnapshot>[] = []
+      let priceReview: string[] = []
       const payload = { id, created_at: timestamp, previous_invoice: invoiceCopySnapshot(invoice),
         previous_status: invoice.status, posted_by: invoice.posted_by, posted_at: invoice.posted_at }
       const items = this.db.prepare(`
@@ -929,7 +964,17 @@ export class LocalSupplyRepository {
           if (!product || stockQuantity(Number(product.qty_on_hand)) < requiredQty) {
             throw new Error('Неможливо скасувати накладну: частину товару вже продано або списано')
           }
+          const holders = reserveHolders(this.db, tenantId, productId)
+          const reserved = holders.reduce((sum, h) => addStockQuantity(sum, h.qty), 0)
+          const free = subtractStockQuantity(Number(product.qty_on_hand), reserved)
+          if (requiredQty > free) {
+            const orders = holders.filter(h => h.order_number).map(h => '№' + h.order_number)
+            const linked = orders.length ? ' Замовлення ' + orders.slice(0, 5).join(', ') + (orders.length > 5 ? '…' : '.') : ''
+            throw new Error(`Накладну не скасовано. «${product.name}»: вільно ${Math.max(0, free)}, потрібно ${requiredQty}, у резерві ${reserved}.${linked} Перевірте резерви товару.`)
+          }
         }
+        const rollback = supplyPriceRollback(this.db, tenantId, id, before.products)
+        priceReview = rollback.review
         for (const item of items) {
           const product = products.get(item.product_id)
           const newQty = subtractStockQuantity(Number(product.qty_on_hand), item.qty)
@@ -955,6 +1000,14 @@ export class LocalSupplyRepository {
           if (inserted.changes !== 1) throw supplyWriteConflict()
           reversals.push(movement)
         }
+        for (const [productId, restored] of rollback.restore) {
+          const changed = this.db.prepare(`
+            UPDATE products SET purchase_price=?, retail_price=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL
+          `).run(restored.purchase_price, restored.retail_price, productId, tenantId)
+          if (changed.changes !== 1) throw supplyWriteConflict()
+          products.set(productId, { ...products.get(productId), ...restored })
+          productCopies.push(queueProductCatalogSnapshot(this.db, productId, tenantId, timestamp))
+        }
       }
       const changed = this.db.prepare(`
         UPDATE supply_invoices SET status = 'cancelled', dirty_at = ?, updated_at = ?
@@ -963,12 +1016,14 @@ export class LocalSupplyRepository {
       if (changed.changes !== 1) throw supplyWriteConflict()
       const expected = {
         ...before,
+        productQueue: [...before.productQueue, ...productCopies],
         header: {...before.header, status: 'cancelled', dirty_at: timestamp, updated_at: timestamp},
         products: before.products.map(row => products.get(row.id)),
         movements: [...before.movements, ...reversals].sort((a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
       }
       const operationId = this.addOutbox(tenantId, 'supply_invoice', id, 'supplier_invoice.cancelled', payload, timestamp)
       saveSupplyTerminalReceipt(this.db, tenantId, id, { kind: 'cancelled', before_revision: invoice.edit_revision,
+        ...(priceReview.length ? { price_review: priceReview } : {}),
         after_fingerprint: supplyTerminalFingerprint(this.getInvoice(id, tenantId)),
         movement_fingerprint: supplyMovementFingerprint(expected.movements), payload }, timestamp)
       verifySupplyWrite(this.db, expected, {operationId, type: 'supplier_invoice.cancelled', payload, timestamp}, productIds)

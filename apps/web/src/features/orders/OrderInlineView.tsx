@@ -43,7 +43,7 @@ export function OrderInlineView({
   const allHanded = order.items.every((i) => ['handed', 'canceled'].includes(i.item_status))
   const terminal = isTerminalOrderStatus(order.status)
   const canUseCash = useAuthStore((state) => canUseOrderCash(state.session?.user.app_metadata?.role))
-  const canComplete = allArrived && !allHanded && !terminal
+  const canComplete = !order.lan_sync && allArrived && !allHanded && !terminal
   const canCancel = !terminal
   const overdue = order.pickup_deadline_at && new Date(order.pickup_deadline_at) < now
   const coreDepositTotal = order.items
@@ -117,7 +117,7 @@ export function OrderInlineView({
             <Button onClick={onPay} className="bg-green-600 hover:bg-green-700 text-white">{remaining > 0 ? '💰 Оплата / видача в касі' : '📦 Видати товар'}</Button>
           )}
           <ManagerOrderPayment order={order} onChanged={onHandedOver}>
-            {!order.lan_sync && !draft && !terminal && <HandOverOrderButton order={order} onDone={onHandedOver} />}
+            {!order.lan_sync && !draft && !terminal && <HandOverOrderButton order={order} onDone={onHandedOver} secondary={canUseCash && canComplete} />}
           </ManagerOrderPayment>
           {order.status === 'arrived' && (
             <>
