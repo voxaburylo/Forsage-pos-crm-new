@@ -566,6 +566,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
   }
 
   function renderOrderActions(order: ReadyOrder, density: 'mobile' | 'desktop') {
+    const actionsDisabled = locked || (loading && !embedded)
     const remaining = remainingDue(order)
     if (awaitingPaid.current.has(order.id)) {
       return <p role="status" className="text-sm text-amber-200">Оплату прийнято. Звіряємо замовлення з касою…</p>
@@ -586,7 +587,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
 
     return (
       <div className="grid grid-cols-2 gap-2">
-        {canSplit && <button type="button" disabled={locked} data-issue-part
+        {canSplit && <button type="button" disabled={actionsDisabled} data-issue-part
           onClick={() => setPartial(order)}
           className={'col-span-2 rounded-lg py-2.5 text-sm font-semibold ' + (canIssueAction
             ? 'border border-emerald-500 text-emerald-200' : 'bg-emerald-700 text-white hover:bg-emerald-600')}>
@@ -594,7 +595,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         </button>}
         {canDeposit && (
           <button
-            disabled={locked}
+            disabled={actionsDisabled}
             onClick={() => openPayment(order, 'deposit')}
             style={minHeight}
             className={`py-2.5 text-sm ${rounded} bg-yellow-600 hover:bg-yellow-500 active:bg-yellow-700 text-white font-semibold transition-colors`}
@@ -604,7 +605,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         )}
         {canFullPay && (
           <button
-            disabled={locked}
+            disabled={actionsDisabled}
             onClick={() => openPayment(order, 'full', false)}
             style={minHeight}
             className={`py-2.5 text-sm ${rounded} bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-semibold transition-colors`}
@@ -619,7 +620,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
               if (remaining > 0) openPayment(order, 'full', true)
               else void completeOrder(order)
             }}
-            disabled={locked}
+            disabled={actionsDisabled}
             style={minHeight}
             className={`py-2.5 text-sm ${rounded} font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed bg-green-600 hover:bg-green-500 active:bg-green-700 text-white ${canDeposit || canFullPay ? '' : 'col-span-2'}`}
           >
@@ -629,7 +630,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         {canIssueAction && remaining > 0 && order.customer?.id && posOrderApi.canHandOver() && (
           <button
             onClick={() => { void handOverOnDebt(order) }}
-            disabled={locked}
+            disabled={actionsDisabled}
             data-order-hand-over-debt
             style={minHeight}
             title="Видати зараз; неоплачене стане боргом клієнта"

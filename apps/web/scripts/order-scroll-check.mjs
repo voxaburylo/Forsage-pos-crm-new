@@ -17,6 +17,10 @@ export async function checkOrderScroll({ open, readyOrder }) {
       window.dispatchEvent(new Event('forsage:desktop-sync-completed'))
     })
     await list.getByText('Client 123', { exact: false }).last().waitFor()
+    const last = list.locator('[data-checkout-order="123"]')
+    await last.locator('[aria-expanded="false"]').click()
+    const payment = last.getByRole('button', { name: 'Передоплата', exact: true })
+    await payment.waitFor()
     const bottom = await list.evaluate(el => {
       el.scrollTop = el.scrollHeight
       return el.scrollTop
@@ -30,6 +34,7 @@ export async function checkOrderScroll({ open, readyOrder }) {
     await page.waitForFunction(() => !!window.finishRead, null, { timeout: timer ? 17000 : 5000 })
     const position = () => list.evaluate(el => el.scrollTop)
     const during = await position()
+    assert.equal(await payment.isDisabled(), true, 'hold payments during a cashier list refresh')
     await page.evaluate(() => {
       fixture.holdOrders = false
       fixture.orders.at(-1).customer.full_name = 'Updated'
@@ -37,6 +42,7 @@ export async function checkOrderScroll({ open, readyOrder }) {
     })
     await list.getByText('Updated', { exact: false }).last().waitFor()
     const after = await position()
+    assert.equal(await payment.isEnabled(), true, 'enable payments after the list is current')
     console.log('Order scroll', mode, { timer, bottom, during, after })
     assert.equal(during, bottom)
     assert.equal(after, bottom)
