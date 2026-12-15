@@ -2,7 +2,6 @@ import { useState, type ReactNode } from 'react'
 import { Car, Plus, X } from 'lucide-react'
 import { Button, Input } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
-import { AddLineButton } from '@/components/ui/AddLineButton'
 import { ViberCopyButton } from './ViberCopyButton'
 import { carGroups, type CarRow, type OrderExtraCar } from './orderCars'
 import { OrderLineCarChoice, type OrderLineCarOption } from './OrderLineCarChoice'
@@ -64,7 +63,7 @@ export function OrderCarSections({ rows, cars, activeCar, mainCar, renderLines, 
     <>
       {!cars.length ? (
         rows.length === 0
-          ? <p className="px-4 py-8 text-center text-sm text-gray-400">Почніть із пошуку товару вгорі або додайте замовлену запчастину вручну кнопкою внизу.</p>
+            ? null
           : renderLines(groups[0].indexes, 0)
       ) : (
         <OrderLineCarChoice.Provider value={carChoice}>
@@ -133,9 +132,9 @@ export function OrderCarSections({ rows, cars, activeCar, mainCar, renderLines, 
         </div>
       )}
 
-      <div className="flex flex-col gap-2 border-t border-gray-100 p-3 sm:flex-row">
-        <AddLineButton onClick={onNewLine} icon={<Plus size={17} />}>Новий рядок</AddLineButton>
-        <AddLineButton onClick={() => setForm({ key: null, vin: '', car: '' })} icon={<Car size={17} />} data-order-add-car>Ще додати авто</AddLineButton>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 py-1.5 text-[15px] font-medium text-blue-700 lg:justify-start lg:gap-6">
+        <button type="button" onClick={onNewLine} className="flex min-h-11 items-center gap-1 hover:underline"><Plus size={17} />Новий рядок</button>
+        <button type="button" onClick={() => setForm({ key: null, vin: '', car: '' })} className="min-h-11 hover:underline" aria-label="Ще додати авто" data-order-add-car>Ще авто</button>
       </div>
     </>
   )

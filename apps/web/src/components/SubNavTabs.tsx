@@ -26,7 +26,8 @@ export function SubNavTabs({ tabs, currentRole }: SubNavTabsProps) {
   const rights = useStaffRights()
 
   const visibleTabs = tabs.filter(
-    (tab) => navigationAllowed(tab.to.split('?')[0], isDesktopRuntime())
+    (tab) => !(location.pathname === '/orders' && tab.to === '/inventory/picking')
+      && navigationAllowed(tab.to.split('?')[0], isDesktopRuntime())
       && (!tab.serverOnly || !offlineMode) && (!tab.webOnly || !isDesktopRuntime()) && (!tab.roles || !currentRole || tab.roles.includes(currentRole) || Boolean(tab.right && rights[tab.right]))
   )
 
@@ -82,7 +83,8 @@ export function SubNavTabs({ tabs, currentRole }: SubNavTabsProps) {
                   : 'border-transparent text-gray-500 hover:text-gray-900 hover:border-gray-200'
               }`}
             >
-              {tab.label}
+              {location.pathname==='/orders' && tab.to==='/orders' ? 'Клієнтам'
+                : location.pathname==='/orders' && tab.to==='/supplier-order' ? 'Постачальникам' : tab.label}
             </Link>
           )
         })}
@@ -92,7 +94,8 @@ export function SubNavTabs({ tabs, currentRole }: SubNavTabsProps) {
 }
 
 export const CUSTOMERS_TABS = [
-  { to: '/customers', label: 'Клієнти' }
+  { to: '/customers', label: 'Клієнти' },
+  { to: '/customers?has_debt=true', label: 'Боржники', roles: ['owner', 'admin', 'manager', 'cashier'] },
 ]
 
 // 05.12.2026 (власник: «роби всі рекомендації» щодо меню): «Дублі товарів» і «Друк етикеток» — вкладки «Товарів», не пункти меню.
@@ -103,7 +106,7 @@ export const PRODUCTS_TABS = [
 ]
 
 // 05.12.2026 (власник: «Замовити постачальнику — роби»): «Замовити постачальникам» — вкладка «Замовлень», а не окремий пункт меню.
-// 05.12.2026 (те саме слово): «Збірка замовлень» — теж вкладка. Касир і комірник «Замовлень» не бачать — їм «Збірка» лишається в меню.
+// У списку збирають просто під замовленням. Старе посилання й окрема черга складу лишаються доступними.
 export const ORDERS_TABS = [
   { to: '/orders', label: 'Замовлення', roles: ['owner', 'admin', 'manager'], right: 'orders' as const },
   { to: '/inventory/picking', label: 'Збірка замовлень', roles: ['owner', 'admin', 'manager', 'cashier', 'storekeeper'] },

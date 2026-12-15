@@ -4,33 +4,50 @@ import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { desktopBridge } from '@/lib/desktopBridge'
+import { useWritesToMainPc, writesToMainPc } from '@/lib/mainPcData'
 import { useAuthStore } from '@/stores/authStore'
 import { useDialogEscape } from '@/hooks/useDialogEscape'
 import { parseCustomerMoney } from '@/features/customers/customerUi'
 import type { OrderPaymentScope } from '@/features/pos/ReadyOrdersPanel'
 import type { PosMoneyCustomer } from '@/features/pos/posCustomerMoneyApi'
-import type { CustomerOrder } from './ordersPageModel'
+import { OrderCardSettlement, type PaymentOrder } from './OrderCardSettlement'
 import { isCompletedOrderStatus } from './orderStatus'
 import { itemReadyToHandOver } from './orderReadiness'
 import { orderDue, orderPaidAmount } from './orderMoney'
-import { managerSettlementAction, type ManagerAccess } from './orderSettlementText'
+import { managerSettlementAction, settlementAccess, orderShortcut, type OrderShortcut, type ManagerAccess } from './orderSettlementText'
 import { formatMoney } from '@/lib/utils'
 
 const Settlements = lazy(() => import('@/features/pos/DebtPaymentModal').then(m => ({ default: m.DebtPaymentModal })))
 type Payment = { customer: PosMoneyCustomer; scope: OrderPaymentScope; debtOnly: boolean }
-type PaymentOrder = Pick<CustomerOrder, 'id' | 'customer_id' | 'customer' | 'status' | 'lan_sync' | 'total_amount' | 'total_paid' | 'prepayment'> & {
-  discount_amount?: number
-  items: { item_status: string; source_type: string }[]
+type CardAction = OrderShortcut | 'debt'
+type Props = { order: PaymentOrder; onChanged: () => void; children?: ReactNode; compact?: boolean }
+
+// Several order buttons in a customer's card share only an in-flight preview.
+// prepare() always asks again before a new operation.
+const previews = new Map<string, Promise<ReturnType<typeof settlementAccess>>>()
+function accessPreview(actor: string, role: string) {
+  if (role !== 'manager') return Promise.resolve(settlementAccess(role))
+  let current = previews.get(actor)
+  if (!current) {
+    current = Promise.resolve(desktopBridge()?.staff?.myRights?.())
+      .then(rights => settlementAccess(role, rights))
+      .finally(() => previews.delete(actor))
+    previews.set(actor, current)
+  }
+  return current
 }
-type Props = { order: PaymentOrder; onChanged: () => void; children?: ReactNode }
 
 /** Never take the cashier's shift from the last POS screen. The hub checks the actor again on every write. */
-async function prepare(order: PaymentOrder, actor: string, opening?: number): Promise<Payment | null | 'settled'> {
+async function prepare(order: PaymentOrder, actor: string, opening?: number, collectDebt = false): Promise<Payment | null | 'settled'> {
   const pc = desktopBridge()
   if (!pc?.orders?.get || !pc.pos?.getOpenShift) throw Error('Для оплати потрібен зв’язок із головним ПК.')
-  const rights = await pc.staff?.myRights?.()
-  if (typeof rights?.order_payments !== 'boolean') throw Error('Оновіть програму на головному ПК для оплати із замовлення.')
-  if (!rights.order_payments) throw Error('Попросіть власника ввімкнути «Може приймати задаток» у правах менеджера.')
+  const session = useAuthStore.getState().session
+  const role = session?.user.app_metadata?.role
+  if (!session || session.user.id !== actor || !writesToMainPc()) throw Error('Перевірте свій вхід у програму.')
+  const rights = role === 'manager' ? await pc.staff?.myRights?.() : undefined
+  const access = settlementAccess(role, rights)
+  if (role === 'manager' && typeof rights?.order_payments !== 'boolean') throw Error('Оновіть програму на головному ПК для оплати із замовлення.')
+  if (!access.pay) throw Error('Попросіть власника ввімкнути «Може приймати задаток» у правах менеджера.')
   const id = order.customer_id ?? order.customer?.id ?? ''
   const [row, customer, shift] = await Promise.all([
     pc.orders.get(order.id), id ? pc.pos.getCustomer?.(id) : null, pc.pos.getOpenShift(actor),
@@ -41,8 +58,8 @@ async function prepare(order: PaymentOrder, actor: string, opening?: number): Pr
     throw Error('Замовлення змінилося або очікує синхронізації. Відкрийте його знову.')
   }
   if (id && (customer?.id !== id || !Number.isSafeInteger(customer.debt_balance))) throw Error('Не вдалося звірити борг клієнта.')
-  const debtOnly = isCompletedOrderStatus(row.status)
-  const canPayDebt = !!id && rights.order_debt === true
+  const debtOnly = collectDebt || isCompletedOrderStatus(row.status)
+  const canPayDebt = !!id && access.debt
   if (debtOnly && !canPayDebt) throw Error('Для погашення боргу потрібне право «Може продавати».')
   if (debtOnly && customer?.debt_balance === 0) return 'settled'
   if (debtOnly && !(customer?.debt_balance > 0)) throw Error('Перевірте баланс клієнта на касі.')
@@ -50,27 +67,31 @@ async function prepare(order: PaymentOrder, actor: string, opening?: number): Pr
     if (opening === undefined) return null
     await pc.pos.openShift({ cashier_id: actor, opening_cash: opening })
     window.dispatchEvent(new Event('forsage:desktop-sync-requested'))
-    return prepare(order, actor)
+    return prepare(order, actor, undefined, collectDebt)
   }
   if (shift.status !== 'open' || shift.cashier_id !== actor || !shift.id) throw Error('Не вдалося підтвердити вашу зміну.')
   return {
     customer: { id, full_name: customer?.full_name ?? row.customer?.full_name ?? null,
       phone: customer?.phone ?? row.customer?.phone ?? null, debt_balance: customer?.debt_balance ?? 0,
       deposit_balance: customer?.deposit_balance ?? 0 },
-    scope: { orderId: order.id, shiftId: shift.id, canIssue: rights.order_issue === true, canPayDebt },
+    scope: { orderId: order.id, shiftId: shift.id, canIssue: access.issue, canPayDebt },
     debtOnly,
   }
 }
 
 export function ManagerOrderPayment(props: Props) {
   const session = useAuthStore(s => s.session)
-  if (session?.user?.app_metadata?.role !== 'manager' || !session.user.id || !desktopBridge()?.orders?.addPayment ||
+  const connected = useWritesToMainPc()
+  const role = session?.user?.app_metadata?.role
+  if (!session?.user?.id || !role || !settlementAccess(role).access || !connected ||
     props.order.lan_sync || props.order.status === 'canceled' ||
-    (isCompletedOrderStatus(props.order.status) && !props.order.customer?.id)) return <>{props.children}</>
-  return <PaymentButton key={[session.user.id, props.order.id, props.order.customer?.id].join(':')} {...props} actor={session.user.id} />
+    (isCompletedOrderStatus(props.order.status) && !props.order.customer?.id)) return null
+  if (!desktopBridge()?.orders?.addPayment) return <>{props.children}</>
+  return <PaymentButton key={[session.user.id, role, props.order.id, props.order.customer?.id].join(':')}
+    {...props} actor={session.user.id} role={role} />
 }
 
-function PaymentButton({ order, onChanged, actor, children }: Props & { actor: string }) {
+function PaymentButton({ order, onChanged, actor, role, compact, children }: Props & { actor: string; role: string }) {
   const completed = isCompletedOrderStatus(order.status)
   const customerId = order.customer?.id
   const [debt, setDebt] = useState<number | null>(null)
@@ -78,12 +99,12 @@ function PaymentButton({ order, onChanged, actor, children }: Props & { actor: s
   const [access, setAccess] = useState<ManagerAccess>(null)
   const [revision, setRevision] = useState(0)
   const [payment, setPayment] = useState<Payment | null>(null)
-  const [opening, setOpening] = useState(false)
+  const [opening, setOpening] = useState<{ shortcut?: CardAction } | null>(null)
   const [cash, setCash] = useState('')
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
   useEffect(() => {
-    if (completed) setOpening(false)
+    if (completed) setOpening(null)
   }, [completed])
   // Only use this preview for labels. prepare() rechecks the user, order and balance before taking money.
   useEffect(() => {
@@ -92,13 +113,13 @@ function PaymentButton({ order, onChanged, actor, children }: Props & { actor: s
       const current = ++generation
       const pc = desktopBridge()
       try {
-        const rights = await pc?.staff?.myRights?.()
+        const rights = await accessPreview(actor, role)
         if (current !== generation) return
-        setAccess(rights?.order_issue ? 'sale' : rights?.order_payments ? 'deposit' : 'handover')
-        if (completed && customerId && rights?.order_debt) {
-          const row = await pc?.pos?.getCustomer?.(customerId)
+        setAccess(rights.access)
+        if (!compact && customerId && rights.debt) {
+          const row = await pc?.pos?.getCustomer?.(customerId).catch(() => null)
           if (current === generation && !lock.current) setDebt(row?.id === customerId && Number.isSafeInteger(row.debt_balance) ? row.debt_balance : null)
-        }
+        } else setDebt(null)
       } catch { if (current === generation) { setDebt(null); setAccess('handover') } }
     }
     void refresh()
@@ -109,39 +130,45 @@ function PaymentButton({ order, onChanged, actor, children }: Props & { actor: s
       window.removeEventListener('focus', refresh)
       window.removeEventListener('forsage:lan-orders-changed', refresh)
     }
-  }, [customerId, completed, revision])
-  useDialogEscape(opening, () => setOpening(false), { disabled: busy })
-  async function start(amount?: number) {
+  }, [actor, role, compact, customerId, completed, revision])
+  useDialogEscape(!!opening, () => setOpening(null), { disabled: busy })
+  async function start(shortcut?: CardAction, amount?: number) {
     if (lock.current) return
     lock.current = true
     setBusy(true)
     try {
-      const next = await prepare(order, actor, amount)
-      if (next === 'settled') { setOpening(false); setDebt(0); return }
+      const next = await prepare(order, actor, amount, shortcut === 'debt')
+      if (next === 'settled') { setOpening(null); setDebt(0); toast.success('Борг уже погашено'); return }
       if (!next && amount !== undefined) throw Error('Перевірте, чи відкрилася зміна, перш ніж продовжити.')
-      setOpening(!next)
-      setPayment(next && { ...next, scope: { ...next.scope, refreshOrder: onChanged, onSplit: setRest } })
+      setOpening(next ? null : { shortcut })
+      setPayment(next && { ...next, scope: { ...next.scope, takeShortcut: shortcut && shortcut !== 'debt' ? orderShortcut(shortcut) : undefined,
+        refreshOrder: onChanged, onSplit: setRest } })
     } catch (e) {
-      setOpening(false)
+      setOpening(null)
       toast.error(e instanceof Error ? e.message : 'Не вдалося перевірити замовлення на головному ПК.')
     } finally { lock.current = false; setBusy(false) }
   }
   const cents = cash.trim() ? parseCustomerMoney(cash) : 0
   const paid = orderDue(order) === 0 && orderPaidAmount(order) > 0
-  const arrived = order.items.some(item => itemReadyToHandOver(item, order.status))
+  const arrived = order.items?.some(item => itemReadyToHandOver(item, order.status)) ?? false
   const action = completed ? (debt ? `Борг клієнта · ${formatMoney(debt)}` : 'Перевірити борг')
     : managerSettlementAction(access, paid, arrived)
-  const fallback = !completed && (access === 'handover' || access === 'deposit')
-  const showAction = completed ? access === 'sale' : Boolean(action)
+  const disabled = busy || !!payment || !!opening
+  function begin(shortcut?: CardAction) {
+    setCash('')
+    void start(shortcut)
+  }
   return <>
-    {completed && rest && <Link to={`/orders/${encodeURIComponent(rest.id)}`} className="self-center text-sm font-semibold text-blue-700 underline">Залишок · №{rest.number}</Link>}
-    {showAction && (completed && debt === 0
-      ? <span className="self-center text-sm font-medium text-emerald-800">Боргу немає</span>
-      : <Button type="button" disabled={busy || !!payment || opening} onClick={() => { setCash(''); void start() }}
-          className={completed ? 'bg-red-700 hover:bg-red-800 text-white' : 'bg-green-700 hover:bg-green-800 text-white'}>
-          {busy ? 'Перевіряємо…' : action}
-        </Button>)}
-    {fallback && children}
+    {completed ? <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 empty:hidden">
+      {rest && <Link to={`/orders/${encodeURIComponent(rest.id)}`} className="text-sm font-semibold text-blue-700 underline">Залишок · №{rest.number}</Link>}
+      {access === 'sale' && (debt === 0
+        ? <span className="text-sm font-medium text-emerald-800">Боргу немає</span>
+        : <Button type="button" disabled={disabled} onClick={() => begin()} className="bg-red-700 hover:bg-red-800 text-white">
+            {busy ? 'Перевіряємо…' : action}
+          </Button>)}
+    </div> : compact
+      ? action && <Button type="button" size="sm" variant="secondary" disabled={disabled} onClick={() => begin()}>{busy ? 'Перевіряємо…' : action}</Button>
+      : <OrderCardSettlement order={order} access={access} debt={debt} disabled={disabled} start={begin}>{children}</OrderCardSettlement>}
     {opening && createPortal(<div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4">
       <div role="dialog" aria-modal="true" aria-label="Відкрити свою зміну" className="w-full max-w-sm rounded-xl bg-white p-5 text-gray-900 shadow-xl">
         <h2 className="text-lg font-bold">Відкрити свою зміну</h2>
@@ -152,10 +179,9 @@ function PaymentButton({ order, onChanged, actor, children }: Props & { actor: s
         </label>
         {cents === null && <p className="text-sm text-red-600">Вкажіть суму з точністю до копійок.</p>}
         <div className="mt-4 flex flex-wrap justify-end gap-2">
-          <Button variant="secondary" disabled={busy} onClick={() => setOpening(false)}>Скасувати</Button>
-          <Button disabled={busy || cents === null} onClick={() => { if (cents !== null) void start(cents) }}>Відкрити зміну</Button>
+          <Button variant="secondary" disabled={busy} onClick={() => setOpening(null)}>Скасувати</Button>
+          <Button disabled={busy || cents === null} onClick={() => { if (cents !== null) void start(opening.shortcut, cents) }}>Відкрити зміну</Button>
         </div>
-        {!fallback && !busy && <div className="mt-3 flex justify-end empty:hidden">{children}</div>}
       </div>
     </div>, document.body)}
     {payment && createPortal(<Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-black/60 text-white">Відкриваємо розрахунки…</div>}>

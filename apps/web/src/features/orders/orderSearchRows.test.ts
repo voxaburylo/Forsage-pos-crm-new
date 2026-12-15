@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { resultSummary, partHeading } from './orderSearchSummary'
 import { describe, expect, it } from 'vitest'
 import type { Product } from '@/types/product'
 import type { SupplierOffer } from './SupplierOfferSuggestions'
@@ -46,7 +47,11 @@ describe('one search table in the order form', () => {
     const [supplierOnly] = buildOrderSearchRows({ query: 'ZZ-901', local: [], direct: [offer('Омега', 'ZZ-901', 'TEST', 5, 32000)], crosses: null })
     expect(supplierOnly.price).toBe(32000)
     expect(supplierOnly.supplierFrom).toBeUndefined()
-    expect(readFileSync(new URL('./OrderSearchFocusList.tsx', import.meta.url), 'utf8')).toContain('у постач. від {formatMoney(row.supplierFrom)}')
+    expect(resultSummary(ours, 'W79', false)).toMatchObject({ sale: 36500, store: 'Омега' })
+    const stocked = { ...ours, oursQty: 2 }
+    expect(resultSummary(stocked, 'W79', false)).toMatchObject({ sale: 36500, other: { supplier: 'Омега', retail_price: 32000 } })
+    expect(partHeading('Фільтр масляний MANN W79', 'W79', 'MANN')).toEqual({ head: 'MANN W79', detail: 'Фільтр масляний' })
+    expect(partHeading('MANN W79/2', 'W79', 'MANN').detail).toContain('W79/2')
   })
 
   it('order: our cards, then the supplier goods of the number, then analogs; an analog we already show is not repeated', () => {

@@ -11,6 +11,7 @@ import { money, nowIso } from './posShared'
 import { randomUUID } from 'node:crypto'
 import { readDebtTerms } from './debtGuard'
 import { singleDebtReceipt } from './debtReceipts'
+import { adjustCustomerDebt, type DebtAdjustmentInput } from './adjustCustomerDebt'
 import { LocalPosShifts } from './shifts'
 import { customerPhoneKey, normalizeCustomerBarcode, validateCustomerChanges } from './customerValidation'
 import { idempotentMutation } from '../idempotentMutation'
@@ -456,6 +457,10 @@ export class LocalPosCustomers extends LocalPosShifts {
       LIMIT 50
     `).all(tenantId, customerId)
     return { balance: Number(customer.deposit_balance ?? 0), transactions }
+  }
+
+  adjustDebt(input: DebtAdjustmentInput) {
+    return adjustCustomerDebt(this.db, input)
   }
 
   payDebt(input: {

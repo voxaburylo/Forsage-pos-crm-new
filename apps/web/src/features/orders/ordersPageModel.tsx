@@ -50,7 +50,10 @@ export const ITEM_STATUS_ACTIONS: Record<string, Array<{ status: string; label: 
 }
 
 export interface OrderItem {
+  item_type?: 'product' | 'service'
+  can_undo_arrival?: boolean
   id: string
+  product_id: string | null
   sku: string | null
   name: string
   supplier_id: string | null
@@ -67,6 +70,7 @@ export interface OrderItem {
 }
 
 export interface CustomerOrder {
+  sale_id?: string | null
   lan_sync?: { state: 'pending' | 'blocked' | 'cached'; message: string }
   id: string
   order_number: number | null
@@ -80,6 +84,8 @@ export interface CustomerOrder {
   prepayment_method: string | null
   total_amount: number
   total_paid: number
+  discount_amount?: number
+  updated_at?: string
   chat_id: string | null
   comment: string | null
   created_at: string

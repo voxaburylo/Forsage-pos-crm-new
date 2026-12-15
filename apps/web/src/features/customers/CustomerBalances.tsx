@@ -1,5 +1,6 @@
 import type { Customer } from '@/types/customer'
 import { formatMoney } from '@/lib/utils'
+import { customerDiscountPct } from './customerDiscount'
 
 export function CustomerBalances({ customer, deposit, onDebt, onDeposit }: {
   customer: Customer; deposit?: number | null; onDebt?: () => void; onDeposit?: () => void
@@ -9,6 +10,8 @@ export function CustomerBalances({ customer, deposit, onDebt, onDeposit }: {
     { label: 'Кошти клієнта', value: deposit === undefined ? customer.deposit_balance : deposit, color: 'text-emerald-700', hint: 'Кошти на рахунку клієнта без бонусів і передоплат за замовлення.', open: onDeposit },
     { label: 'Бонуси', value: customer.bonus_balance, color: 'text-amber-700', hint: 'Окремий бонусний баланс.' },
   ]
+  const bonus = customer.loyalty_mode === 'cashback'
+  const rate = bonus ? customer.discount_pct ?? 0 : customerDiscountPct(customer)
   return <div className="min-w-0 flex-1" data-customer-balances>
     <dl className="grid grid-cols-3 items-end divide-x divide-gray-200">
       {values.map(item => <div key={item.label} title={item.hint} className="min-w-0 px-2 first:pl-0 last:pr-0 sm:px-4">
@@ -21,6 +24,10 @@ export function CustomerBalances({ customer, deposit, onDebt, onDeposit }: {
         </dd>
       </div>)}
     </dl>
+    <p data-current-rate className="mt-2 break-words text-sm text-slate-700">
+      {bonus ? 'Нарахування бонусів' : 'Знижка в касі'} <b className="text-base text-slate-900">{String(rate).replace('.', ',')}%</b>
+      {bonus ? ' · без знижки' : customer.price_tier && ' · ' + customer.price_tier.name}
+    </p>
     <p className="sr-only">Передоплати показані в замовленнях. Борг, кошти та бонуси не взаємозаліковуються автоматично.</p>
   </div>
 }

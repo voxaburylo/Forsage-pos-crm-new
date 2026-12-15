@@ -132,6 +132,8 @@ export function buildOrderSearchRows(input: { query: string; local: readonly Pro
   const rest = buildAvailability({ query: input.query, direct: loose, local: [], crosses: input.crosses ? { ...input.crosses, crosses } : null })
   for (const row of rest) {
     const ours = row.ours.find(item => item.qty > 0) ?? row.ours[0] ?? null
+    // Порожній номер або «0» у кросах постачальника не ідентифікує аналог.
+    if (!ours && !row.isQuery && /^0*$/.test(codeKey(row.code))) continue
     rows.push({
       key: row.key, kind: row.isQuery ? 'supplier' : 'analog', code: row.code, brand: row.brand, name: row.name, detail: '',
       mark: row.isQuery ? 'exact' : 'analog', ours, oursQty: row.oursQty, service: false, offers: row.offers, price: row.price, inStock: row.inStock,

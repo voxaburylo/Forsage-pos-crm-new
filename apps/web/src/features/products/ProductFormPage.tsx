@@ -486,33 +486,31 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
               hideCrossNumbers={crossesInCard}
             />
 
-            <div className="flex items-center gap-3">
-              <input type="checkbox" id="is_active"
-                checked={form.is_active}
-                onChange={(e) => set('is_active', e.target.checked)}
-                className="w-4 h-4 accent-yellow-400" />
-              <label htmlFor="is_active" className="text-sm text-gray-700">
-                Товар активний (відображається в POS)
-              </label>
-            </div>
-            <div className="flex items-center gap-3">
-              <input type="checkbox" id="is_favorite"
-                checked={form.is_favorite}
-                onChange={(e) => set('is_favorite', e.target.checked)}
-                className="w-4 h-4 accent-yellow-400" />
-              <label htmlFor="is_favorite" className="text-sm text-gray-700">
-                ⭐ Швидкий товар (показувати на касі)
-              </label>
-            </div>
-            <div className="flex items-center gap-3">
-              <input type="checkbox" id="is_service"
-                checked={form.is_service ?? false}
-                onChange={(e) => set('is_service', e.target.checked)}
-                className="w-4 h-4 accent-blue-400" />
-              <label htmlFor="is_service" className="text-sm text-gray-700">
-                ☕ Сервісний товар — кава, їжа (без обліку залишків)
-              </label>
-            </div>
+            <details className="rounded-lg border border-gray-200 p-3" data-cash-options>
+              <summary className="cursor-pointer text-sm font-semibold text-gray-800">
+                Показ на касі та облік
+                {!form.is_active && <span className="ml-2 text-red-700">Неактивний</span>}
+                {form.is_favorite && <span className="ml-2">Швидкий товар</span>}
+                {form.is_service && <span className="ml-2 text-amber-800">Без обліку залишків</span>}
+              </summary>
+              <div className="mt-3 space-y-3 text-sm text-gray-700">
+                <label className="flex items-center gap-3">
+                  <input type="checkbox" checked={form.is_active} onChange={e => set('is_active', e.target.checked)}
+                    className="h-4 w-4 accent-yellow-400" />
+                  Активний товар
+                </label>
+                <label className="flex items-center gap-3">
+                  <input type="checkbox" checked={form.is_favorite} onChange={e => set('is_favorite', e.target.checked)}
+                    className="h-4 w-4 accent-yellow-400" />
+                  Швидкий товар на касі
+                </label>
+                <label className="flex items-center gap-3">
+                  <input type="checkbox" checked={form.is_service ?? false} onChange={e => set('is_service', e.target.checked)}
+                    className="h-4 w-4 accent-blue-400" />
+                  Сервісний товар (без обліку залишків)
+                </label>
+              </div>
+            </details>
 
             {/* 09.12.2026 (власник): «Зберегти / Скасувати» висить унизу екрана лише тоді, коли є що зберегти
                 (щось змінено або це нова картка); без змін — звичайний рядок у кінці картки, нічого не закриває. */}

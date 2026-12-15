@@ -708,6 +708,8 @@ export class LocalPosReturns extends LocalPosSales {
     const approvedBy = input.approved_by ?? sale.cashier_id ?? 'local'
     const shiftId = input.shift_id ?? this.findOpenShift(approvedBy, tenantId) ?? null
     const debt = available.sale.refund_debt
+    if (debt.adjusted_refund_limit !== undefined && refund > debt.adjusted_refund_limit)
+      throw new Error('Повернення перевищує підтверджені оплати й доступний залік за чеком. Якщо борг коригували або погашали за кількома чеками, звірте розрахунки клієнта.')
     const cashRemainder = input.cash_remainder ?? 0
     const bankRemainder = input.bank_remainder ?? 0
     const directBank = refundMethod === 'terminal' && debt.bank_method && !debt.limit

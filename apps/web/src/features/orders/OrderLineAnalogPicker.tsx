@@ -26,6 +26,7 @@ export const lineAnalogDeps: LineAnalogDeps = {
 const SHOWN = 12
 
 interface Props {
+  phoneHeading?: boolean
   row: { sku: string; name: string; qty?: string; product_id?: string | null }
   index: number
   /** Вибрано товар постачальника або номер без наявності: поля рядка. */
@@ -39,7 +40,7 @@ interface Props {
 
 const defaultLoadCard = async (id: string) => (await productApi.get(id)).data
 
-export function OrderLineAnalogPicker({ row, index, onPatch, onPickCard, deps = lineAnalogDeps, loadCard = defaultLoadCard }: Props) {
+export function OrderLineAnalogPicker({ row, index, onPatch, onPickCard, phoneHeading, deps = lineAnalogDeps, loadCard = defaultLoadCard }: Props) {
   const root = useRef<HTMLSpanElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
@@ -89,12 +90,13 @@ export function OrderLineAnalogPicker({ row, index, onPatch, onPickCard, deps = 
     <span ref={root} className="relative shrink-0" data-order-line-analogs>
       <button type="button" disabled={!ready} aria-expanded={open} aria-label={`Аналоги позиції ${index + 1}`}
         title={ready ? 'Аналоги: вибрати цю деталь іншого виробника' : 'Аналоги: спершу впишіть артикул'} onClick={() => setOpen(!open)}
-        className="flex min-h-10 items-center justify-center gap-0.5 px-1 text-xs font-semibold sm:px-2 sm:text-sm lg:min-h-9 rounded-lg border border-gray-200 bg-white text-gray-600 hover:bg-blue-50 hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-yellow-300 disabled:opacity-40">
+        className={phoneHeading ? 'flex min-h-11 items-center gap-1 text-[15px] font-medium text-blue-700 disabled:opacity-50' :
+          'flex min-h-10 items-center justify-center gap-0.5 px-1 text-xs font-semibold sm:px-2 sm:text-sm lg:min-h-9 rounded-lg border border-gray-200 bg-white text-gray-600 hover:bg-blue-50 hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-yellow-300 disabled:opacity-40'}>
         Аналоги{data && analogs.length > 0 ? ' ' + analogs.length : ''}<ChevronDown size={14} className={open ? 'rotate-180' : ''} />
       </button>
       {open && (
         <div ref={list} role="listbox" aria-label={`Аналоги позиції ${index + 1}`} data-order-line-analog-list
-          className="absolute left-0 top-full z-30 mt-1 max-h-80 w-[min(36rem,calc(100vw-4rem))] scroll-mb-24 overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-lg">
+          className={(phoneHeading ? 'right-0 ' : 'left-0 ') + 'absolute top-full z-30 mt-1 max-h-80 w-[min(36rem,calc(100vw-4rem))] scroll-mb-32 overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-lg'}>
           <p className="border-b border-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-800">Аналоги{sku ? ` для ${sku}` : ''}{data ? `: ${analogs.length}` : ''}</p>
           {!data && <p className="px-3 py-3 text-xs text-gray-500" data-order-line-analog-status>Шукаю аналоги…</p>}
           {data && !analogs.length && (

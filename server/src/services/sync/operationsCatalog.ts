@@ -86,6 +86,7 @@ export const SYNC_OPERATIONS: Record<string, SyncOperationSpec> = {
   'commission_rule.deleted': { scope: 'admin' },
   'customer.bonus_adjusted': { scope: 'shop' },
   'customer.created': { creates: 'customer', scope: 'shop' },
+  'customer.debt_adjusted': { references: ['customer'], scope: 'admin' },
   'customer.debt_paid': { references: ['customer', 'shift'], scope: 'shop' },
   'customer.deleted': { scope: 'admin' },
   'customer.deposit_changed': { references: ['customer', 'shift'], scope: 'shop' },

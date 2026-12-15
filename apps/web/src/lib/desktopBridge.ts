@@ -766,7 +766,7 @@ export interface ForsageDesktopBridge {
     outboxPreview?: () => Promise<{ rows: number; bytes: number; older_than: string; journal_rows: number; journal_bytes: number }>
     outboxCompact?: () => Promise<{ rows: number; bytes: number }>
     setRight?: (id: string, right: string, enabled: boolean) => Promise<{ orders: boolean; purchase_prices: boolean; reports: boolean; writeoffs?: boolean; inventory_complete?: boolean; receiving?: boolean }>
-    myRights?: () => Promise<{ orders: boolean; purchase_prices: boolean; reports: boolean; writeoffs?: boolean; inventory_complete?: boolean; receiving?: boolean; order_payments?: boolean; order_debt?: boolean; order_issue?: boolean }>
+    myRights?: () => Promise<{ orders: boolean; purchase_prices: boolean; reports: boolean; writeoffs?: boolean; inventory_complete?: boolean; receiving?: boolean; order_payments?: boolean; order_debt?: boolean; order_issue?: boolean; adjust_debt?: boolean; order_picking?: boolean }>
     /** 22.11.2026: менеджери, яким власник дозволив лише приймати задаток за замовленнями. */
     depositAccess?: () => Promise<string[]>
     setDepositAccess?: (id: string, enabled: boolean) => Promise<string[]>
@@ -851,10 +851,11 @@ export interface ForsageDesktopBridge {
     getSaveResult?: (operationId: string, id?: string) => Promise<any | null>
     delete?: (id: string, tenantId?: string) => Promise<{ success: true }>
     updateStatus?: (id: string, status: string, tenantId?: string) => Promise<any>
-    updateItemStatus?: (orderId: string, itemId: string, status: string, tenantId?: string) => Promise<any>
+    updateItemStatus?: (orderId: string, itemId: string, status: string, tenantId?: string, expectedUpdatedAt?: string) => Promise<any>
+    setPickupCell?: (orderId: string, cell: string, expectedUpdatedAt: string) => Promise<import('@/features/inventory/pickingApi').EnrichedCustomerOrder>
     cancel?: (id: string, input?: any) => Promise<any>
     pendingItems?: (supplierId: string, tenantId?: string) => Promise<any[]>
-    bulkArrival?: (itemIds: string[], tenantId?: string) => Promise<{ updated: number }>
+    bulkArrival?: (itemIds: string[], tenantId?: string, expected?: {order_id:string;expected_updated_at:string}) => Promise<{ updated: number }>
     /** 23.11.2026 (план C3): позиції відкритих замовлень, які ще треба замовити в постачальника. */
     supplierLines?: () => Promise<Array<{ item_id: string; order_id: string; order_number: number; name: string; sku: string | null; qty: number
       supplier_id: string | null; supplier_name: string | null; customer_name: string | null; customer_phone: string | null; created_at: string
@@ -964,7 +965,8 @@ export interface ForsageDesktopBridge {
     saveCustomerVehicle?: (customerId: string, input: any, vehicleId?: string) => Promise<any>
     deleteCustomerVehicle?: (customerId: string, vehicleId: string, tenantId?: string) => Promise<{ ok: true }>
     getCustomerDeposit?: (customerId: string, tenantId?: string) => Promise<{ balance: number; transactions: unknown[] }>
-    payDebt?: (input: { operation_id?: string; tenant_id?: string; customer_id: string; amount: number; method: 'cash' | 'card' | 'transfer'; shift_id?: string | null; user_id?: string | null; notes?: string | null }) => Promise<{ data: unknown }>
+    payDebt?: (input: { operation_id?: string; expected_debt?: number; tenant_id?: string; customer_id: string; amount: number; method: 'cash' | 'card' | 'transfer'; shift_id?: string | null; user_id?: string | null; notes?: string | null }) => Promise<{ data: unknown }>
+    adjustDebt?: (input: { operation_id: string; customer_id: string; expected_debt: number; debt_balance: number; reason: string; user_id?: string }) => Promise<{ data: { id: string; debt_balance: number } }>
     addCustomerDeposit?: (input: { operation_id?: string; tenant_id?: string; customer_id: string; amount: number; method: 'cash' | 'card' | 'transfer'; shift_id?: string | null; user_id?: string | null; notes?: string | null }) => Promise<{ data: { balance: number } }>
     payOutCustomerDeposit?: (input: { tenant_id?: string; customer_id: string; payout_id?: string; amount: number; method: 'cash' | 'card' | 'transfer'; shift_id?: string | null; user_id?: string | null; notes?: string | null }) => Promise<{ data: { balance: number; replayed: boolean } }>
     createCashOperation?: (input: any) => Promise<any>

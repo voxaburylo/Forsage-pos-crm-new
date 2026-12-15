@@ -132,8 +132,11 @@ export function HandOverOrderButton({ order, onDone, size, secondary: secondaryS
     setError('')
     setBusy(true)
     try {
+      const shelf = openItems.some(i => selected.has(i.id) && i.source_type === 'warehouse' && i.item_status === 'pending')
+      const checkPick = shelf ? 'Взяли вибрані товари з полиці та звірили кількість?' : ''
+      if (checkPick && !plan.debt && !window.confirm(checkPick)) return
       const approval = await orderDebtApproval(order.customer_id || order.customer?.id || null, plan.debt,
-        plan.debt > 0 ? handOverConfirmText({ number, customer, remaining: plan.debt }) : undefined)
+        plan.debt > 0 ? [checkPick, handOverConfirmText({ number, customer, remaining: plan.debt })].filter(Boolean).join('\n\n') : undefined)
       if (!approval) return
       const result = await posOrderApi.handOver(order.id, plan.whole ? undefined : [...selected], approval)
       const debt = Number(result?.data?.debt_amount ?? 0)
@@ -155,7 +158,7 @@ export function HandOverOrderButton({ order, onDone, size, secondary: secondaryS
     <>
       <Button size={size} onClick={start} data-order-hand-over title="Видати товар клієнту; неоплачене стане боргом клієнта"
         {...(secondary ? { variant: 'secondary' as const } : { className: 'bg-emerald-600 hover:bg-emerald-700 text-white' })}>
-        {handOverDue(order) > 0 ? 'Видати без оплати' : 'Видати клієнту'}
+        {arrivedIds.length < openItems.length ? 'Видати частину' : handOverDue(order) > 0 ? 'Видати в борг' : 'Видати клієнту'}
       </Button>
       <Modal open={open} onClose={() => { if (!busy) setOpen(false) }} title={`Видача замовлення ${number}${customer ? ' — ' + customer : ''}`} size="md">
         <div className="space-y-3 text-sm" data-hand-over-dialog>

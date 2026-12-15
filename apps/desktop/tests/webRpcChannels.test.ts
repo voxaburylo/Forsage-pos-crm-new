@@ -15,7 +15,11 @@ it('a web request runs with the web employee rights through the manager-PC path,
   const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
   // 22.11.2026: одну й ту саму перевірку проходить запит і з вікна програми (сесія працівника),
   // і з головного процесу, який тримає зв'язок ключем самого ПК (екран входу).
-  expect(main).toContain("handleDesktopIpc('desktop:web-rpc:execute', (_event, userId: string, channel: string, args: unknown[]) => executeWebRequest(userId, channel, args))")
+  const relay = main.split("handleDesktopIpc('desktop:web-rpc:execute',")[1].split('\n  })')[0]
+  expect(relay).toContain("if (channel === 'desktop:pos:adjust-debt' && requireDesktopSession().id !== userId)")
+  expect(relay).toContain('return executeWebRequest(userId, channel, args)')
+  expect(relay.indexOf('throw new Error')).toBeGreaterThan(relay.indexOf("channel === 'desktop:pos:adjust-debt'"))
+  expect(relay.indexOf('throw new Error')).toBeLessThan(relay.indexOf('return executeWebRequest'))
   expect(main).toContain('execute: executeWebRequest,')
   const executor = main.slice(main.indexOf('async function executeWebRequest('), main.indexOf('let tillDeviceLinkError'))
   expect(executor).toContain('if (!isMainTill())')

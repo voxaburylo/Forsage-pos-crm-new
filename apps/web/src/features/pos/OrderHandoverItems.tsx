@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { formatMoney } from '@/lib/utils'
 import { useOrderItemPhotos } from '@/features/orders/orderItemPhotos'
+import { cashierMoney } from './cashierSearch'
 
 export interface HandoverItem { id: string; product_id: string | null; sku: string | null; name: string; sell_price: number; qty: number; item_status: string; source_type?: 'warehouse' | 'supplier' }
 export interface HandoverRow { id: string; productId: string | null; name: string; sku: string; qty: number; total: number; state: 'here' | 'waiting' | 'handed' }
@@ -48,7 +49,7 @@ function usePhotos(productIds: readonly string[]): Record<string, string | null>
 }
 
 /** Список позицій із мініатюрами: касир бачить, що саме віддає клієнту. Лише читання. */
-export function OrderHandoverItems({ items, limit = 8, orderId }: { items: readonly HandoverItem[]; limit?: number; orderId?: string }) {
+export function OrderHandoverItems({ items, limit = 8, orderId, compact }: { items: readonly HandoverItem[]; limit?: number; orderId?: string; compact?: boolean }) {
   const rows = handoverRows(items)
   const [expanded, setExpanded] = useState(false)
   const shown = expanded ? rows : rows.slice(0, limit)
@@ -57,19 +58,22 @@ export function OrderHandoverItems({ items, limit = 8, orderId }: { items: reado
   const itemPhotos = useOrderItemPhotos(orderId)
   if (!rows.length) return null
   return (
-    <ul className="mb-2 space-y-1">
+    <ul className={compact ? 'space-y-2 border-y border-gray-700 py-3' : 'mb-2 space-y-1'}>
       {shown.map(row => {
         const photo = (row.productId ? photos[row.productId] : null) ?? itemPhotos[row.id] ?? null
         return (
           <li key={row.id} className="flex items-center gap-2 text-sm text-gray-300">
             {photo
               ? <img src={photo} alt="" loading="lazy" draggable={false} className="h-9 w-9 shrink-0 rounded object-cover" />
-              : <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-gray-800 text-gray-500">📦</span>}
+              : !compact && <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-gray-800 text-gray-500">📦</span>}
             <span className="min-w-0 flex-1">
               <span className="block break-words text-white">{row.name}</span>
-              <span className="block break-words text-gray-300">{[row.sku, `${row.qty} шт`, formatMoney(row.total)].filter(Boolean).join(' · ')}</span>
+              <span className="block break-words text-gray-300">{[row.sku, row.qty + (compact ? ' шт.' : ' шт'), !compact && formatMoney(row.total)].filter(Boolean).join(' · ')}
+                {compact && row.state !== 'here' && <span className={STATE_COLOR[row.state]}> · {STATE_LABEL[row.state]}</span>}
+              </span>
             </span>
-            <span className={`shrink-0 ${STATE_COLOR[row.state]}`}>{STATE_LABEL[row.state]}</span>
+            {compact ? <span className="shrink-0 tabular-nums text-white">{cashierMoney(row.total)}</span>
+              : <span className={`shrink-0 ${STATE_COLOR[row.state]}`}>{STATE_LABEL[row.state]}</span>}
           </li>
         )
       })}

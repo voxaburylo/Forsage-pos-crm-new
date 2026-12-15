@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { PickingScanPanel } from './PickingScanPanel'
 import { PickingWarehouseItems, usePickingPhotos } from './PickingWarehouseItems'
-import { countAfterScan, findPickLine } from './pickingCount'
+import { countAfterScan, findPickLine, restoreCounts, saveCounts } from './pickingCount'
 import { exactScanProducts } from './pickingScan'
 import { lookupFactoryBarcode, rememberFactoryCode } from './factoryBarcode'
 import { productApi } from '@/features/products/productApi'
 import { LiveCameraButton } from '@/components/LiveCameraButton'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { useSearchParams } from 'react-router-dom'
-import { Printer, CheckCircle, Clock, CheckSquare, Barcode, Search } from 'lucide-react'
+import { Printer, CheckCircle, Clock, Barcode, Search } from 'lucide-react'
 import { Layout } from '@/components/Layout'
 import { Button, Card, Badge, Modal, Input } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
@@ -21,6 +21,10 @@ import { playSuccessBeep, playWarning, playErrorTone } from '@/lib/audioService'
 import { formatOrderNo } from '@/features/orders/orderActions'
 import { PickingIntro } from './PickingIntro'
 import { needsPickupCellOnly, pickingButtonText } from './pickingRowState'
+import { invoiceActionError } from '@/features/suppliers/invoiceActions'
+import { SupplierArrivalToggle } from './SupplierArrivalToggle'
+import { pickingOpen, pickingSummary } from './inlinePickingModel'
+import { queueSupplierArrival } from './queueSupplierArrival'
 
 function PickingSteps({ active }: { active: 1 | 2 | 3 }) {
   const steps = [
@@ -68,6 +72,8 @@ export default function WarehousePicking() {
   const orderRef = useRef<EnrichedCustomerOrder | null>(null)
   function setCurrentOrder(order: EnrichedCustomerOrder | null) { orderRef.current = order; setCurrentOrderState(order) }
   const [loadingDetail, setLoadingDetail] = useState(false)
+  const [supplierBusy, setSupplierBusy] = useState(false)
+  const supplierLock = useRef(false)
 
   // Поля для завершення збірки (введення ячейки)
   const [cellModalOpen, setCellModalOpen] = useState(false)
@@ -88,27 +94,10 @@ export default function WarehousePicking() {
     countedRef.current = next
     setCountedState(next)
     const order = orderRef.current
-    if (!order) return
-    try {
-      const partial = order.items.filter(i => isPickLine(i) && i.item_status === 'pending' && next[i.id] > 0 && next[i.id] < i.qty)
-        .map(i => [i.id, i.product_id, i.sku, i.qty, next[i.id]])
-      const key = 'forsage:pick-count:' + order.id
-      if (partial.length) sessionStorage.setItem(key, JSON.stringify(partial))
-      else sessionStorage.removeItem(key)
-    } catch { /* При недоступному сховищі лічильник працює до перезавантаження. */ }
+    if (order) saveCounts(order, next)
   }
   function restoreCount(order: EnrichedCustomerOrder) {
-    const next: Record<string, number> = {}
-    try {
-      const partial = JSON.parse(sessionStorage.getItem('forsage:pick-count:' + order.id) ?? '[]')
-      if (Array.isArray(partial)) for (const row of partial) {
-        if (!Array.isArray(row)) continue
-        const [id, product, sku, qty, count] = row
-        const item = order.items.find(i => i.id === id && i.product_id === product && i.sku === sku && i.qty === qty)
-        if (item && isPickLine(item) && item.item_status === 'pending' && Number.isSafeInteger(count) && count > 0 && count < qty) next[item.id] = count
-      }
-    } catch { /* Пошкоджений лічильник не підтверджує жодної позиції. */ }
-    setCounted(() => next)
+    setCounted(() => restoreCounts(order))
   }
   const [pickAllOpen, setPickAllOpen] = useState(false)
   const photos = usePickingPhotos(currentOrder?.items ?? [])
@@ -165,7 +154,7 @@ export default function WarehousePicking() {
     if (!currentOrder) return
     const newStatus: EnrichedOrderItem['item_status'] = isPicked ? 'arrived' : 'pending'
     try {
-      await pickingApi.pickItem(item.id, newStatus, currentOrder.id)
+      const result = await pickingApi.pickItem(item.id, newStatus, currentOrder.id)
       if (orderRef.current?.id !== currentOrder.id) return
       if (isPicked) {
         setCounted(current => { const next = { ...current }; delete next[item.id]; return next })
@@ -188,14 +177,11 @@ export default function WarehousePicking() {
       const allWarehousePicked = updatedItems
         .filter(isPickLine)
         .every(i => i.item_status === 'arrived' || i.item_status === 'handed')
-      const allSupplierItemsReady = updatedItems
-        .filter(i => i.source_type === 'supplier')
-        .every(i => i.item_status === 'arrived' || i.item_status === 'handed' || i.item_status === 'canceled')
-
-      setCurrentOrder({ ...(orderRef.current ?? currentOrder), items: updatedItems })
+      const saved = 'order' in result && result.order ? result.order : { ...orderRef.current, items: updatedItems }
+      setCurrentOrder(saved)
 
       if (allWarehousePicked && isPicked) {
-        if (allSupplierItemsReady) {
+        if (pickingSummary(saved).ready) {
           setCellModalOpen(true)
         } else {
           playWarning()
@@ -208,30 +194,29 @@ export default function WarehousePicking() {
     }
   }
 
-  // Позначити позицію постачальника («під замовлення») як таку, що надійшла / ні.
-  // Раніше ці позиції були лише для перегляду — комплектацію не можна було завершити.
-  async function handleSupplierArrival(item: EnrichedOrderItem, arrived: boolean) {
-    if (!currentOrder) return
-    const newStatus: EnrichedOrderItem['item_status'] = arrived ? 'arrived' : 'pending'
-    try {
-      await pickingApi.pickItem(item.id, newStatus, currentOrder.id)
-      if (arrived) { playSuccessBeep(); toast.success('Позицію позначено як «Надійшло»') }
-      else { playWarning(); toast.success('Статус позиції скинуто') }
-
-      const updatedItems = (orderRef.current ?? currentOrder).items.map((i) => i.id === item.id ? { ...i, item_status: newStatus } : i)
-      setCurrentOrder({ ...(orderRef.current ?? currentOrder), items: updatedItems })
-
-      const allWarehousePicked = updatedItems
-        .filter(isPickLine)
-        .every((i) => i.item_status === 'arrived' || i.item_status === 'handed')
-      const allSupplierReady = updatedItems
-        .filter((i) => i.source_type === 'supplier')
-        .every((i) => i.item_status === 'arrived' || i.item_status === 'handed' || i.item_status === 'canceled')
-      if (arrived && allWarehousePicked && allSupplierReady) setCellModalOpen(true)
-    } catch (err: any) {
+  function handleSupplierArrival(item: EnrichedOrderItem, status: 'arrived' | 'ordered') {
+    if (!currentOrder || supplierLock.current) return
+    supplierLock.current = true
+    setSupplierBusy(true)
+    const request = detailRequest.current
+    scanQueue.current = scanQueue.current.then(async () => {
+      const current = orderRef.current
+      if (!current || current.id !== currentOrder.id || detailRequest.current !== request) return
+      const saved = await queueSupplierArrival(current, item, status)
+      if (detailRequest.current !== request) return
+      setCurrentOrder(saved)
+      if (status === 'arrived') playSuccessBeep()
+      else playWarning()
+      if (status === 'arrived' && pickingSummary(saved).ready && !saved.pickup_cell) setCellModalOpen(true)
+    }).catch(async error => {
+      if (detailRequest.current !== request) return
       playErrorTone()
-      toast.error(err?.message || 'Помилка оновлення статусу позиції')
-    }
+      toast.error(invoiceActionError(error, 'Не вдалося змінити стан позиції.'))
+      await loadOrderDetail(currentOrder.id)
+    }).finally(() => {
+      supplierLock.current = false
+      setSupplierBusy(false)
+    })
   }
 
   // Зібрати всі товари складу в один клік
@@ -250,10 +235,7 @@ export default function WarehousePicking() {
       toast.success('Усі складські позиції позначено як зібрані')
       
       await loadOrderDetail(currentOrder.id)
-      const supplierReady = currentOrder.items
-        .filter(i => i.source_type === 'supplier')
-        .every(i => i.item_status === 'arrived' || i.item_status === 'handed' || i.item_status === 'canceled')
-      if (supplierReady) {
+      if (orderRef.current?.id === currentOrder.id && pickingSummary(orderRef.current).ready) {
         setCellModalOpen(true)
       } else {
         playWarning()
@@ -316,7 +298,7 @@ export default function WarehousePicking() {
 
   // Розрахунок статусу готовності деталей постачальника
   function getOrderReadyStatus(order: EnrichedCustomerOrder) {
-    const supplierItems = order.items.filter(i => i.source_type === 'supplier')
+    const supplierItems = order.items.filter(i => i.source_type === 'supplier' && i.item_type !== 'service')
     if (supplierItems.length === 0) return 'ready'
     const allArrived = supplierItems.every(i =>
       i.item_status === 'arrived' || i.item_status === 'handed' || i.item_status === 'canceled'
@@ -331,6 +313,7 @@ export default function WarehousePicking() {
       arrived: 'Надійшло',
       handed: 'Видано',
       canceled: 'Скасовано',
+      returned: 'Повернено',
     }[status]
   }
 
@@ -353,17 +336,14 @@ export default function WarehousePicking() {
       toast.error('Вкажіть комірку видачі')
       return
     }
-    const allReady = currentOrder.items.every(i =>
-      i.item_status === 'arrived' || i.item_status === 'handed' || i.item_status === 'canceled'
-    )
-    if (!allReady) {
+    if (!pickingSummary(currentOrder).ready || supplierLock.current) {
       toast.error('Не всі позиції готові. Спочатку зберіть складські товари та дочекайтеся постачальника.')
       return
     }
     setSavingCell(true)
     try {
       const cell = pickupCell.trim()
-      await pickingApi.updatePickupCell(currentOrder.id, cell)
+      await pickingApi.setVersionedCell(currentOrder, cell)
       setCounted(() => ({}))
       if (printAfterSave) await printPickupCellLabel(cell)
       toast.success('Комірку видачі збережено, замовлення готове до видачі!')
@@ -410,17 +390,11 @@ export default function WarehousePicking() {
         if (!b.storage_bin) return -1
         return a.storage_bin.localeCompare(b.storage_bin, undefined, { numeric: true, sensitivity: 'base' })
       })
-    const supplierItems = currentOrder.items.filter(i => i.source_type === 'supplier')
+    const supplierItems = currentOrder.items.filter(i => i.source_type === 'supplier' && i.item_type !== 'service')
     
     const pickedCount = warehouseItems.filter(i => i.item_status === 'arrived' || i.item_status === 'handed').length
     const totalCount = warehouseItems.length
-    // Замовлення може складатися лише з позицій «під замовлення» (без складу) —
-    // тоді складська частина вважається готовою автоматично.
-    const warehouseFinished = totalCount === 0 ? true : pickedCount === totalCount
-    const suppliersReady = supplierItems.every(i =>
-      i.item_status === 'arrived' || i.item_status === 'handed' || i.item_status === 'canceled'
-    )
-    const isFinished = warehouseFinished && suppliersReady
+    const isFinished = pickingSummary(currentOrder).ready && !supplierBusy
 
     return (
       <Layout 
@@ -521,8 +495,10 @@ export default function WarehousePicking() {
             )}
           </Card>
 
-          <PickingWarehouseItems items={warehouseItems} counted={counted} photos={photos}
-            onPick={(item, isPicked) => { void handlePickItem(item, isPicked) }} onPickAll={() => setPickAllOpen(true)} />
+          <fieldset disabled={supplierBusy} className="min-w-0">
+            <PickingWarehouseItems items={warehouseItems} counted={counted} photos={photos}
+              onPick={(item, isPicked) => { void handlePickItem(item, isPicked) }} onPickAll={() => setPickAllOpen(true)} />
+          </fieldset>
           <ConfirmDialog open={pickAllOpen} onClose={() => setPickAllOpen(false)} onConfirm={handlePickAll}
             title="Позначити всі як зібрані?" confirmLabel="Так, усе зібрано"
             message={`Усі складські позиції цього замовлення (${warehouseItems.filter(i => i.item_status === 'pending').length}) стануть «зібрано» без сканування.`} />
@@ -537,37 +513,21 @@ export default function WarehousePicking() {
                 {supplierItems.map(item => {
                   const arrived = item.item_status === 'arrived' || item.item_status === 'handed'
                   const canceled = item.item_status === 'canceled'
+                  const toggle = pickingOpen(currentOrder) && (item.item_status === 'ordered' || item.item_status === 'arrived')
                   return (
-                    <div key={item.id} className={`flex items-center justify-between border rounded-xl p-4 text-sm transition-all ${arrived ? 'bg-green-50/50 border-green-200' : 'bg-gray-50 border-gray-200'}`}>
+                    <div key={item.id} className={`flex flex-wrap items-center justify-between gap-2 border rounded-xl p-4 text-sm transition-all ${arrived ? 'bg-green-50/50 border-green-200' : 'bg-gray-50 border-gray-200'}`}>
                       <div className="min-w-0 pr-4">
                         <div className="font-medium text-gray-800">{item.name}</div>
                         <div className="flex gap-4 mt-1.5 text-xs text-gray-400 flex-wrap">
                           {item.sku && <span>Арт: <strong className="font-mono">{item.sku}</strong></span>}
                           <span>Кількість: <strong>{item.qty} шт</strong></span>
                           {item.expected_date && <span>Очікуємо: <strong>{formatDate(item.expected_date)}</strong></span>}
-                          <span>Статус: <Badge color={arrived ? 'green' : canceled ? 'gray' : 'yellow'}>{getItemStatusLabel(item.item_status)}</Badge></span>
+                          {!toggle && <span>Статус: <Badge color={arrived ? 'green' : canceled ? 'gray' : 'yellow'}>{getItemStatusLabel(item.item_status)}</Badge></span>}
+                          {toggle && !item.product_id && <span className="text-sm text-amber-800">Для видачі потрібна картка товару</span>}
                         </div>
                       </div>
-                      {!canceled && (
-                        <div className="shrink-0">
-                          {arrived ? (
-                            <Button
-                              variant="secondary"
-                              className="bg-green-100 hover:bg-green-200 text-green-800 border-none flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
-                              onClick={() => handleSupplierArrival(item, false)}
-                            >
-                              <CheckCircle size={14} /> Надійшло · скасувати
-                            </Button>
-                          ) : (
-                            <Button
-                              onClick={() => handleSupplierArrival(item, true)}
-                              className="bg-yellow-500 hover:bg-yellow-600 text-black font-semibold px-4 py-2 text-xs flex items-center gap-1"
-                            >
-                              <CheckSquare size={14} /> Надійшло
-                            </Button>
-                          )}
-                        </div>
-                      )}
+                      {toggle && <SupplierArrivalToggle item={item} disabled={supplierBusy || savingCell}
+                        onChange={status => handleSupplierArrival(item, status)} />}
                     </div>
                   )
                 })}

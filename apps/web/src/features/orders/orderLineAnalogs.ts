@@ -7,6 +7,7 @@ import { bestWarehouse, compareOffers } from './orderSupplierRank'
 import { supplierNumberOfLine } from './orderLineArticle'
 import { isInternalSku, lineSku } from './orderSearchRows'
 import { availableStock, applyCardToLine, orderNumber } from './orderUx'
+import { agreedOrderPrice } from './orderManualPrice'
 
 /**
  * Аналоги в рядку замовлення (05.12.2026, слово власника: «якщо хочу змінити — натискаю стрілочку зліва на початку
@@ -103,7 +104,7 @@ export function analogPick(analog: LineAnalog, need = 1): LineAnalogPick {
 }
 
 /** Поля рядка, спільні для будь-якого вибору: назву більше не вважаємо введеною вручну, стару мініатюру прибираємо. */
-const fresh = { article_warning: '', supplier_hint: '', core_deposit_amount: undefined, sell_manual: false, item_type: 'product' as const, item_status: 'pending' as const, sell_auto: false, name_manual: false, photo_data_url: '' }
+const fresh = { article_warning: '', supplier_hint: '', core_deposit_amount: undefined, sell_manual: false, buy_manual: false, item_type: 'product' as const, item_status: 'pending' as const, sell_auto: false, name_manual: false, photo_data_url: '' }
 
 /**
  * Рядок став нашою карткою-аналогом. Артикул рядка — номер виробника аналога: у картці часто внутрішній код, а за
@@ -137,11 +138,11 @@ export function analogPlainPatch(analog: Pick<LineAnalog, 'name' | 'brand' | 'co
  * Рядки бланка після вибору картки-аналога. Якщо ця картка вже є в іншому рядку — кількість додається туди, а цей
  * рядок прибирається (дві позиції однієї картки плутали б бронь).
  */
-export function linesWithAnalogCard<T extends { qty: string; product_id?: string | null }>(rows: readonly T[], index: number, product: Product, code: string): T[] {
+export function linesWithAnalogCard<T extends { qty: string; product_id?: string | null; sell_price?: string; sell_manual?: boolean }>(rows: readonly T[], index: number, product: Product, code: string): T[] {
   const row = rows[index]
   if (!row) return [...rows]
   if (row.product_id === product.id) return [...rows]
-  return applyCardToLine(rows, index, { ...row, ...analogCardPatch(product, code, row.qty) })
+  return applyCardToLine(rows, index, { ...row, ...analogCardPatch(product, code, row.qty), ...agreedOrderPrice(row) })
 }
 
 /** Де аналог є — коротко: «у нас 2 шт», «Омега, GPL». */

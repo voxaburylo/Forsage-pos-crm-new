@@ -60,6 +60,10 @@ export function ProductSummary({ product, canSeeMargin, actions, note }: {
   return (
     <Card padding="sm">
       <div className="space-y-3" data-product-summary>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-gray-700">
+        <span className="min-w-0 break-words">Артикул <strong className="select-all font-mono text-base text-gray-950">{product.sku || '—'}</strong></span>
+        {product.storage_bin && <span className="min-w-0 break-words">Полиця <strong className="font-mono text-base text-gray-950">{product.storage_bin}</strong></span>}
+      </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <StockBadge product={product} />
         {product.is_active === false && <Badge color="red">🚫 Неактивний</Badge>}
@@ -67,7 +71,7 @@ export function ProductSummary({ product, canSeeMargin, actions, note }: {
           {stockParts(product).map((part, index) => (
             <Fragment key={index}>
               {index > 0 && <span className="text-gray-300" aria-hidden="true">·</span>}
-              <span className={index === 0 ? 'font-semibold text-gray-900' : ''}>{part}</span>
+              <span className={index === 0 ? 'text-base font-semibold text-gray-900' : ''}>{part}</span>
             </Fragment>
           ))}
         </p>
@@ -76,7 +80,6 @@ export function ProductSummary({ product, canSeeMargin, actions, note }: {
         <span className="text-2xl font-bold text-gray-950">{kopecksToHryvnia(product.retail_price)} ₴</span>
         {canSeeMargin && <span className="text-sm text-gray-600">закупка {kopecksToHryvnia(product.purchase_price)} ₴</span>}
         {margin && <span className={`text-sm font-semibold ${product.retail_price < product.purchase_price ? 'text-red-700' : 'text-green-700'}`}>{margin}</span>}
-        {product.storage_bin && <span className="text-sm text-gray-600">комірка <span className="font-mono font-semibold text-gray-900">{product.storage_bin}</span></span>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       {note}

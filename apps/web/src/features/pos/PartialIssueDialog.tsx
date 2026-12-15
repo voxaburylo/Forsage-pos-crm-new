@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { desktopBridge } from '@/lib/desktopBridge'
-import { durableLocalRequest } from '@/lib/durableLocalRequest'
+import { partialIssueRequest as issue, confirmPartialIssue } from './partialIssueApi'
 import { formatMoney } from '@/lib/utils'
 import { parseCustomerMoney } from '@/features/customers/customerUi'
 import { itemReadyToHandOver } from '@/features/orders/orderReadiness'
@@ -26,11 +26,6 @@ export function canIssuePart(order:Order) {
 }
 const methods = { cash:'Готівка', card:'Термінал', transfer:'Переказ', account:'З рахунку клієнта' }
 type Method = keyof typeof methods
-const issue = async (id:string, body:unknown) => {
-  const invoke = desktopBridge()?.orders?.partialIssue
-  if (!invoke) throw Error('Перевірте з’єднання з головною касою.')
-  return invoke(id,body)
-}
 type Plan = Awaited<ReturnType<typeof issue>>['plan']
 type Props = {
   order:Order; shiftId:string; close:()=>void; done:(message:string, rest?:{id:string;number:number})=>void
@@ -102,8 +97,7 @@ export function PartialIssueDialog({order,shiftId,close,done}:Props) {
     setSaving(true)
     setError('')
     const payload = { ...request,action:'issue',token:plan.token,amount,method,on_debt:debt > 0,confirm_limit:overLimit }
-    const send = (repeat = false) => durableLocalRequest('partial-issue:' + order.id, payload,
-      operation_id => issue(order.id,{...payload,operation_id,confirm_repeat:repeat}))
+    const send = (repeat = false) => confirmPartialIssue(order.id,payload,repeat)
     try {
       const {receipt} = await send().catch(e => {
         if (String(e.message).includes('Такий самий платіж за це замовлення вже внесено щойно') && window.confirm(e.message)) return send(true)

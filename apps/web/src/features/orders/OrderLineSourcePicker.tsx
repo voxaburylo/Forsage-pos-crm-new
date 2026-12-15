@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import { productApi } from '@/features/products/productApi'
 import type { Product } from '@/types/product'
 import { copyLabel, offersCopyAt, searchSupplierOffers } from './supplierOfferSearch'
@@ -21,6 +22,7 @@ export const lineSourceDeps: LineSourceDeps = {
 }
 
 interface Props {
+  compact?: boolean
   row: LineSourceRow & { stock?: number; id?: string }
   index: number
   showPurchase: boolean
@@ -37,7 +39,7 @@ interface Props {
 
 const EMPTY: LineSourceData = { offers: [], ours: [], offline: false }
 
-export function OrderLineSourcePicker({ row, index, showPurchase, clientPrice = row.sell_price, onSelection, onShortage, supplierName = '', onPatch, onPickOurCard, deps = lineSourceDeps }: Props) {
+export function OrderLineSourcePicker({ row, index, showPurchase, compact, clientPrice = row.sell_price, onSelection, onShortage, supplierName = '', onPatch, onPickOurCard, deps = lineSourceDeps }: Props) {
   const [result, setResult] = useState<{ sku: string; data: LineSourceData }>()
   const [all, setAll] = useState(false)
   // За внутрішнім кодом нашої картки постачальників не питаємо: для них це число — інший товар (orderLineArticle.ts).
@@ -88,15 +90,23 @@ export function OrderLineSourcePicker({ row, index, showPurchase, clientPrice = 
 
   return (
     <span className="flex min-w-0 max-w-full flex-col" data-order-line-source>
+      <span className={compact ? 'relative flex min-h-11 items-center justify-between gap-2 rounded-lg focus-within:ring-2 focus-within:ring-amber-400' : 'contents'}>
+      {compact && <>
+        <span className="text-[15px]">{current === 'warehouse' ? 'Зі складу' : 'Постачальник'}</span>
+        <span className="break-words text-right text-[15px] font-semibold">
+          {current === 'warehouse' ? 'Доступно ' + (row.stock ?? '—') : selected?.supplier || supplierName || 'Вибрати'} <ChevronDown size={16} className="inline" />
+        </span>
+      </>}
       <select aria-label={`Джерело позиції ${index + 1}`} title="Де взяти товар: наш склад або постачальник (спочатку ті, у кого вистачає товару)"
         value={current} onChange={event => choose(event.target.value)}
-        className="min-h-10 max-w-full rounded-lg border border-gray-200 bg-white px-2 py-1 text-base lg:min-h-9 lg:max-w-[22rem] lg:text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300">
+        className={compact ? 'absolute inset-0 h-full w-full cursor-pointer opacity-0' : 'min-h-10 max-w-full rounded-lg border border-gray-200 bg-white px-2 py-1 text-base lg:min-h-9 lg:max-w-[22rem] lg:text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300'}>
         {row.product_id && <option value="warehouse">Зі складу</option>}
         {ourCard && <option value="ours">Наш склад · {availableStock(ourCard)} шт · {(ourCard.retail_price / 100).toFixed(0)} грн</option>}
         {shown.map(option => <option key={option.key} value={option.key}>{sourceLabel(option, showPurchase, manyBrands)}{option.qty < need ? ' · лише ' + option.qty + ' шт' : ''}</option>)}
         {hidden > 0 && <option value="more">Показати ще {hidden}…</option>}
         <option value="supplier">Під замовлення{options.length ? ' — постачальника вкажу сам' : ''}</option>
       </select>
+      </span>
       {selected && selected.sell > 0 && selected.sell !== Math.round(orderNumber(clientPrice) * 100) && (
         <span className="text-[13px] text-gray-700" data-offer-price>Пропозиція {(selected.sell / 100).toLocaleString('uk-UA')} грн · клієнту {(orderNumber(clientPrice) || 0).toLocaleString('uk-UA')} грн</span>
       )}

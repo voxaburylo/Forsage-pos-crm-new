@@ -22,6 +22,8 @@ import { useAuthStore } from '@/stores/authStore'
 import { formatMoney } from '@/lib/utils'
 import './inventory.css'
 import { InventoryReview } from './InventoryReview'
+import { InventoryReviewLink } from './InventoryDraftChoices'
+import { useBusyCards } from './useBusyCards'
 import { InventorySelectedHead } from './InventorySelectedHead'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { hasSuspiciousInventorySku, inventoryQuickCreateSeed } from './inventoryQuickCreate'
@@ -217,6 +219,8 @@ export default function ActiveSession() {
   const [pendingRowWrites, setPendingRowWrites] = useState(0)
 
   const [showRecent, setShowRecent] = useState(true)
+  const [selectedBusy, setSelectedBusy] = useState(false)
+  useEffect(() => { setSelectedBusy(false) }, [id])
   const [countedPage, setCountedPage] = useState(0)
   const [pricePage, setPricePage] = useState(0)
   // Швидкі відсотки націнки з налаштувань — для випадачки біля ціни в рядку.
@@ -371,6 +375,8 @@ export default function ActiveSession() {
     [sessionItems],
   )
   const countedWindow = inventoryPage(countedRows.length, countedPage)
+  const cards = useBusyCards(id, countedRows, countedWindow.start, countedWindow.end)
+  const reviewCount = failedInputWrites + cards.size
   const missingDraftRows = [...new Set([...Object.keys(rowQuantityDrafts), ...Object.keys(rowProductDrafts)])]
     .filter(itemId => session?.id === id && !countedRows.some(row => row.id === itemId && row.product))
   function discardMissingDraft(itemId: string) {
@@ -1047,7 +1053,7 @@ export default function ActiveSession() {
   }
 
   async function saveCount() {
-    if (!id || !selected) return
+    if (!id || !selected || selectedBusy) return
     const parsedQty = parseInventoryNumber(qty)
     if (parsedQty === null) {
       toast.error('Вкажіть коректну кількість. Для нульового залишку введіть 0.')
@@ -1209,7 +1215,7 @@ export default function ActiveSession() {
 
   async function openCompleteConfirm() {
     if (!id || !session || !canComplete || reviewLock.current || completingRef.current) return
-    if (selected || quickCreateOpen) {
+    if (selected || quickCreateOpen || cards.size) {
       toast.warning('Спочатку збережіть або скасуйте відкриту форму товару.')
       return
     }
@@ -1343,7 +1349,7 @@ export default function ActiveSession() {
                 <input
                   ref={inputRef}
                   aria-label="Знайти товар"
-                  autoComplete="off" enterKeyHint="search" disabled={quickCreateOpen || reviewing}
+                  autoComplete="off" enterKeyHint="search" disabled={quickCreateOpen || reviewing || selectedBusy}
 
                   value={query}
                   data-scan-field
@@ -1359,7 +1365,7 @@ export default function ActiveSession() {
                   autoFocus
                   className="w-full rounded-xl border-2 border-yellow-400 bg-white py-3.5 pl-10 pr-12 text-base outline-none focus:border-yellow-500"
                 />
-                <ClearFieldButton visible={query !== ''} onClear={() => { setQuery(''); setSelected(null); setQuickCreateOpen(false); inputRef.current?.focus() }}
+                <ClearFieldButton visible={!selectedBusy && query !== ''} onClear={() => { setQuery(''); setSelected(null); setQuickCreateOpen(false); inputRef.current?.focus() }}
                   className="absolute right-1.5 top-1/2 h-10 w-10 -translate-y-1/2 text-gray-500 hover:bg-gray-100 hover:text-gray-800" />
                 {searchResults.length > 0 && (
                   <div data-inventory-results onKeyDown={event => {
@@ -1398,9 +1404,9 @@ export default function ActiveSession() {
               </Button>
             </form>
             <div className="inv-hint" role="status">
-              {failedInputWrites > 0 && !pendingRowWrites ? <span className="text-red-700">Незбережених полів · {failedInputWrites}. Звірте й збережіть правки перед завершенням.</span> : searchError ? <span className="text-red-700">{searchError}</span> : searching ? 'Пошук…' : 'Скан або вибір товару додає 1. У полі «Факт» введіть загальну кількість.'}
+              {searchError ? <span className="text-red-700">{searchError}</span> : searching ? 'Пошук…' : reviewCount && !pendingRowWrites ? <span className="text-red-700">Незбережених правок · {reviewCount}</span> : 'Скан або вибір +1 · Факт — усього'}
             </div>
-            {canEditPrice && !quickCreateOpen && emptyQuery === query.trim() && query.trim().length >= 2 && searchResults.length === 0 && !searching && !searchError && (
+            {canEditPrice && !selected && !quickCreateOpen && emptyQuery === query.trim() && query.trim().length >= 2 && searchResults.length === 0 && !searching && !searchError && (
               <button
                 type="button"
                 onClick={() => openQuickCreate(query)}
@@ -1492,8 +1498,10 @@ export default function ActiveSession() {
         {selected && isActive && (
           <Card>
             <InventorySelectedHead selected={selected} onClose={() => setSelected(null)}
+              busy={selectedBusy} onBusy={setSelectedBusy}
               onCardSaved={product => { setSelected(current => current?.id === product.id ? { ...current, ...product } : current); void load(true) }} />
 
+            <fieldset disabled={selectedBusy}>
             <div className="mt-4">
               <label className="mb-1 block text-sm font-semibold text-gray-800">
                 Скільки ви порахували у своїй коробці / на своїй полиці
@@ -1600,6 +1608,7 @@ export default function ActiveSession() {
             <Button onClick={saveCount} loading={saving} className="mt-4 w-full" icon={<PackageCheck size={17} />}>
               Додати мій підрахунок
             </Button>
+            </fieldset>
           </Card>
         )}
 
@@ -1671,7 +1680,7 @@ export default function ActiveSession() {
                 className="h-4 w-4 shrink-0 rounded border-gray-300"
               />
             )}
-            <button aria-expanded={showRecent} onClick={() => setShowRecent(!showRecent)}
+            <button aria-expanded={showRecent} disabled={cards.size > 0} onClick={() => setShowRecent(!showRecent)}
               className="flex min-w-0 flex-1 items-center justify-between text-left">
               <span className="truncate font-semibold text-gray-900">Додані товари ({countedRows.length})</span>
               <ChevronDown size={17} className={showRecent ? 'rotate-180 shrink-0' : 'shrink-0'} />
@@ -1709,7 +1718,8 @@ export default function ActiveSession() {
           )}
           {showRecent && (
             <div className="divide-y divide-gray-100 border-t border-gray-100">
-              {missingDraftRows.map(itemId => <div key={itemId} className="border-b border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              {missingDraftRows.map(itemId => <div key={itemId} id={'inventory-orphan-'+itemId} tabIndex={-1}
+                className="scroll-mt-36 border-b border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                 <p className="font-semibold">Рядок або товар уже прибрано — залишилися ваші незбережені правки</p>
                 <p className="break-words">{[
                   rowQuantityDrafts[itemId] && `Кількість: ${rowQuantityDrafts[itemId].value}`,
@@ -1717,14 +1727,16 @@ export default function ActiveSession() {
                 ].filter(Boolean).join(' · ')}</p>
                 <button type="button" className="mt-1 underline" onClick={() => discardMissingDraft(itemId)}>Відкинути правки прибраного рядка</button>
               </div>)}
-              {countedRows.length === 0 ? (
+              {cards.visible.length === 0 ? (
                 <p className="py-8 text-center text-sm text-gray-400">
                   Скануйте штрихкод або знайдіть товар — він з'явиться тут рядком.
                 </p>
-              ) : countedRows.slice(countedWindow.start, countedWindow.end).map((item) => (
+              ) : cards.visible.map((item) => (
                 <InventoryRow
                   key={item.id}
                   item={item}
+                  removed={cards.removed.has(item.id)}
+                  onCardBusy={busy => cards.update(item, busy)}
                   isActive={isActive}
                   canEditPrice={canEditPrice}
                   selected={item.product?.id ? selectedIds.has(item.product.id) : false}
@@ -1801,9 +1813,20 @@ export default function ActiveSession() {
           <div className="inv-footer sticky bottom-0 z-10 rounded-xl border border-gray-200 bg-white shadow-lg">
             <div className="inv-finish">
               <span role="status">{pendingRowWrites ? 'Зберігаю…' : failedInputWrites ? `Не збережено полів · ${failedInputWrites}` : `Пораховано · ${session.summary.counted_products}`}</span>
-              <Button onClick={openCompleteConfirm} loading={completing || reviewing} icon={<CheckCircle size={16} />}>
+              {reviewCount > 0 && !pendingRowWrites && !completing && !reviewing
+                ? <InventoryReviewLink count={reviewCount} reveal={() => {
+                  setShowRecent(true)
+                  setHighlightedItemId(null)
+                  if (cards.first) return 'inventory-row-' + cards.first
+                  const index = countedRows.findIndex(row => rowQuantityDrafts[row.id] || rowProductDrafts[row.id])
+                  if (missingDraftRows.length) return 'inventory-orphan-' + missingDraftRows[0]
+                  if (index < 0) return
+                  setCountedPage(Math.floor(index / INVENTORY_PAGE_SIZE))
+                  return 'inventory-row-' + countedRows[index].id
+                }} />
+                : <Button onClick={openCompleteConfirm} loading={completing || reviewing} icon={<CheckCircle size={16} />}>
                 {completing ? 'Застосовую залишки...' : reviewing ? 'Перевіряю залишки…' : 'Завершити та застосувати залишки'}
-              </Button>
+              </Button>}
             </div>
             {completing && (
               <p className="text-right text-xs font-medium text-blue-700">

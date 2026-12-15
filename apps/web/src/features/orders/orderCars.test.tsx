@@ -230,7 +230,10 @@ describe('the form on screen', () => {
     expect(html).not.toContain('data-order-cars')
     expect(html).toContain('Новий рядок')
     expect(html).toContain('Ще додати авто')
-    expect(renderToStaticMarkup(<OrderCarSections {...props} rows={[]} cars={[]} />)).toContain('Почніть із пошуку товару')
+    const empty = renderToStaticMarkup(<OrderCarSections {...props} rows={[]} cars={[]} />)
+    expect(empty).not.toContain('Почніть із пошуку товару')
+    expect(empty).toContain('Новий рядок')
+    expect(empty).toContain('data-order-add-car')
   })
 
   it('several cars — a heading per car with its own «Для Вайбера», the chosen car is marked', () => {

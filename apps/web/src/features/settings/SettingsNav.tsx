@@ -17,23 +17,26 @@ export function SettingsNav({ tabs }: { tabs: readonly SettingsTabMeta[] }) {
   const searching = Boolean(query.trim())
   return (
     <nav aria-label="Розділи налаштувань" data-settings-nav
-      className={`${listOpen || searching ? 'block' : 'hidden'} lg:sticky lg:top-4 lg:block lg:w-72 lg:shrink-0`}>
+      className={`${listOpen || searching ? 'block' : 'hidden'} lg:sticky lg:top-4 lg:block lg:max-h-[calc(100dvh-8rem)] lg:w-72 lg:shrink-0 lg:overflow-y-auto`}>
       <label className="mb-2 flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2">
         <Search size={14} className="text-gray-400" />
         <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Пошук: принтер, націнка, копія…"
           aria-label="Пошук налаштування" className="w-full bg-transparent text-sm outline-none" />
       </label>
       <ul role="tablist" aria-orientation="vertical" className={`${searching ? 'hidden lg:block' : ''} overflow-hidden rounded-xl border border-gray-200 bg-white`}>
-        {tabs.map(tab => {
+        {tabs.map((tab, index) => {
           const current = !searching && active === tab.id
+          const group = (id: string) => ['shop','prices','till'].includes(id) ? 'Робота магазину'
+            : ['copies','pc'].includes(id) ? 'База й підключення' : 'Зовнішні сервіси'
           return (
             <li key={tab.id} className="border-b border-gray-100 last:border-b-0">
-              <button type="button" role="tab" aria-selected={current} data-settings-nav-item={tab.id} onClick={() => setActive(tab.id as never)}
-                className={`flex w-full items-center gap-3 px-3 py-3 text-left transition-colors ${current ? 'bg-amber-50' : 'hover:bg-gray-50'}`}>
+              {(!index || group(tabs[index - 1].id) !== group(tab.id)) &&
+                <div className="bg-slate-50 px-3 py-1 text-sm font-medium text-slate-600">{group(tab.id)}</div>}
+              <button type="button" role="tab" title={tab.hint} aria-selected={current} data-settings-nav-item={tab.id} onClick={() => setActive(tab.id as never)}
+                className={`flex w-full items-center gap-3 px-3 py-2 text-left transition-colors lg:py-1 ${current ? 'bg-amber-50' : 'hover:bg-gray-50'}`}>
                 <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${current ? 'bg-accent text-gray-900' : 'bg-gray-100 text-gray-600'}`}>{ICONS[tab.id]}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-semibold text-gray-900">{tab.label}</span>
-                  <span className="block text-xs leading-snug text-gray-500">{tab.hint}</span>
                 </span>
                 <ChevronRight size={16} className="shrink-0 text-gray-300 lg:hidden" aria-hidden="true" />
               </button>
@@ -78,7 +81,6 @@ export function SettingsBody({ tabs, children }: { tabs: readonly SettingsTabMet
             <button type="button" className="text-sm underline" onClick={() => setQuery('')}>Очистити пошук</button></div>
           : tab && <>
             <h2 className="text-lg font-semibold text-gray-900">{tab.label}</h2>
-            <p className="text-sm text-gray-500">{tab.hint}</p>
           </>}
       </div>
       {children}

@@ -1,4 +1,6 @@
 // Real order pages with synthetic services, isolated browser storage and no external traffic.
+/* global fixture */
+import process from 'node:process'
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -22,10 +24,12 @@ const mocks = {
   '@/lib/vehicleOcr': 'export const recognizeVehicleImage=()=>{throw Error("Unexpected paid OCR")}',
   '@/stores/authStore': 'export const useAuthStore=Object.assign(select=>select(fixture.auth),{getState:()=>fixture.auth})',
   '@/components/ui/Toast': 'export const toast={error:m=>fixture.errors.push(m),warning:m=>fixture.warnings.push(m),success:m=>fixture.messages.push(m)};export function ToastContainer(){return null}',
-  '@/components/Layout': 'export function Layout({children,title}){return <main><h1>{title}</h1>{children}</main>}',
+  '@/components/Layout': 'export function Layout({children,title,actions}){return <main><h1>{title}</h1>{actions}{children}</main>}',
   '@/components/Sidebar': 'export function Sidebar(){return null}',
 }
 const entry = `import React from'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,useNavigate}from'react-router-dom';import Form from'/src/features/orders/OrderFormPage.tsx';import Orders from'/src/features/orders/OrdersPage.tsx';import'/src/index.css';
+import {orderMatchesListSearch} from '/src/features/orders/orderListFilter.ts';
+fixture.matches=orderMatchesListSearch;
 function Back(){const nav=useNavigate();return <button onClick={()=>nav(-1)}>Back</button>}
 createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={[fixture.start]}><Routes><Route path='/orders/new' element={<Form/>}/><Route path='/orders' element={<Orders/>}/><Route path='/orders/:id' element={<Back/>}/><Route path='/chats' element={<Orders/>}/></Routes></MemoryRouter>);`
 const bootstrap = `
@@ -37,6 +41,31 @@ fixture.historyRows=[...Array.from({length:230},(_,i)=>({...fixture.order,id:'un
 fixture.orders={list:async(offset=0,opts={},limit=200,filters={})=>{fixture.reads.push({kind:'orders',offset,limit,...filters});if(fixture.start.startsWith('/chats')&&fixture.historyFail&&(filters.customer_id||filters.chat_id||limit===200))throw Error('History unavailable');let data=fixture.start.startsWith('/chats')?(fixture.largeHistory?fixture.historyRows:[]):[fixture.order];if(filters.customer_id)data=data.filter(o=>o.customer_id===filters.customer_id);if(filters.chat_id)data=data.filter(o=>o.chat_id===filters.chat_id);return{data:data.slice(offset,offset+limit),meta:{has_more:data.length>offset+limit,offset,per_page:limit}}}};
 fixture.chat={id:'chat-a',channel_id:'channel',platform_chat_id:'test',first_name:'Історія тест',phone:null,unread_count:0,channel:{id:'channel',name:'Synthetic',platform:'telegram'},customer:fixture.customer('existing','Історія клієнта')};
 if(fixture.start.includes('scrollTest')) fixture.orders.list=async()=>({data:Array.from({length:24},(_,i)=>({...fixture.order,id:'o'+i,order_number:i+1})),meta:{has_more:false,offset:0,per_page:50}});
+if (fixture.start.includes('allDates')) {
+  const customer={id:'sample',full_name:'СТО Маяк',phone:'+380000111222',card_barcode:'2000123400001'}
+  const build=(n,status,at,who,name,sku)=>({
+    ...fixture.order,id:'test-'+n,customer:who,customer_id:who.id,order_number:n,status,created_at:at,updated_at:at,
+    total_amount:36500, total_paid:status==='completed'||status==='archived'?36500:0,
+    items:[{...fixture.order.items[0],name,sku,sell_price:36500,product_id:'part-'+n,item_status:status==='ready'?'arrived':status==='completed'||status==='archived'?'handed':'ordered'}],
+  })
+  const statuses=['completed','new','canceled','archived','ordered']
+  const goods=[['Фільтр оливи','W75/3'],['Підшипник маточини','VKBA-1400'],['Ремінь генератора','6PK1100'],['Колодки гальмівні','GDB-1330'],['Свічка запалювання','BK5']]
+  const pool=[
+    ...Array.from({length:52},(_,i)=>build(5000+i,'ready','2026-10-13T08:00:00Z',{id:'b',full_name:'Тестове авто',phone:'0000000000'},'Пробка','TEST-10')),
+    ...Array.from({length:56},(_,i)=>build(7000+i,statuses[i%5],new Date(Date.UTC(2026,8,29-Math.floor(i/2),10)).toISOString(),customer,...goods[i%5])),
+    build(8000,'lead','2026-09-29T08:01:00Z',customer,'Чернетка','DRAFT-1'),
+    build(8001,'quoted','2026-09-29T08:02:00Z',customer,'Пропозиція','DRAFT-2'),
+  ]
+  fixture.orders.list=async(offset=0,opts={},limit=200,filters={})=>{
+    fixture.reads.push({kind:'orders',offset,limit,...filters})
+    const q=filters.search?.trim().toLowerCase()
+    const rows=pool.filter(o=>(!filters.status||filters.status.split(',').includes(o.status))&&
+      (!filters.date_from||o.created_at>=filters.date_from)&&(!filters.date_to||o.created_at<filters.date_to)&&
+      (!q||fixture.matches(o,q)))
+    if(q==='старий пошук') await new Promise(resolve=>{fixture.late=resolve})
+    return{data:rows.slice(offset,offset+limit),meta:{offset,per_page:limit,has_more:rows.length>offset+limit}}
+  }
+}
 fixture.api={get:async url=>{if(url==='/api/v1/chats')return{data:[fixture.chat]};if(url.endsWith('/messages'))return{data:[]};throw Error('Unexpected API read '+url)},post:()=>{throw Error('Unexpected API write')},patch:()=>{throw Error('Unexpected API write')}};
 `
 // Keep one prebundled React instance. Dependency rediscovery during navigation
@@ -57,7 +86,7 @@ try {
   await server.listen()
   browser = await chromium.launch({ headless: true })
   const base = server.resolvedUrls.local[0], errors = [], blocked = []
-  async function setup(start = '/orders/new', defaultFail = false, width = 1440, largeHistory = false) {
+  const setup = async (start = '/orders/new', defaultFail = false, width = 1440, largeHistory = false) => {
     const page = await browser.newPage({ viewport: { width, height: 1000 } })
     page.setDefaultTimeout(process.env.CI ? 30000 : 10000)
     page.on('pageerror', error => { errors.push(error.message); console.error(error.message) })
@@ -139,6 +168,76 @@ try {
   assert.equal(await garage.getByRole('button', { name: 'Додати авто', exact: true }).isEnabled(), true)
   await garage.close()
 
+  for(const width of [1440,390]){
+    const page=await setup('/orders?tab=ready&allDates=1',false,width)
+    const input=page.locator('[data-order-list-search]')
+    const rows=page.locator(width>500?'[data-order-card]':'[data-order-phone-card]')
+    const pickPage=async pageNumber=>{
+      const field=page.getByLabel('Номер сторінки')
+      await field.fill(String(pageNumber))
+      await field.press('Enter')
+    }
+    const readPage=async(search,offset)=>{
+      await page.waitForFunction(({search,offset})=>fixture.reads.some(r=>r.kind==='orders'&&r.search===search&&r.offset===offset),{search,offset})
+      const reads=await page.evaluate(query=>fixture.reads.filter(r=>r.search===query),search)
+      for(const row of reads){
+        assert.equal(row.date_from,undefined)
+        assert.equal(row.date_to,undefined)
+        assert.equal(row.status,'new,in_progress,ordered,arrived,called,no_answer,ready,completed,archived,canceled')
+        assert.equal(row.limit,50)
+      }
+    }
+    await page.locator('[data-order-day]').fill('2026-10-13')
+    await page.waitForFunction(()=>fixture.reads.some(r=>r.date_from&&r.date_to&&r.status.includes('ready')))
+    await pickPage(2)
+    await rows.first().filter({hasText:'5050'}).waitFor()
+    await input.fill('СТО Маяк')
+    await readPage('СТО Маяк',0)
+    await rows.first().filter({hasText:'7000'}).waitFor()
+    assert.equal(await rows.count(),50)
+    assert.equal(await page.locator('[data-order-status-tabs], [data-order-day]').count(),0)
+    assert.match(await page.locator('[data-order-search-scope]').innerText(),/Пошук за всі дні.*До видачі.*13\.10\.2026/s)
+    const visible=(await rows.allInnerTexts()).join(' ')
+    for(const order of ['7000','7001','7002','7003'])assert.ok(visible.includes(order))
+    assert.doesNotMatch(visible,/Чернетка|Пропозиція/)
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
+    if(process.env.ORDER_SHOTS) await page.screenshot({path:path.join(process.env.ORDER_SHOTS,'search-'+width+'.png'),animations:'disabled'})
+    await pickPage(2)
+    await readPage('СТО Маяк',50)
+    await rows.first().filter({hasText:'7050'}).waitFor()
+    assert.equal(await rows.count(),6)
+    if(width>500){
+      await rows.first().click()
+      await page.getByRole('button',{name:'Back',exact:true}).click()
+      await rows.first().filter({hasText:'7050'}).waitFor()
+      assert.equal(await input.inputValue(),'СТО Маяк')
+    }
+    await input.fill('Старий пошук')
+    await page.waitForFunction(()=>!!fixture.late)
+    await input.fill('№7002')
+    await readPage('№7002',0)
+    await rows.first().filter({hasText:'7002'}).waitFor()
+    await page.evaluate(()=>fixture.late())
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+    assert.equal(await rows.count(),1)
+    await input.fill('GDB 1330')
+    await readPage('GDB 1330',0)
+    await rows.first().filter({hasText:'7003'}).waitFor()
+    await input.fill('000 111 22 2')
+    await readPage('000 111 22 2',0)
+    await rows.first().filter({hasText:'7000'}).waitFor()
+    if(width>500)await input.press('Escape')
+    else await page.getByRole('button',{name:'Очистити пошук'}).click()
+    await rows.first().filter({hasText:'5050'}).waitFor()
+    assert.equal(await page.locator('[data-order-day]').inputValue(),'2026-10-13')
+    assert.equal(await page.locator('[data-order-status-tabs]').inputValue(),'ready')
+    assert.equal(await page.getByLabel('Номер сторінки').inputValue(),'2')
+    const last=await page.evaluate(()=>fixture.reads.filter(r=>r.kind==='orders').at(-1))
+    assert.ok(last.date_from&&last.date_to&&!last.search&&last.offset===50&&last.status.includes('ready')&&!last.status.includes('completed'))
+    assert.equal(await page.evaluate(()=>fixture.writes.length),0)
+    await page.close()
+  }
+  console.log('PASS: all-date order search, 56 matches on 2 pages, phone, customer, order number, SKU, stale read, restored day/status/page on desktop and phone')
   for (const width of [1440, 390]) {
     const scrollPage = await setup('/orders?scrollTest=1', false, width)
     const cards = scrollPage.locator(width > 500 ? '[data-order-card]' : '[data-order-phone-card]')
@@ -152,9 +251,9 @@ try {
     assert.equal(await panel.evaluate(element=>element.scrollTop),before)
     await scrollPage.close()
     const preview = await setup('/orders?search=SKU-29', false, width)
-    await preview.locator('p:visible').filter({ hasText: /^Позицій: 29 · ще 26$/ }).waitFor()
+    await preview.locator('[data-order-more-items]:visible').first().waitFor()
     // 06.12.2026: список на ПК — картки замовлень (OrdersDesktopList.tsx), а не рядки таблиці.
-    const content = width > 500 ? preview.locator('[data-order-card]').first() : preview.locator('div.md\\:hidden.space-y-3 > div').first()
+    const content = preview.locator(width > 500 ? '[data-order-card]' : '[data-order-phone-card]').first()
     const text = await content.innerText()
     // 12.12.2026 (власник: «каталожные номера немного крупнее и чтоб копировалось по нажатию»): на ПК номер біля
     // запчастини знову видно — крупніший і копіюється натиском; знайдена за номером позиція й далі стоїть першою.
@@ -169,9 +268,8 @@ try {
       await preview.locator('[data-orders-list] [data-order-day-header]').first().waitFor()
       assert.equal(await preview.locator('[data-order-sort]').inputValue(), 'created_desc')
       assert.ok((await preview.evaluate(() => fixture.reads)).some(read => read.kind === 'orders' && read.sort === 'created_desc'))
-      await preview.locator('[data-order-day]').fill('2026-10-13')
-      await preview.waitForFunction(() => fixture.reads.some(read => read.kind === 'orders' && read.date_from && read.date_to))
-      await preview.locator('[data-order-day-clear]').waitFor()
+      assert.equal(await preview.locator('[data-order-day]').count(),0)
+      await preview.locator('[data-order-search-scope]').waitFor()
       // Стан у рядку — кнопка з діями для цього замовлення (без запису: лише відкрити й закрити меню).
       await preview.locator('[data-order-stage-button]').first().click()
       assert.match(await preview.locator('[data-order-stage-menu]').innerText(), /Замовлено постачальнику · 28 поз\./)
@@ -180,7 +278,13 @@ try {
     } else assert.match(text, /Фільтр 29[\s·]+SKU-29/)
     if (process.env.ORDER_SHOTS) await content.screenshot({ path: `${process.env.ORDER_SHOTS}/orders-list-row-${width}.png` })
     assert.match(text, /Скасовано/)
-    assert.match(text, /Позицій: 29 · ще 26/)
+    const rest=content.locator('[data-order-more-items]')
+    assert.match(await rest.innerText(),width>500?/Ще 27 із 29/:/\+27/)
+    await rest.click()
+    assert.ok((await content.innerText()).includes('Фільтр 25'))
+    assert.equal((await content.innerText()).includes('Фільтр 28'),false)
+    await rest.click()
+    assert.equal((await content.innerText()).includes('Фільтр 25'),false)
     assert.ok(text.indexOf('Фільтр 29') < text.indexOf('Фільтр 0'), 'matching final item is first')
     assert.doesNotMatch(text, /Фільтр 28/, 'draft note is not a product position')
     assert.equal(await preview.evaluate(() => fixture.writes.length), 0)

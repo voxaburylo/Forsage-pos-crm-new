@@ -1,4 +1,6 @@
 // Real inventory screen, synthetic data and no external connections.
+/* global fixture */
+import process from 'node:process'
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -10,13 +12,18 @@ const require=createRequire(path.join(root,'apps/web/package.json'))
 const {createServer,transformWithEsbuild}=await import(pathToFileURL(require.resolve('vite')).href)
 const {default:tailwindcss}=await import(pathToFileURL(require.resolve('@tailwindcss/vite')).href)
 const mocks={
+  '@/features/products/ProductFormPage':`import {useEffect,useState} from 'react'
+    export function ProductEditor({onBusyChange}){
+      const [value,setValue]=useState('')
+      useEffect(()=>onBusyChange(Boolean(value)),[value,onBusyChange])
+      return <input aria-label="Модель" value={value} onChange={e=>setValue(e.target.value)}/>
+    }`,
   '@/features/inventory/inventoryApi':'export const inventoryApi=window.fixture.api',
   '@/features/admin/adminApi':'export const adminApi={getSettings:async()=>({data:{quick_percents:[]}}),listCategories:async()=>({data:[]}),listUsers:async()=>{throw Error("Офлайн")}}',
   '@/features/admin/pricingApi':'export const pricingApi={}',
   '@/features/products/productApi':'export const productApi={search:async(value,limit)=>{if(fixture.searchError)throw Error("Пошук недоступний");return {data:limit===200&&fixture.fullResults||fixture.searchResults||[]}}}',
   '@/features/labels/LabelDesigner':'export const loadProductLabelSettings=()=>({});export const confirmLabelPrices=()=>true;export const printLabels=()=>{throw Error("Unexpected print")}',
   '@/components/LiveCameraButton':'export function LiveCameraButton(){return null}',
-  '@/features/pos/usePOSBarcodeScanner':'export const usePOSBarcodeScanner=({onScan})=>{fixture.onScan=onScan}',
   '@/lib/audioService':'export const playErrorTone=()=>{};export const playSuccessBeep=()=>{};export const initAudio=()=>{}',
   '@/stores/authStore':'export const useAuthStore=(s=v=>v)=>s({session:{user:{id:"owner",app_metadata:{role:"owner"}}}})',
   '@/components/Layout':'export function Layout({children,title,actions}){return <div className="flex h-screen overflow-hidden"><aside className="hidden w-60 shrink-0 md:block"/><div className="flex min-w-0 flex-1 flex-col"><h1>{title}{actions}</h1><main id="test-scroll" className="min-h-0 min-w-0 flex-1 overflow-auto p-4">{children}</main></div></div>}',
@@ -47,6 +54,9 @@ let browser
 try{
   await server.listen();browser=await chromium.launch({headless:true})
   const page=await browser.newPage({viewport:{width:1280,height:900}}),errors=[],blocked=[],base=server.resolvedUrls.local[0]
+  const photo=async name=>{
+    if(process.env.LEARN_SHOTS)await page.screenshot({path:path.join(process.env.LEARN_SHOTS,name+'.png'),animations:'disabled'})
+  }
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});page.on('dialog',d=>d.accept())
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():(blocked.push(route.request().url()),route.abort()))
   await page.goto(base+'inventory-revision-test?list')
@@ -92,12 +102,21 @@ try{
   await page.locator(':focus').press('Enter');await page.waitForFunction(()=>fixture.scans.length===2)
   assert.equal(await page.evaluate(()=>fixture.complete),0)
   const finish=page.getByRole('button',{name:'Завершити та застосувати залишки',exact:true})
-  await page.evaluate(()=>fixture.onScan('2000177521924'))
+  await page.setViewportSize({width:390,height:844})
+  await page.evaluate(()=>document.activeElement?.blur())
+  await page.keyboard.press('F7')
+  await page.keyboard.type('2000177521924')
+  await page.keyboard.press('Enter')
   await page.waitForFunction(()=>fixture.scans.length===3)
+  await page.evaluate(()=>document.activeElement?.blur())
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('forsage:camera-scan',{detail:{code:'2000177521924'}})))
+  await page.waitForFunction(()=>fixture.scans.length===4)
+  assert.equal(await page.evaluate(()=>fixture.item.counted_stock),50,'HID and camera add exactly one each without needing focus')
+  await page.setViewportSize({width:1280,height:900})
   await finish.click()
-  await page.getByRole('dialog').getByText(/12 → 49/).waitFor()
-  await page.evaluate(()=>fixture.onScan('2000177521924'))
-  assert.equal(await page.evaluate(()=>fixture.scans.length),3,'No scan during review')
+  await page.getByRole('dialog').getByText(/12 → 50/).waitFor()
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('forsage:camera-scan',{detail:{code:'2000177521924'}})))
+  assert.equal(await page.evaluate(()=>fixture.scans.length),4,'No scan during review')
   await page.getByRole('button',{name:'Так, завершити',exact:true}).click()
   await page.waitForFunction(()=>fixture.complete===1)
   console.log('PASS: failed search never suggests a duplicate, truncated hints do not count, fresh post-scan revision confirmed on first attempt')
@@ -124,22 +143,74 @@ try{
     assert.equal(await page.evaluate(()=>fixture.complete),0)
   }
   await page.setViewportSize({width:1280,height:900})
+  await page.evaluate(()=>{localStorage.clear();sessionStorage.clear();sessionStorage.setItem('viewport-count','151')});await page.reload()
+  await page.locator('[data-inventory-full-card] > button').first().click()
+  const pinned=page.getByLabel('Модель')
+  await pinned.fill('Чернетка на іншій сторінці')
+  await page.getByText(/Збережіть або скасуйте зміни в картці/).waitFor()
+  await page.getByRole('button',{name:'Далі →'}).click()
+  await page.getByText('151–152 із 152').waitFor()
+  assert.equal(await pinned.inputValue(),'Чернетка на іншій сторінці')
+  assert.equal(await complete.count(),0)
+  await pinned.clear()
+  await pinned.waitFor({state:'detached'})
+  await complete.waitFor()
   await page.evaluate(()=>{localStorage.clear();sessionStorage.clear()});await page.reload()
   console.log('PASS: existing inventory completion reachable at 1366×768 and 125/150%, still explicit confirmation')
   const input=page.getByRole('spinbutton',{name:'Фактична кількість'})
-  await input.waitFor();await input.fill('98')
+  await input.waitFor()
+  const edit=page.locator('[data-inventory-edit]')
+  const full=page.getByRole('button',{name:/Уся картка товару/})
+  assert.equal(await page.locator('.inv-row input:not([type=checkbox])').count(),1,'Only the count is editable during counting')
+  assert.match(await page.locator('.inv-row').innerText(),/CIRCLE/)
+  assert.equal(await page.locator('.inv-prices strong').count(),2)
+  await photo('inventory-count')
+  await full.click()
+  const model=page.getByLabel('Модель')
+  await model.fill('Тест')
+  await page.getByText(/Збережіть або скасуйте зміни в картці/).waitFor()
+  assert.equal(await full.isDisabled(),true)
+  assert.equal(await page.getByRole('button',{name:/Додані товари/}).isDisabled(),true)
+  assert.equal(await complete.count(),0)
+  await page.getByRole('button',{name:/Звірити правки · 1/}).click()
+  await page.waitForFunction(()=>document.activeElement?.dataset.inventoryReview==='card')
+  assert.equal(await model.inputValue(),'Тест')
+  await model.clear()
+  assert.equal(await model.inputValue(),'')
+  await full.click()
+  await input.fill('98')
   await page.evaluate(()=>{fixture.item.counted_stock=56;fixture.item.edit_revision='r2';sessionStorage.setItem('db-item',JSON.stringify(fixture.item))})
-  await input.blur();await page.getByRole('button',{name:'Звірив — зберегти моє'}).waitFor()
+  await input.blur();await page.getByRole('button',{name:'Зберегти 98'}).waitFor()
   assert.equal(await input.inputValue(),'98')
   assert.equal(await page.evaluate(()=>fixture.item.counted_stock),56)
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('forsage:inventory:test:active-draft:v1'))?.rowQuantityDrafts?.item?.value==='98')
   await page.reload();await input.waitFor()
   assert.equal(await input.inputValue(),'98')
-  await page.getByRole('button',{name:'Завершити та застосувати залишки',exact:true}).click()
-  await page.waitForFunction(()=>fixture.errors.some(m=>m.includes('незбережена')))
+  const review=page.getByRole('button',{name:/Звірити правки · 1/})
+  await review.waitFor()
+  assert.equal(await complete.count(),0)
+  await page.getByRole('button',{name:/Додані товари/}).click()
+  await review.click()
+  const conflict=page.locator('[data-inventory-review="conflict"]')
+  await page.waitForFunction(()=>document.activeElement?.dataset.inventoryReview==='conflict')
+  assert.match(await conflict.innerText(),/У базі\s+56 шт\s+Ваш підрахунок/)
+  assert.equal(await conflict.getByRole('button',{name:'Залишити 56'}).count(),1)
+  await input.focus();await input.blur()
+  assert.equal(await page.evaluate(()=>fixture.writes.length),0,'No automatic overwrite on a conflicting blur')
+  for (const width of [1280,390,320]) {
+    await page.setViewportSize({width,height:width===1280?900:844})
+    await review.click()
+    await page.waitForFunction(()=>document.activeElement?.dataset.inventoryReview==='conflict')
+    const save=page.getByRole('button',{name:'Зберегти 98'})
+    const touch=await save.boundingBox()
+    assert.ok(touch && touch.height>=44 && touch.x>=0 && touch.x+touch.width<=width)
+    assert.ok(await save.evaluate(el=>{const b=el.getBoundingClientRect();return el===document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)}))
+    await photo('conflict-'+width)
+  }
+  await page.setViewportSize({width:1280,height:900})
   assert.equal(await page.evaluate(()=>fixture.complete),0)
   assert.equal(await page.getByRole('dialog').count(),0,'Failed drafts block review until fixed')
-  await page.getByRole('button',{name:'Звірив — зберегти моє'}).click()
+  await page.getByRole('button',{name:'Зберегти 98'}).click()
   await page.waitForFunction(()=>fixture.item.counted_stock===98)
   assert.equal(await input.inputValue(),'98')
   assert.deepEqual(await page.evaluate(()=>fixture.writes),[{qty:98,revision:'r2'}])
@@ -161,14 +232,21 @@ try{
   // Product fields preserve the original baseline, not a later background value.
   const retail=page.getByRole('spinbutton',{name:'Ціна продажу',exact:true})
   const name=page.getByRole('textbox',{name:'Назва товару',exact:true})
+  assert.equal(await retail.count(),0)
+  await edit.click()
+  await retail.waitFor()
+  await photo('inventory-edit')
   await retail.fill('25.00')
   await page.evaluate(()=>{fixture.item.product.retail_price=1800;sessionStorage.setItem('db-item',JSON.stringify(fixture.item))})
   await retail.blur();await page.getByRole('button',{name:'Звірив — зберегти моє'}).waitFor()
+  assert.match(await conflict.innerText(),/У базі 18\.00\s+Ваше значення 25\.00/)
   assert.equal(await retail.inputValue(),'25.00')
   assert.equal(await page.evaluate(()=>fixture.item.product.retail_price),1800)
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('forsage:inventory:test:active-draft:v1'))?.rowProductDrafts?.item?.retail_price?.base===1500)
   await page.reload();await retail.waitFor()
   assert.equal(await retail.inputValue(),'25.00')
+  assert.equal(await edit.isDisabled(),true)
+  assert.equal(await full.isDisabled(),true)
   await page.getByRole('button',{name:'Звірив — зберегти моє'}).click()
   await page.waitForFunction(()=>fixture.item.product.retail_price===2500)
   await page.waitForFunction(()=>!JSON.parse(localStorage.getItem('forsage:inventory:test:active-draft:v1'))?.rowProductDrafts?.item)
@@ -199,6 +277,8 @@ try{
   await page.evaluate(()=>fixture.removed=true)
   await page.getByRole('button',{name:'Повторити',exact:true}).click()
   await page.getByRole('button',{name:'Відкинути правки прибраного рядка',exact:true}).waitFor()
+  await review.click()
+  await page.waitForFunction(()=>document.activeElement?.id==='inventory-orphan-item')
   assert.equal(await page.getByText('Назва: Введене до видалення',{exact:true}).count(),1)
   await page.getByRole('button',{name:'Відкинути правки прибраного рядка',exact:true}).click()
   await page.waitForFunction(()=>!JSON.parse(localStorage.getItem('forsage:inventory:test:active-draft:v1'))?.rowProductDrafts?.item)

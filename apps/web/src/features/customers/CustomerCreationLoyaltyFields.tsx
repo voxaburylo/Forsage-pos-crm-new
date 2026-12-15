@@ -19,6 +19,9 @@ export function CustomerCreationLoyaltyFields({ role, mode, discount, tierId, ti
   const canManageFinancials = canManageCustomerFinancials(role)
   const effectiveMode = canManageFinancials ? mode : 'discount'
   const tier = canManageFinancials ? tiers.find((item) => item.id === tierId) : undefined
+  const groupPricing = effectiveMode === 'discount' && !!tier
+  const personal = Number(discount.trim().replace(',', '.'))
+  const validRate = Number.isFinite(personal) && personal >= 0 && personal <= 100
   return <div className="space-y-3">
     <div className="cc-pair">
       {canManageFinancials && <div>
@@ -28,7 +31,7 @@ export function CustomerCreationLoyaltyFields({ role, mode, discount, tierId, ti
           <option value="cashback">Накопичення бонусів</option>
         </select>
       </div>}
-      <Input id={`${id}-percentage`} label={effectiveMode === 'cashback' ? 'Накопичення (%)' : 'Персональна знижка (%)'} disabled={!canManageCustomerDiscount(role)} type="text" inputMode="decimal" value={discount} onChange={(e) => onDiscountChange(e.target.value)} />
+      <Input id={`${id}-percentage`} label={effectiveMode === 'cashback' ? 'Накопичення (%)' : 'Персональна знижка (%)'} disabled={!canManageCustomerDiscount(role) || (groupPricing && validRate)} type="text" inputMode="decimal" value={discount} onChange={(e) => onDiscountChange(e.target.value)} />
     </div>
     {canManageFinancials && effectiveMode !== 'cashback' && tiers.length > 0 && <div>
       <label htmlFor={`${id}-tier`} className="mb-1 block text-sm font-medium text-gray-700">Ціновий рівень</label>
@@ -37,11 +40,15 @@ export function CustomerCreationLoyaltyFields({ role, mode, discount, tierId, ti
         {tiers.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.discount_pct}%)</option>)}
       </select>
     </div>}
-    <p className="text-xs text-gray-600">{effectiveMode === 'cashback'
-      ? 'Ціна в чеку не зменшується. Бонуси нараховуються за особистим відсотком клієнта.'
-      : tier
-        ? `У касі діє знижка цінової групи «${tier.name}» — ${tier.discount_pct}%. Для персональної знижки виберіть її у списку вище.`
-        : 'У касі діє персональна знижка з цієї картки.'}</p>
+    <div role="status" className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800">
+      {!validRate ? <strong className="text-red-800">Введіть відсоток від 0 до 100.</strong>
+        : effectiveMode === 'cashback'
+          ? <><strong>Бонуси {personal}%.</strong> Ціна в чеку не зменшується. Бонуси нараховуються за особистим відсотком клієнта.</>
+          : tier
+            ? <><strong data-active-discount>{`Знижка в чеку за групою «${tier.name}» — ${tier.discount_pct}%`}</strong>
+              <p>Для персональної знижки виберіть її у списку вище.</p></>
+            : <strong data-active-discount>{personal ? `Персональна знижка в чеку — ${personal}%` : 'Чек без знижки від картки'}</strong>}
+    </div>
     {!canManageFinancials && <p className="text-xs text-gray-500">Режим накопичення, ціновий рівень і бонусний баланс змінює власник, адміністратор або менеджер. Персональна знижка картки не надає права на ручну знижку в чеку.</p>}
   </div>
 }

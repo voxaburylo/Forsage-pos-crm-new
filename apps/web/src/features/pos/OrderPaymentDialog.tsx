@@ -1,11 +1,11 @@
 import { useId, type ReactNode } from 'react'
 import { formatMoney } from '@/lib/utils'
 
-const labels = { cash: 'Готівка', card: 'Термінал', transfer: 'Переказ', account: 'З рахунку', bonus: 'Бонуси' }
-type Method = keyof typeof labels
+export const orderPaymentMethods = { cash: 'Готівка', card: 'Термінал', transfer: 'Переказ', account: 'З рахунку', bonus: 'Бонуси' }
+type Method = keyof typeof orderPaymentMethods
 type Props = {
   number: number | string; name: string; total: number; paid: number; due: number; breakdown: ReactNode
-  full: boolean; amount: string; setAmount: (value: string) => void
+  full: boolean; amount: string; amountCents: number; unpriced: boolean; setAmount: (value: string) => void
   method: Method; setMethod: (value: Method) => void; account: number; bonus: number
   fiscalAvailable: boolean; fiscal: boolean; setFiscal: (value: boolean) => void
   canIssue: boolean; issue: boolean; setIssue: (value: boolean) => void; shelf: boolean
@@ -14,10 +14,12 @@ type Props = {
 
 export function OrderPaymentDialog(p: Props) {
   const field = useId()
-  const title = p.full ? 'Повна оплата' : 'Передоплата'
-  const available = (Object.keys(labels) as Method[]).filter(key =>
+  const issue = p.full && p.canIssue && p.issue
+  const title = !p.full ? 'Передоплата' : issue ? 'Оплата й видача' : 'Лише оплата'
+  const validAmount = !p.invalid && p.amountCents > 0
+  const accept = !p.full ? 'Внести передоплату' : issue ? 'Оплатити і видати товар' : 'Прийняти оплату'
+  const available = (Object.keys(orderPaymentMethods) as Method[]).filter(key =>
     key === 'account' ? p.account > 0 : key === 'bonus' ? p.bonus > 0 : true)
-  const issue = p.canIssue && p.issue
   return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-2">
     <section role="dialog" aria-modal="true" aria-labelledby={field + '-title'}
       className="flex max-h-[96dvh] w-full max-w-lg flex-col rounded-2xl border border-gray-600 bg-gray-800 text-white shadow-xl">
@@ -26,9 +28,9 @@ export function OrderPaymentDialog(p: Props) {
         <p className="break-words text-base text-gray-200">{p.name}</p>
         <div className="my-3 rounded-xl bg-gray-900 p-3 text-sm text-gray-200">
           {p.breakdown}
-          <div className="flex flex-wrap justify-between gap-1">Сума замовлення <b>{formatMoney(p.total)}</b></div>
+          <div className="flex flex-wrap justify-between gap-1">Сума замовлення <b>{p.unpriced?'Ще не визначена':formatMoney(p.total)}</b></div>
           <div className="flex flex-wrap justify-between gap-1 text-emerald-300">Вже сплачено <b>{formatMoney(p.paid)}</b></div>
-          <div className="mt-1 flex flex-wrap justify-between gap-1 text-lg font-bold text-yellow-300">Залишок <span>{formatMoney(p.due)}</span></div>
+          {!p.unpriced && <div className="mt-1 flex flex-wrap justify-between gap-1 text-lg font-bold text-yellow-300">До сплати <span>{formatMoney(p.due)}</span></div>}
         </div>
         <fieldset disabled={p.saving} className="min-w-0 space-y-3">
           {!p.full && <div>
@@ -38,6 +40,9 @@ export function OrderPaymentDialog(p: Props) {
               aria-invalid={!!p.error} aria-describedby={p.error ? field + '-error' : undefined}
               className="w-full rounded-xl border-2 border-gray-500 bg-white px-3 py-2 text-2xl font-bold text-gray-900 focus:border-yellow-400 focus:outline-none" />
             {p.invalid && <p id={field + '-error'} role="alert" className="mt-1 text-sm font-semibold text-red-200">{p.error}</p>}
+            {validAmount && !p.unpriced && <p data-deposit-balance role="status" className="mt-2 flex flex-wrap justify-between gap-1 text-sm text-gray-100">
+              Після передоплати залишиться <b>{formatMoney(p.due-p.amountCents)}</b>
+            </p>}
           </div>}
           <div className="grid grid-cols-3 gap-2">
             {available.map(key => <button key={key} type="button" aria-pressed={p.method === key}
@@ -45,7 +50,7 @@ export function OrderPaymentDialog(p: Props) {
               className={`min-h-11 rounded-lg border px-1 py-2 text-sm font-semibold ${p.method === key
                 ? 'border-yellow-400 bg-yellow-400 text-gray-950' : 'border-gray-500 bg-gray-900 text-gray-100 hover:bg-gray-700'}
                 ${key === 'account' || key === 'bonus' ? 'col-span-3' : ''}`}>
-              {labels[key]}{key === 'account' ? ' · ' + formatMoney(p.account) : key === 'bonus' ? ' · ' + formatMoney(p.bonus) : ''}
+              {orderPaymentMethods[key]}{key === 'account' ? ' · ' + formatMoney(p.account) : key === 'bonus' ? ' · ' + formatMoney(p.bonus) : ''}
             </button>)}
           </div>
           {p.fiscalAvailable
@@ -60,11 +65,12 @@ export function OrderPaymentDialog(p: Props) {
             checked={issue} onChange={e => p.setIssue(e.target.checked)} />
           {p.shelf ? 'Взято з полиці, кількість перевірено — видати після оплати' : 'Оплатити і одразу видати товар'}
         </label>}
+        {!issue && <p className="text-sm text-gray-200" data-without-issue>Без видачі товару · замовлення залишиться відкритим</p>}
         <div className="flex gap-2">
           <button type="button" disabled={p.saving} onClick={p.cancel} className="rounded-lg bg-gray-700 px-3 py-3 text-sm">Скасувати</button>
-          <button type="button" disabled={p.saving || p.invalid || (!p.full && !p.amount)} onClick={p.submit}
-            className="min-h-12 flex-1 rounded-lg bg-emerald-700 px-2 py-2 font-semibold hover:bg-emerald-600 disabled:opacity-50">
-            {p.saving ? 'Обробка…' : !p.full ? 'Внести передоплату' : issue ? 'Оплатити і видати товар' : 'Прийняти оплату'}
+          <button type="button" data-confirm-order-payment disabled={p.saving || !validAmount} onClick={p.submit}
+            className="min-h-12 min-w-0 flex-1 rounded-lg bg-emerald-700 px-2 py-2 font-semibold hover:bg-emerald-600 disabled:opacity-50">
+            {p.saving ? 'Обробка…' : <>{accept}{validAmount && <> · <span className="inline-block">{formatMoney(p.amountCents)}</span></>}</>}
           </button>
         </div>
       </footer>

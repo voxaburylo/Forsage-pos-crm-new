@@ -3,6 +3,9 @@
 import { AlertCircle, Copy, ExternalLink, FilePen, MessageSquare } from 'lucide-react'
 import { useAuthStore } from '@/stores/authStore'
 import { Card, Badge, Button } from '@/components/ui'
+import { desktopBridge } from '@/lib/desktopBridge'
+import { SupplierArrivalToggle } from '@/features/inventory/SupplierArrivalToggle'
+import { hasArrivalSwitch, useOrderArrival } from './orderArrival'
 import { formatMoney, formatDate } from '@/lib/utils'
 import { canUseOrderCash } from './orderUx'
 import { OrderLanBadge } from './OrderLanNotice'
@@ -35,14 +38,15 @@ export function OrderInlineView({
   const conf = STATUS_CONFIG[order.status] ?? { label: order.status, color: 'gray' as BadgeColor }
   const srcConf = SOURCE_CONFIG[order.source] ?? { label: order.source, icon: <AlertCircle size={10} /> }
   const draft = isDraft(order)
+  const arrival = useOrderArrival()
   // 07.12.2026: зі знижкою, одне правило з касою (orderMoney.ts).
   const totalPaid = orderPaidAmount(order)
   const remaining = orderDue(order)
   // 30.11.2026 (пакет А): товар зі складу з бронню готовий до видачі так само, як прибулий.
   const allArrived = allItemsReadyToIssue(order)
-  const allHanded = order.items.every((i) => ['handed', 'canceled'].includes(i.item_status))
+  const allHanded = order.items.every((i) => ['handed', 'canceled', 'returned'].includes(i.item_status))
   const terminal = isTerminalOrderStatus(order.status)
-  const canUseCash = useAuthStore((state) => canUseOrderCash(state.session?.user.app_metadata?.role))
+  const canUseCash = useAuthStore((state) => canUseOrderCash(state.session?.user.app_metadata?.role)) && !!desktopBridge()?.orders && !desktopBridge()?.orders?.addPayment
   const canComplete = !order.lan_sync && allArrived && !allHanded && !terminal
   const canCancel = !terminal
   const overdue = order.pickup_deadline_at && new Date(order.pickup_deadline_at) < now
@@ -96,7 +100,7 @@ export function OrderInlineView({
                 <div className="text-xs text-yellow-600 font-medium">у т.ч. застава: {formatMoney(coreDepositTotal)}</div>
               )}
               {totalPaid > 0 && <div className="text-sm font-medium text-green-700">Сплачено: {formatMoney(totalPaid)}</div>}
-              {remaining > 0 && !allHanded && <div className="text-base font-semibold text-orange-700">Залишок: {formatMoney(remaining)}</div>}
+              {remaining > 0 && !terminal && !allHanded && <div className="text-base font-semibold text-orange-700">Залишок: {formatMoney(remaining)}</div>}
             </div>
           </div>
           {allItemsCanceled && canCancel && (
@@ -107,6 +111,9 @@ export function OrderInlineView({
               </Button>
             </div>
           )}
+          <ManagerOrderPayment order={order} onChanged={onHandedOver}>
+            {!order.lan_sync && !draft && !terminal && <HandOverOrderButton order={order} onDone={onHandedOver} secondary={canUseCash && canComplete} />}
+          </ManagerOrderPayment>
         </Card>
 
         {/* кнопки дій */}
@@ -116,9 +123,6 @@ export function OrderInlineView({
           ) : canUseCash && canComplete && (
             <Button onClick={onPay} className="bg-green-600 hover:bg-green-700 text-white">{remaining > 0 ? '💰 Оплата / видача в касі' : '📦 Видати товар'}</Button>
           )}
-          <ManagerOrderPayment order={order} onChanged={onHandedOver}>
-            {!order.lan_sync && !draft && !terminal && <HandOverOrderButton order={order} onDone={onHandedOver} secondary={canUseCash && canComplete} />}
-          </ManagerOrderPayment>
           {order.status === 'arrived' && (
             <>
               <Button size="sm" variant="secondary" onClick={() => onChangeStatus('called')}>📞 Подзвонив</Button>
@@ -153,16 +157,21 @@ export function OrderInlineView({
           ) : (
             <div className="space-y-1.5">
               {order.items.map((item) => {
-                const actions = item.item_status === 'arrived' ? [] : (ITEM_STATUS_ACTIONS[item.item_status] ?? []).filter((action) => !(item.source_type === 'warehouse' && action.status === 'ordered'))
+                const toggleArrival = !!desktopBridge()?.orders?.get && hasArrivalSwitch(order,item)
+                const actions = draft || terminal || order.lan_sync || item.item_status === 'arrived' ? [] :
+                  (ITEM_STATUS_ACTIONS[item.item_status] ?? []).filter(action =>
+                    action.status==='canceled' || (!toggleArrival && item.source_type==='supplier' && item.item_type!=='service'))
                 const itemConf = ITEM_STATUS_CONFIG[item.item_status]
                 return (
                   <div key={item.id} className="flex flex-col sm:flex-row sm:items-center justify-between bg-gray-50 rounded-lg px-3 py-2 text-sm gap-1.5">
                     <div className="flex-1 min-w-0">
                       <span className="font-medium text-gray-800">{item.name}</span>
                       {item.sku && <span className="text-gray-400 text-xs ml-1.5 font-mono">{item.sku}</span>}
+                      {toggleArrival ? <SupplierArrivalToggle item={item} disabled={arrival.busy}
+                        onChange={status=>void arrival.change(order,item,status,onHandedOver)} /> :
                       <span className={`ml-2 text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${itemConf?.cls ?? 'bg-gray-100 text-gray-600'}`}>
                         {itemConf?.label ?? item.item_status}
-                      </span>
+                      </span>}
                     </div>
                     <div className="flex items-center gap-1.5 md:gap-2 shrink-0 ml-0 sm:ml-2 flex-wrap">
                       <span className="text-gray-600 text-xs whitespace-nowrap">

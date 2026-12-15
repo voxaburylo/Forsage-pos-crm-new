@@ -12,6 +12,8 @@ tillRpcRouter.post('/', requireRole(...WEB_RPC_ROLES), async (req, res, next) =>
   try {
     const parsed = rpcRequestSchema.safeParse(req.body)
     if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Некоректний запит до каси', 422)
+    if (parsed.data.channel === 'desktop:pos:adjust-debt' && !['owner','admin'].includes(req.user!.role))
+      throw new AppError('FORBIDDEN', 'Коригувати борг може лише власник або адміністратор.', 403)
     res.setHeader('Cache-Control', 'no-store')
     try {
       res.json({ data: await callTill(req.user!.tenant_id, req.user!.id, parsed.data) })

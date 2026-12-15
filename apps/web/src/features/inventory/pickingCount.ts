@@ -1,4 +1,4 @@
-import type { EnrichedOrderItem } from './pickingApi'
+import type { EnrichedCustomerOrder, EnrichedOrderItem } from './pickingApi'
 import { isPickLine } from './pickLine'
 
 /**
@@ -55,4 +55,38 @@ export function countAfterScan(item: EnrichedOrderItem, counted: Readonly<Record
 export function countLabel(item: EnrichedOrderItem, counted: Readonly<Record<string, number>>): string {
   const need = unitsToScan(item.qty), count = counted[item.id] ?? 0
   return need > 1 && count > 0 && !picked(item) ? `Відскановано ${count} з ${need}` : ''
+}
+
+type CountOrder = Pick<EnrichedCustomerOrder, 'id' | 'items'>
+export type PickCounts = Record<string, number>
+
+/** Лише неповні, ще не підтверджені рядки. Заміна товару чи кількості скидає його лічильник. */
+export function partialCounts(order: CountOrder, counts: PickCounts) {
+  return order.items.filter(item => isPickLine(item) && item.item_status === 'pending' &&
+    Number.isSafeInteger(counts[item.id]) && counts[item.id] > 0 && counts[item.id] < item.qty)
+    .map(item => [item.id, item.product_id, item.sku, item.qty, counts[item.id]] as const)
+}
+
+export function restoreCounts(order: CountOrder): PickCounts {
+  const result: PickCounts = {}
+  try {
+    const rows = JSON.parse(sessionStorage.getItem('forsage:pick-count:' + order.id) ?? '[]')
+    if (Array.isArray(rows)) for (const row of rows) {
+      if (!Array.isArray(row)) continue
+      const [id, product, sku, qty, count] = row
+      const item = order.items.find(i => i.id === id && i.product_id === product && i.sku === sku && i.qty === qty)
+      if (item && isPickLine(item) && item.item_status === 'pending' && Number.isSafeInteger(count) && count > 0 && count < qty)
+        result[item.id] = count
+    }
+  } catch { /* Пошкоджений лічильник не підтверджує жодної позиції. */ }
+  return result
+}
+
+export function saveCounts(order: CountOrder, counts: PickCounts) {
+  try {
+    const rows = partialCounts(order, counts)
+    const key = 'forsage:pick-count:' + order.id
+    if (rows.length) sessionStorage.setItem(key, JSON.stringify(rows))
+    else sessionStorage.removeItem(key)
+  } catch { /* Якщо сховище недоступне, поточна збірка триває в пам’яті. */ }
 }

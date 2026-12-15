@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useLatestRequest } from '@/hooks/useLatestRequest'
 import { useScopedAction } from '@/hooks/useScopedAction'
 import { useListViewState, useViewNavigation } from '@/hooks/useViewNavigation'
@@ -946,6 +946,9 @@ export default function DailyReport() {
       {/* Боржники */}
       {tab === 'debtors' && (
         <Card padding="none">
+          <div className="px-4 py-3 text-right">
+            <Link to="/customers?has_debt=true" className="text-sm font-semibold text-blue-700 hover:underline">Розрахунки з боржниками</Link>
+          </div>
           <Table
             columns={[
               { key: 'phone', header: 'Телефон', render: (d) => <span className="font-mono">{d.phone}</span> },

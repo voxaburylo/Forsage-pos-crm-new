@@ -310,6 +310,7 @@ export default function POSPage() {
   }, [])
   const endPrompt = shiftEndPrompt(shift?.opened_at, new Date(promptClock))
   const [mobileTab, setMobileTab] = useState<'search' | 'cart' | 'ready_orders'>('search')
+  const [mobileOrderLocked, setMobileOrderLocked] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
   const [cashierSwitchOpen, setCashierSwitchOpen] = useState(false)
@@ -459,7 +460,7 @@ export default function POSPage() {
     function handleGlobalKeyDown(e: KeyboardEvent) {
       // Dialogs own Escape (including dirty/busy guards). Never edit the basket
       // behind them, even when focus is on a button instead of an input.
-      if (e.defaultPrevented || e.isComposing || anyModalOpen || document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      if (e.defaultPrevented || e.isComposing || anyModalOpen || mobileTab === 'ready_orders' || document.querySelector('[role="dialog"][aria-modal="true"]')) return
       const active = document.activeElement
       const isInput = active instanceof HTMLElement && (active.matches('input, textarea, select') || active.isContentEditable)
 
@@ -508,7 +509,7 @@ export default function POSPage() {
     }
     window.addEventListener('keydown', handleGlobalKeyDown)
     return () => window.removeEventListener('keydown', handleGlobalKeyDown)
-  }, [store.items, store.selectedProductId, store.removeItem, store.updateQty, anyModalOpen])
+  }, [store.items, store.selectedProductId, store.removeItem, store.updateQty, anyModalOpen, mobileTab])
 
   if (store.isInitializing) {
     return (
@@ -845,7 +846,7 @@ export default function POSPage() {
         {/* Mobile права частина — тільки найважливіше */}
         <div className="flex md:hidden items-center gap-2">
           <span className="text-yellow-400 font-bold tabular-nums text-sm mr-1">{formatMoney(store.total)}</span>
-          <button onClick={() => setMobileMenuOpen(true)}
+          <button disabled={mobileOrderLocked} onClick={() => setMobileMenuOpen(true)}
             className="w-9 h-9 flex items-center justify-center rounded-xl bg-[#2C2C2C] text-gray-400 hover:text-white hover:bg-gray-750 active:bg-gray-700 transition-colors text-lg font-bold border border-gray-700"
             title="Меню">
             ≡
@@ -892,7 +893,7 @@ export default function POSPage() {
       <div className="flex-1 flex min-h-0 min-w-0">
         {mobileTab === 'ready_orders' ? (
           <div className="flex-1 flex flex-col min-h-0 min-w-0 md:hidden bg-[#1A1A1A]">
-            <ReadyOrdersPanel isMobileInline onCloseMobile={() => setMobileTab('search')} />
+            <ReadyOrdersPanel isMobileInline onCloseMobile={() => setMobileTab('search')} onOrderLockChange={setMobileOrderLocked} />
           </div>
         ) : (
           <>
@@ -936,7 +937,7 @@ export default function POSPage() {
       {/* Mobile tabs — тільки на телефоні (тепер знизу з відступом safe-area) */}
       <div className="md:hidden flex border-t border-gray-800 shrink-0 bg-[#0D0D0D] pb-safe">
         <button
-          onClick={() => { setMobileTab('search'); setQuickOpen(true); }}
+          disabled={mobileOrderLocked} onClick={() => { setMobileTab('search'); setQuickOpen(true); }}
           className={`flex-1 py-2 text-[11px] font-semibold transition-all flex flex-col items-center justify-center ${mobileTab === 'search' ? 'text-yellow-400 bg-gray-900/40' : 'text-gray-500'}`}
         >
           <span className="text-lg mb-0.5">🍔</span>
@@ -959,7 +960,7 @@ export default function POSPage() {
         </button>
 
         <button
-          onClick={() => setMobileTab('cart')}
+          disabled={mobileOrderLocked} onClick={() => setMobileTab('cart')}
           className={`flex-1 py-2 text-[11px] font-semibold transition-all flex flex-col items-center justify-center ${mobileTab === 'cart' ? 'text-yellow-400 bg-gray-900/40' : 'text-gray-500'}`}
         >
           <span className="relative text-lg mb-0.5">

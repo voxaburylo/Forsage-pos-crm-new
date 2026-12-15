@@ -129,6 +129,7 @@ jobs:
       - run: node apps/web/scripts/site-own-category-sort-ui-smoke.mjs
       - run: node apps/web/scripts/site-order-supply-ui-smoke.mjs
       - run: node apps/web/scripts/order-card-supply-ui-smoke.mjs
+      - run: node apps/web/scripts/order-work-ui-smoke.mjs
       - run: node apps/web/scripts/invoice-search-ui-smoke.mjs
       - run: node apps/web/scripts/invoice-revision-ui-smoke.mjs
       - run: node apps/web/scripts/inventory-revision-ui-smoke.mjs
@@ -161,6 +162,7 @@ jobs:
       - run: node apps/web/scripts/catalog-cleanup-ui-smoke.mjs
       - run: node apps/web/scripts/customer-creation-ui-smoke.mjs
       - run: node apps/web/scripts/customer-card-ui-smoke.mjs
+      - run: node apps/web/scripts/debtors-ui-smoke.mjs
       - run: node apps/web/scripts/dialog-escape-ui-smoke.mjs
       - run: node apps/web/scripts/pos-dialog-ui-smoke.mjs
       - run: node apps/web/scripts/pos-usability-ui-smoke.mjs

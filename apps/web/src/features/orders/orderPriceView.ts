@@ -49,13 +49,19 @@ export function itemPurchaseText(item: { buy_price?: number | null; item_type?: 
  * закупки — інакше в картці потім «закупка не вказана» і не видно, чи заробили. Чернетку зберегти можна; послуги,
  * складські позиції й скасовані не перевіряємо; хто закупку не бачить — того не зупиняємо (вписати її він не може).
  */
-export function missingPurchaseError(rows: ReadonlyArray<{ name: string; buy_price?: string; source_type?: string; item_type?: string; item_status?: string }>, canSeePurchase: boolean): string | null {
+type PriceLine = { name: string; buy_price?: string; source_type?: string; item_type?: string; item_status?: string }
+
+export function missingPurchase(row:PriceLine):boolean {
+  if (!row.name.trim() || row.source_type!=='supplier' || row.item_type==='service' ||
+      ['canceled','returned','handed'].includes(row.item_status ?? '')) return false
+  const buy=Number(String(row.buy_price ?? '0').replace(/\s/g,'').replace(',','.'))
+  return !Number.isFinite(buy) || buy<=0
+}
+
+export function missingPurchaseError(rows: ReadonlyArray<PriceLine>, canSeePurchase: boolean): string | null {
   if (!canSeePurchase) return null
   for (const [index, row] of rows.entries()) {
-    if (!row.name.trim() || row.source_type !== 'supplier' || row.item_type === 'service') continue
-    if (row.item_status === 'canceled' || row.item_status === 'returned') continue
-    const buy = Number(String(row.buy_price ?? '0').replace(/\s/g, '').replace(',', '.'))
-    if (!(Number.isFinite(buy) && buy > 0)) return `Рядок ${index + 1} «${row.name.trim()}»: вкажіть закупку або виберіть постачальника в «Де взяти». Чернетку можна зберегти й без неї.`
+    if (missingPurchase(row)) return `Рядок ${index + 1} «${row.name.trim()}»: вкажіть закупку або виберіть постачальника. Чернетку можна зберегти й без неї.`
   }
   return null
 }

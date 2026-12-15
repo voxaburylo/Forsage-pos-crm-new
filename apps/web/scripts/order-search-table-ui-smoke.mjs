@@ -5,6 +5,7 @@
 // нашого залишку кладе рядок; аналоги з власної бази — лише коли вони є.
 //   node apps/web/scripts/order-search-table-ui-smoke.mjs [тека для знімків]
 import { createSmokeCache } from './ui-smoke-cache.mjs'
+import process from 'node:process'
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
@@ -131,11 +132,12 @@ try {
         assert.equal(await page.locator('[data-order-search-table]').evaluate(node => /Enter —|наш склад, /.test(node.innerText)), false, 'телефон: шапка без підказок про клавіші й переліку постачальників')
         const sizes = await compact.locator('button[data-compact-pick]').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().height)))
         assert.ok(Math.min(...sizes) >= 56, 'телефон: рядок під палець: ' + JSON.stringify(sizes))
-        // Дотик до крос-номера → позиція з правильною назвою, без постачальника й складу; до нашого товару → картка каси.
+        // Вибір пропозиції зберігає ціни постачальника, без наявності лишається ручний рядок.
         await compact.locator('button[data-compact-pick]', { hasText: 'OC 90' }).click()
+        await compact.locator('button[data-compact-pick]', { hasText: 'H 14 W' }).click()
         await compact.locator('button[data-compact-pick]').first().click()
-        assert.deepEqual(await page.evaluate(() => window.plains), [{ name: 'Фільтр масляний KNECHT OC 90 для VW, Audi, Skoda, Seat 1.6–2.0', sku: 'OC 90', price: 28500 }])
-        assert.deepEqual(await page.evaluate(() => window.picks), [{ kind: 'ours', id: 'p1', local: true }])
+        assert.deepEqual(await page.evaluate(() => window.plains), [{ name: 'HENGST H 14 W', sku: 'H 14 W', price: null }])
+        assert.deepEqual(await page.evaluate(() => window.picks), [{ kind: 'offer', supplier:'Омега', warehouse:'Київ 5' },{ kind: 'ours', id: 'p1', local: true }])
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
         assert.ok(overflow <= 0, 'телефон: сторінка не їде вбік (' + overflow + ')')
         if (shots) await page.screenshot({ path: path.join(shots, 'order-search-compact-phone.png'), fullPage: true })

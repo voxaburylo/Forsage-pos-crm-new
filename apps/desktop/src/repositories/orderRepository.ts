@@ -9,12 +9,14 @@ import { syncOrderReserves } from './orders/orderReserves'
 import { listSupplierOrderLines, type SupplierOrderLine } from './orders/supplierOrderLines'
 import { hasInitialStatus, initialOrderStatus, isNotebookInitialStatus, REGISTERED_INITIAL_STATUS } from './orders/orderInitialStatus'
 import { itemReadyToHandOver, orderStatusAfterSave, orderStatusFromItems, type ReadinessItem } from './orders/orderItemReadiness'
+import { assertItemChange, assertPickedForIssue, manualArrivalColumn, pickupCellState, recordArrivalSource, type PickLine } from './orders/orderPicking'
 import { orderPhoneNeedle } from './orders/orderListSearch'
 import { orderListQuery } from './orders/orderListQuery'
 import { assertHandOverNotBelowCost, handOverUnitCost } from './orders/orderHandOverCost'
+import { assertBonusFitsGoods, checkOrderBonus, discountedGoods, spendOrderBonus } from './orders/orderBonusPayment'
 import { runPartialIssue, splitQuantities, type PartialRequest, type PartialPlan } from './orders/partialIssue'
 import { nextOrderNumber } from './orders/orderNumber'
-import { rowsThatCanArrive, type BulkArrivalRow } from './orders/orderBulkArrival'
+import { checkedSupplierRows, rowsThatCanArrive, type ArrivalSnapshot, type BulkArrivalRow } from './orders/orderBulkArrival'
 import { LocalStaffRepository } from './staffRepository'
 import { addStockQuantity, stockQuantity, subtractStockQuantity } from './stockQuantity'
 import { reserveHolders, reservedStockProblem } from './pos/reservedStock'
@@ -115,7 +117,7 @@ export class LocalOrderRepository {
     const statuses = [...new Set(input.statuses ?? [])]
     if (!statuses.length) return 0
     if (statuses.length > 16 || statuses.some(status => !ACTIVE_STATUSES.includes(status) && !TERMINAL_STATUSES.has(status))) throw new Error('Некоректні статуси замовлень')
-    const live = "i.order_id = o.id AND i.deleted_at IS NULL AND COALESCE(i.item_status, 'pending') <> 'canceled'"
+    const live = "i.order_id = o.id AND i.tenant_id = o.tenant_id AND i.deleted_at IS NULL AND COALESCE(i.item_type, 'product') <> 'service' AND COALESCE(i.item_status, 'pending') NOT IN ('canceled', 'returned')"
     const picking = input.picking !== true ? '' : `
         AND (o.status <> 'new' OR EXISTS (SELECT 1 FROM customer_order_items i WHERE ${live} AND i.source_type = 'warehouse'))
         AND NOT (TRIM(COALESCE(o.pickup_cell, '')) <> ''
@@ -290,6 +292,7 @@ export class LocalOrderRepository {
     const totalPaid = existing?.total_paid ?? 0
     const prepayment = existing?.prepayment ?? 0
     if (existing) assertPaidFits(existing, totalAmount, input.customer_id)
+    if (existing && totalPaid > 0 && totalAmount > 0) checkOrderBonus(this.db, tenantId, existing, items)
 
     this.db.transaction(() => {
       this.db.prepare(`
@@ -534,8 +537,27 @@ export class LocalOrderRepository {
     return this.getOrder(orderId, tenantId)
   }
 
-  updateOrderItemStatus(orderId: string, itemId: string, itemStatus: string, tenantId = DEFAULT_TENANT_ID): any {
-    const timestamp = this.nextTimestamp(tenantId, orderId)
+  setPickupCell(orderId: string, cell: string, expectedUpdatedAt: string, tenantId = DEFAULT_TENANT_ID): any {
+    return this.db.transaction(() => {
+      const order = this.getOrder(orderId, tenantId)
+      if (!order) throw new Error('Замовлення не знайдено')
+      const next = pickupCellState(order, cell, expectedUpdatedAt)
+      if (order.pickup_cell === next.cell && order.status === next.status) return order
+      const timestamp = this.nextTimestamp(tenantId, orderId)
+      this.db.prepare(`UPDATE customer_orders SET pickup_cell = ?, status = ?, dirty_at = ?, updated_at = ?
+        WHERE id = ? AND tenant_id = ?`).run(next.cell, next.status, timestamp, timestamp, orderId, tenantId)
+      const saved = this.getOrder(orderId, tenantId)
+      this.addOutbox(tenantId, 'customer_order', orderId, 'order.updated', saved, timestamp)
+      return saved
+    })
+  }
+
+  updateOrderItemStatus(orderId: string, itemId: string, itemStatus: string, tenantId = DEFAULT_TENANT_ID, expectedUpdatedAt?: string): any {
+    return this.db.transaction(() => this.changeItemStatus(orderId, itemId, itemStatus, tenantId, expectedUpdatedAt))
+  }
+
+  private changeItemStatus(orderId: string, itemId: string, itemStatus: string, tenantId: string, expectedUpdatedAt?: string,
+    source: 'invoice' | 'manual' = 'manual'): any {
     const order = this.getOrder(orderId, tenantId)
     if (!order) throw new Error('Замовлення не знайдено')
     if (TERMINAL_STATUSES.has(String(order.status))) {
@@ -544,12 +566,24 @@ export class LocalOrderRepository {
     if (!MANUAL_ITEM_STATUSES.has(itemStatus)) {
       throw new Error('Видача або повернення позиції виконується тільки через касу')
     }
-    this.db.transaction(() => {
-    const result = this.db.prepare(`
+    const changedItem = assertItemChange(order, itemId, itemStatus, expectedUpdatedAt)
+    if (!changedItem) return order
+    return this.writeItemStates(order, [changedItem], itemStatus, tenantId, source)
+  }
+
+  // Усі позиції одного замовлення мають спільну версію і один перерахунок броні.
+  private writeItemStates(order: any, items: PickLine[], itemStatus: string, tenantId: string, source: 'invoice' | 'manual') {
+    const orderId = order.id
+    const timestamp = this.nextTimestamp(tenantId, orderId)
+    const update = this.db.prepare(`
       UPDATE customer_order_items SET item_status = ?, dirty_at = ?, updated_at = ?
       WHERE id = ? AND order_id = ? AND tenant_id = ? AND deleted_at IS NULL
-    `).run(itemStatus, timestamp, timestamp, itemId, orderId, tenantId)
-    if (Number(result.changes) === 0) throw new Error('Позицію не знайдено')
+    `)
+    for (const item of items) {
+      const result = update.run(itemStatus, timestamp, timestamp, item.id, orderId, tenantId)
+      if (Number(result.changes) !== 1) throw new Error('Позицію не знайдено')
+      recordArrivalSource(this.db, tenantId, orderId, item, itemStatus, timestamp, source)
+    }
     this.syncOrderReserves(orderId, tenantId)
     const activeItems = this.db.prepare(`
       SELECT item_status, source_type, sell_price, qty, core_deposit_amount
@@ -561,6 +595,7 @@ export class LocalOrderRepository {
       + Math.round(num(item.core_deposit_amount) * stockQuantity(item.qty)), 0)
     assertOrderTotal(totalAmount)
     assertPaidFits(order, totalAmount)
+    if (order.total_paid > 0 && totalAmount > 0) checkOrderBonus(this.db, tenantId, order, activeItems)
     // 30.11.2026 (пакет А): стан замовлення — з позицій, одне правило з видачею (orderItemReadiness.ts).
     // Було: одна замовлена з двох → усе замовлення «Замовлено»; усе прибуло + товар зі складу → «Нове».
     const nextStatus = orderStatusFromItems(String(order.status), activeItems)
@@ -570,10 +605,9 @@ export class LocalOrderRepository {
     `).run(totalAmount, nextStatus, timestamp, timestamp, orderId, tenantId)
     // syncOrderReserves above already recalculated the complete active order.
     // Releasing by product here would also release another active line of that product.
-    this.addOutbox(tenantId, 'customer_order', orderId, 'order.item_status_updated', {
-      order_id: orderId, item_id: itemId, item_status: itemStatus,
+    for (const item of items) this.addOutbox(tenantId, 'customer_order', orderId, 'order.item_status_updated', {
+      order_id: orderId, item_id: item.id, item_status: itemStatus,
     }, timestamp)
-    })
     return this.getOrder(orderId, tenantId)
   }
 
@@ -775,28 +809,41 @@ export class LocalOrderRepository {
     return { updated }
   }
 
-  bulkArrival(itemIds: string[], tenantId = DEFAULT_TENANT_ID): { updated: number } {
+  bulkArrival(itemIds: string[], tenantId = DEFAULT_TENANT_ID, snapshot?: ArrivalSnapshot): { updated: number } {
+    return this.db.transaction(() => {
+      if (!Array.isArray(itemIds) || !itemIds.length) throw new Error('Оберіть хоча б одну позицію')
+      if (snapshot !== undefined) {
+        if (!snapshot || typeof snapshot.order_id !== 'string') throw new Error('Перевірте номер замовлення.')
+        const order = this.getOrder(snapshot.order_id, tenantId)
+        const items = checkedSupplierRows(order, itemIds, snapshot)
+        const saved = this.writeItemStates(order, items, 'arrived', tenantId, 'manual')
+        this.addOutbox(tenantId, 'customer_order', order.id, 'order.items_arrived',
+          { item_ids: items.map(item => item.id) }, saved.updated_at)
+        return { updated: items.length }
+      }
+      const rows = this.arrivalRows(itemIds, tenantId)
+      if (!rows.length) return { updated: 0 }
+      const timestamp = nowIso()
+      for (const row of rows) this.changeItemStatus(row.order_id, row.id, 'arrived', tenantId)
+      this.addOutbox(tenantId, 'customer_order', 'bulk', 'order.items_arrived',
+        { item_ids: rows.map(row => row.id) }, timestamp)
+      return { updated: rows.length }
+    })
+  }
+
+  private arrivalRows(itemIds: string[], tenantId: string) {
     const uniqueIds = [...new Set(itemIds)]
-    if (uniqueIds.length === 0) throw new Error('Оберіть хоча б одну позицію')
     const placeholders = uniqueIds.map(() => '?').join(',')
     const ownedRows = this.db.prepare(`
       SELECT i.id, i.order_id, i.item_status, o.status AS order_status FROM customer_order_items i
       JOIN customer_orders o ON o.id = i.order_id AND o.tenant_id = i.tenant_id
-      WHERE i.tenant_id = ? AND i.deleted_at IS NULL AND i.id IN (${placeholders})
+      WHERE i.tenant_id = ? AND i.deleted_at IS NULL AND o.deleted_at IS NULL AND i.id IN (${placeholders})
     `).all(tenantId, ...uniqueIds) as unknown as BulkArrivalRow[]
     if (ownedRows.length !== uniqueIds.length) {
       throw new Error('Одна або кілька позицій не знайдені у вашому магазині')
     }
     // 11.12.2026: уже видане, скасоване, повернене чи прибуле не чіпаємо (orders/orderBulkArrival.ts).
-    const rows = rowsThatCanArrive(ownedRows)
-    if (rows.length === 0) return { updated: 0 }
-
-    const timestamp = nowIso()
-    this.db.transaction(() => {
-      for (const row of rows) this.updateOrderItemStatus(row.order_id, row.id, 'arrived', tenantId)
-      this.addOutbox(tenantId, 'customer_order', 'bulk', 'order.items_arrived', { item_ids: rows.map(row => row.id) }, timestamp)
-    })
-    return { updated: rows.length }
+    return rowsThatCanArrive(ownedRows)
   }
   /**
    * 22.11.2026 (етап 3 плану): довідник запчастин «під замовлення» — те, що вже замовляли клієнтам і чого
@@ -877,7 +924,7 @@ export class LocalOrderRepository {
           const timestamp = this.nextTimestamp(tenantId, item.order_id)
           this.db.prepare('UPDATE customer_order_items SET product_id = ?, dirty_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ?').run(productId, timestamp, timestamp, item.id, tenantId)
         }
-        this.updateOrderItemStatus(item.order_id, item.id, 'arrived', tenantId)
+        this.changeItemStatus(item.order_id, item.id, 'arrived', tenantId, undefined, 'invoice')
           })
         } catch {
           shortages.push({ order_number: item.order_number, name: item.name, needed: need, available: 0 })
@@ -1117,29 +1164,9 @@ export class LocalOrderRepository {
 
       // Рішення власника 20.11.2026: бонуси — гроші клієнта, ними можна внести передоплату замовлення.
       if (input.method === 'bonus') {
-        const customer = this.db.prepare(`
-          SELECT id, COALESCE(bonus_balance, 0) AS bonus_balance
-          FROM customers
-          WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL
-          LIMIT 1
-        `).get(order.customer_id, tenantId) as { id: string; bonus_balance: number } | undefined
-        if (!customer) throw new Error('Клієнта не знайдено')
-        if (Number(customer.bonus_balance ?? 0) < amount) throw new Error('Недостатньо бонусів у клієнта')
-        bonusBalanceAfter = Number(customer.bonus_balance ?? 0) - amount
-        this.db.prepare(`
-          UPDATE customers SET bonus_balance = ?, dirty_at = ?, updated_at = ?
-          WHERE id = ? AND tenant_id = ?
-        `).run(bonusBalanceAfter, timestamp, timestamp, customer.id, tenantId)
-        this.db.prepare(`
-          INSERT INTO bonus_transactions (
-            id, tenant_id, customer_id, amount, transaction_type, source_sale_id,
-            description, created_by, dirty_at, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, 'spend', NULL, ?, ?, ?, ?, ?)
-        `).run(
-          paymentId, tenantId, customer.id, -amount,
-          input.notes ?? `Оплата замовлення #${order.order_number ?? order.id.slice(0, 8)} бонусами`,
-          input.user_id ?? null, timestamp, timestamp, timestamp,
-        )
+        bonusBalanceAfter = spendOrderBonus(this.db, tenantId, order, {
+          id: paymentId, amount, user_id: input.user_id, notes: input.notes, timestamp, unpriced: canAcceptOpenDraftDeposit,
+        })
       }
 
       this.db.prepare(`
@@ -1189,6 +1216,7 @@ export class LocalOrderRepository {
     tenant_id?: string
     user_id?: string | null
     shift_id?: string | null
+    expected_picked_at?: string
     payment_method?: 'cash' | 'card' | 'mixed'
     is_fiscal?: boolean
     /**
@@ -1239,6 +1267,8 @@ export class LocalOrderRepository {
       if (!order) throw new Error('Замовлення не знайдено')
       if (TERMINAL_STATUSES.has(String(order.status)) || NON_ISSUEABLE.has(order.status)) throw new Error('Це замовлення вже закрите — видачу не проведено')
       const wanted = new Set((Array.isArray(input.item_ids) ? input.item_ids : []).map(String))
+      if (input.debt_approval?.expected_picked_at !== undefined)
+        assertPickedForIssue(order, input.debt_approval.expected_picked_at, wanted)
       const open = order.items.filter((item: any) => !['canceled', 'handed', 'returned'].includes(String(item.item_status)))
       const selected = open.filter((item: any) => wanted.has(String(item.id)))
       if (!selected.length || selected.length !== wanted.size) throw new Error('Виберіть позиції для видачі (вибрану позицію не знайдено або її вже видано)')
@@ -1360,6 +1390,7 @@ export class LocalOrderRepository {
       }
     }
     if (NON_ISSUEABLE.has(order.status)) throw new Error('Це замовлення не можна видати через касу')
+    if (input.expected_picked_at !== undefined) assertPickedForIssue(order, input.expected_picked_at)
     if (input.is_fiscal) throw new Error('Фіскалізація видачі замовлення ще не підтримується цим каналом. Фіскальний чек не створено; видачу не проведено.')
     const onDebt = input.on_debt === true
     const remaining = this.remainingDue(order)
@@ -1514,6 +1545,7 @@ export class LocalOrderRepository {
       })), num(order.discount_amount))
       // Бонуси в чеку — як на касі: входять у знижку, гроші — лише готівка/картка/переказ.
       const bonusesSpent = paymentTotals.bonus
+      if (bonusesSpent > 0) assertBonusFitsGoods(bonusesSpent, discountedGoods(activeItems, order.discount_amount))
       const discount = Math.max(0, Math.round(num(order.discount_amount))) + bonusesSpent
       const total = Math.max(0, subtotal - discount)
       const paidForOrder = paymentTotals.cash + paymentTotals.card + paymentTotals.transfer
@@ -1730,9 +1762,9 @@ export class LocalOrderRepository {
   private decorateOrders(rows: any[], tenantId: string): any[] {
     if (!rows.length) return []
     const items = this.db.prepare(`
-      SELECT * FROM customer_order_items
-      WHERE tenant_id = ? AND order_id IN (${rows.map(() => '?').join(',')}) AND deleted_at IS NULL
-      ORDER BY created_at ASC, rowid ASC
+      SELECT i.*, ${manualArrivalColumn} FROM customer_order_items i
+      WHERE i.tenant_id = ? AND i.order_id IN (${rows.map(() => '?').join(',')}) AND i.deleted_at IS NULL
+      ORDER BY i.created_at ASC, i.rowid ASC
     `).all(tenantId, ...rows.map((row) => row.id)) as any[]
     const byOrder = new Map<string, any[]>()
     for (const item of items) {
@@ -1749,9 +1781,9 @@ export class LocalOrderRepository {
 
   private decorateOrder(row: any, tenantId: string, loadedItems?: any[]): any {
     const items = loadedItems ?? this.db.prepare(`
-      SELECT * FROM customer_order_items
-      WHERE tenant_id = ? AND order_id = ? AND deleted_at IS NULL
-      ORDER BY created_at ASC, rowid ASC
+      SELECT i.*, ${manualArrivalColumn} FROM customer_order_items i
+      WHERE i.tenant_id = ? AND i.order_id = ? AND i.deleted_at IS NULL
+      ORDER BY i.created_at ASC, i.rowid ASC
     `).all(tenantId, row.id) as any[]
     // Read only on the detail page. Old receipts have no order-line key, so never guess between repeated products.
     const returned = new Map<string, { returned_qty: number; refunded_amount: number }>()
@@ -1813,6 +1845,8 @@ export class LocalOrderRepository {
         source_type: item.source_type,
         item_type: item.item_type,
         item_status: item.item_status,
+        ...(item.source_type === 'supplier' && item.item_type !== 'service' && item.item_status === 'arrived'
+          ? { can_undo_arrival: !TERMINAL_STATUSES.has(row.status) && !row.sale_id && item.manual_arrival === 1 } : {}),
         buy_price: num(item.buy_price),
         sell_price: num(item.sell_price),
         qty: num(item.qty),

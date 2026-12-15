@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { InventoryDraftChoices } from './InventoryDraftChoices'
 
 export type InventoryProductField = 'name' | 'sku' | 'retail_price' | 'purchase_price'
 export interface InventoryProductDraft { value: string; base?: string | number }
@@ -51,7 +52,7 @@ export function InventoryProductInput({ field, current, draft, disabled, onDraft
     'aria-label': label, value: draft?.value ?? format(view), disabled: disabled || saving,
     onFocus: () => { focused.current = true },
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onDraft({ value: event.target.value, base: draft ? draft.base : view }),
-    onBlur: () => { focused.current = false; if (draft) void save(); else setView(current) },
+    onBlur: () => { focused.current = false; if (draft && !changed) void save(); else setView(current) },
     className: 'w-full min-w-0 rounded-lg border border-gray-300 px-2 py-1 text-sm font-semibold outline-none focus:border-yellow-500 disabled:bg-gray-50',
   }
   return <div className="min-w-0">
@@ -59,16 +60,13 @@ export function InventoryProductInput({ field, current, draft, disabled, onDraft
       : <input {...shared} type={money ? 'number' : 'text'} min={money ? '0' : undefined} step={money ? '0.01' : undefined} inputMode={money ? 'decimal' : undefined}
         onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.blur() } }} />}
     {saving && <span className="block text-xs text-gray-500">Зберігається…</span>}
-    {draft && !saving && <div className="mt-1 text-xs text-amber-800">
-      <span className="block break-words">Не збережено{changed ? ` · у базі: ${format(current)}` : ''}</span>
-      <button type="button" disabled={disabled} className="mr-2 underline" onMouseDown={event => event.preventDefault()} onClick={() => {
+    {draft && !saving && <InventoryDraftChoices changed={changed} disabled={disabled}
+      stored={format(current)} entered={draft.value} save={() => {
         if (changed && !confirm(`У базі: ${format(current)}. Ви звірили й хочете зберегти ${draft.value}?`)) return
         const reviewed = { ...draft, base: current }; onDraft(reviewed); void save(reviewed)
-      }}>{changed ? 'Звірив — зберегти моє' : 'Повторити'}</button>
-      <button type="button" disabled={disabled} className="underline" onMouseDown={event => event.preventDefault()} onClick={() => {
+      }} discard={() => {
         if (!confirm(`Відкинути введене ${draft.value} і залишити з бази: ${format(current)}?`)) return
         setView(current); onDiscard()
-      }}>Взяти з бази</button>
-    </div>}
+      }} />}
   </div>
 }

@@ -71,9 +71,10 @@ export function CustomerHistory({ customerId, revision = 0, showRef }: { custome
     <div className="divide-y">{visibleRows.map(row=>kind === 'debt' ? <div key={row.id} className="space-y-1 py-3 text-sm">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2 font-semibold">
         <p>{row.event === 'issue' ? 'Видано в борг' : row.event === 'return' ? 'Повернення в рахунок боргу'
-          : row.sale_id ? 'Погашення за чеком' : 'Погашення загального боргу'}</p>
+          : row.event === 'adjustment' ? 'Коригування боргу' : row.sale_id ? 'Погашення за чеком' : 'Погашення загального боргу'}</p>
         <strong className={'ml-auto whitespace-nowrap tabular-nums ' + (row.amount > 0 ? 'text-red-700' : 'text-emerald-700')}>{row.amount > 0 ? '+' : '−'}{formatMoney(Math.abs(row.amount))}</strong>
       </div>
+      {row.event === 'adjustment' && <p className="break-words text-slate-700">{row.reason}</p>}
       {row.sale_id && <button type="button" className="flex max-w-full flex-wrap gap-x-2 text-left text-yellow-800 hover:underline"
         onClick={()=>setSelected({customerId,saleId:row.sale_id})}>
         {row.order_number != null && <span>Замовлення №{row.order_number}</span>}
@@ -81,7 +82,7 @@ export function CustomerHistory({ customerId, revision = 0, showRef }: { custome
       </button>}
       <div className="flex flex-wrap justify-between gap-x-2 text-gray-600">
         <span>{formatDateTime(row.created_at)}{row.method && ' · ' + customerMoneyLabel(row.method)}</span>
-        {row.balance_after != null && <span>Після оплати {formatMoney(row.balance_after)}</span>}
+        {row.balance_after != null && <span>{row.event === 'adjustment' ? 'Після коригування' : 'Після оплати'} {formatMoney(row.balance_after)}</span>}
       </div>
     </div> : <div key={row.id} className="flex flex-wrap justify-between gap-2 py-3 text-sm">
       <div className="min-w-0 break-words">

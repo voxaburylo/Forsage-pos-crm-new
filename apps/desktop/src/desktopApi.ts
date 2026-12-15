@@ -268,10 +268,15 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       getSaveResult: (operationId: string, id?: string) => ipcRenderer.invoke('desktop:orders:get-save-result', operationId, id),
       delete: (id: string, tenantId?: string) => ipcRenderer.invoke('desktop:orders:delete', id, tenantId),
       updateStatus: (id: string, status: string, tenantId?: string) => ipcRenderer.invoke('desktop:orders:update-status', id, status, tenantId),
-      updateItemStatus: (orderId: string, itemId: string, status: string, tenantId?: string) => ipcRenderer.invoke('desktop:orders:update-item-status', orderId, itemId, status, tenantId),
+      updateItemStatus: (orderId: string, itemId: string, status: string, tenantId?: string, expectedUpdatedAt?: string) =>
+        ipcRenderer.invoke('desktop:orders:update-item-status', orderId, itemId, status, tenantId,
+          ...(expectedUpdatedAt === undefined ? [] : [expectedUpdatedAt])),
+      setPickupCell: (orderId: string, cell: string, expectedUpdatedAt: string) =>
+        ipcRenderer.invoke('desktop:orders:set-pickup-cell', orderId, cell, expectedUpdatedAt),
       cancel: (id: string, input?: unknown) => ipcRenderer.invoke('desktop:orders:cancel', id, input),
       pendingItems: (supplierId: string, tenantId?: string) => ipcRenderer.invoke('desktop:orders:pending-items', supplierId, tenantId),
-      bulkArrival: (itemIds: string[], tenantId?: string) => ipcRenderer.invoke('desktop:orders:bulk-arrival', itemIds, tenantId),
+      bulkArrival: (itemIds: string[], tenantId?: string, snapshot?: { order_id: string; expected_updated_at: string }) =>
+        ipcRenderer.invoke('desktop:orders:bulk-arrival', itemIds, tenantId, ...(snapshot === undefined ? [] : [snapshot])),
       supplierLines: () => ipcRenderer.invoke('desktop:orders:supplier-lines'),
       cancelNotebookBatch: (input: { order_ids: string[]; customer_ids: string[] }) => ipcRenderer.invoke('desktop:orders:cancel-notebook-batch', input),
       itemPhotos: (orderId: string) => ipcRenderer.invoke('desktop:orders:item-photos', orderId),
@@ -353,6 +358,7 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       deleteCustomerVehicle: (customerId: string, vehicleId: string, tenantId?: string) => ipcRenderer.invoke('desktop:pos:delete-customer-vehicle', customerId, vehicleId, tenantId),
       getCustomerDeposit: (customerId: string, tenantId?: string) => ipcRenderer.invoke('desktop:pos:get-customer-deposit', customerId, tenantId),
       payDebt: (input: unknown) => ipcRenderer.invoke('desktop:pos:pay-debt', input),
+      adjustDebt: (input: unknown) => ipcRenderer.invoke('desktop:pos:adjust-debt', input),
       addCustomerDeposit: (input: unknown) => ipcRenderer.invoke('desktop:pos:add-customer-deposit', input),
       payOutCustomerDeposit: (input: unknown) => ipcRenderer.invoke('desktop:pos:payout-customer-deposit', input),
       createCashOperation: (input: unknown) => ipcRenderer.invoke('desktop:pos:create-cash-operation', input),

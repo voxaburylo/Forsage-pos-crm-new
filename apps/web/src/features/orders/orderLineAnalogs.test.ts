@@ -94,6 +94,8 @@ describe('analogs of an order line', () => {
 
     const rows = [{ name: 'Фільтр масляний s MANN W67', sku: 'W67', qty: '3', product_id: 'own' }, { name: 'інше s', sku: 'X1', qty: '1', product_id: null }]
     const next = linesWithAnalogCard(rows, 0, wixCard, 'WL7074')
+    const agreed = linesWithAnalogCard([{ ...rows[0], sell_manual: true, sell_price: '365.50', buy_manual: true }], 0, wixCard, 'WL7074')
+    expect(agreed[0]).toMatchObject({ sell_price: '365.50', sell_manual: true, buy_manual: false, product_id: 'wix' })
     expect(next[0]).toMatchObject({ product_id: 'wix', sku: 'WL7074', qty: '3', source_type: 'supplier' })
     expect(next[1]).toBe(rows[1])
     // Ця картка вже є в іншому рядку — кількість додається туди, рядок прибирається.

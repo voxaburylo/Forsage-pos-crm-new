@@ -69,6 +69,17 @@ export const posCustomerMoneyApi = {
     return moneyOnlyAtTill()
   },
 
+  adjustDebt: async (customerId: string, body: { debt_balance: number; expected_debt: number; reason: string }) => {
+    const adjust = localPos()?.adjustDebt
+    const actor = userId()
+    if (!adjust || !actor) return moneyOnlyAtTill()
+    const payload = { ...body, customer_id: customerId, user_id: actor }
+    const result = await durableLocalRequest('customer-adjust-debt:' + actor, payload,
+      operation_id => adjust({ ...payload, operation_id }))
+    requestDesktopSync()
+    return result
+  },
+
   addDeposit: async (customerId: string, body: { amount: number; method: MoneyMethod; shift_id?: string | null; notes?: string | null }, _opts: Options = {}) => {
     const local = localPos()
     if (local?.addCustomerDeposit) {

@@ -7,5 +7,5 @@ const WEB_ROUTES = new Set(['/products', '/customers', '/analytics', '/analytics
 export const WEB_VIA_MAIN_PC_ROUTES = new Set(['/pos', '/returns', '/cashflow', '/shifts', '/inventory/writeoffs', '/suppliers/invoices', '/inventory', '/suppliers', '/auto-purchase', '/internal',
   '/inventory/picking', '/waitlist', '/supplier-order', '/ai-assistant', '/ai-agent', '/staff', '/settings'])
 export function navigationAllowed(path: string, desktop: boolean): boolean {
-  return desktop || WEB_ROUTES.has(path) || WEB_VIA_MAIN_PC_ROUTES.has(path)
+  return desktop || path === '/customers?has_debt=true' || WEB_ROUTES.has(path) || WEB_VIA_MAIN_PC_ROUTES.has(path)
 }

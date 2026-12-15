@@ -1,3 +1,4 @@
+/* global fixture */
 import assert from 'node:assert/strict'
 import path from 'node:path'
 
@@ -17,8 +18,8 @@ export async function checkSettlements({ open, readyOrder, shots }) {
   for (const issue of ['normal', 'read-error', 'stale']) {
     const p = await orders({ failIssue: true, failReadAfterIssue: issue === 'read-error',
       staleAfterIssue: issue === 'stale' ? [readyOrder] : null })
-    await button(p, 'Видати товар').click()
-    await button(p, 'Оплатити і видати товар').click()
+    await button(p, 'Оплата й видача').click()
+    await p.getByRole('button',{name:/Оплатити і видати товар.*200,00/}).click()
     await p.getByText('Оплату збережено, але замовлення НЕ видано', { exact: false }).waitFor()
     await p.getByText('Сплачено повністю', { exact: false }).waitFor()
     assert.doesNotMatch(await p.locator('[data-settlement-summary]').innerText(), /доплатити/)
@@ -32,7 +33,8 @@ export async function checkSettlements({ open, readyOrder, shots }) {
       })
     }
     await button(p, 'Видати товар').waitFor()
-    assert.equal(await button(p, 'Повна оплата').count(), 0)
+    assert.equal(await button(p, 'Лише оплата').count(), 0)
+    assert.equal(await button(p, 'Оплата й видача').count(), 0)
     assert.equal(await button(p, 'Передоплата').count(), 0)
     assert.equal(await button(p, 'Видати, решта в борг').count(), 0)
     if (issue === 'normal') await shot(p, 'paid-issue-retry')
@@ -57,7 +59,8 @@ export async function checkSettlements({ open, readyOrder, shots }) {
     await button(p, 'Передоплата').click()
     const input = p.locator('input[type=number]').last()
     await input.fill('40.50')
-    await button(p, 'Внести передоплату').click()
+    assert.match(await p.locator('[data-deposit-balance]').innerText(),/159,50/)
+    await p.getByRole('button',{name:/Внести передоплату.*40,50/}).click()
     await p.waitForFunction(() => Boolean(window.finishPayment))
     await p.keyboard.press('Escape')
     assert.equal(await scan(p), false)
@@ -73,14 +76,35 @@ export async function checkSettlements({ open, readyOrder, shots }) {
 
   {
     const p = await orders({})
-    await button(p, 'Повна оплата').click()
-    await button(p, 'Прийняти оплату').waitFor()
+    await button(p, 'Лише оплата').click()
+    await p.getByRole('dialog',{name:/Лише оплата · №77/}).waitFor()
+    await p.getByRole('button',{name:/Прийняти оплату.*200,00/}).waitFor()
+    await p.locator('[data-without-issue]').waitFor()
+    const instant=p.getByRole('checkbox',{name:/одразу видати/})
+    await instant.check()
+    await p.getByRole('dialog',{name:/Оплата й видача · №77/}).waitFor()
+    await p.getByRole('button',{name:/Оплатити і видати товар.*200,00/}).waitFor()
+    await instant.uncheck()
+    await p.getByRole('dialog',{name:/Лише оплата · №77/}).waitFor()
     await p.evaluate(() => {
       fixture.orders[0].total_paid = 30000
       window.dispatchEvent(new Event('forsage:desktop-sync-completed'))
     })
-    await button(p, 'Прийняти оплату').waitFor({ state: 'detached' })
+    await p.locator('[data-confirm-order-payment]').waitFor({ state: 'detached' })
     assert.equal(await p.evaluate(() => fixture.orderPayments.length), 0)
+    await p.close()
+  }
+  // Повний розрахунок можна провести окремо від видачі, не зачіпаючи попередній борг.
+  {
+    const p = await orders({customer:{debt_balance:50000,deposit_balance:0}})
+    await button(p,'Лише оплата').click()
+    await p.getByRole('dialog',{name:/Лише оплата · №77/}).waitFor()
+    await p.getByRole('button',{name:/Прийняти оплату.*200,00/}).click()
+    await button(p,'Видати товар').waitFor()
+    assert.deepEqual(await p.evaluate(()=>[fixture.orderPayments.map(x=>x.amount),fixture.completed.length,fixture.customer.debt_balance]),[[20000],0,50000])
+    await button(p,'Видати товар').click()
+    await p.waitForFunction(()=>fixture.completed.length===1)
+    assert.deepEqual(await p.evaluate(()=>[fixture.orderPayments.length,fixture.customer.debt_balance]),[1,50000])
     await p.close()
   }
   // Актуальний борг і ліміт включно з нулем, точною межею та затримкою читання.

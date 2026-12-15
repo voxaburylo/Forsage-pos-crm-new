@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkoutMatches, checkoutPages, type SearchOrder } from './cashierSearch'
+import { cashierMoney, checkoutMatches, checkoutPages, type SearchOrder } from './cashierSearch'
 
 const payer = { id: 'a', phone: '0670000001', full_name: 'СТО Північ', card_barcode: '20000004', debt_balance: 130000 }
 const order: SearchOrder = {
@@ -13,6 +13,11 @@ const order: SearchOrder = {
 const other = { ...order, customer: null, id: 'o2', order_number: 20000004 }
 
 describe('cashier order search', () => {
+  it('keeps kopecks when present in the compact checkout summary', () => {
+    expect(cashierMoney(20000)).toBe('200 ₴')
+    expect(cashierMoney(20001)).toBe('200,01 ₴')
+    expect(cashierMoney(20050)).toBe('200,50 ₴')
+  })
   it('matches discounted total, remaining balance and credit without adding them up', () => {
     for (const query of ['2 000,50 грн','800.50','1300 ₴','ПІВНІЧ','+38 (067) 000-00-01','ABC-1','колод','20000004']) {
       const { found, balances } = checkoutMatches([order],[payer],query)

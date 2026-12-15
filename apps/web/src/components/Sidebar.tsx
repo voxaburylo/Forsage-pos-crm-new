@@ -87,8 +87,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/customers',           icon: <Users size={18} />,           label: 'Клієнти' },
       { to: '/orders',              icon: <ClipboardList size={18} />,   label: 'Замовлення',           roles: ['owner','admin','manager'], right: 'orders' },
-      // 05.12.2026: «Збірка замовлень» — вкладка «Замовлень» (ORDERS_TABS). Касиру й комірнику «Замовлення» не видно —
-      // їм пункт лишається тут (касир із правом «Замовлення» бачить обидва).
+      // Касир і комірник можуть працювати зі складською чергою без доступу до карток замовлень.
       { to: '/inventory/picking',   icon: <ClipboardList size={18} />,   label: 'Збірка замовлень',     roles: ['cashier','storekeeper'] },
       // 23.11.2026 (план C3): позиції замовлень, які ще не замовлено, — за постачальниками.
       // 05.12.2026: «Замовити постачальникам» — вкладка в «Замовленнях» (ORDERS_TABS у SubNavTabs.tsx), тут пункту немає.
@@ -317,7 +316,7 @@ export function Sidebar({ isOpen = false, onClose = () => {} }: SidebarProps) {
   const siteUnseen = useSiteUnseenCount(useSiteSection().allowed === true)
   const badgeMap: Record<string, number> = {
     '/inventory/picking': pickingCount,
-    // 05.12.2026: власнику, адміну й менеджеру «Збірка» — вкладка «Замовлень», тож число «що зібрати» — на «Замовленнях».
+    // Для менеджера збірка тепер прямо в рядку замовлення.
     ...(role === 'cashier' || role === 'storekeeper' ? {} : { '/orders': pickingCount }),
     '/site': siteUnseen,
   }

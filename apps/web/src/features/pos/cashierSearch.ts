@@ -1,4 +1,9 @@
 import { canIssueOrderFromPos } from '@/features/orders/orderWorkflow'
+import { formatMoney } from '@/lib/utils'
+
+export function cashierMoney(cents: number) {
+  return formatMoney(cents).replace(/,00(?=\s*₴)/, '')
+}
 
 export type Payer = {
   id: string

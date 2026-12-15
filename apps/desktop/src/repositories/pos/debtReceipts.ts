@@ -26,7 +26,22 @@ export function shiftDebtPayments(db: LocalDatabase, tenant: string, shiftId: st
   return payments(db, tenant, 'shift_id', shiftId)
 }
 
-function receipt(db: LocalDatabase, tenant: string, sale: Pick<DebtSale, 'id' | 'debt_amount'>) {
+// These are per-receipt safety bounds, not an allocation of the correction.
+// Use the recorded IDs, not comparisons between clocks on two computers.
+function holds(db: LocalDatabase, tenant: string, customer: string) {
+  const rows = db.prepare(`SELECT h.key AS id, SUM(h.value) AS amount
+    FROM audit_log a JOIN json_each(a.after_json, '$.debt_holds') h
+    WHERE a.tenant_id=? AND a.entity_type='customer' AND a.entity_id=?
+      AND a.action='customer.debt_adjusted' GROUP BY h.key`).all(tenant,customer) as Array<{id:string;amount:number}>
+  const result = new Map<string,number>()
+  for (const row of rows) {
+    if (!Number.isSafeInteger(row.amount) || row.amount <= 0) throw new Error('Звірте коригування боргу клієнта.')
+    result.set(row.id,row.amount)
+  }
+  return result
+}
+
+function receipt(db: LocalDatabase, tenant: string, sale: Pick<DebtSale, 'id' | 'debt_amount'>, held: number) {
   const paid = payments(db, tenant, 'sale_id', sale.id)
   const rows = db.prepare(`
     SELECT r.refund_method method,r.refund_kopecks amount,r.bank_method bank,r.bank_remainder bank_part,
@@ -35,38 +50,55 @@ function receipt(db: LocalDatabase, tenant: string, sale: Pick<DebtSale, 'id' | 
       ON c.tenant_id=r.tenant_id AND c.id=r.id AND c.type='cash_out' AND c.deleted_at IS NULL
     WHERE r.tenant_id=? AND r.sale_id=? AND r.status='completed' AND r.deleted_at IS NULL
   `).all(tenant, sale.id) as Array<{method:string;amount:number;bank:string|null;bank_part:number;cash_part:number}>
-  let unpaid = sale.debt_amount - cashSum(paid.cash, paid.card, paid.transfer)
+  let unpaid = sale.debt_amount - cashSum(paid.cash, paid.card, paid.transfer, held)
+  let credited = 0
   for (const row of rows) {
+    if (row.method === 'credit') credited = cashSum(credited, row.amount)
     if (row.method === 'debt_reduction') unpaid -= row.amount - row.cash_part - row.bank_part
     paid.cash -= row.method === 'cash' ? row.amount : row.cash_part
     paid[row.bank === 'transfer' ? 'transfer' : 'card'] -= row.method === 'terminal' ? row.amount : row.bank_part
   }
-  return { unpaid: Math.max(0, unpaid), paid }
+  return { unpaid: Math.max(0, unpaid), paid, credited }
+}
+
+function outstanding(db: LocalDatabase, tenant: string, customer: string) {
+  const prior = holds(db, tenant, customer)
+  const rows = db.prepare(`SELECT id,debt_amount FROM sales WHERE tenant_id=? AND customer_id=?
+    AND status='completed' AND deleted_at IS NULL AND debt_amount>0`).all(tenant, customer) as DebtSale[]
+  return rows.map(sale => ({id:sale.id, unpaid:receipt(db, tenant, sale, prior.get(sale.id) ?? 0).unpaid})).filter(row => row.unpaid > 0)
+}
+
+/** A later sale must not expand an old receipt's return offset. Where several
+ * receipts compete for a smaller balance, only the portion definitely
+ * attributable to each one can be used without reconciliation. */
+export function debtCorrectionHolds(db: LocalDatabase, tenant: string, customer: string, after: number) {
+  const rows = outstanding(db, tenant, customer)
+  const unresolved = rows.reduce((sum,row)=>cashSum(sum,row.unpaid),0) - after
+  if (unresolved <= 0) return {}
+  return Object.fromEntries(rows.map(row=>[row.id,Math.min(row.unpaid,unresolved)]))
 }
 
 // A customer-level payment may cover several receipts. Link it only when one
 // outstanding receipt accounts for the entire balance before this payment.
 export function singleDebtReceipt(db: LocalDatabase, tenant: string, customer: string, balance: number) {
-  const rows = db.prepare(`SELECT id,debt_amount FROM sales WHERE tenant_id=? AND customer_id=?
-    AND status='completed' AND deleted_at IS NULL AND debt_amount>0`).all(tenant, customer) as DebtSale[]
-  let id: string | null = null
-  for (const sale of rows) {
-    const { unpaid } = receipt(db, tenant, sale)
-    if (!unpaid) continue
-    if (id || unpaid !== balance) return null
-    id = sale.id
-  }
-  return id
+  const rows = outstanding(db, tenant, customer)
+  return rows.length === 1 && rows[0].unpaid === balance ? rows[0].id : null
 }
 
 export function receiptDebt(db: LocalDatabase, tenant: string, sale: DebtSale, balance: number) {
-  const { unpaid, paid } = receipt(db, tenant, sale)
+  const held = sale.customer_id ? holds(db,tenant,sale.customer_id).get(sale.id) ?? 0 : 0
+  const { unpaid, paid, credited } = receipt(db, tenant, sale, held)
   const remaining = {
     cash_amount: Math.max(0, (sale.cash_amount || 0) + paid.cash),
     card_amount: Math.max(0, (sale.card_amount || 0) + paid.card),
     transfer_amount: Math.max(0, (sale.transfer_amount || 0) + paid.transfer),
   }
-  return { balance, limit: Math.min(balance, unpaid),
+  // A reduction of the customer's balance is not proof of receipt payment.
+  // Never turn a write-down into a payout or a credit to the customer.
+  const limit = Math.min(balance, unpaid)
+  const proven = Math.max(0,cashSum(remaining.cash_amount, remaining.card_amount, remaining.transfer_amount, -credited))
+  return { balance, limit,
+    ...(held || unpaid > limit ? { adjusted_refund_limit: cashSum(limit,proven) } : {}),
     noncash: remaining.card_amount > 0 || remaining.transfer_amount > 0,
     bank_method: originalBankMethod(remaining),
     bank_limit: Math.max(remaining.card_amount, remaining.transfer_amount) }

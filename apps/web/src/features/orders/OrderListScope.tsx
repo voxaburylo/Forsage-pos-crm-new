@@ -5,20 +5,21 @@
 import { useLayoutEffect, useRef } from 'react'
 import { useAuthStore } from '@/stores/authStore'
 import { ORDER_STATUS_TABS } from './OrderStatusTabs'
+import { orderDayLabel } from './orderListDays'
 
-/** Підпис під полем пошуку: пошук діє лише в поточній вкладці — і як шукати в усіх активних. `null` — підказка не потрібна. */
+/** The tab is remembered, not applied to search results. */
 export function searchScopeLabel(search: string, tab: string): string | null {
-  if (!search.trim() || tab === 'all') return null
+  if (!search.trim() || tab === 'drafts') return null
   return ORDER_STATUS_TABS.find(item => item.id === tab)?.label ?? null
 }
 
-export function OrderSearchScopeHint({ search, tab, onAll }: { search: string; tab: string; onAll: () => void }) {
+export function OrderSearchScopeHint({ search, tab, day }: { search: string; tab: string; day: string }) {
   const label = searchScopeLabel(search, tab)
   if (!label) return null
   return (
-    <p className="text-xs text-gray-500" data-order-search-scope>
-      Пошук — лише у вкладці «{label}».{' '}
-      <button type="button" onClick={onAll} className="font-semibold text-blue-600 hover:underline">Шукати в усіх активних</button>
+    <p className="text-sm text-slate-600" role="status" data-order-search-scope>
+      <strong className="text-slate-900">Пошук за всі дні</strong>
+      {(tab!=='all'||day) && <span> · Після очищення «{label}»{day && ' · ' + orderDayLabel(day)}</span>}
     </p>
   )
 }

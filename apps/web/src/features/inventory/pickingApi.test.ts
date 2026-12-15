@@ -1,16 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const bridge = vi.hoisted(() => ({ orders: {
-  list: vi.fn(), get: vi.fn(), save: vi.fn(), updateStatus: vi.fn(), updateItemStatus: vi.fn(),
+const bridge = vi.hoisted(() => ({ staff: { myRights: vi.fn() }, orders: {
+  list: vi.fn(), get: vi.fn(), save: vi.fn(), updateStatus: vi.fn(), updateItemStatus: vi.fn(), setPickupCell: vi.fn(),
 } }))
 vi.mock('@/lib/desktopBridge', () => ({ desktopBridge: () => bridge }))
 vi.mock('@/lib/api', () => ({ api: { get: vi.fn(), patch: vi.fn() } }))
 vi.mock('@/features/products/productApi', () => ({ requestDesktopSync: vi.fn() }))
-import { pickingApi } from './pickingApi'
+import { pickingApi, type EnrichedCustomerOrder } from './pickingApi'
+import { queueSupplierArrival } from './queueSupplierArrival'
 
 // 30.11.2026, повторний прохід на копії бази (власник: «це наша основна програма… пройди, прожени все»).
 describe('order picking talks to the till', () => {
-  beforeEach(() => { for (const fn of Object.values(bridge.orders)) fn.mockReset() })
+  beforeEach(() => {
+    for (const fn of Object.values(bridge.orders)) fn.mockReset()
+    bridge.staff.myRights.mockReset().mockResolvedValue({ order_picking: true })
+  })
 
   it('the pickup cell is saved WITH the order version — without it the till has refused the save since 27.09', async () => {
     bridge.orders.get.mockResolvedValue({ id: 'o1', status: 'in_progress', updated_at: '2026-11-30T19:58:00.000Z', pickup_cell: null, items: [{ id: 'i1' }] })
@@ -27,6 +31,42 @@ describe('order picking talks to the till', () => {
     await pickingApi.pickItem('i9', 'pending')
     expect(bridge.orders.updateItemStatus).toHaveBeenLastCalledWith('o9', 'i9', 'pending')
     await expect(pickingApi.pickItem('missing', 'arrived')).rejects.toThrow('Позицію замовлення не знайдено')
+  })
+
+  it('continues from the last warehouse scan version and undoes only a confirmed manual arrival to ordered', async () => {
+    const warehouse = { id: 'stock', product_id: 'p1', source_type: 'warehouse', item_status: 'arrived' }
+    const supplier = { id: 'part', product_id: null, source_type: 'supplier', item_status: 'ordered', qty: 1 }
+    const raw = { id: 'o', updated_at: 'v2', status: 'ordered', items: [warehouse, supplier] }
+    bridge.orders.updateItemStatus.mockResolvedValueOnce(raw)
+      .mockResolvedValueOnce({ ...raw, updated_at: 'v3', items: [warehouse, { ...supplier, item_status: 'arrived', can_undo_arrival: true }] })
+      .mockResolvedValueOnce({ ...raw, updated_at: 'v4' })
+    const result = await pickingApi.pickItem('stock', 'arrived', 'o')
+    if (!('order' in result && result.order)) throw Error('No order after scan')
+    const next = await queueSupplierArrival(result.order, result.order.items[1], 'arrived')
+    const reverted = await queueSupplierArrival(next, next.items[1], 'ordered')
+    expect(bridge.orders.updateItemStatus.mock.calls).toEqual([
+      ['o', 'stock', 'arrived'], ['o', 'part', 'arrived', undefined, 'v2'], ['o', 'part', 'ordered', undefined, 'v3'],
+    ])
+    expect(reverted.updated_at).toBe('v4')
+    expect(bridge.orders.save).not.toHaveBeenCalled()
+  })
+
+  it('rejects invoice arrivals, closed orders, replaced lines, services and outdated tills before the first write', async () => {
+    const arrival = { id: 'part', source_type: 'supplier', item_status: 'arrived', qty: 1, product_id: 'p' }
+    const current = { id: 'o', updated_at: 'v1', status: 'ready', items: [arrival] } as EnrichedCustomerOrder
+    for (const flag of [false, undefined]) {
+      const line = { ...current.items[0], can_undo_arrival: flag }
+      await expect(queueSupplierArrival({ ...current, items: [line] }, line, 'ordered')).rejects.toThrow(/накладною/)
+    }
+    const manual = { ...current.items[0], can_undo_arrival: true }
+    const order = { ...current, items: [manual] }
+    await expect(queueSupplierArrival({ ...order, status: 'completed' }, manual, 'ordered')).rejects.toThrow()
+    await expect(queueSupplierArrival(order, { ...manual, product_id: 'other' }, 'ordered')).rejects.toThrow()
+    const service = { ...manual, item_type: 'service' as const }
+    await expect(queueSupplierArrival({ ...order, items: [service] }, service, 'ordered')).rejects.toThrow()
+    bridge.staff.myRights.mockResolvedValue({})
+    await expect(queueSupplierArrival(order, manual, 'ordered')).rejects.toThrow(/оновленої каси/)
+    expect(bridge.orders.updateItemStatus).not.toHaveBeenCalled()
   })
 })
 

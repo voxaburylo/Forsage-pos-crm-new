@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/authStore'
-import { orderNumber, validateOrderRows, READY_ORDER_STATUSES, WORK_ORDER_STATUSES, isReadyOrderStatus, isWorkOrderStatus, orderEditPath } from './orderUx'
+import { orderNumber, validateOrderRows, isReadyOrderStatus, isWorkOrderStatus, orderEditPath } from './orderUx'
 import { SubNavTabs, ORDERS_TABS } from '@/components/SubNavTabs'
 import { orderApi } from './orderApi'
 import { OrderLanBadge, OrderLanNotice } from './OrderLanNotice'
@@ -41,7 +41,7 @@ import { OptionSelect } from '@/components/OptionSelect'
 import { readOrderList } from './orderConvenience'
 import { OrdersTable } from './OrdersTable'
 import { orderDayRange, orderListSortOf, type OrderListSort } from './orderListDays'
-import { listSearchForTab, orderMatchesListSearch } from './orderListFilter'
+import { changeOrderSearch, orderListScope, orderMatchesListSearch, SEARCHABLE_ORDER_STATUSES } from './orderListFilter'
 import { OrderReadError } from './OrderReadError'
 import { readOrderHistoryPage } from './orderHistoryPage'
 import { SOURCE_CONFIG, STATUS_CONFIG, type BadgeColor, type CustomerOrder } from './ordersPageModel'
@@ -110,20 +110,6 @@ function avatarLetter(chat: Chat): string {
 function chatLabel(chat: Chat): string {
   return chat.customer?.full_name ?? chat.first_name ?? chat.username ?? `ID ${chat.platform_chat_id.slice(0, 6)}`
 }
-
-// Чернетка = ЛИШЕ рукописна (QuickDraft, source='mobile_draft') або позначені
-// нотатки-чернетки. Замовлення з форми (source='walk_in') — це відкрите замовлення,
-// що очікує відповідь клієнта, а НЕ чернетка.
-function statusFilterForTab(tab: Tab): string | undefined {
-  if (tab === 'all') return 'lead,quoted,new,in_progress,ordered,arrived,called,no_answer,ready'
-  if (tab === 'drafts') return 'lead,quoted'
-  if (tab === 'active') return WORK_ORDER_STATUSES.join(',')
-  if (tab === 'ready') return READY_ORDER_STATUSES.join(',')
-  if (tab === 'completed') return 'completed,archived'
-  if (tab === 'canceled') return 'canceled'
-  return undefined
-}
-
 
 function uniqueNamed<T extends { name: string }>(list: T[]): T[] {
   const seen = new Set<string>()
@@ -769,11 +755,12 @@ export default function OrdersPage() {
   const [messages, setMessages] = useState<Message[]>([])
   const [loadingChats, setLoadingChats] = useState(chatMode && !offlineMode)
   const [loadingOrders, setLoadingOrders] = useState(true)
+  const [verifiedSearch,setVerifiedSearch] = useState('')
   const canSeePurchase = useStaffRights().purchase_prices
 
   const [hasMoreOrders, setHasMoreOrders] = useState(false)
   // ui
-  const [view, setView] = useListViewState<{ tab: Tab; offset: number; search: string; sort?: OrderListSort; day?: string }>(chatMode ? 'chats:list' : 'orders:list',
+  const [view, setView] = useListViewState<{ tab: Tab; offset: number; search: string; sort?: OrderListSort; day?: string; beforeSearchOffset?: number }>(chatMode ? 'chats:list' : 'orders:list',
     () => ({ tab: chatMode ? 'bots' : 'all', offset: 0, search: '', sort: 'created_desc', day: '' }))
   const { offset, search } = view
   // 12.12.2026 (власник: «раздели заказы по дням, добавь сортировку, поиск заказов по дням») — orderListDays.ts.
@@ -786,11 +773,12 @@ export default function OrdersPage() {
   const tab = chatMode ? 'bots' : view.tab
   const setOffset = (offset: number) => setView(previous => ({ ...previous, offset }))
   const setSearch = (search: string) => {
-    setView(previous => ({ ...previous, search, offset: 0 }))
+    jumpReturnOffset.current = null
+    setView(previous => chatMode ? { ...previous, search, offset: 0 } : changeOrderSearch(previous,search))
     if (!chatMode) setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('search', search); return next }, { replace: true })
   }
   const setTab = (tab: Tab) => {
-    setView(previous => ({ ...previous, tab, offset: 0 }))
+    setView(previous => ({ ...previous, tab, offset: 0, beforeSearchOffset: undefined }))
     if (!chatMode) setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('tab', tab); return next }, { replace: true })
   }
 
@@ -801,11 +789,16 @@ export default function OrdersPage() {
     // «bots» свідомо НЕ дозволений у блоці /orders — чати живуть лише на /chats (меню «Чат-боти»).
     const urlTab: Tab = orderTabFromUrl(searchParams.get('tab'))
     const urlSearch = searchParams.get('search')
-    setView(previous => previous.tab === urlTab && (urlSearch === null || previous.search === urlSearch) ? previous
-      : { ...previous, tab: urlTab, search: urlSearch ?? previous.search, offset: 0 })
+    setView(previous => {
+      if (previous.tab !== urlTab) return { ...previous, tab: urlTab, search: urlSearch ?? previous.search, offset: 0, beforeSearchOffset: undefined }
+      return urlSearch === null || previous.search === urlSearch ? previous : changeOrderSearch(previous,urlSearch)
+    })
   }, [searchParams, chatMode, setView])
   const [selection, setSelection] = useState<Selection>(null)
   const [serverSearch, setServerSearch] = useState(search.trim())
+  const searching = !chatMode && tab !== 'drafts' && !!search.trim()
+  const searchPending = searching && serverSearch !== search.trim()
+  const query = searching ? serverSearch : ''
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setServerSearch(search.trim())
@@ -904,7 +897,7 @@ export default function OrdersPage() {
   const [bulkItems, setBulkItems] = useState<any[]>([])
   const [bulkSelected, setBulkSelected] = useState<Set<string>>(new Set())
   const [suppliers, setSuppliers] = useState<Array<{ id: string; name: string }>>([])
-  const orderCacheRef = useRef(new BoundedCache<string, CustomerOrder[]>(12))
+  const orderCacheRef = useRef(new BoundedCache<string, { rows: CustomerOrder[]; hasMore: boolean }>(12))
   const orderLoadRequestRef = useRef(0)
   const chatLoadRequestRef = useRef(0)
   const refreshOrdersRef = useRef(() => {})
@@ -936,13 +929,17 @@ export default function OrdersPage() {
   // ── завантаження замовлень за вкладкою ──
   const loadOrders = useCallback(async (showLoading = true) => {
     const requestId = ++orderLoadRequestRef.current
-    const listOrder = chatMode ? {} : { sort: listSort, ...(orderDayRange(listDay) ?? {}) }
-    const cacheKey = `${tab}:${offset}:${listSearchForTab(tab, chatMode, serverSearch) ?? ''}:${chatMode ? '' : listSort + ':' + listDay}`
+    if (searchPending) return
+    const scope = orderListScope(tab, chatMode, query, listSort, listDay)
+    const cacheKey = JSON.stringify([offset, scope])
     const cached = orderCacheRef.current.get(cacheKey)
-    if (cached) setOrders(cached)
+    if (cached || showLoading) {
+      setOrders(cached?.rows ?? [])
+      setHasMoreOrders(cached?.hasMore ?? false)
+    }
     setLoadingOrders(showLoading || !cached)
     try {
-      const response = await orderApi.list(offset, { silent: true, timeoutMs: ORDERS_READ_TIMEOUT_MS }, 50, { search: listSearchForTab(tab, chatMode, serverSearch), status: statusFilterForTab(tab), ...listOrder })
+      const response = await orderApi.list(offset, { silent: true, timeoutMs: ORDERS_READ_TIMEOUT_MS }, 50, scope)
       if (requestId !== orderLoadRequestRef.current) return
       const next = response.data ?? []
       if (next.length === 0 && offset > 0) {
@@ -952,17 +949,19 @@ export default function OrdersPage() {
         return
       }
       jumpReturnOffset.current = null
-      orderCacheRef.current.set(cacheKey, next)
+      orderCacheRef.current.set(cacheKey, {rows: next, hasMore: response.meta?.has_more ?? false})
       setHasMoreOrders(response.meta?.has_more ?? false)
+      setVerifiedSearch(query)
       setOrders(next)
     } catch (error) {
       if (requestId === orderLoadRequestRef.current && showLoading) {
+        setVerifiedSearch('')
         toast.error(getErrorMessage(error, 'Помилка завантаження замовлень'))
       }
     } finally {
       if (requestId === orderLoadRequestRef.current) setLoadingOrders(false)
     }
-  }, [tab, offset, serverSearch, chatMode, setView, listSort, listDay])
+  }, [tab, offset, searchPending, query, chatMode, setView, listSort, listDay])
   // 23.11.2026 (план C1): каса надіслала нові дані — перша сторінка замовлень оновлюється тихо, без «завантаження».
   const dataRevision = useWebDataRevision()
   const ordersLoadRef = useRef(loadOrders)
@@ -1040,6 +1039,11 @@ export default function OrdersPage() {
   const filteredOrders = useMemo(() => {
     // У режимі «Чат-боти» показуємо неоформлені запити (чернетки) поряд із самими чатами
     if (chatMode) return orders.filter(isDraft)
+    if (searchPending) return []
+    if (searching) {
+      const statuses = new Set(SEARCHABLE_ORDER_STATUSES.split(','))
+      return orders.filter(o => statuses.has(o.status))
+    }
     return orders.filter((o) => {
       if (tab === 'bots')      return false
       // «Список замовлень» → «Усі активні»: усі відкриті замовлення, включно з
@@ -1053,7 +1057,7 @@ export default function OrdersPage() {
       if (tab === 'canceled')  return o.status === 'canceled'
       return true
     })
-  }, [orders, tab, chatMode])
+  }, [orders, tab, chatMode, searching, searchPending])
 
   const sq = search.toLowerCase().trim()
 
@@ -1068,9 +1072,11 @@ export default function OrdersPage() {
   }, [chats, chatsShown, sq])
 
   const displayOrders = useMemo(() => {
-    if (!sq) return filteredOrders
+    // The main PC already matched the entire order before pagination. Only
+    // chat mode needs a local text filter for the loaded draft requests.
+    if (!sq || searching) return filteredOrders
     return filteredOrders.filter(o => orderMatchesListSearch(o, sq))
-  }, [filteredOrders, sq])
+  }, [filteredOrders, sq, searching])
 
   // ── похідні: вибраний чат/замовлення ──
   const selectedChat = selection?.kind === 'chat' ? chats.find((c) => c.id === selection.id) ?? null : null
@@ -1453,14 +1459,15 @@ export default function OrdersPage() {
           ) : (
             <OrdersTable 
               orders={displayOrders} 
-              loading={loadingOrders}
-              search={search} 
+              loading={loadingOrders || searchPending}
+              verifiedSearch={verifiedSearch}
+              search={search}
               setSearch={setSearch} 
               offset={offset}
               onPrevPage={() => setOffset(Math.max(0, offset - 50))}
               onNextPage={() => setOffset(offset + 50)}
               onPage={jumpToPage}
-              hasMore={hasMoreOrders}
+              hasMore={hasMoreOrders && !searchPending}
               onQuickView={(o) => viewNavigation.open('/orders/' + o.id)}
               onQuickOrder={handleQuickOrder}
               onDelete={handleDeleteOrder}

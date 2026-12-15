@@ -22,6 +22,13 @@ describe('section tabs do not climb over the page header', () => {
     { label: 'Замовити постачальникам', to: '/orders/suppliers' },
   ]
 
+  it('keeps picking inside orders without hiding the dedicated warehouse route', () => {
+    const at = (path:string) => renderToStaticMarkup(<StaticRouter location={path}><SubNavTabs tabs={tabs} currentRole="owner" /></StaticRouter>)
+    expect(at('/orders')).not.toContain('Збірка замовлень')
+    expect(at('/orders')).toContain('Замовити постачальникам')
+    expect(at('/inventory/picking')).toContain('Збірка замовлень')
+  })
+
   it('the strip itself carries no negative margins', () => {
     const html = renderToStaticMarkup(<StaticRouter location="/orders"><SubNavTabs tabs={tabs} currentRole="owner" /></StaticRouter>)
     const strip = html.match(/<div class="([^"]*)" data-sub-nav-tabs/)?.[1] ?? ''

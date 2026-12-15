@@ -1,4 +1,6 @@
 // Real product editor/reference selectors with synthetic in-memory APIs only.
+/* global fixture */
+import process from 'node:process'
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -20,11 +22,12 @@ const mocks = {
   '@/components/Layout': 'export function Layout({children}){return <main>{children}</main>}',
 }
 const bootstrap = `window.fixture={writes:[],success:[],errors:[],creates:[]};
-fixture.product={id:'a',name:'Фільтр тестовий',sku:'A1',barcode:'1234567890123',unit:'шт',retail_price:12000,purchase_price:6000,qty_on_hand:3,reorder_point:0,is_active:true,brand_id:'mann',category_id:'filters'};
+fixture.product={id:'a',name:'Фільтр тестовий',sku:'A1',barcode:'1234567890123',unit:'шт',retail_price:12000,purchase_price:6000,qty_on_hand:3,reorder_point:0,is_active:true,brand_id:'mann',category_id:'filters',storage_bin:'B-12'};
 fixture.admin={listCategories:async()=>({data:[{id:'filters',name:'Фільтри'},{id:'oil',name:'Оливи'}]}),listBrands:async()=>({data:[{id:'mann',name:'Mann'},{id:'bosch',name:'Bosch'}]}),getSettings:async()=>({data:{}}),createCategory:async name=>{fixture.creates.push(name);return {data:{id:'created',name}}}};
 fixture.api={get:async()=>({data:structuredClone(fixture.product)}),update:async(id,patch)=>{fixture.writes.push({id,patch});return {data:{...fixture.product,...patch}}}};`
 const entry = `import React from 'react';import {createRoot} from 'react-dom/client';import {MemoryRouter,Routes,Route} from 'react-router-dom';import {ProductEditor} from '/src/features/products/ProductFormPage.tsx';import '/src/index.css';
-createRoot(document.getElementById('root')).render(<div className="flex h-screen overflow-hidden"><aside className="w-60 shrink-0"/><main id="test-scroll" className="min-w-0 flex-1 overflow-auto p-6"><MemoryRouter initialEntries={['/products/a']}><Routes><Route path='/products/:id' element={<ProductEditor embedded/>}/></Routes></MemoryRouter></main></div>);`
+import {ProductSummary} from '/src/features/products/ProductSummary.tsx'
+createRoot(document.getElementById('root')).render(<div className="flex h-screen overflow-hidden"><aside className="hidden w-60 shrink-0 md:block"/><main id="test-scroll" className="min-w-0 flex-1 overflow-auto p-6"><MemoryRouter initialEntries={['/products/a']}><Routes><Route path='/products/:id' element={<div className="max-w-3xl space-y-3"><ProductSummary product={fixture.product} canSeeMargin/><ProductEditor embedded/></div>}/></Routes></MemoryRouter></main></div>);`
 const server = await createServer({ cacheDir: createSmokeCache(), configFile: false, root: path.join(root, 'apps/web'), logLevel: 'error', esbuild: { jsx: 'automatic' }, resolve: { alias: { '@': path.join(root, 'apps/web/src') } }, server: { host: '127.0.0.1', port: 0, watch: null, hmr: false }, plugins: [tailwind(), {
   name: 'product-reference-fixture', enforce: 'pre',
   resolveId(id) { if (id === 'virtual:reference.tsx' || Object.hasOwn(mocks, id)) return '\0' + id },
@@ -55,6 +58,22 @@ try {
   const save = page.getByRole('button', { name: 'Зберегти зміни', exact: true })
   await page.waitForFunction(() => document.querySelector('input[role=combobox]')?.value === 'Фільтри')
   assert.equal(await brand.inputValue(), 'Mann')
+  const head=page.locator('[data-product-summary]')
+  for(const value of ['A1','B-12','Доступно 3 шт','120.00 ₴'])assert.ok((await head.innerText()).includes(value))
+  const options=page.locator('[data-cash-options] summary')
+  const service=page.getByLabel('Сервісний товар (без обліку залишків)',{exact:true})
+  assert.equal(await service.isVisible(),false)
+  await options.click()
+  await service.check()
+  await options.click()
+  assert.match(await options.innerText(),/Без обліку залишків/)
+  await options.click();await service.uncheck();await options.click()
+  assert.equal(await page.evaluate(()=>fixture.writes.length),0)
+  if(process.env.LEARN_SHOTS) {
+    await page.setViewportSize({width:1280,height:1024})
+    await head.scrollIntoViewIfNeeded()
+    await head.locator('../..').screenshot({path:path.join(process.env.LEARN_SHOTS,'product.png')})
+  }
   // 09.12.2026 (власник: «у картці навести порядок»): без змін кнопки стоять у кінці форми й не закривають поля;
   // щойно щось змінено — «Зберегти зміни» висить унизу на будь-якій прокрутці (перевірка нижче).
   const bar = page.locator('[data-product-save-bar]')

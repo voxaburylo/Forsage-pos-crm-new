@@ -12,6 +12,7 @@ export type ItemStatus = 'pending' | 'ordered' | 'arrived' | 'handed' | 'cancele
 export type OrderSource = 'walk_in' | 'phone' | 'messenger' | 'telegram_bot' | 'mobile_draft' | 'site'
 
 export interface CustomerOrderItem {
+  can_undo_arrival?: boolean
   returned_qty?: number
   refunded_amount?: number
   is_draft_note?: boolean

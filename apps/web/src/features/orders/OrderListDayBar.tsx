@@ -1,32 +1,30 @@
-import { X } from 'lucide-react'
+import { ArrowDownWideNarrow, CalendarDays, X } from 'lucide-react'
 import { OptionSelect } from '@/components/OptionSelect'
 import { ORDER_LIST_SORTS, orderDayLabel, type OrderListSort } from './orderListDays'
 
-/**
- * Порядок і день над списком замовлень (12.12.2026, слово власника: «добавь сортировку, поиск заказов по дням»).
- * Поруч із вибором «Усі активні»: «Нові зверху / Старі зверху / Останні зміни» і календарик дня з хрестиком.
- * Логіка — orderListDays.ts.
- */
-export function OrderListDayBar({ sort, day, onSort, onDay }: {
+export function OrderListDayBar({ sort, day, onSort, onDay, searching }: {
   sort: OrderListSort; day: string
+  searching?: boolean
   onSort: (sort: OrderListSort) => void; onDay: (day: string) => void
 }) {
-  return (
-    <div className="flex flex-wrap items-center gap-2" data-order-day-bar>
-      <OptionSelect value={sort} options={ORDER_LIST_SORTS} onChange={onSort} label="Порядок замовлень" data-order-sort />
-      <label className="flex items-center gap-1.5 text-sm text-gray-600">
-        <span className="whitespace-nowrap">День</span>
-        <input type="date" value={day} onChange={event => onDay(event.target.value)} data-order-day
-          className="h-8 rounded-lg border border-gray-200 bg-white px-2 text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-yellow-400"
-          title="Показати замовлення одного дня" aria-label="Показати замовлення одного дня" />
-      </label>
-      {day && (
-        <button type="button" onClick={() => onDay('')} data-order-day-clear
-          className="inline-flex items-center gap-1 rounded-lg border border-yellow-300 bg-yellow-50 px-2 py-1.5 text-xs font-semibold text-gray-800 hover:bg-yellow-100"
-          title="Показати всі дні">
-          {orderDayLabel(day)} <X size={13} />
-        </button>
-      )}
-    </div>
-  )
+  const standard = sort==='created_desc'
+  return <div className="flex flex-wrap items-center gap-1 text-sm text-slate-700" data-order-day-bar>
+    <label className="relative flex min-h-10 items-center gap-1 rounded-lg px-2 focus-within:ring-2 focus-within:ring-amber-400">
+      <ArrowDownWideNarrow size={19} aria-hidden />
+      <span aria-hidden className={standard?'hidden md:inline':'font-medium text-blue-800'}>{ORDER_LIST_SORTS.find(o=>o.id===sort)?.label}</span>
+      <OptionSelect value={sort} options={ORDER_LIST_SORTS} onChange={onSort} label="Порядок замовлень" data-order-sort
+        className="absolute inset-0 !h-full w-full cursor-pointer opacity-0" />
+    </label>
+    {!searching && <label className="relative flex min-h-10 min-w-10 items-center justify-center gap-1 rounded-lg px-2 focus-within:ring-2 focus-within:ring-amber-400">
+      <CalendarDays size={19} aria-hidden />
+      {!day && <span className="hidden md:inline" aria-hidden>День</span>}
+      {day && <span aria-hidden className="font-medium text-blue-800" title={orderDayLabel(day)}>{day.split('-').reverse().join('.')}</span>}
+      <input type="date" value={day} onChange={event => onDay(event.target.value)} data-order-day
+        className="absolute inset-0 h-full w-full min-w-0 cursor-pointer opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer"
+        title="Показати замовлення одного дня" aria-label="Показати замовлення одного дня" />
+    </label>}
+    {!searching && day && <button type="button" onClick={() => onDay('')} data-order-day-clear
+      className="inline-flex size-10 items-center justify-center rounded-full hover:bg-slate-100"
+      title="Показати всі дні" aria-label="Показати всі дні"><X size={17} /></button>}
+  </div>
 }

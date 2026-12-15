@@ -1,6 +1,9 @@
 // 25.11.2026 (власник: «долги, предоплата за заказ и выдача — в одном окне», «покупка и долг одной оплатой»).
 // Справжні вікна каси на вигаданих даних: без бази, банку, ПРРО й принтера. Усі записи — у пам'ять тесту.
+/* global fixture */
+import process from 'node:process'
 import { checkOrderScroll } from './order-scroll-check.mjs'
+import { checkInlineCashier } from './cashier-inline-check.mjs'
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
 import { checkSettlements } from './settlement-safety.mjs'
@@ -19,7 +22,19 @@ const mocks = {
   '@/features/customers/customerApi': 'export const customerApi={get:async id=>{fixture.customerReads++;if(fixture.readError)throw Error("offline");if(fixture.delayDebt)await new Promise(done=>(window.pendingReads??=[]).push(done));return{data:{id,bonus_balance:0,debt_terms:{balance:fixture.customer.debt_balance,limit:fixture.limit??0},...fixture.customer}}}}',
   '@/features/admin/adminApi': 'export const adminApi={getSettings:async()=>({data:{bank_terminal_enabled:false,default_debt_limit_kopecks:fixture.limit??0}})}',
   '@/lib/api': 'export const api={get:async()=>{throw Error("Unexpected network API")}}',
-  '@/lib/desktopBridge': 'export const desktopBridge=()=>({fiscal:{getConfig:async()=>({enabled:false})},pos:{payDebt:async()=>({data:{}})},orders:{listReady:async()=>structuredClone(fixture.orders),handOver:async()=>{throw Error("bridge handOver must go through posOrderApi")}},catalog:{}})',
+  '@/lib/desktopBridge': `export const desktopBridge=()=>({
+    fiscal:{getConfig:async()=>({enabled:false})},pos:{payDebt:async()=>({data:{}})},
+    orders:{
+      partialIssue:fixture.split?async(id,body)=>{
+        if(!fixture.plan)throw Error("preview not available")
+        if(body.action==='preview')return{plan:fixture.plan}
+        fixture.issuedPart={id,...body}
+        fixture.orders=fixture.orders.filter(x=>x.id!==id)
+        return{receipt:{sale_id:'s1',rest_order_id:'rest',rest_order_number:439}}
+      }:undefined,
+      listReady:async()=>structuredClone(fixture.orders),handOver:async()=>{throw Error("bridge handOver must go through posOrderApi")}
+    },catalog:{}
+  })`,
   '@/features/pos/posCustomerMoneyApi': `export const posCustomerMoneyApi={
     payDebt:async(id,body)=>{fixture.debtPayments.push({id,...body});if(fixture.failDebt)throw Error("тестова відмова");fixture.customer.debt_balance-=body.amount;return{data:{}}},
     getDeposit:async()=>({data:{balance:fixture.customer.deposit_balance??0}}),
@@ -33,8 +48,16 @@ const mocks = {
       return {data:structuredClone(rows.filter(o=>!customer_id||customer_id===o.customer.id))}
     },
     canHandOver:()=>true,
-    handOver:async(id,itemIds)=>{fixture.handOvers.push(id);fixture.handOverItems.push(itemIds??null);if(itemIds)return{data:{success:true,sale_id:'s2',sale_number:'L-2',debt_amount:0,moved_to_account:2000,rest_order_number:78}};const o=fixture.orders.find(x=>x.id===id);const debt=o.total_amount-o.total_paid;fixture.orders=fixture.orders.filter(x=>x.id!==id);fixture.customer.debt_balance+=debt;return{data:{success:true,sale_id:'s1',sale_number:'L-1',debt_amount:debt}}},
-    addPayment:async(id,body)=>{fixture.orderPayments.push({id,...body});if(fixture.delayPayment)await new Promise(done=>window.finishPayment=done);const o=fixture.orders.find(x=>x.id===id);o.total_paid+=body.amount;return{data:{},order:structuredClone(o)}},
+    handOver:async(id,itemIds,approval)=>{fixture.handOvers.push(id);fixture.approval=approval;fixture.handOverItems.push(itemIds??null);if(fixture.failIssue)throw Error("Тестова помилка видачі");if(itemIds)return{data:{success:true,sale_id:'s2',sale_number:'L-2',debt_amount:0,moved_to_account:2000,rest_order_number:78}};const o=fixture.orders.find(x=>x.id===id);const debt=o.total_amount-o.total_paid;fixture.orders=fixture.orders.filter(x=>x.id!==id);fixture.customer.debt_balance+=debt;return{data:{success:true,sale_id:'s1',sale_number:'L-1',debt_amount:debt}}},
+    addPayment:async(id,body)=>{
+      if(fixture.repeat&&!body.confirm_repeat)throw Error("Такий самий платіж за це замовлення вже внесено щойно")
+      fixture.orderPayments.push({id,...body})
+      if(fixture.delayPayment)await new Promise(done=>window.finishPayment=done)
+      const o=fixture.orders.find(x=>x.id===id)
+      o.total_paid+=body.amount
+      if(fixture.lostReply)throw Error("Втрачено відповідь після запису платежу")
+      return{data:{},order:structuredClone(o)}
+    },
     complete:async(id,body)=>{fixture.completed.push({id,...body});if(fixture.failIssue)throw Error("Тестова помилка видачі");fixture.orders=fixture.orders.filter(x=>x.id!==id);return{data:{}}}}`,
   '@/features/orders/orderItemPhotos': 'export const useOrderItemPhotos=()=>({})',
 }
@@ -46,6 +69,8 @@ import{usePOSStore}from'/src/stores/posStore.ts';import{PaymentModal}from'/src/f
 import{DebtPaymentModal}from'/src/features/pos/DebtPaymentModal.tsx';import{ToastContainer}from'/src/components/ui/Toast.tsx';import{HandOverOrderButton}from'/src/features/orders/HandOverOrderButton.tsx';import'/src/index.css';
 const params=new URLSearchParams(location.search);const view=params.get('view');
 window.receiptDebt=()=>usePOSStore.getState().customer?.debtBalance;const s=usePOSStore.getState();s.replaceOpenReceipts([]);
+if(view==='orders'&&!fixture.noShift)s.setCurrentShift({id:'shift-test'});
+window.changeShift=()=>s.setCurrentShift({id:'another-shift'});
 s.setCustomer({id:'client-1',name:'Тест',phone:'0670000000',debtBalance:fixture.cachedDebt??1,tierDiscountPct:0,tierName:null,vipLevel:'standard',riskProfile:'low'});
 s.addItem({productId:'part',sku:'TEST-1',name:'Тестовий товар',unit:'шт',qty:1,unitPrice:10000,discount:0,qtyOnHand:10});
 const customer={id:'client-1',full_name:'Тест',phone:'0670000000',debt_balance:fixture.customer.debt_balance,deposit_balance:fixture.customer.deposit_balance};
@@ -55,7 +80,7 @@ createRoot(document.getElementById('root')).render(<MemoryRouter>{view==='orders
 `
 const fixtureScript = (state) => `<script>window.fixture=Object.assign({sales:[],debtPayments:[],orderPayments:[],completed:[],handOvers:[],handOverItems:[],closes:0,paid:0,customerReads:0},${JSON.stringify(state)})</script>`
 const server = await createServer({ cacheDir: createSmokeCache(), configFile: false, root: path.join(root, 'apps/web'), logLevel: 'error',
-  esbuild: { jsx: 'automatic' }, resolve: { alias: { '@': path.join(root, 'apps/web/src') } }, server: { host: '127.0.0.1', port: 0 }, plugins: [tailwindcss(), {
+  esbuild: { jsx: 'automatic' }, resolve: { alias: { '@': path.join(root, 'apps/web/src') } }, server: { host: '127.0.0.1', port: 0, hmr:false, watch:null }, plugins: [tailwindcss(), {
     name: 'customer-settlements-fixture', enforce: 'pre',
     resolveId(id) { if (id === 'virtual:settlements.tsx' || Object.hasOwn(mocks, id)) return '\0' + id },
     async load(id) {
@@ -79,7 +104,7 @@ let browser
 try {
   await server.listen(); browser = await chromium.launch({ headless: true })
   const base = server.resolvedUrls.local[0], errors = [], blocked = []
-  async function open(view, state, mode = '', extra = '') {
+  const open = async (view, state, mode = '', extra = '') => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 960 } })
     page.setDefaultTimeout(10000)
     page.setDefaultNavigationTimeout(45000)
@@ -90,6 +115,7 @@ try {
     return page
   }
   const fx = (page) => page.evaluate(() => ({ ...window.fixture }))
+  await checkInlineCashier({ open, readyOrder, fx, shots: process.env.SETTLEMENTS_SHOTS })
   await checkOrderScroll({ open, readyOrder })
 
   // 1. Покупка 100 грн + борг 500 грн готівкою: касир бере 600, продаж отримує 100, борг — окремий запис 500.
@@ -150,16 +176,17 @@ try {
     await page.close()
   }
   // 5. «Розрахунки клієнта»: боргу немає, є готове замовлення — вікно саме відкриває «Замовлення»;
-  //    «Видати товар» доплачує залишок і видає тим самим кодом панелі замовлень.
+  //    «Оплата й видача» із залишком, «Видати товар» після оплати.
   {
     const page = await open('settlements', { customer: { debt_balance: 0, deposit_balance: 0 }, orders: [readyOrder] })
     await page.getByRole('heading', { name: 'Розрахунки клієнта' }).waitFor()
     await page.locator('[data-settlement-orders]').getByText('Забрати з комірки: A1', { exact: false }).waitFor({ timeout: 7000 })
     await page.locator('[data-settlement-summary]').getByText('Замовлень: 1 · готові: 1 · доплатити 200,00', { exact: false }).waitFor()
     if (process.env.SETTLEMENTS_SHOTS) { await page.waitForTimeout(600); await page.screenshot({ path: path.join(process.env.SETTLEMENTS_SHOTS, 'settlements-orders.png') }) }
-    await page.getByRole('button', { name: 'Видати товар', exact: true }).click()
+    await page.getByRole('button', { name: 'Оплата й видача', exact: true }).click()
+    await page.getByRole('dialog',{name:/Оплата й видача · №77/}).waitFor()
     await page.getByText('Оплатити і одразу видати товар').waitFor()
-    await page.getByRole('button', { name: 'Оплатити і видати товар', exact: true }).click()
+    await page.getByRole('button', { name: /Оплатити і видати товар.*200,00/ }).click()
     await page.waitForFunction(() => fixture.completed.length === 1, null, { timeout: 7000 })
     const state = await fx(page)
     assert.equal(state.orderPayments.length, 1); assert.equal(state.orderPayments[0].amount, 20000); assert.equal(state.orderPayments[0].id, 'order-1')
@@ -171,12 +198,19 @@ try {
   // 6. Є борг — вікно відкривається на «Борг» з усією сумою; оплата боргу — той самий запис.
   {
     const page = await open('settlements', { customer: { debt_balance: 50000, deposit_balance: 0 }, orders: [readyOrder] })
-    await page.getByRole('button', { name: 'ОПЛАТИТИ БОРГ', exact: true }).waitFor()
+    await page.getByRole('button', { name: /Погасити.*500,00/ }).waitFor()
     assert.equal(await page.locator('input[type=number]').inputValue(), '500.00')
     // Замовлення довантажились, але вкладку «Борг» не перемикаємо.
     await page.locator('[data-settlement-tab="orders"]').getByText('Замовлення (1)').waitFor({ timeout: 7000 })
-    assert.equal(await page.getByRole('button', { name: 'ОПЛАТИТИ БОРГ', exact: true }).count(), 1)
-    await page.getByRole('button', { name: 'ОПЛАТИТИ БОРГ', exact: true }).click()
+    assert.equal(await page.getByRole('button', { name: /Погасити.*500,00/ }).count(), 1)
+    const amount = page.locator('input[type=number]')
+    await amount.fill('500.01')
+    assert.equal(await page.locator('[data-confirm-debt]').isDisabled(), true)
+    await amount.fill('200')
+    await page.getByText('Після оплати залишиться 300,00',{exact:false}).waitFor()
+    await page.getByRole('button', { name: /Погасити.*200,00/ }).waitFor()
+    await amount.fill('500')
+    await page.getByRole('button', { name: /Погасити.*500,00/ }).click()
     await page.waitForFunction(() => fixture.debtPayments.length === 1, null, { timeout: 7000 })
     assert.equal((await fx(page)).debtPayments[0].amount, 50000)
     await page.waitForFunction(() => window.receiptDebt() === 0)
@@ -230,7 +264,7 @@ try {
     await page.getByRole('button', { name: /Боржник/ }).click()
     assert.equal(await page.locator('input[type=number]').inputValue(), '250.00')
     assert.equal(await page.getByPlaceholder('Телефон або ПІБ...').count(), 0, 'search hides once the customer is chosen')
-    await page.getByRole('button', { name: 'ОПЛАТИТИ БОРГ', exact: true }).click()
+    await page.getByRole('button', { name: /Погасити.*250,00/ }).click()
     await page.waitForFunction(() => fixture.debtPayments.length === 1, null, { timeout: 7000 })
     const payment = (await fx(page)).debtPayments[0]
     assert.equal(payment.id, 'client-9'); assert.equal(payment.amount, 25000)

@@ -17,7 +17,8 @@ function focusNext(event: KeyboardEvent<HTMLInputElement>, next: string) {
   if (!target || target.matches(':disabled')) return
   event.preventDefault()
   event.stopPropagation()
-  target.focus()
+  if (target.closest('[hidden]')) event.currentTarget.form?.querySelector<HTMLButtonElement>('[data-add-car]')?.focus()
+  else target.focus()
 }
 
 export function CustomerContacts({ phone, name, status, onPhone, onName, onStatus, copy, call, recent, autoFocus }: ContactsProps) {
@@ -72,28 +73,39 @@ export function CustomerCarInputs(p: VehicleFieldsProps) {
   </div>
 }
 
-export function CustomerColumns({ garage, pricing, count }: { garage: ReactNode; pricing: ReactNode; count?: number }) {
+export function CustomerColumns({ garage, pricing, count, addCar, cardTitle, cardDirty }: {
+  garage: ReactNode; pricing: ReactNode; count?: number; addCar?: () => void; cardTitle?: string; cardDirty?: boolean
+}) {
   return <div className="cc-columns">
     <section className="cc-panel">
-      <h3 className="cc-section"><Car size={18}/>{count == null ? 'Автомобіль клієнта' : 'Автомобілі (' + count + ')'}</h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="cc-section"><Car size={18}/>{count == null ? 'Автомобіль клієнта' : 'Автомобілі (' + count + ')'}</h3>
+        {addCar && <button type="button" data-add-car className="min-h-10 rounded-lg px-2 text-sm font-semibold text-blue-700 hover:bg-blue-50"
+          onClick={addCar}>+ Авто</button>}
+      </div>
       {garage}
     </section>
-    <section className="cc-panel">
+    {cardTitle ? <details className="cc-panel" data-customer-pricing onInvalidCapture={event => { event.currentTarget.open = true }}>
+      <summary className="cursor-pointer break-words py-2 text-sm font-semibold text-slate-800"
+        onClick={event => { if (cardDirty && event.currentTarget.parentElement?.hasAttribute('open')) event.preventDefault() }}>
+        {cardTitle}{cardDirty && <span className="ml-2 text-amber-800">Не збережено</span>}
+      </summary>
+      <div className="mt-2 space-y-3">{pricing}</div>
+    </details> : <section className="cc-panel">
       <h3 className="cc-section"><CreditCard size={18}/>Картка та знижки</h3>
       <div className="space-y-3">{pricing}</div>
-    </section>
+    </section>}
   </div>
 }
 
 type ExtrasProps = {
   tags: string[]; onTags: (tags: string[]) => void; email: string; onEmail: Change
-  birthday?: string; onBirthday?: Change; notes: string; onNotes: Change; children?: ReactNode
+  birthday?: string; onBirthday?: Change; notes: string; onNotes: Change; children?: ReactNode; compact?: boolean
 }
 
 export function CustomerExtras(p: ExtrasProps) {
   const id = useId()
-  return <section className="cc-panel">
-    <h3 className="cc-section"><Tag size={16}/>Додаткові дані</h3>
+  const fields = <>
     <div className="cc-details">
       <div className="space-y-3">
         <div className={p.onBirthday ? 'cc-pair' : ''}>
@@ -116,5 +128,18 @@ export function CustomerExtras(p: ExtrasProps) {
       </label>
     </div>
     {p.children}
+  </>
+  if (p.compact) return <details className="cc-panel" data-customer-extras
+    onInvalidCapture={event => { event.currentTarget.open = true }}>
+    <summary className="cursor-pointer text-sm font-semibold text-slate-800">
+      Примітки, теги й додаткові дані
+      {p.tags.length > 0 && <span className="ml-2 break-words font-normal text-slate-600">{p.tags.join(' · ')}</span>}
+      {p.notes && <span className="mt-1 block break-words font-normal text-slate-800">{p.notes}</span>}
+    </summary>
+    <div className="mt-3">{fields}</div>
+  </details>
+  return <section className="cc-panel">
+    <h3 className="cc-section"><Tag size={16}/>Додаткові дані</h3>
+    {fields}
   </section>
 }

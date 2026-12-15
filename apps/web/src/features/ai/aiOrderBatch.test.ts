@@ -33,7 +33,10 @@ describe('notebook batch memory', () => {
   it('the order form takes several screenshots and appends their items to the same order', () => {
     const form = readFileSync(new URL('../orders/OrderFormPage.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
     // 29.11.2026: поле вибору скриншотів — у винесеній шапці OrderItemsHeader.tsx; бланк передає файли в addCartScreenshot.
-    expect(readFileSync(new URL('../orders/OrderItemsHeader.tsx', import.meta.url), 'utf8')).toContain('<input type="file" accept="image/*" multiple className="hidden" disabled={cartBusy}')
+    const imports = readFileSync(new URL('../orders/OrderItemsHeader.tsx', import.meta.url), 'utf8')
+    expect(imports).toMatch(/<input type="file" accept="image\/\*" multiple [^>]*disabled=\{cartBusy\}/)
+    expect(imports).toContain('onCartFiles(data)')
+    expect(imports).toContain('Array.from(event.target.files ?? [])')
     expect(form).toContain('onCartFiles={files => { void addCartScreenshot(files) }}')
     expect(form).toContain("...current.filter((row) => row.name.trim() || row.sku.trim()),\n          ...placed.map(") // 25.11.2026: спершу розкладено по місцях (склад/постачальник)
     expect(form).toContain('void addCartScreenshotRef.current(files)')
