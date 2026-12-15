@@ -30,7 +30,7 @@ interface Props {
   open: boolean
   offline?: boolean
   onClose: () => void
-  onConfirm: (method: 'cash' | 'card' | 'debt' | 'mixed' | 'transfer', cashReceived?: number, bonusRedeemed?: number, split?: SplitAmounts, isFiscal?: boolean, terminalAuthCode?: string, printAfterPayment?: boolean) => Promise<boolean>
+  onConfirm: (method: 'cash' | 'card' | 'debt' | 'mixed' | 'transfer', cashReceived?: number, bonusRedeemed?: number, split?: SplitAmounts, isFiscal?: boolean, terminalAuthCode?: string, printAfterPayment?: boolean, debtApproval?: import('./orderDebtApproval').DebtApproval) => Promise<boolean>
 }
 
 type Method = 'cash' | 'card' | 'debt' | 'mixed' | 'transfer'
@@ -75,9 +75,9 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
   const [cashalotEnabled, setCashalotEnabled] = useState<boolean | null>(null)
   const [splitCash, setSplitCash] = useState('')
   const [printAfterPayment, setPrintAfterPayment] = useState(false)
-  const [debtLimit, setDebtLimit] = useState(0)
+  const [debtLimit, setDebtLimit] = useState<number | 'error' | null>(null)
   // Борг клієнта, прочитаний із бази каси при відкритті (у чеку він міг застаріти).
-  const [customerDebt, setCustomerDebt] = useState<{ customerId: string; amount: number } | null>(null)
+  const [customerDebt, setCustomerDebt] = useState<{ customerId: string; amount: number | null } | null>(null)
   const [payDebtToo, setPayDebtToo] = useState(false)
   const submittingRef = useRef(false)
 
@@ -111,15 +111,19 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
 
   useEffect(() => {
     setCustomerDebt(null)
+    setPayDebtToo(false)
     const customerId = store.customer?.id
-    if (!open || !customerId || !desktopBridge()?.pos?.payDebt) return
+    if (!open || !customerId || offline) return
     let cancelled = false
     customerApi.get(customerId).then((res) => {
-      const amount = Number(res.data.debt_balance)
-      if (!cancelled) setCustomerDebt({ customerId, amount: Number.isSafeInteger(amount) && amount > 0 ? amount : 0 })
-    }).catch(() => { /* без свіжого боргу галочку не пропонуємо */ })
+      if (cancelled) return
+      const raw = res.data.debt_balance
+      const amount = Number(raw)
+      if (res.data.id !== customerId || raw == null || !Number.isSafeInteger(amount) || amount < 0) throw Error('Некоректний борг')
+      setCustomerDebt({ customerId, amount })
+    }).catch(() => { if (!cancelled) setCustomerDebt({ customerId, amount: null }) })
     return () => { cancelled = true }
-  }, [open, store.customer?.id])
+  }, [open, offline, store.customer?.id])
 
   useEffect(() => {
     if (!open) return
@@ -154,6 +158,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
   useEffect(() => {
     if (!open) return
     let cancelled = false
+    setDebtLimit(null)
     adminApi.getSettings()
       .then((res) => {
         if (cancelled) return
@@ -164,10 +169,10 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
         setTerminalIntegrated(canUseIntegratedTerminal(
           Boolean(desktopBridge()), !!d.bank_terminal_enabled, d.terminal_provider,
         ))
-        const limit = Number(d.default_debt_limit_kopecks)
-        setDebtLimit(Number.isFinite(limit) && limit > 0 ? limit : 0)
+        const limit = Number(d.default_debt_limit_kopecks ?? 0)
+        setDebtLimit(Number.isSafeInteger(limit) && limit >= 0 ? limit : 'error')
       })
-      .catch(() => { if (!cancelled) { setTerminalIntegrated(false); setDebtLimit(0) } })
+      .catch(() => { if (!cancelled) { setTerminalIntegrated(false); setDebtLimit('error') } })
     return () => { cancelled = true }
   }, [open])
 
@@ -220,7 +225,8 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
     bonusCap, Math.max(0, store.total - store.totalCoreDeposit),
   )
   const _toPay = Math.max(0, store.total - _bonusRedeemed)
-  const debtToClose = customerDebt && customerDebt.customerId === store.customer?.id ? customerDebt.amount : 0
+  const currentDebt = customerDebt?.customerId === store.customer?.id ? customerDebt?.amount : undefined
+  const debtToClose = !desktopBridge()?.pos?.payDebt ? 0 : currentDebt ?? 0
   const canCloseDebt = debtToClose > 0 && debtPaymentMethod(method) !== null && !offline
   // Скільки грошей бере касир понад чек: весь борг, якщо стоїть галочка.
   const debtExtra = canCloseDebt && payDebtToo ? debtToClose : 0
@@ -235,11 +241,12 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
   const collect      = toPay + debtExtra
   const change       = Math.max(0, cashReceived - collect)
   const cashValid    = method !== 'cash' || cashReceived >= collect
-  const debtOk       = method !== 'debt' || !!store.customer
+  const debtVerified = typeof currentDebt === 'number' && typeof debtLimit === 'number'
+  const debtOk       = method !== 'debt' || (!offline && !!store.customer && debtVerified)
   // Налаштування «Ліміт боргу»: 0 означає, що ліміт не задано. Продаж не
   // блокуємо — касир бачить попередження й підтверджує.
-  const debtAfterSale = Number(store.customer?.debtBalance ?? 0) + toPay
-  const debtOverLimit = method === 'debt' && !!store.customer && debtLimit > 0 && debtAfterSale > debtLimit
+  const debtAfterSale = (currentDebt ?? 0) + toPay
+  const debtOverLimit = method === 'debt' && debtVerified && debtLimit > 0 && debtAfterSale > debtLimit
 
   const splitCashKopecks = parsePaymentKopecks(splitCash)
   const splitCardKopecks = Math.max(0, toPay - splitCashKopecks)
@@ -316,7 +323,8 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
           const sold = method === 'mixed'
             ? await onConfirm('mixed', undefined, bonusRedeemed || undefined, { cash_amount: splitCashKopecks, card_amount: splitCardKopecks }, effectiveFiscal, authCode, shouldPrint)
             // Готівка понад борг — це гроші за покупку; у продаж іде лише її частина.
-            : await onConfirm(method, method === 'cash' ? cashReceived - debtAmount : undefined, bonusRedeemed || undefined, undefined, effectiveFiscal, authCode, shouldPrint)
+            : await onConfirm(method, method === 'cash' ? cashReceived - debtAmount : undefined, bonusRedeemed || undefined, undefined, effectiveFiscal, authCode, shouldPrint,
+              method === 'debt' && debtVerified ? { customerId:debtCustomerId, balance:currentDebt, amount:toPay, limit:debtLimit, confirmed:debtOverLimit } : undefined)
           if (sold && debtAmount > 0 && debtCustomerId && debtMethod) await closeDebtAfterSale(debtCustomerId, debtAmount, debtMethod, shiftId)
           return sold
         },
@@ -357,6 +365,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
             <input
               type="text"
               autoFocus
+              disabled={loading}
               value={terminalAuthCode}
               onChange={(e) => setTerminalAuthCode(e.target.value.toUpperCase().replace(/\s/g, ''))}
               onKeyDown={(e) => { if (e.key === 'Enter') confirmTerminalPayment() }}
@@ -404,28 +413,29 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
       />
       <div className="relative mx-4 flex max-h-[calc(100dvh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-gray-700 bg-[#1A1A1A]">
 
-        <div className="shrink-0 border-b border-gray-800 px-6 py-4">
+        <div className="shrink-0 border-b border-gray-800 px-4 py-3 sm:px-6">
           <p className="text-gray-400 text-sm">До оплати</p>
-          <p className="text-white text-4xl font-bold">{formatMoney(toPay)}</p>
+          <p data-payment-total className="text-white text-3xl sm:text-4xl font-bold">{formatMoney(collect)}</p>
           {bonusRedeemed > 0 && (
-            <p className="text-yellow-400 text-xs mt-1">з них бонусами: {formatMoney(bonusRedeemed)}</p>
+            <p className="text-yellow-400 text-xs mt-1">Сплачено бонусами {formatMoney(bonusRedeemed)}</p>
           )}
           {debtExtra > 0 && (
-            <p className="text-red-300 text-sm mt-1 font-semibold" data-payment-with-debt>+ борг {formatMoney(debtExtra)} = отримати {formatMoney(collect)}</p>
+            <p className="text-red-300 text-sm mt-1 font-semibold" data-payment-with-debt>Покупка {formatMoney(toPay)} + борг {formatMoney(debtExtra)}</p>
           )}
           {store.customer && (
-            <p className="text-gray-400 text-sm mt-1">{store.customer.name ?? store.customer.phone}</p>
+            <p className="truncate text-gray-400 text-sm mt-1">{store.customer.name ?? store.customer.phone}</p>
           )}
         </div>
 
-        <div className="min-h-0 space-y-4 overflow-y-auto p-6">
+        <div className="min-h-0 overflow-y-auto overscroll-contain">
+          <fieldset disabled={loading} className="min-w-0 space-y-2.5 px-4 py-3 sm:px-6">
           {offline && (
             <div className="rounded-xl border border-amber-500/40 bg-amber-900/25 px-3 py-2 text-xs text-amber-200">
               Офлайн: доступні готівка та переказ без ПРРО і бонусів.
             </div>
           )}
           {/* Бонуси */}
-            <div className="bg-yellow-900/20 border border-yellow-600/30 rounded-xl px-4 py-3" aria-live="polite">
+            <div className="bg-yellow-900/20 border border-yellow-600/30 rounded-xl px-4 py-2" aria-live="polite">
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2">
                   <Star size={14} className="text-yellow-400" />
@@ -569,6 +579,13 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
               <p className="text-red-400 text-sm text-center">Вкажіть клієнта в чеку для продажу в борг</p>
             </div>
           )}
+          {method === 'debt' && store.customer && !debtVerified && (
+            <p role="status" className="text-sm text-amber-200">
+              {currentDebt === null || debtLimit === 'error'
+                ? 'Не вдалося звірити борг або ліміт. Відкрийте оплату повторно.'
+                : 'Звіряємо борг і ліміт…'}
+            </p>
+          )}
           {debtOverLimit && (
             <div className="bg-amber-900/25 border border-amber-500/40 rounded-xl px-4 py-3">
               <p className="text-amber-200 text-sm text-center">
@@ -605,17 +622,17 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
             </div>
           )}
 
+          </fieldset>
+        </div>
+        <div className="shrink-0 space-y-2 border-t border-gray-800 px-4 py-2 sm:px-6">
           {method !== 'debt' && desktopBridge() && cashalotEnabled === false && (
-            <p className="text-gray-500 text-[11px]">
-              Кашалот вимкнений у налаштуваннях. Оплата проводиться без ПРРО.
-            </p>
+            <p className="text-center text-xs text-gray-300">Без ПРРО · Кашалот вимкнено</p>
           )}
-          {/* Кнопки */}
           <button
             type="button"
             onClick={() => handleConfirm(true)}
             disabled={loading || !cashValid || !debtOk || !splitValid}
-            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-yellow-400/50 bg-yellow-400/10 px-4 py-3 font-bold text-yellow-300 transition-colors hover:bg-yellow-400/20 disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-yellow-400/50 bg-yellow-400/10 px-2 py-2 text-sm font-bold text-yellow-300 transition-colors hover:bg-yellow-400/20 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Receipt size={18} />
             ОПЛАТИТИ Й НАДРУКУВАТИ ЧЕК

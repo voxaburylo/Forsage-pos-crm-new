@@ -4,5 +4,5 @@
  * номера не було видно. Номер — першим: його видно, навіть коли решта не вмістилась.
  */
 export function orderCardTitle(number: string, date: string): string {
-  return `${number} · замовлення від ${date}`
+  return `${number} · ${date}`
 }

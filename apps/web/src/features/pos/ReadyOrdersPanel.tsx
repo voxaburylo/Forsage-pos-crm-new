@@ -1,18 +1,25 @@
 import { parseCustomerMoney } from '@/features/customers/customerUi'
 import { isDesktopAccessLocked } from '@/lib/desktopAccessState'
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useDialogEscape } from '@/hooks/useDialogEscape'
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Package, X, ChevronDown, Loader2, User } from 'lucide-react'
+import { canIssuePart, PartialIssueDialog } from './PartialIssueDialog'
+import { OrderPaymentDialog } from './OrderPaymentDialog'
+import { CashierOrderList } from './CashierOrderList'
+import { checkoutPages, type Payer } from './cashierSearch'
+import { Package, ChevronDown, Loader2, User } from 'lucide-react'
 import { posOrderApi } from '@/features/pos/posOrderApi'
 import { usePOSStore } from '@/stores/posStore'
 import { formatMoney } from '@/lib/utils'
 import { toast } from '@/components/ui/Toast'
 import { posCustomerMoneyApi } from './posCustomerMoneyApi'
-import { canIssueOrderFromPos, isUnpricedOrder } from '@/features/orders/orderWorkflow'
+import { allItemsReadyToIssue, canIssueOrderFromPos, isUnpricedOrder } from '@/features/orders/orderWorkflow'
 import { desktopBridge } from '@/lib/desktopBridge'
+import { customerOrdersSummary } from './customerOrdersSummary'
 import { createReadPoller } from '@/lib/readPoller'
 import { OrderHandoverItems } from './OrderHandoverItems'
-import { handOverConfirmText } from '@/features/orders/HandOverOrderButton'
+import { orderDebtApproval } from './orderDebtApproval'
+import { HandOverOrderButton, handOverConfirmText } from '@/features/orders/HandOverOrderButton'
 
 interface OrderItem {
   item_type?: string
@@ -28,16 +35,20 @@ interface OrderItem {
   core_return_status?: string
 }
 
+const PAYMENT_SAVED = 'forsage:order-payment-saved'
+const ORDER_ISSUED = 'forsage:order-issued'
+
 interface ReadyOrder {
   id: string
   order_number?: number | null
-  customer: { id: string; phone: string; full_name: string | null; card_barcode?: string | null; bonus_balance?: number | null } | null
+  customer: { id: string; phone: string; full_name: string | null; card_barcode?: string | null; debt_balance?: number; bonus_balance?: number | null } | null
   total_amount: number
   discount_amount?: number
   prepayment: number
   total_paid: number
   items: OrderItem[]
   created_at: string
+  updated_at?: string
   status: string
   pickup_cell: string | null
 }
@@ -66,6 +77,14 @@ function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback
 }
 
+function payableTotal(order: ReadyOrder) {
+  return Math.max(0, Number(order.total_amount) - Number(order.discount_amount ?? 0))
+}
+
+function remainingDue(order: ReadyOrder) {
+  return Math.max(0, payableTotal(order) - Math.max(Number(order.total_paid) || 0, Number(order.prepayment) || 0))
+}
+
 function needsShelfPick(order: ReadyOrder) {
   return order.items?.some(i => i.source_type === 'warehouse' && i.item_status === 'pending' && i.item_type !== 'service')
 }
@@ -79,32 +98,48 @@ function canIssueOrder(order: ReadyOrder) {
  * список замовлень одного клієнта у вікно «Розрахунки клієнта». Оплата, передоплата й видача — ті самі
  * функції цієї панелі; вбудований список не слухає сканер і посилання (це робить саме вікно та головна панель).
  */
-export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, embeddedCustomerId, onChanged }: {
+export interface OrderPaymentScope {
+  orderId: string
+  shiftId: string
+  canIssue: boolean
+  canPayDebt: boolean
+  refreshOrder?: () => void
+  onSplit?: (rest: { id: string; number: number }) => void
+}
+
+export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, embeddedCustomerId, onChanged, onOrderLockChange, onSummary, scope }: {
+  scope?: OrderPaymentScope
   isMobileInline?: boolean; onCloseMobile?: () => void; embeddedCustomerId?: string; onChanged?: () => void
+  onSummary?: (summary: { customerId: string; count: number; due: number; ready: number }) => void
+  onOrderLockChange?: (locked: boolean) => void
 } = {}) {
-  const embedded = Boolean(embeddedCustomerId)
+  const embedded = Boolean(embeddedCustomerId || scope)
   const isMobileInline = mobileInline || embedded
   const store = usePOSStore()
+  const shiftId = scope?.shiftId ?? store.currentShift?.id
   const [searchParams, setSearchParams] = useSearchParams()
   const [open, setOpen] = useState(false)
   const [orders, setOrders] = useState<ReadyOrder[]>([])
+  const hasRead = useRef(false)
+  useEffect(() => {
+    if (embeddedCustomerId != null && hasRead.current) onSummary?.({ customerId: embeddedCustomerId, ...customerOrdersSummary(orders) })
+  }, [orders, embeddedCustomerId, onSummary])
   const [loading, setLoading] = useState(false)
   const loadGeneration = useRef(0)
   const [completing, setCompleting] = useState<string | null>(null)
   
   // Search & Payment states
   const [search, setSearch] = useState('')
-  const [scan, setScan] = useState<{ id: string | null; serial: number } | null>(null)
-  const lastScan = useRef(0)
-  const notified = useRef(0)
-  function changeSearch(text: string, scanCustomer?: string | null) {
-    if (text === search && scanCustomer === undefined && !scan) return
-    ++loadGeneration.current
-    setOrders([])
+  const [debtors, setDebtors] = useState<Payer[]>([])
+  const [readError, setReadError] = useState('')
+  const [scannedId, setScannedId] = useState<string | null>(null)
+  const changeSearch = useCallback((text: string, scanCustomer?: string | null) => {
     setSearch(text)
-    setScan(scanCustomer === undefined ? null : { id: scanCustomer, serial: ++lastScan.current })
-  }
+    setScannedId(scanCustomer ?? null)
+  }, [])
   const [payOrder, setPayOrder] = useState<ReadyOrder | null>(null)
+  const [paymentError, setPaymentError] = useState('')
+  const [orderError, setOrderError] = useState('')
   const [payAmount, setPayAmount] = useState('')
   const [payAction, setPayAction] = useState<PaymentAction>('deposit')
   const [closeAfterPayment, setCloseAfterPayment] = useState(false)
@@ -121,13 +156,40 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
   })
   const [paying, setPaying] = useState(false)
   const paymentInFlight = useRef(false)
+  const awaitingPaid = useRef(new Map<string, number>())
+  const [partial, setPartial] = useState<ReadyOrder | null>(null)
+  const locked = Boolean(partial || payOrder || paying || completing)
+  const closeList = () => {
+    if (locked) return
+    setOpen(false)
+    changeSearch('')
+    if (mobileInline) onCloseMobile?.()
+  }
+  useDialogEscape(open && !isMobileInline, closeList, { disabled: locked })
+  useDialogEscape(locked && !partial, closePaymentModal, { disabled: paying || Boolean(completing) })
+  useLayoutEffect(() => {
+    if (!locked) return
+    onOrderLockChange?.(true)
+    const blockScan = (event: Event) => {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      toast.warning('Спочатку завершіть поточну операцію із замовленням')
+    }
+    window.addEventListener('forsage:pos-customer-scanned', blockScan, true)
+    window.addEventListener('forsage:pos-pay-order', blockScan, true)
+    return () => {
+      window.removeEventListener('forsage:pos-customer-scanned', blockScan, true)
+      window.removeEventListener('forsage:pos-pay-order', blockScan, true)
+      onOrderLockChange?.(false)
+    }
+  }, [locked, onOrderLockChange])
   // Рахунок клієнта (передплата) — для оплати замовлення з балансу
   const [accountBalance, setAccountBalance] = useState<number | null>(null)
   const paymentAttemptRef = useRef<{ fingerprint: string; paymentId: string } | null>(null)
   const payOrderCustomerId = payOrder?.customer?.id
   // Рішення власника 20.11.2026: бонуси — гроші клієнта, ними можна оплатити замовлення повністю або частково.
   const bonusBalance = Math.max(0, Math.round(Number(payOrder?.customer?.bonus_balance ?? 0)))
-  const selectedCustomerId = embeddedCustomerId ?? store.customer?.id ?? null
+  const selectedCustomerId = embeddedCustomerId ?? null
 
   useEffect(() => {
     paymentAttemptRef.current = null
@@ -149,6 +211,20 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     return () => { cancelled = true }
   }, [payOrder?.id, payOrderCustomerId])
 
+  // Поки відкритий список, скан має шукати тут і не додавати товар у чек.
+  useEffect(() => {
+    if (embedded || !(open || mobileInline)) return
+    const capture = (event: Event) => {
+      const detail = (event as CustomEvent<{ stage: string; code: string }>).detail
+      if (detail?.stage !== 'captured' || !detail.code) return
+      event.preventDefault()
+      if (locked) toast.warning('Спочатку завершіть поточну операцію із замовленням')
+      else changeSearch(detail.code)
+    }
+    window.addEventListener('forsage:pos-scanner-stage', capture)
+    return () => window.removeEventListener('forsage:pos-scanner-stage', capture)
+  }, [open, mobileInline, embedded, locked, changeSearch])
+
   // Скан картки клієнта при відкритій панелі «Видати» → показуємо ЙОГО замовлення
   useEffect(() => {
     if (embedded || !(open || isMobileInline)) return
@@ -162,7 +238,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     }
     window.addEventListener('forsage:pos-customer-scanned', handler)
     return () => window.removeEventListener('forsage:pos-customer-scanned', handler)
-  }, [open, isMobileInline, embedded, payOrder])
+  }, [open, isMobileInline, embedded, payOrder, changeSearch])
 
   // Скан штрих-коду замовлення (ORD-1043) на касі → відкриває список з діями
   useEffect(() => {
@@ -171,12 +247,13 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
       const num = (event as CustomEvent<{ number?: string }>).detail?.number
       if (!num || !/^\d+$/.test(num)) return
       if (payOrder) { toast.warning('Спочатку завершіть або скасуйте оплату'); return }
+      if (!mobileInline && window.matchMedia('(max-width: 767px)').matches) return
       changeSearch('ORD-' + num, null)
       setOpen(true)
     }
     window.addEventListener('forsage:pos-pay-order', handler)
     return () => window.removeEventListener('forsage:pos-pay-order', handler)
-  }, [embedded, payOrder])
+  }, [embedded, payOrder, mobileInline, changeSearch])
 
   useEffect(() => {
     if (embedded) return
@@ -188,38 +265,61 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     next.delete('order')
     next.delete('customer')
     setSearchParams(next, { replace: true })
-  }, [embedded, searchParams, setSearchParams])
+  }, [embedded, searchParams, setSearchParams, changeSearch])
 
   const load = useCallback(async () => {
     if (isDesktopAccessLocked() || document.visibilityState === 'hidden') return
     const generation = ++loadGeneration.current
     setLoading(true)
     try {
-      const exact = /^ORD-?(\d+)$/i.exec(search.trim())?.[1]
-      const { data } = await posOrderApi.listReady(
-        search.trim()
-          ? { search: exact && !desktopBridge() ? exact : search.trim(), customer_id: scan ? scan.id : selectedCustomerId, limit: 50 }
-          : { activeStatuses: ACTIVE_ORDER_STATUSES, customer_id: selectedCustomerId, limit: 80 },
-        { silent: true, timeoutMs: READY_ORDER_READ_TIMEOUT_MS },
-      ) as { data: ReadyOrder[] }
-      if (generation !== loadGeneration.current) return
-      const active = (data ?? []).filter(order => !['completed', 'canceled', 'archived'].includes(order.status)
-        && (!exact || String(order.order_number) === exact)
-        && (!scan?.id || order.customer?.id === scan.id))
-      setOrders(exact && active.length !== 1 ? [] : active)
-      if (exact && scan && notified.current !== scan.serial) {
-        notified.current = scan.serial
-        if (active.length === 1) toast.success('Знайдено замовлення №' + exact)
-        else toast.error(active.length ? 'Кілька замовлень з однаковим номером. Уточніть клієнта.' : 'Відкрите замовлення №' + exact + ' не знайдено')
+      const local = desktopBridge()
+      const fullList = !embedded && (open || mobileInline)
+      const readPage = async (page: { limit: number; offset: number }): Promise<ReadyOrder[]> =>
+        (await posOrderApi.listReady({ activeStatuses: ACTIVE_ORDER_STATUSES, customer_id: selectedCustomerId, ...page },
+          { silent: true, timeoutMs: READY_ORDER_READ_TIMEOUT_MS })).data ?? []
+      let data: ReadyOrder[]
+      if (scope) {
+        // Read by stable ID even when this client has more than one page of orders.
+        const row = await local?.orders?.get?.(scope.orderId)
+        if (!row || row.id !== scope.orderId || row.lan_sync ||
+          (row.customer_id ?? row.customer?.id ?? '') !== selectedCustomerId ||
+          (row.customer?.id ?? '') !== selectedCustomerId) {
+          throw new Error('Перевірте замовлення та клієнта на головному ПК.')
+        }
+        data = [row]
+      } else {
+        data = fullList ? await checkoutPages(readPage, () => generation === loadGeneration.current)
+          : await readPage({ limit: 80, offset: 0 })
       }
+      if (generation !== loadGeneration.current) return
+      const balances = fullList && local?.pos?.listDebtors ? await local.pos.listDebtors(10000).catch(() => null) : []
+      if (generation !== loadGeneration.current) return
+      setDebtors(balances ?? [])
+      setReadError(balances ? '' : 'Борги не завантажилися. Перевірте зв’язок із касою.')
+      for (const id of awaitingPaid.current.keys()) {
+        if (!data?.some(row => row.id === id)) awaitingPaid.current.delete(id)
+      }
+      const active = data.filter(order => !['completed', 'canceled', 'archived'].includes(order.status))
+      // Після підтвердження не показуємо старий залишок навіть із запізнілої відповіді.
+      const next = active.map(order => {
+        const paid = awaitingPaid.current.get(order.id)
+        if (paid === undefined) return order
+        if (Math.max(order.total_paid || 0, order.prepayment || 0) < paid) return { ...order, total_paid: paid }
+        awaitingPaid.current.delete(order.id)
+        return order
+      })
+      hasRead.current = true
+      setOrders(next)
     } catch (e) {
-      if (generation === loadGeneration.current && (open || isMobileInline || search.trim())) {
+      if (generation === loadGeneration.current && (open || isMobileInline)) {
+        if (scope) setOrders([])
+        setReadError('Не вдалося оновити замовлення. Перевірте зв’язок із касою.')
         toast.error(getErrorMessage(e, 'Не вдалося завантажити замовлення для видачі'))
       }
     } finally {
       if (generation === loadGeneration.current) setLoading(false)
     }
-  }, [isMobileInline, open, search, selectedCustomerId, scan])
+  }, [isMobileInline, open, selectedCustomerId, embedded, mobileInline, scope])
 
   useEffect(() => {
     const poller = createReadPoller({ read: load, intervalMs: open || isMobileInline ? 10_000 : 60_000,
@@ -237,20 +337,50 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     }
   }, [load])
 
-  function payableTotal(order: ReadyOrder) {
-    return Math.max(0, Number(order.total_amount) - Number(order.discount_amount ?? 0))
-  }
+  // Одна каса може одночасно мати основний список видачі й вікно розрахунків.
+  useEffect(() => {
+    function paymentSaved(event: Event) {
+      const { id, paid } = (event as CustomEvent<{ id: string; paid: number }>).detail
+      ++loadGeneration.current
+      setLoading(false)
+      if (orders.some(row => row.id === id)) awaitingPaid.current.set(id, paid)
+      setOrders(rows => rows.map(row => row.id === id ? { ...row, total_paid: paid } : row))
+      if (!paymentInFlight.current) void load()
+    }
+    function orderIssued(event: Event) {
+      const { id } = (event as CustomEvent<{ id: string }>).detail
+      ++loadGeneration.current
+      setLoading(false)
+      awaitingPaid.current.delete(id)
+      setOrders(rows => rows.filter(row => row.id !== id))
+    }
+    window.addEventListener(PAYMENT_SAVED, paymentSaved)
+    window.addEventListener(ORDER_ISSUED, orderIssued)
+    return () => {
+      window.removeEventListener(PAYMENT_SAVED, paymentSaved)
+      window.removeEventListener(ORDER_ISSUED, orderIssued)
+    }
+  }, [load, orders])
 
-  function remainingDue(order: ReadyOrder) {
-    return Math.max(0, payableTotal(order) - Math.max(Number(order.total_paid) || 0, Number(order.prepayment) || 0))
-  }
+  useEffect(() => {
+    if (!payOrder || paying) return
+    const updated = orders.find(row => row.id === payOrder.id)
+    if (updated && !awaitingPaid.current.has(updated.id) && remainingDue(updated) === remainingDue(payOrder)
+      && updated.customer?.id === payOrder.customer?.id && (!closeAfterPayment || canIssueOrder(updated))) return
+    closePaymentModal()
+    if (scope) setOrderError('Замовлення змінилося. Перевірте залишок перед оплатою.')
+    else toast.warning('Замовлення змінилося. Перевірте залишок перед оплатою.')
+  }, [orders, payOrder, paying, closeAfterPayment, scope])
 
   function openPayment(order: ReadyOrder, action: PaymentAction, issueAfterPayment = false) {
+    if (locked || awaitingPaid.current.has(order.id)) return
     const remaining = remainingDue(order)
     if (action === 'full' && remaining <= 0) {
       toast.success('Замовлення вже сплачено повністю — можна видавати')
       return
     }
+    setOrderError('')
+    setPaymentError('')
     setPayMethod('cash')
     setPayOrder(order)
     setPayAction(action)
@@ -266,38 +396,28 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     setPayAction('deposit')
   }
 
+  const amountVal = payAction === 'full' && payOrder ? remainingDue(payOrder) : (parseCustomerMoney(payAmount) ?? 0)
+  const canAcceptOpenDraftDeposit = !!payOrder && isUnpricedOrder(payOrder)
+  function validationError() {
+    if (!payOrder || (!payAmount && payAction === 'deposit')) return ''
+    if (!Number.isSafeInteger(amountVal) || amountVal <= 0) return 'Вкажіть додатну суму з точністю до копійок.'
+    if (!canAcceptOpenDraftDeposit && amountVal > remainingDue(payOrder)) return 'Сума перевищує залишок до сплати'
+    if (payMethod === 'bonus' && amountVal > bonusBalance) return `У клієнта лише ${formatMoney(bonusBalance)} бонусів`
+    if (payMethod === 'account' && amountVal > (accountBalance ?? 0)) return `На рахунку клієнта лише ${formatMoney(accountBalance ?? 0)}`
+    return ''
+  }
+  const invalidPayment = validationError()
+
   async function handleAddPayment() {
-    if (!payOrder || paying || paymentInFlight.current) return
+    if (!payOrder || paying || paymentInFlight.current || awaitingPaid.current.has(payOrder.id) ||
+        invalidPayment || amountVal <= 0) return
     const remaining = remainingDue(payOrder)
-    const amountVal = payAction === 'full' ? remaining : (parseCustomerMoney(payAmount) ?? 0)
-    if (!Number.isSafeInteger(amountVal) || amountVal <= 0) {
-      toast.error(payAction === 'full' ? 'Замовлення вже сплачено' : 'Перевірте суму. Вкажіть не більше двох знаків після коми.')
-      return
-    }
-
-    const canAcceptOpenDraftDeposit = isUnpricedOrder(payOrder)
-    if (!canAcceptOpenDraftDeposit && amountVal > remaining) {
-      toast.error('Сума перевищує залишок до сплати')
-      return
-    }
-    if (payAction === 'full' && amountVal !== remaining) {
-      toast.error('Для повної оплати потрібно закрити весь залишок')
-      return
-    }
-    if (payMethod === 'bonus' && amountVal > bonusBalance) {
-      toast.error(`У клієнта лише ${formatMoney(bonusBalance)} бонусів`)
-      return
-    }
-    if (payMethod === 'account' && amountVal > (accountBalance ?? 0)) {
-      toast.error(`На рахунку клієнта лише ${formatMoney(accountBalance ?? 0)}`)
-      return
-    }
-
+    setPaymentError('')
     const orderToComplete = payOrder
     const shouldCompleteAfterPayment = payAction === 'full' && closeAfterPayment && canIssueOrder(orderToComplete)
 
     const paymentFingerprint = [
-      payOrder.id, amountVal, payMethod, store.currentShift?.id ?? '', payAction, fiscal,
+      payOrder.id, amountVal, payMethod, shiftId ?? '', payAction, fiscal,
     ].join('|')
     if (paymentAttemptRef.current?.fingerprint !== paymentFingerprint) {
       paymentAttemptRef.current = { fingerprint: paymentFingerprint, paymentId: crypto.randomUUID() }
@@ -308,11 +428,15 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     setPaying(true)
     try {
       const payment = {
+          ...(payOrder.updated_at ? { expected_order: {
+            customer_id: payOrder.customer?.id ?? null, updated_at: payOrder.updated_at,
+            due: remaining, paid: Math.max(payOrder.prepayment || 0, payOrder.total_paid || 0),
+          } } : {}),
           amount: amountVal,
           payment_id: paymentId,
           method: payMethod,
           is_fiscal: payMethod === 'bonus' ? false : fiscal,
-          shift_id: store.currentShift?.id || null,
+          shift_id: shiftId || null,
           notes: payMethod === 'bonus'
             ? 'Оплата замовлення бонусами'
             : payMethod === 'account'
@@ -322,33 +446,53 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
               : (canAcceptOpenDraftDeposit ? 'Касова передоплата чернетки' : 'Касова передоплата замовлення'),
         }
       const paymentOptions = { silent: true, timeoutMs: READY_ORDER_WRITE_TIMEOUT_MS }
+      let result: unknown
       try {
-        await posOrderApi.addPayment(payOrder.id, payment, paymentOptions)
+        result = await posOrderApi.addPayment(payOrder.id, payment, paymentOptions)
       } catch (error) {
         // 22.11.2026 (етап 6): такий самий платіж щойно внесли (можливо, на іншому ПК) — питаємо, а не записуємо вдруге.
         const message = getErrorMessage(error, '')
         if (!isPaymentRepeatWarning(message) || !window.confirm(message + '\n\nВнести ще один такий самий платіж?')) throw error
-        await posOrderApi.addPayment(payOrder.id, { ...payment, confirm_repeat: true }, paymentOptions)
+        result = await posOrderApi.addPayment(payOrder.id, { ...payment, confirm_repeat: true }, paymentOptions)
       }
 
+      const saved = (result as { order?: ReadyOrder } | null)?.order
+      const paid = saved?.id === payOrder.id && Number.isSafeInteger(saved.total_paid)
+        ? saved.total_paid : Math.max(payOrder.total_paid || 0, payOrder.prepayment || 0) + amountVal
+      window.dispatchEvent(new CustomEvent(PAYMENT_SAVED, { detail: { id: payOrder.id, paid } }))
       paymentAttemptRef.current = null
       paymentInFlight.current = false
       closePaymentModal()
 
       if (shouldCompleteAfterPayment) {
         const issued = await completeOrder(
-          { ...orderToComplete, total_paid: (orderToComplete.total_paid ?? 0) + amountVal },
+          { ...orderToComplete, total_paid: paid },
           { skipPaymentCheck: true, quietSuccess: true, method: payMethod === 'card' ? 'card' : 'cash' },
         )
         if (issued) toast.success('Оплату внесено, замовлення видано!')
-        else toast.error('Оплату збережено, але замовлення НЕ видано. Усуньте причину та повторіть лише видачу.')
+        else {
+          const warning = 'Оплату збережено, але замовлення НЕ видано. Усуньте причину та повторіть лише видачу.'
+          if (scope) {
+            setOrderError(previous => [warning, previous].filter(Boolean).join(' '))
+            scope.refreshOrder?.()
+          }
+          else { toast.error(warning); onChanged?.() }
+          await load()
+        }
       } else {
         toast.success(payAction === 'full' ? 'Повну оплату внесено!' : (payMethod === 'bonus' ? 'Оплачено бонусами!' : payMethod === 'account' ? 'Списано з рахунку клієнта!' : 'Передоплату внесено!'))
         await load()
         onChanged?.()
       }
     } catch (e) {
-      toast.error(getErrorMessage(e, 'Помилка внесення оплати'))
+      const message = getErrorMessage(e, 'Помилка внесення оплати')
+      if (message.includes('Замовлення або оплата змінилися')) {
+        if (scope) { setOrderError(message); scope.refreshOrder?.() }
+        else toast.error(message)
+        paymentInFlight.current = false
+        closePaymentModal()
+        await load()
+      } else setPaymentError(message)
     } finally {
       paymentInFlight.current = false
       setPaying(false)
@@ -378,16 +522,19 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
           cash_amount: 0,
           card_amount: 0,
           is_fiscal: fiscal,
-          shift_id: store.currentShift?.id || null,
+          shift_id: shiftId || null,
         },
         { silent: true, timeoutMs: READY_ORDER_WRITE_TIMEOUT_MS },
       )
+      window.dispatchEvent(new CustomEvent(ORDER_ISSUED, { detail: { id: order.id } }))
       if (!options.quietSuccess) toast.success('Замовлення видано!')
       await load()
       onChanged?.()
       return true
     } catch (e) {
-      toast.error(getErrorMessage(e, 'Помилка видачі замовлення'))
+      const message = getErrorMessage(e, 'Помилка видачі замовлення')
+      if (scope) setOrderError(message)
+      else toast.error(message)
       return false
     } finally {
       setCompleting(null)
@@ -399,42 +546,57 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     const remaining = remainingDue(order)
     if (!order.customer?.id) { toast.error('Неоплачене замовлення видається в борг лише клієнту'); return }
     const checkPick = needsShelfPick(order) ? 'Збірку не підтверджено. Перевірте товар і кількість перед видачею.\n\n' : ''
-    if (!window.confirm(checkPick + handOverConfirmText({ number: '№' + (order.order_number ?? order.id.slice(0, 8)), customer: order.customer.full_name ?? order.customer.phone, remaining }))) return
     setCompleting(order.id)
     try {
-      const result = await posOrderApi.handOver(order.id)
+      const approval = await orderDebtApproval(order.customer.id, remaining, checkPick + handOverConfirmText({ number: '№' + (order.order_number ?? order.id.slice(0, 8)), customer: order.customer.full_name ?? order.customer.phone, remaining }))
+      if (!approval) return
+      const result = await posOrderApi.handOver(order.id, undefined, approval)
+      window.dispatchEvent(new CustomEvent(ORDER_ISSUED, { detail: { id: order.id } }))
       const debt = Number(result?.data?.debt_amount ?? 0)
       toast.success(debt > 0 ? `Замовлення видано. Борг клієнта: +${formatMoney(debt)}` : 'Замовлення видано!')
       await load()
       onChanged?.()
     } catch (e) {
-      toast.error(getErrorMessage(e, 'Помилка видачі замовлення'))
+      const message = getErrorMessage(e, 'Помилка видачі замовлення')
+      if (scope) setOrderError(message)
+      else toast.error(message)
     } finally {
       setCompleting(null)
     }
   }
 
   function renderOrderActions(order: ReadyOrder, density: 'mobile' | 'desktop') {
+    const actionsDisabled = locked || (loading && !embedded)
     const remaining = remainingDue(order)
+    if (awaitingPaid.current.has(order.id)) {
+      return <p role="status" className="text-sm text-amber-200">Оплату прийнято. Звіряємо замовлення з касою…</p>
+    }
     const isCompleting = completing === order.id
-    const refreshing = loading && !embedded
     const isActive = !['completed', 'canceled', 'archived'].includes(order.status)
     const canDeposit = isActive && (remaining > 0 || isUnpricedOrder(order))
     const canFullPay = isActive && remaining > 0
-    const canIssueAction = canIssueOrder(order)
+    const canIssueAction = scope?.canIssue !== false && canIssueOrder(order)
+    const canSplit = scope?.canIssue !== false && canIssuePart(order)
     const rounded = density === 'mobile' ? 'rounded-xl' : 'rounded-lg'
     const minHeight = density === 'mobile' ? { minHeight: 44 } : undefined
 
-    if (!canDeposit && !canFullPay && !canIssueAction) {
+    if (!canDeposit && !canFullPay && !canIssueAction && !canSplit) {
+      if (scope && allItemsReadyToIssue(order)) return null
       return <div className="text-xs text-gray-500 pt-1">Оплачено, чекає готовності</div>
     }
 
     return (
       <div className="grid grid-cols-2 gap-2">
+        {canSplit && <button type="button" disabled={actionsDisabled} data-issue-part
+          onClick={() => setPartial(order)}
+          className={'col-span-2 rounded-lg py-2.5 text-sm font-semibold ' + (canIssueAction
+            ? 'border border-emerald-500 text-emerald-200' : 'bg-emerald-700 text-white hover:bg-emerald-600')}>
+          Видати частину
+        </button>}
         {canDeposit && (
           <button
+            disabled={actionsDisabled}
             onClick={() => openPayment(order, 'deposit')}
-            disabled={refreshing}
             style={minHeight}
             className={`py-2.5 text-sm ${rounded} bg-yellow-600 hover:bg-yellow-500 active:bg-yellow-700 text-white font-semibold transition-colors`}
           >
@@ -443,8 +605,8 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         )}
         {canFullPay && (
           <button
+            disabled={actionsDisabled}
             onClick={() => openPayment(order, 'full', false)}
-            disabled={refreshing}
             style={minHeight}
             className={`py-2.5 text-sm ${rounded} bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-semibold transition-colors`}
           >
@@ -458,7 +620,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
               if (remaining > 0) openPayment(order, 'full', true)
               else void completeOrder(order)
             }}
-            disabled={isCompleting || refreshing}
+            disabled={actionsDisabled}
             style={minHeight}
             className={`py-2.5 text-sm ${rounded} font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed bg-green-600 hover:bg-green-500 active:bg-green-700 text-white ${canDeposit || canFullPay ? '' : 'col-span-2'}`}
           >
@@ -468,7 +630,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         {canIssueAction && remaining > 0 && order.customer?.id && posOrderApi.canHandOver() && (
           <button
             onClick={() => { void handOverOnDebt(order) }}
-            disabled={isCompleting || refreshing}
+            disabled={actionsDisabled}
             data-order-hand-over-debt
             style={minHeight}
             title="Видати зараз; неоплачене стане боргом клієнта"
@@ -481,36 +643,96 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     )
   }
 
+  const paymentDialog = payOrder && <OrderPaymentDialog
+    number={payOrder.order_number ?? payOrder.id.slice(0, 8)} name={payOrder.customer?.full_name || payOrder.customer?.phone || 'Без клієнта'}
+    total={payableTotal(payOrder)} due={remainingDue(payOrder)} paid={Math.max(payOrder.total_paid || 0, payOrder.prepayment || 0)}
+    breakdown={<OrderBreakdown order={payOrder} />} full={payAction === 'full'}
+    amount={payAmount} setAmount={value => { setPaymentError(''); setPayAmount(value) }}
+    method={payMethod} setMethod={value => { setPaymentError(''); setPayMethod(value) }}
+    account={payOrderCustomerId ? accountBalance ?? 0 : 0} bonus={payOrderCustomerId ? bonusBalance : 0}
+    fiscalAvailable={!localOrderFiscalUnsupported} fiscal={fiscal} setFiscal={setFiscal}
+    canIssue={scope?.canIssue !== false && payAction === 'full' && canIssueOrder(payOrder)}
+    issue={closeAfterPayment} setIssue={setCloseAfterPayment} shelf={!!needsShelfPick(payOrder)}
+    error={invalidPayment || paymentError} invalid={!!invalidPayment} saving={paying} cancel={closePaymentModal} submit={handleAddPayment}
+  />
+
   const count = orders.length
-  // Заміна рядків індикатором кожні 10 с скидала прокрутку на початок.
+  // Вбудований список не блимає під час фонового оновлення кожні 10 с.
   const spinner = loading && orders.length === 0
+
+  const partialDialog = partial && <PartialIssueDialog order={partial} shiftId={shiftId ?? ''}
+    close={() => { setPartial(null); void load() }}
+    done={(message, rest) => {
+      if (rest) scope?.onSplit?.(rest)
+      window.dispatchEvent(new CustomEvent(ORDER_ISSUED, { detail: { id: partial.id } }))
+      setPartial(null)
+      toast.success(message)
+      void load()
+      onChanged?.()
+    }} />
+
+  if (scope) {
+    const current = orders[0]
+    const due = current ? remainingDue(current) : 0
+    const paid = current ? Math.max(current.total_paid || 0, current.prepayment || 0) : 0
+    return <div className="flex min-h-0 flex-1 flex-col text-white">
+      {partialDialog}
+      {paymentDialog}
+      {current ? <>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-700 pb-2">
+          <div className="min-w-0 break-words">
+            <b>№{current.order_number ?? current.id.slice(0, 8)} · {current.customer?.full_name || current.customer?.phone || 'Без клієнта'}</b>
+            {current.customer?.full_name && <div className="text-sm text-gray-300">{current.customer.phone}</div>}
+            {current.pickup_cell && <div className="text-sm text-blue-200">Комірка {current.pickup_cell}</div>}
+          </div>
+          <div className="text-sm">
+            <div>Сума {formatMoney(payableTotal(current))}</div>
+            <OrderBreakdown order={current} />
+            <div className="text-emerald-300">Сплачено {formatMoney(paid)}</div>
+          </div>
+        </div>
+        <div data-manager-items className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-2">
+          <OrderHandoverItems items={current.items} orderId={current.id} limit={current.items.length} />
+        </div>
+        <div className="shrink-0 border-t border-gray-700 pt-2">
+          {orderError && <p role="alert" className="mb-2 max-h-[14dvh] overflow-auto rounded-lg bg-red-950 p-2 text-sm text-red-100">{orderError}</p>}
+          <div className="mb-2 text-lg font-bold text-yellow-300">
+            {isUnpricedOrder(current) ? 'Суму ще не визначено' : due > 0 ? 'За все замовлення до сплати ' + formatMoney(due) : 'Сплачено повністю'}
+          </div>
+          {renderOrderActions(current, 'mobile')}
+          {scope.canIssue && !canIssueOrder(current) && allItemsReadyToIssue(current) && !locked &&
+            !['lead','quoted'].includes(current.status) && !awaitingPaid.current.has(current.id) &&
+            <div className="mt-2 flex justify-center"><HandOverOrderButton order={current} onDone={() => onChanged?.()} secondary /></div>}
+        </div>
+      </> : <p role="status" className="py-4 text-center text-gray-200">
+        {spinner ? 'Перевіряємо замовлення…' : readError || 'Замовлення вже закрито'}
+      </p>}
+    </div>
+  }
+
+  const list = <CashierOrderList orders={orders} debtors={debtors} search={search}
+    scannedId={scannedId} changeSearch={changeSearch} mobile={Boolean(mobileInline)}
+    locked={locked} loading={loading} error={readError} close={closeList}
+    openDebt={id => {
+      closeList()
+      setSearchParams(prev => {
+        const next = new URLSearchParams(prev)
+        next.set('customerMoney', id)
+        next.set('customerMoneyTab', 'debt')
+        return next
+      }, { replace: true })
+    }}
+    details={order => <>
+      <OrderBreakdown order={order} />
+      <OrderHandoverItems items={order.items ?? []} orderId={order.id} />
+      {renderOrderActions(order, mobileInline ? 'mobile' : 'desktop')}
+    </>} />
 
   if (isMobileInline) {
     return (
-      <div className={embedded ? 'flex flex-col text-white' : 'flex flex-col h-full bg-[#1A1A1A] text-white'}>
-        {!embedded && <>
-        <div className="flex items-center justify-between px-4 py-3.5 border-b border-gray-800 shrink-0 bg-[#0D0D0D]">
-          <span className="text-base font-bold tracking-wide">Замовлення / передоплата</span>
-          {onCloseMobile && (
-            <button onClick={onCloseMobile} aria-label="Закрити видачу" className="text-gray-400 hover:text-white p-1">
-              <X size={20} />
-            </button>
-          )}
-        </div>
-        
-        <div className="px-4 py-3 border-b border-gray-850 shrink-0 bg-[#151515]">
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => changeSearch(e.target.value)}
-            placeholder="№ замовлення, телефон, клієнт або штрихкод картки..."
-            className="w-full bg-[#2C2C2C] text-white placeholder-gray-500 text-sm rounded-xl px-4 py-2.5 
-                       border border-gray-700 focus:outline-none focus:border-yellow-400"
-          />
-        </div>
-        </>}
-
-        <div className={embedded ? 'pb-2' : 'flex-1 overflow-y-auto pb-4'}>
+      <div className={embedded ? 'flex flex-col text-white' : 'flex flex-col h-full min-h-0 bg-[#1A1A1A] text-white'}>
+        {partialDialog}
+        {!embedded ? list : <div className="pb-2">
           {spinner && (
             <div className="flex justify-center py-12">
               <Loader2 size={24} className="animate-spin text-gray-400" />
@@ -523,7 +745,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
             </div>
           )}
 
-          {orders.map((order) => {
+          {!spinner && orders.map((order) => {
             const remaining = remainingDue(order)
             
             let statusLabel = order.status
@@ -591,145 +813,18 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
               </div>
             )
           })}
-        </div>
+        </div>}
 
-        {/* Модалка оплати замовлення */}
-        {payOrder && (
-          <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[100] p-4">
-            <div className="bg-gray-800 border border-gray-700 rounded-2xl p-5 w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain shadow-2xl">
-              <h3 className="text-white font-semibold text-sm mb-4">{payAction === 'full' ? 'Повна оплата замовлення' : 'Передоплата замовлення'} №{payOrder.order_number ?? payOrder.id.slice(0, 8)}</h3>
-              
-              <div className="text-xs text-gray-400 mb-4 space-y-1">
-                <div>Клієнт: {payOrder.customer?.full_name ?? payOrder.customer?.phone}</div>
-                <OrderBreakdown order={payOrder} />
-                <div>До сплати за замовлення: {formatMoney(payableTotal(payOrder))}</div>
-                <div>Вже сплачено: {formatMoney(Math.max(payOrder.total_paid || 0, payOrder.prepayment || 0))}</div>
-                <div className="text-white font-medium">Залишок до сплати: {formatMoney(remainingDue(payOrder))}</div>
-              </div>
-
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-xs text-gray-400 mb-1">{payAction === 'full' ? 'Повна оплата (₴)' : 'Сума передоплати (₴)'}</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    inputMode="decimal"
-                    readOnly={payAction === 'full'}
-                    value={payAmount}
-                    onChange={(e) => setPayAmount(e.target.value)}
-                    className="w-full bg-gray-900 border border-gray-700 text-white text-lg font-semibold rounded-xl px-3 py-3
-                               focus:outline-none focus:border-yellow-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs text-gray-400 mb-1">Спосіб оплати</label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPayMethod('cash')}
-                      className={`flex-1 py-3 text-sm font-semibold rounded-xl border transition-colors ${
-                        payMethod === 'cash'
-                          ? 'bg-yellow-600 text-white border-yellow-500'
-                          : 'bg-gray-900 text-gray-400 border-gray-700 hover:bg-gray-750'
-                      }`}
-                    >
-                      Готівка
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPayMethod('card')}
-                      className={`flex-1 py-3 text-sm font-semibold rounded-xl border transition-colors ${
-                        payMethod === 'card'
-                          ? 'bg-yellow-600 text-white border-yellow-500'
-                          : 'bg-gray-900 text-gray-400 border-gray-700 hover:bg-gray-750'
-                      }`}
-                    >
-                      Термінал
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPayMethod('transfer')}
-                      className={`py-3 text-sm font-semibold rounded-xl border transition-colors ${
-                        payMethod === 'transfer'
-                          ? 'bg-yellow-600 text-white border-yellow-500'
-                          : 'bg-gray-900 text-gray-400 border-gray-700 hover:bg-gray-750'
-                      }`}
-                    >
-                      Переказ
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPayMethod('account')}
-                      disabled={!payOrder.customer?.id || (accountBalance ?? 0) <= 0}
-                      className={`py-3 text-sm font-semibold rounded-xl border transition-colors disabled:opacity-40 ${
-                        payMethod === 'account'
-                          ? 'bg-emerald-600 text-white border-emerald-500'
-                          : 'bg-gray-900 text-emerald-300 border-gray-700 hover:bg-gray-750'
-                      }`}
-                    >
-                      З рахунку {accountBalance != null ? `(${formatMoney(accountBalance)})` : ''}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPayMethod('bonus')}
-                      disabled={!payOrder.customer?.id || bonusBalance <= 0}
-                      className={`py-3 text-sm font-semibold rounded-xl border transition-colors disabled:opacity-40 ${
-                        payMethod === 'bonus'
-                          ? 'bg-purple-600 text-white border-purple-500'
-                          : 'bg-gray-900 text-purple-300 border-gray-700 hover:bg-gray-750'
-                      }`}
-                    >
-                      Бонуси ({formatMoney(bonusBalance)})
-                    </button>
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-amber-700/60 bg-amber-950/30 px-3 py-3 text-xs leading-relaxed text-amber-100">
-                  {localOrderFiscalUnsupported ? 'Цей канал оплати замовлень не створює фіскальний чек. Оплата записується в локальну касу без ПРРО.' : 'Фіскальний режим для цієї оплати.'}
-                </div>
-                <label className="flex items-center gap-3 rounded-lg border border-amber-700/60 bg-amber-950/30 px-3 py-3 text-xs text-amber-100">
-                  <input type="checkbox" disabled={localOrderFiscalUnsupported} checked={fiscal} onChange={(e) => setFiscal(e.target.checked)} className="h-4 w-4 accent-yellow-500" />
-                  Фіскальний чек (ПРРО)
-                </label>
-                {payAction === 'full' && canIssueOrder(payOrder) && (
-                  <label className="flex items-center gap-3 rounded-xl border border-green-800/60 bg-green-950/30 px-3 py-3 text-sm text-green-100">
-                    <input type="checkbox" checked={closeAfterPayment} onChange={(e) => setCloseAfterPayment(e.target.checked)}
-                      className="h-4 w-4 accent-green-500" />
-                    {needsShelfPick(payOrder) ? 'Взято з полиці, кількість перевірено — видати після оплати' : 'Оплатити і одразу видати товар'}
-                  </label>
-                )}
-
-                <div className="sticky -bottom-5 flex gap-2 py-2 bg-gray-800 z-10">
-                  <button
-                    type="button"
-                    onClick={closePaymentModal}
-                    className="flex-1 py-3 text-sm rounded-xl bg-gray-700 hover:bg-gray-600 text-gray-300 font-semibold"
-                  >
-                    Скасувати
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleAddPayment}
-                    disabled={paying}
-                    className="flex-1 py-3 text-sm rounded-xl bg-green-600 hover:bg-green-500 text-white font-semibold
-                               disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
-                  >
-                    {paying ? <Loader2 size={12} className="animate-spin" /> : payAction === 'full' ? (closeAfterPayment ? 'Оплатити і видати товар' : 'Прийняти оплату') : 'Внести передоплату'}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
+        {paymentDialog}
       </div>
     );
   }
 
   return (
     <div className="relative">
+      {partialDialog}
       <button
-        onClick={() => { setOpen((v) => !v); if (!open) load() }}
+        onClick={() => open ? closeList() : setOpen(true)}
         className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold
                    bg-yellow-500 hover:bg-yellow-400 text-black transition-colors"
       >
@@ -738,248 +833,20 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         {count > 0 && (
           <span className="bg-black/20 text-black text-[10px] font-bold rounded-full
                            px-1.5 py-0.5 leading-none min-w-[18px] text-center">
-            {count}
+            {count}{!open && count === 80 ? '+' : ''}
           </span>
         )}
         <ChevronDown size={13} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-1 w-[380px] max-w-[calc(100vw-1.5rem)] bg-gray-800 border border-gray-700
-                        rounded-xl shadow-2xl z-50 overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-700">
-            <span className="text-sm font-semibold text-white">Замовлення / передоплата</span>
-            <button onClick={() => setOpen(false)} aria-label="Закрити видачу" className="text-gray-400 hover:text-white">
-              <X size={15} />
-            </button>
-          </div>
-          
-          <div className="px-4 py-2 border-b border-gray-700">
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => changeSearch(e.target.value)}
-              placeholder="№ замовлення, телефон, клієнт або штрихкод картки..."
-              className="w-full bg-gray-900 text-white placeholder-gray-500 text-xs rounded-lg px-3 py-1.5 
-                         border border-gray-700 focus:outline-none focus:border-yellow-500"
-            />
-          </div>
-
-          <div className="max-h-[420px] overflow-y-auto">
-            {spinner && (
-              <div className="flex justify-center py-8">
-                <Loader2 size={20} className="animate-spin text-gray-400" />
-              </div>
-            )}
-
-            {!loading && orders.length === 0 && (
-              <div className="text-center py-8 text-gray-500 text-sm">
-                {search.trim() ? 'Нічого не знайдено' : 'Немає активних замовлень'}
-              </div>
-            )}
-
-            {orders.map((order) => {
-              const remaining = remainingDue(order)
-              
-              // Helper to style status label
-              let statusLabel = order.status
-              let statusColor = 'bg-gray-700 text-gray-300'
-              if (order.status === 'ready') {
-                statusLabel = needsShelfPick(order) ? 'Є на складі · ще не зібрано' : 'Готовий'
-                statusColor = 'bg-green-900/60 text-green-300'
-              } else if (order.status === 'lead') {
-                statusLabel = 'Чернетка'
-                statusColor = 'bg-yellow-950 text-yellow-300'
-              } else if (order.status === 'in_progress') {
-                statusLabel = 'В роботі'
-                statusColor = 'bg-indigo-900/60 text-indigo-300'
-              } else if (order.status === 'ordered') {
-                statusLabel = 'Замовлено'
-                statusColor = 'bg-purple-900/60 text-purple-300'
-              } else if (order.status === 'arrived') {
-                statusLabel = 'Приїхало'
-                statusColor = 'bg-cyan-900/60 text-cyan-300'
-              } else if (order.status === 'called' || order.status === 'no_answer') {
-                statusLabel = order.status === 'called' ? 'Подзвонили' : 'Не відповів'
-                statusColor = 'bg-orange-950 text-orange-300'
-              } else if (order.status === 'quoted') {
-                statusLabel = 'Пропозиція'
-                statusColor = 'bg-amber-950 text-amber-300'
-              } else if (order.status === 'new') {
-                statusLabel = 'Новий'
-                statusColor = 'bg-blue-900/60 text-blue-300'
-              } else if (order.status === 'completed') {
-                statusLabel = 'Виданий'
-                statusColor = 'bg-gray-900 text-gray-500'
-              }
-              
-              return (
-                <div
-                  key={order.id}
-                  className="px-4 py-3 border-b border-gray-700 hover:bg-gray-750 last:border-0"
-                >
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <div>
-                      <div className="flex items-center gap-1.5 text-sm font-medium text-white">
-                        <User size={13} className="text-gray-400" />
-                        {order.customer?.full_name ?? order.customer?.phone ?? 'Без клієнта'}
-                        <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${statusColor}`}>
-                          {statusLabel}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-gray-400 mt-1">
-                        № {order.order_number ?? order.id.slice(0, 8)} &nbsp;·&nbsp; {formatMoney(order.total_amount)}<OrderBreakdown order={order} />
-                        {remaining > 0 ? (
-                          <span className="text-orange-400 ml-1">· залишок {formatMoney(remaining)}</span>
-                        ) : (
-                          <span className="text-green-400 ml-1">· Сплачено повністю</span>
-                        )}
-                      </div>
-                      {order.pickup_cell && (
-                        <div className="mt-1.5 inline-flex rounded-md bg-blue-900/50 px-2 py-1 text-[11px] font-semibold text-blue-200">
-                          📍 Забрати з комірки: {order.pickup_cell}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                <OrderHandoverItems items={order.items ?? []} orderId={order.id} />
-                {renderOrderActions(order, 'desktop')}
-                </div>
-              )
-            })}
-          </div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3"
+          onMouseDown={event => { if (event.target === event.currentTarget) closeList() }}>
+          <div className="h-[min(86dvh,820px)] w-full max-w-3xl">{list}</div>
         </div>
       )}
 
-      {/* Модалка оплати замовлення */}
-      {payOrder && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[100] p-4">
-          <div className="bg-gray-800 border border-gray-700 rounded-xl p-5 w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain shadow-2xl">
-            <h3 className="text-white font-semibold text-sm mb-4">{payAction === 'full' ? 'Повна оплата замовлення' : 'Передоплата замовлення'} №{payOrder.order_number ?? payOrder.id.slice(0, 8)}</h3>
-            
-            <div className="text-xs text-gray-400 mb-4 space-y-1">
-              <div>Клієнт: {payOrder.customer?.full_name ?? payOrder.customer?.phone}</div>
-              <OrderBreakdown order={payOrder} />
-                <div>До сплати за замовлення: {formatMoney(payableTotal(payOrder))}</div>
-              <div>Вже сплачено: {formatMoney(Math.max(payOrder.total_paid || 0, payOrder.prepayment || 0))}</div>
-              <div className="text-white font-medium">Залишок до сплати: {formatMoney(remainingDue(payOrder))}</div>
-            </div>
-
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs text-gray-400 mb-1">{payAction === 'full' ? 'Повна оплата (₴)' : 'Сума передоплати (₴)'}</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  inputMode="decimal"
-                  readOnly={payAction === 'full'}
-                    value={payAmount}
-                  onChange={(e) => setPayAmount(e.target.value)}
-                  className="w-full bg-gray-900 border border-gray-700 text-white text-lg font-semibold rounded-lg px-3 py-3
-                             focus:outline-none focus:border-yellow-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-gray-400 mb-1">Спосіб оплати</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPayMethod('cash')}
-                    className={`flex-1 py-3 text-sm font-semibold rounded-lg border transition-colors ${
-                      payMethod === 'cash'
-                        ? 'bg-yellow-600 text-white border-yellow-500'
-                        : 'bg-gray-900 text-gray-400 border-gray-700 hover:bg-gray-750'
-                    }`}
-                  >
-                    Готівка
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPayMethod('card')}
-                    className={`flex-1 py-3 text-sm font-semibold rounded-lg border transition-colors ${
-                      payMethod === 'card'
-                        ? 'bg-yellow-600 text-white border-yellow-500'
-                        : 'bg-gray-900 text-gray-400 border-gray-700 hover:bg-gray-750'
-                    }`}
-                  >
-                    Термінал
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPayMethod('transfer')}
-                    className={`py-3 text-sm font-semibold rounded-lg border transition-colors ${
-                      payMethod === 'transfer'
-                        ? 'bg-yellow-600 text-white border-yellow-500'
-                        : 'bg-gray-900 text-gray-400 border-gray-700 hover:bg-gray-750'
-                    }`}
-                  >
-                    Переказ
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPayMethod('account')}
-                    disabled={!payOrder.customer?.id || (accountBalance ?? 0) <= 0}
-                    className={`py-3 text-sm font-semibold rounded-lg border transition-colors disabled:opacity-40 ${
-                      payMethod === 'account'
-                        ? 'bg-emerald-600 text-white border-emerald-500'
-                        : 'bg-gray-900 text-emerald-300 border-gray-700 hover:bg-gray-750'
-                    }`}
-                  >
-                    З рахунку {accountBalance != null ? `(${formatMoney(accountBalance)})` : ''}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPayMethod('bonus')}
-                    disabled={!payOrder.customer?.id || bonusBalance <= 0}
-                    className={`py-3 text-sm font-semibold rounded-lg border transition-colors disabled:opacity-40 ${
-                      payMethod === 'bonus'
-                        ? 'bg-purple-600 text-white border-purple-500'
-                        : 'bg-gray-900 text-purple-300 border-gray-700 hover:bg-gray-750'
-                    }`}
-                  >
-                    Бонуси ({formatMoney(bonusBalance)})
-                  </button>
-                </div>
-              </div>
-
-              <div className="rounded-lg border border-amber-700/60 bg-amber-950/30 px-3 py-3 text-xs leading-relaxed text-amber-100">
-                {localOrderFiscalUnsupported ? 'Цей канал оплати замовлень не створює фіскальний чек. Оплата записується в локальну касу без ПРРО.' : 'Фіскальний режим для цієї оплати.'}
-              </div>
-                <label className="flex items-center gap-3 rounded-lg border border-amber-700/60 bg-amber-950/30 px-3 py-3 text-xs text-amber-100">
-                  <input type="checkbox" disabled={localOrderFiscalUnsupported} checked={fiscal} onChange={(e) => setFiscal(e.target.checked)} className="h-4 w-4 accent-yellow-500" />
-                  Фіскальний чек (ПРРО)
-                </label>
-                {payAction === 'full' && canIssueOrder(payOrder) && (
-                  <label className="flex items-center gap-3 rounded-lg border border-green-800/60 bg-green-950/30 px-3 py-3 text-sm text-green-100">
-                    <input type="checkbox" checked={closeAfterPayment} onChange={(e) => setCloseAfterPayment(e.target.checked)}
-                      className="h-4 w-4 accent-green-500" />
-                    {needsShelfPick(payOrder) ? 'Взято з полиці, кількість перевірено — видати після оплати' : 'Оплатити і одразу видати товар'}
-                  </label>
-                )}
-
-                <div className="sticky -bottom-5 flex gap-2 py-2 bg-gray-800 z-10">
-                <button
-                  type="button"
-                  onClick={closePaymentModal}
-                  className="flex-1 py-3 text-sm rounded-lg bg-gray-700 hover:bg-gray-600 text-gray-300 font-semibold"
-                >
-                  Скасувати
-                </button>
-                <button
-                  type="button"
-                  onClick={handleAddPayment}
-                  disabled={paying}
-                  className="flex-1 py-3 text-sm rounded-lg bg-green-600 hover:bg-green-500 text-white font-semibold
-                             disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
-                >
-                  {paying ? <Loader2 size={12} className="animate-spin" /> : payAction === 'full' ? (closeAfterPayment ? 'Оплатити і видати' : 'Прийняти оплату') : 'Внести передоплату'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {paymentDialog}
     </div>
   )
 }

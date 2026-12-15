@@ -49,6 +49,20 @@ fixture.orders={get:async()=>({data:fixture.order}),listPayments:async()=>({data
 fixture.api={get:async url=>{if(url.includes('/supplier-offers/search')){fixture.calls.search.push(decodeURIComponent(url.split('q=')[1]));return{data:${JSON.stringify(offers)}}}return{data:[]}},post:()=>{throw Error('Unexpected API write')},put:()=>{throw Error('Unexpected API write')},delete:()=>{throw Error('Unexpected API write')}};
 const BOUGHT=[{product_id:'p-maker',supplier_id:'s1',supplier_name:'Автокомфорт',purchase_price:27000,received_at:'2026-12-04T10:00:00Z'},{product_id:'p-arrived',supplier_id:'s2',supplier_name:'Технікс',purchase_price:90000,received_at:'2026-11-22T10:00:00Z'}];
 fixture.bridge={purchases:{productSuppliers:async ids=>{fixture.calls.bought.push(ids);return BOUGHT.filter(row=>ids.includes(row.product_id))}},catalog:{}};
+if(MODE.has('manager')){
+  fixture.auth.session.user={id:'manager-1',app_metadata:{role:'manager'}}
+  fixture.bridge.staff={myRights:async()=>({order_payments:true,order_debt:true,order_issue:true})}
+  fixture.bridge.pos={getOpenShift:async cashier_id=>({id:'manager-shift',cashier_id,status:'open'}),
+    getCustomer:async()=>({...fixture.order.customer,debt_balance:50000}), getCustomerDeposit:async()=>({balance:0})}
+  fixture.bridge.orders={get:async id=>id===fixture.order.id?structuredClone(fixture.order):null,
+    addPayment:async(id,body)=>{
+      fixture.calls.payments.push({id,...body})
+      fixture.order={...fixture.order,updated_at:'v2',total_paid:body.amount}
+      return {order:fixture.order}
+    }}
+  fixture.calls.payments=[]
+  fixture.orders.listPayments=async()=>({data:fixture.calls.payments.map(p=>({...p,id:p.payment_id,created_at:'2026-12-14T09:00:00Z'}))})
+}
 `
 const server = await createServer({ cacheDir: createSmokeCache(), configFile: false, root: path.join(root, 'apps/web'), logLevel: 'error',
   optimizeDeps: { entries: [], include: ['react', 'react-dom', 'react-dom/client', 'react-router-dom', 'zustand', 'lucide-react'] }, esbuild: { jsx: 'automatic' },
@@ -69,6 +83,7 @@ const server = await createServer({ cacheDir: createSmokeCache(), configFile: fa
 const shots = process.env.SUPPLY_SHOTS
 const CASES = [
   { name: 'pc-owner-open-order', width: 1366, height: 900, query: '?purchase=1', purchase: true },
+  { name: 'manager-order-payment', width: 1280, height: 800, query: '?manager=1', manager: true },
   { name: 'phone-cashier-open-order', width: 375, height: 667, query: '', phone: true },
   { name: 'pc-closed-order', width: 1366, height: 900, query: '?purchase=1&closed=1', purchase: true, closed: true },
 ]
@@ -124,7 +139,61 @@ try {
     assert.ok(fit.doc <= fit.view, `${label}: сторінка ширша за екран (${JSON.stringify(fit)})`)
     if (shots) await page.screenshot({ path: path.join(shots, `order-card-${item.name}.png`), fullPage: true })
 
-    // Натискання на назву відкриває картку саме цього товару; жодного запису не було.
+    if (item.manager) {
+      const button = name => page.getByRole('button', { name, exact: true })
+      assert.equal(await page.locator('[data-order-hand-over]').count(), 0)
+      await button('Оплата й видача').click()
+      await button('Передоплата').waitFor()
+      assert.equal(await page.locator('[data-settlement-tab]').count(), 2)
+      assert.equal(await button('Змінити').count(), 0)
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('forsage:pos-customer-scanned', {detail:{id:'wrong',phone:'123'}})))
+      await button('Передоплата').click()
+      await page.waitForFunction(() => document.activeElement?.matches('input[type=number]'))
+      await page.locator('input[type=number]').fill('1460.01')
+      await page.getByRole('alert').filter({ hasText: 'Сума перевищує залишок до сплати' }).waitFor()
+      assert.equal(await button('Внести передоплату').isDisabled(), true)
+      await page.locator('input[type=number]').fill('200')
+      await button('Внести передоплату').evaluate(el => { el.click(); el.click() })
+      await page.getByRole('cell', { name: /200,00/ }).waitFor()
+      const paid = await page.evaluate(() => fixture.calls.payments)
+      assert.equal(paid.length, 1)
+      assert.equal(paid[0].id, 'order-a')
+      assert.equal(paid[0].expected_order.customer_id, 'customer-a')
+      assert.equal(paid[0].shift_id, 'manager-shift')
+      assert.equal(paid[0].amount, 20000)
+      assert.equal(paid[0].user_id, 'manager-1')
+      // A long order must scroll inside the item list, without hiding payment actions.
+      await page.evaluate(() => {
+        const original = fixture.bridge.orders.get
+        fixture.bridge.orders.get = async id => {
+          const order = await original(id)
+          return { ...order, items: [...order.items, ...Array.from({ length: 12 }, (_, i) =>
+            ({ ...order.items[0], id: 'extra-' + i, sell_price: 0 }))] }
+        }
+      })
+      await button('Оплата й видача').click()
+      await button('Передоплата').waitFor()
+      for (const [width, height] of [[1280, 720], [375, 667], [320, 568]]) {
+        await page.setViewportSize({ width, height })
+        const items = page.locator('[data-manager-items]')
+        assert.ok(await items.evaluate(el => el.clientHeight > 30 && el.clientHeight < el.scrollHeight))
+        const before = await button('Передоплата').boundingBox()
+        assert.ok(before.y > 0 && before.y + before.height <= height)
+        await items.evaluate(el => { el.scrollTop = el.scrollHeight })
+        assert.equal((await button('Передоплата').boundingBox()).y, before.y)
+      }
+      await page.setViewportSize({ width: item.width, height: item.height })
+      await button('Загальний борг').click()
+      await page.locator('input[type=number]').fill('500.01')
+      await page.getByRole('alert').filter({ hasText: 'Сума перевищує борг' }).waitFor()
+      assert.equal(await button('ОПЛАТИТИ БОРГ').isDisabled(), true)
+      await button('Це замовлення').click()
+      await button('Повна оплата').click()
+      await page.getByRole('dialog', { name: /Повна оплата/ }).getByText(/1\s?260,00/).waitFor()
+      await button('Скасувати').last().click()
+      await button('Готово').click()
+    }
+    // Натискання на назву відкриває картку саме цього товару.
     await page.locator('[data-order-item-product-link]').nth(1).click()
     await page.locator('[data-product-page="p-arrived"]').waitFor()
     assert.deepEqual(errors, [], label)

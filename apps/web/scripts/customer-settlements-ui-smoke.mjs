@@ -3,6 +3,7 @@
 import { checkOrderScroll } from './order-scroll-check.mjs'
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
+import { checkSettlements } from './settlement-safety.mjs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
@@ -13,25 +14,28 @@ const { createServer, transformWithEsbuild } = await import(pathToFileURL(requir
 const { default: tailwindcss } = await import(pathToFileURL(require.resolve('@tailwindcss/vite')).href)
 
 const mocks = {
+  '@/features/products/productApi': 'export const requestDesktopSync=()=>{}',
   '@/stores/authStore': 'export const useAuthStore=Object.assign(sel=>sel({session:{user:{id:"cashier",app_metadata:{role:"cashier"}}}}),{getState:()=>({session:{user:{id:"cashier",app_metadata:{role:"cashier"}}}})})',
-  '@/features/customers/customerApi': 'export const customerApi={get:async id=>{fixture.customerReads++;return{data:{id,bonus_balance:0,...fixture.customer}}}}',
-  '@/features/admin/adminApi': 'export const adminApi={getSettings:async()=>({data:{bank_terminal_enabled:false}})}',
+  '@/features/customers/customerApi': 'export const customerApi={get:async id=>{fixture.customerReads++;if(fixture.readError)throw Error("offline");if(fixture.delayDebt)await new Promise(done=>(window.pendingReads??=[]).push(done));return{data:{id,bonus_balance:0,debt_terms:{balance:fixture.customer.debt_balance,limit:fixture.limit??0},...fixture.customer}}}}',
+  '@/features/admin/adminApi': 'export const adminApi={getSettings:async()=>({data:{bank_terminal_enabled:false,default_debt_limit_kopecks:fixture.limit??0}})}',
   '@/lib/api': 'export const api={get:async()=>{throw Error("Unexpected network API")}}',
-  '@/lib/desktopBridge': 'export const desktopBridge=()=>({fiscal:{getConfig:async()=>({enabled:false})},pos:{payDebt:async()=>({data:{}})},orders:{listReady:async()=>fixture.orders,handOver:async()=>{throw Error("bridge handOver must go through posOrderApi")}},catalog:{}})',
+  '@/lib/desktopBridge': 'export const desktopBridge=()=>({fiscal:{getConfig:async()=>({enabled:false})},pos:{payDebt:async()=>({data:{}})},orders:{listReady:async()=>structuredClone(fixture.orders),handOver:async()=>{throw Error("bridge handOver must go through posOrderApi")}},catalog:{}})',
   '@/features/pos/posCustomerMoneyApi': `export const posCustomerMoneyApi={
     payDebt:async(id,body)=>{fixture.debtPayments.push({id,...body});if(fixture.failDebt)throw Error("тестова відмова");fixture.customer.debt_balance-=body.amount;return{data:{}}},
     getDeposit:async()=>({data:{balance:fixture.customer.deposit_balance??0}}),
     searchCustomers:async()=>({data:[]}),listDebtors:async()=>({data:fixture.debtors??[]}),
     addDeposit:async()=>{throw Error("not expected")},payOutDeposit:async()=>{throw Error("not expected")}}`,
   '@/features/pos/posOrderApi': `export const posOrderApi={
-    listReady:async()=>{
+    listReady:async({customer_id})=>{
       if(fixture.holdOrders)await new Promise(resolve=>window.finishRead=resolve)
-      return {data:structuredClone(fixture.orders)}
+      if(fixture.failReadAfterIssue && fixture.completed.length)throw Error("Звірка недоступна")
+      const rows=fixture.staleAfterIssue && fixture.completed.length ? fixture.staleAfterIssue : fixture.orders
+      return {data:structuredClone(rows.filter(o=>!customer_id||customer_id===o.customer.id))}
     },
     canHandOver:()=>true,
     handOver:async(id,itemIds)=>{fixture.handOvers.push(id);fixture.handOverItems.push(itemIds??null);if(itemIds)return{data:{success:true,sale_id:'s2',sale_number:'L-2',debt_amount:0,moved_to_account:2000,rest_order_number:78}};const o=fixture.orders.find(x=>x.id===id);const debt=o.total_amount-o.total_paid;fixture.orders=fixture.orders.filter(x=>x.id!==id);fixture.customer.debt_balance+=debt;return{data:{success:true,sale_id:'s1',sale_number:'L-1',debt_amount:debt}}},
-    addPayment:async(id,body)=>{fixture.orderPayments.push({id,...body});const o=fixture.orders.find(x=>x.id===id);o.total_paid+=body.amount;return{data:{}}},
-    complete:async(id,body)=>{fixture.completed.push({id,...body});fixture.orders=fixture.orders.filter(x=>x.id!==id);return{data:{}}}}`,
+    addPayment:async(id,body)=>{fixture.orderPayments.push({id,...body});if(fixture.delayPayment)await new Promise(done=>window.finishPayment=done);const o=fixture.orders.find(x=>x.id===id);o.total_paid+=body.amount;return{data:{},order:structuredClone(o)}},
+    complete:async(id,body)=>{fixture.completed.push({id,...body});if(fixture.failIssue)throw Error("Тестова помилка видачі");fixture.orders=fixture.orders.filter(x=>x.id!==id);return{data:{}}}}`,
   '@/features/orders/orderItemPhotos': 'export const useOrderItemPhotos=()=>({})',
 }
 
@@ -41,13 +45,13 @@ import React from 'react';import{createRoot}from'react-dom/client';import{Memory
 import{usePOSStore}from'/src/stores/posStore.ts';import{PaymentModal}from'/src/features/pos/PaymentModal.tsx';
 import{DebtPaymentModal}from'/src/features/pos/DebtPaymentModal.tsx';import{ToastContainer}from'/src/components/ui/Toast.tsx';import{HandOverOrderButton}from'/src/features/orders/HandOverOrderButton.tsx';import'/src/index.css';
 const params=new URLSearchParams(location.search);const view=params.get('view');
-const s=usePOSStore.getState();s.replaceOpenReceipts([]);
-s.setCustomer({id:'client-1',name:'Тест',phone:'0670000000',debtBalance:1,tierDiscountPct:0,tierName:null,vipLevel:'standard',riskProfile:'low'});
+window.receiptDebt=()=>usePOSStore.getState().customer?.debtBalance;const s=usePOSStore.getState();s.replaceOpenReceipts([]);
+s.setCustomer({id:'client-1',name:'Тест',phone:'0670000000',debtBalance:fixture.cachedDebt??1,tierDiscountPct:0,tierName:null,vipLevel:'standard',riskProfile:'low'});
 s.addItem({productId:'part',sku:'TEST-1',name:'Тестовий товар',unit:'шт',qty:1,unitPrice:10000,discount:0,qtyOnHand:10});
 const customer={id:'client-1',full_name:'Тест',phone:'0670000000',debt_balance:fixture.customer.debt_balance,deposit_balance:fixture.customer.deposit_balance};
-createRoot(document.getElementById('root')).render(<MemoryRouter><ToastContainer/>{view==='orders'?<div data-order-scroll-test style={{height:'100dvh'}}><ReadyOrdersPanel isMobileInline={params.get('mode')==='mobile'}/></div>:view==='handover'?<HandOverOrderButton order={fixture.orders[0]} onDone={()=>fixture.paid++}/>:view==='payment'
-  ?<PaymentModal open onClose={()=>fixture.closes++} onConfirm={async(...args)=>{fixture.sales.push(args);return true}}/>
-  :<DebtPaymentModal open initialCustomer={params.get('nocustomer')?null:customer} initialMode={params.get('mode')||null} onClose={()=>fixture.closes++} onPaid={()=>fixture.paid++}/>}</MemoryRouter>);
+createRoot(document.getElementById('root')).render(<MemoryRouter>{view==='orders'?<div data-order-scroll-test style={{height:'100dvh'}}><ReadyOrdersPanel isMobileInline={params.get('mode')==='mobile'}/></div>:view==='handover'?<HandOverOrderButton order={fixture.orders[0]} onDone={()=>fixture.paid++}/>:view==='payment'
+  ?<PaymentModal open onClose={()=>fixture.closes++} onConfirm={async(...args)=>{fixture.sales.push(args);if(fixture.delayPayment)await new Promise(done=>window.finishPayment=done);return true}}/>
+  :<DebtPaymentModal open initialCustomer={params.get('nocustomer')?null:customer} initialMode={params.get('mode')||null} onClose={()=>fixture.closes++} onPaid={()=>fixture.paid++}/>}<ToastContainer/></MemoryRouter>);
 `
 const fixtureScript = (state) => `<script>window.fixture=Object.assign({sales:[],debtPayments:[],orderPayments:[],completed:[],handOvers:[],handOverItems:[],closes:0,paid:0,customerReads:0},${JSON.stringify(state)})</script>`
 const server = await createServer({ cacheDir: createSmokeCache(), configFile: false, root: path.join(root, 'apps/web'), logLevel: 'error',
@@ -77,6 +81,8 @@ try {
   const base = server.resolvedUrls.local[0], errors = [], blocked = []
   async function open(view, state, mode = '', extra = '') {
     const page = await browser.newPage({ viewport: { width: 1280, height: 960 } })
+    page.setDefaultTimeout(10000)
+    page.setDefaultNavigationTimeout(45000)
     page.on('pageerror', error => { errors.push(error.message); console.error(error.message) })
     await page.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin
       ? route.continue() : (blocked.push(route.request().url()), route.abort()))
@@ -92,7 +98,8 @@ try {
     const box = page.locator('[data-payment-close-debt]')
     await box.waitFor()
     await box.check()
-    await page.locator('[data-payment-with-debt]').getByText('отримати 600,00', { exact: false }).waitFor()
+    await page.locator('[data-payment-total]').getByText('600,00', { exact: false }).waitFor()
+    assert.match(await page.locator('[data-payment-with-debt]').innerText(), /100,00.*500,00/)
     await page.getByRole('button', { name: 'Без решти', exact: true }).click()
     assert.equal(await page.getByPlaceholder('0.00').last().inputValue(), '600.00', 'quick cash covers purchase plus debt')
     if (process.env.SETTLEMENTS_SHOTS) await page.screenshot({ path: path.join(process.env.SETTLEMENTS_SHOTS, 'payment-with-debt.png') })
@@ -171,6 +178,7 @@ try {
     await page.getByRole('button', { name: 'ОПЛАТИТИ БОРГ', exact: true }).click()
     await page.waitForFunction(() => fixture.debtPayments.length === 1, null, { timeout: 7000 })
     assert.equal((await fx(page)).debtPayments[0].amount, 50000)
+    await page.waitForFunction(() => window.receiptDebt() === 0)
     await page.close()
   }
   // 7. Кнопка «Замовлення» в чеку відкриває вкладку замовлень, навіть коли є борг.
@@ -188,6 +196,7 @@ try {
     await page.waitForFunction(() => fixture.handOvers.length === 1, null, { timeout: 7000 })
     await page.locator('[data-settlement-summary]').getByText('Борг: 200,00', { exact: false }).waitFor({ timeout: 7000 })
     assert.deepEqual((await fx(page)).orderPayments, [], 'hand-over on credit takes no money')
+    assert.equal(await page.evaluate(() => window.receiptDebt()), 20000)
     await page.close()
   }
   // 10. Менеджер видає частину: прибуле позначене, неприбуле не вибрати; передоплата 3000 за видане 1000 — 2000 на рахунок.
@@ -226,6 +235,7 @@ try {
     assert.equal(payment.id, 'client-9'); assert.equal(payment.amount, 25000)
     await page.close()
   }
+  await checkSettlements({ open, readyOrder, shots: process.env.SETTLEMENTS_SHOTS })
   assert.deepEqual(errors, []); assert.deepEqual(blocked, [])
-  console.log(JSON.stringify({ passed: true, cases: ['purchase+debt-cash', 'purchase+debt-terminal', 'mixed-and-credit-excluded', 'debt-failure-keeps-sale', 'orders-tab-issue', 'debt-tab-first', 'orders-tab-requested', 'debtors-button', 'hand-over-on-credit', 'manager-partial-hand-over'], liveWrites: 0 }))
+  console.log(JSON.stringify({ passed: true, cases: ['purchase+debt-cash', 'purchase+debt-terminal', 'mixed-and-credit-excluded', 'debt-failure-keeps-sale', 'orders-tab-issue', 'debt-tab-first', 'orders-tab-requested', 'debtors-button', 'hand-over-on-credit', 'manager-partial-hand-over', 'payment-recovery', 'pending-and-scan', 'credit-limit', 'small-screens'], liveWrites: 0 }))
 } finally { await browser?.close(); await server.close() }

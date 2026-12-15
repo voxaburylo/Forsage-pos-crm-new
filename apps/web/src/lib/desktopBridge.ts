@@ -186,6 +186,7 @@ export interface DesktopCatalogListResult {
   total: number
 }
 export interface DesktopCheckoutInput {
+  debt_approval?: import('@/features/pos/orderDebtApproval').DebtApproval
   client_operation_id?: string
   cashier_id: string
   shift_id?: string | null
@@ -764,7 +765,7 @@ export interface ForsageDesktopBridge {
     outboxPreview?: () => Promise<{ rows: number; bytes: number; older_than: string; journal_rows: number; journal_bytes: number }>
     outboxCompact?: () => Promise<{ rows: number; bytes: number }>
     setRight?: (id: string, right: string, enabled: boolean) => Promise<{ orders: boolean; purchase_prices: boolean; reports: boolean; writeoffs?: boolean; inventory_complete?: boolean; receiving?: boolean }>
-    myRights?: () => Promise<{ orders: boolean; purchase_prices: boolean; reports: boolean; writeoffs?: boolean; inventory_complete?: boolean; receiving?: boolean }>
+    myRights?: () => Promise<{ orders: boolean; purchase_prices: boolean; reports: boolean; writeoffs?: boolean; inventory_complete?: boolean; receiving?: boolean; order_payments?: boolean; order_debt?: boolean; order_issue?: boolean }>
     /** 22.11.2026: менеджери, яким власник дозволив лише приймати задаток за замовленнями. */
     depositAccess?: () => Promise<string[]>
     setDepositAccess?: (id: string, enabled: boolean) => Promise<string[]>
@@ -843,7 +844,7 @@ export interface ForsageDesktopBridge {
     discardOffline?: (id: string) => Promise<{ success: true }>
     resolveCustomer?: (input: { id: string; action: 'correct' | 'discard' | 'link' | 'retry'; phone?: string; targetId?: string }) => Promise<void>
     retryOffline?: (id: string) => Promise<void>
-    listReady: (input?: { tenant_id?: string; search?: string; customer_id?: string; limit?: number }) => Promise<any[]>
+    listReady: (input?: { tenant_id?: string; search?: string; customer_id?: string; limit?: number; offset?: number }) => Promise<any[]>
     list?: (input?: any) => Promise<any[]>
     save?: (input: any, id?: string) => Promise<any>
     getSaveResult?: (operationId: string, id?: string) => Promise<any | null>
@@ -877,7 +878,11 @@ export interface ForsageDesktopBridge {
     addPayment: (orderId: string, input: any) => Promise<any>
     complete: (orderId: string, input?: any) => Promise<any>
     /** 25.11.2026: видача без прийому грошей; неоплачене — борг клієнта (лише на касі й ПК менеджера). */
-    handOver?: (orderId: string, itemIds?: string[]) => Promise<{ data: { success: true; sale_id: string; sale_number: string; debt_amount?: number; moved_to_account?: number; rest_order_id?: string; rest_order_number?: number } }>
+    partialIssue?: (orderId: string, request: unknown) => Promise<{
+      plan: { token: string; currentDebt: number; debtLimit: number | null; total: number; discount: number; paid: number; due: number; surplus: number; rest: number; restCount: number; bonus: number; deposit: number }
+      receipt?: { sale_id: string; rest_order_id?: string; rest_order_number: number; debt_amount?: number; moved_to_account?: number }
+    }>
+    handOver?: (orderId: string, itemIds?: string[], approval?: import('@/features/pos/orderDebtApproval').DebtApproval) => Promise<{ data: { success: true; sale_id: string; sale_number: string; debt_amount?: number; moved_to_account?: number; rest_order_id?: string; rest_order_number?: number } }>
   }
   supply?: {
     listSuppliers?: (input?: any) => Promise<any>
@@ -940,7 +945,7 @@ export interface ForsageDesktopBridge {
     confirmResumeSale?: (id: string, tenantId?: string) => Promise<any>
     discardSuspendedSale?: (id: string, tenantId?: string) => Promise<any>
     checkSaleAfterPayment?: (shiftId: string, after: string, tenantId?: string) => Promise<any | null>
-    listDebtors: (limit?: number) => Promise<Array<{ id: string; full_name: string | null; phone: string | null; debt_balance: number; deposit_balance?: number }>>
+    listDebtors: (limit?: number) => Promise<Array<{ id: string; card_barcode?: string | null; full_name: string | null; phone: string | null; debt_balance: number; deposit_balance?: number }>>
     searchCustomers?: (input?: { tenant_id?: string; search?: string; has_debt?: boolean; limit?: number }) => Promise<Array<{ id: string; full_name: string | null; phone: string | null; debt_balance: number; deposit_balance?: number }>>
     listCustomers?: (input?: any) => Promise<any>
     findCustomerByBarcode?: (barcode: string) => Promise<any | null>
@@ -951,7 +956,7 @@ export interface ForsageDesktopBridge {
     isFreeCard?: (code: string) => Promise<boolean>
     getCustomer?: (id: string, tenantId?: string) => Promise<any>
     getCustomerSales?: (id: string, tenantId?: string) => Promise<any[]>
-    customerHistory?: (id: string, kind: 'sales'|'deposit', options: { offset?: number; limit?: number; from?: string; to?: string }) => Promise<{ data: any[]; has_more: boolean }>
+    customerHistory?: (id: string, kind: 'sales'|'deposit'|'debt', options: { offset?: number; limit?: number; from?: string; to?: string }) => Promise<{ data: any[]; has_more: boolean }>
     saveCustomer?: (input: any, id?: string) => Promise<any>
     deleteCustomer?: (id: string, tenantId?: string) => Promise<{ ok: true }>
     listCustomerVehicles?: (customerId: string, tenantId?: string) => Promise<any[]>

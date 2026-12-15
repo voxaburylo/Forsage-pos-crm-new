@@ -103,10 +103,10 @@ export function usePOSBarcodeScanner({ onScan }: ScannerOptions) {
       resetField()
       if (code) {
         terminatorGuardUntil = Date.now() + TERMINATOR_GUARD_MS
-        window.dispatchEvent(new CustomEvent('forsage:pos-scanner-stage', {
-          detail: { stage: 'captured', code, at: Date.now() },
-        }))
-        scanCallback.current(code)
+        const captured = new CustomEvent('forsage:pos-scanner-stage', {
+          detail: { stage: 'captured', code, at: Date.now() }, cancelable: true,
+        })
+        if (window.dispatchEvent(captured)) scanCallback.current(code)
       }
     }
 

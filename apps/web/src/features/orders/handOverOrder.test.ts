@@ -34,7 +34,7 @@ describe('order hand-over button', () => {
     const list = readFileSync(new URL('./OrderInlineView.tsx', import.meta.url), 'utf8')
     const card = readFileSync(new URL('./OrderDetailPage.tsx', import.meta.url), 'utf8')
     const button = readFileSync(new URL('./HandOverOrderButton.tsx', import.meta.url), 'utf8')
-    expect(list).toContain('{!draft && !terminal && <HandOverOrderButton order={order} onDone={onHandedOver} />}')
+    expect(list).toContain('{!order.lan_sync && !draft && !terminal && <HandOverOrderButton order={order} onDone={onHandedOver} />}')
     // 05.12.2026 (огляд зручності): поруч із зеленою «Оплата / видача в касі» ця кнопка — звичайна, не друга зелена.
     // 11.12.2026: чернетку не видають — як і у списку.
     expect(card).toContain('{serverActionsReady && !terminal && !isDraft && <HandOverOrderButton order={order} onDone={() => { void load() }} secondary={canUseCash && canComplete} />}')

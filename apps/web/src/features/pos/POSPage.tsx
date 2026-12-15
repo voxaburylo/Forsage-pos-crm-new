@@ -547,6 +547,7 @@ export default function POSPage() {
     isFiscal?: boolean,
     terminalAuthCode?: string,
     printAfterPayment?: boolean,
+    debtApproval?: import('./orderDebtApproval').DebtApproval,
   ): Promise<boolean> {
     async function saveOfflineSale() {
       // На касі власна локальна база: чек, покладений у браузерну чергу, не
@@ -682,7 +683,7 @@ export default function POSPage() {
     }
 
     try {
-      const sale = await completeSale(method, { cashReceived, bonusRedeemed, split, isFiscal, terminalAuthCode })
+      const sale = await completeSale(method, { cashReceived, bonusRedeemed, split, isFiscal, terminalAuthCode, debtApproval })
       if (sale) {
         paymentPrintChoiceRef.current = printAfterPayment === true
         setLastSale(sale as Sale)

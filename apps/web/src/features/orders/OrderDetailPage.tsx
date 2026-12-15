@@ -36,6 +36,7 @@ import { OrderLanBadge, OrderLanNotice } from './OrderLanNotice'
 import { SitePaidOrderNotice } from './SitePaidOrderNotice'
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { HandOverOrderButton } from './HandOverOrderButton'
+import { ManagerOrderPayment } from './ManagerOrderPayment'
 import { useStaffRights } from '@/lib/staffRights'
 import { ProductSupplyNote } from './ProductSupplyNote'
 import { useOrderItemSupply } from './useOrderItemSupply'
@@ -141,8 +142,7 @@ const ITEM_STATUS_ACTIONS: Record<string, Array<{ status: ItemStatus; label: str
 }
 
 export default function OrderDetailPage() {
-  // Оплата, видача, повернення й обмін — гроші й чек у касі: лише на самій касі. У вебі через головний ПК цих кнопок немає
-  // (план вебу 22.11.2026; 23.11.2026 повна картка замовлення відкрилась у вебі через головний ПК).
+  // Менеджер проводить розрахунки через головний ПК без переходу до POS.
   const atTill = isDesktopRuntime()
   const canUseCash = useAuthStore((state) => canUseOrderCash(state.session?.user.app_metadata?.role)) && atTill
   const navigate = useNavigate()
@@ -215,10 +215,13 @@ export default function OrderDetailPage() {
 
   useEffect(() => {
     if (!id) return
+    let active = true
+    setPayments([])
     orderApi.listPayments(id, { silent: true, timeoutMs: ORDER_DETAIL_READ_TIMEOUT_MS })
-      .then((r) => setPayments((r.data ?? []) as Payment[]))
+      .then((r) => { if (active) setPayments((r.data ?? []) as Payment[]) })
       .catch(() => {})
-  }, [id])
+    return () => { active = false }
+  }, [id, order?.updated_at, order?.total_paid, order?.prepayment])
 
   async function handleItemStatus(itemId: string, status: ItemStatus) {
     if (!id) return
@@ -327,7 +330,7 @@ export default function OrderDetailPage() {
     }
   }
 
-  if (loading) return <Layout title="Замовлення"><div className="text-center py-20 text-gray-400">Завантаження...</div></Layout>
+  if (loading && order?.id !== id) return <Layout title="Замовлення"><div className="text-center py-20 text-gray-400">Завантаження...</div></Layout>
   if (!order) return null
 
   const conf = STATUS_CONFIG[order.status] ?? { label: order.status, color: 'gray' as const }
@@ -387,9 +390,9 @@ export default function OrderDetailPage() {
               {remaining > 0 ? <>💰<span className="sm:hidden">&nbsp;Оплата</span><span className="hidden sm:inline">&nbsp;Оплата / видача в касі</span></> : <>📦<span>&nbsp;Видати товар</span></>}
             </Button>
           )}
-          {/* 25.11.2026: видає менеджер (або касир) — неоплачене одразу борг клієнта, гроші приймає каса. */}
-          {/* 05.12.2026 (огляд зручності): одна зелена кнопка — на касі головна «Оплата / видача в касі». */}
-          {serverActionsReady && !terminal && !isDraft && <HandOverOrderButton order={order} onDone={() => { void load() }} secondary={canUseCash && canComplete} />}
+          <ManagerOrderPayment order={order} onChanged={() => { void load() }}>
+            {serverActionsReady && !terminal && !isDraft && <HandOverOrderButton order={order} onDone={() => { void load() }} secondary={canUseCash && canComplete} />}
+          </ManagerOrderPayment>
           {serverActionsReady && hasPendingWarehouseItems && !terminal && !isDraft && (
             // 29.11.2026: одна головна кнопка в шапці — «Видати клієнту» (зелена); «Зібрати» — звичайна, поруч.
             <Button variant="secondary" onClick={() => navigate(`/inventory/picking?orderId=${id}`)} data-order-pick>
@@ -474,7 +477,7 @@ export default function OrderDetailPage() {
         </div>
       }
     >
-      <div className="mx-auto max-w-[1400px] space-y-5">
+      <div data-order-detail className="mx-auto max-w-[1400px] space-y-5">
         <OrderLanNotice />
         <SitePaidOrderNotice comment={order.comment} />
         {order.lan_sync && <Card className="space-y-2 border-amber-200 bg-amber-50">
@@ -617,10 +620,10 @@ export default function OrderDetailPage() {
               </div>
               {discount > 0 && <div className="text-xs text-gray-500">Позиції {formatMoney(order.total_amount)} · знижка −{formatMoney(discount)}</div>}
               {totalPaid > 0 && (
-                <div className="text-sm text-green-600">Сплачено: {formatMoney(totalPaid)}</div>
+                <div className="text-base font-medium text-green-700">Сплачено: {formatMoney(totalPaid)}</div>
               )}
               {remaining > 0 && !allHanded && (
-                <div className="text-sm text-orange-600 font-medium">Залишок: {formatMoney(remaining)}</div>
+                <div className="text-base text-orange-700 font-semibold">Залишок: {formatMoney(remaining)}</div>
               )}
             </div>
           </div>

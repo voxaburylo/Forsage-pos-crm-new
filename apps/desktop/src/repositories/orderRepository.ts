@@ -1,7 +1,9 @@
+import { assertPaymentSnapshot, type PaymentSnapshot } from './orders/paymentSnapshot'
 import { createHash, randomUUID } from 'node:crypto'
 import { assertOrderItemAmounts, assertOrderTotal } from './orderValidation'
 import type { LocalDatabase } from '../db/localDatabase'
 import { DEFAULT_TENANT_ID } from '../db/localTypes'
+import { checkDebt, type DebtApproval } from './pos/debtGuard'
 import { LocalPosRepository } from './posRepository'
 import { syncOrderReserves } from './orders/orderReserves'
 import { listSupplierOrderLines, type SupplierOrderLine } from './orders/supplierOrderLines'
@@ -10,6 +12,7 @@ import { itemReadyToHandOver, orderStatusAfterSave, orderStatusFromItems, type R
 import { orderPhoneNeedle } from './orders/orderListSearch'
 import { orderListQuery } from './orders/orderListQuery'
 import { assertHandOverNotBelowCost, handOverUnitCost } from './orders/orderHandOverCost'
+import { runPartialIssue, splitQuantities, type PartialRequest, type PartialPlan } from './orders/partialIssue'
 import { nextOrderNumber } from './orders/orderNumber'
 import { rowsThatCanArrive, type BulkArrivalRow } from './orders/orderBulkArrival'
 import { LocalStaffRepository } from './staffRepository'
@@ -905,7 +908,7 @@ export class LocalOrderRepository {
     })
   }
 
-  listReadyOrders(input: { tenant_id?: string; search?: string; customer_id?: string | null; limit?: number } = {}): any[] {
+  listReadyOrders(input: { tenant_id?: string; search?: string; customer_id?: string | null; limit?: number; offset?: number } = {}): any[] {
     const tenantId = input.tenant_id ?? DEFAULT_TENANT_ID
     const search = String(input.search ?? '').trim().toLowerCase()
     const limit = pageInteger(input.limit ?? 80, 80, 1, 200)
@@ -933,19 +936,20 @@ export class LocalOrderRepository {
       const q = search
       params.push(q, q, q, ...(phone ? [phone] : []), q, q)
     }
-    params.push(limit)
+    params.push(limit, pageInteger(input.offset, 0, 0, Number.MAX_SAFE_INTEGER))
 
     const rows = this.db.prepare(`
       SELECT o.*, EXISTS(SELECT 1 FROM app_meta m WHERE m.key = 'notebook-order:' || o.tenant_id || ':' || o.id) AS from_notebook,
              c.id AS customer_id_join, c.phone AS customer_phone,
              c.full_name AS customer_full_name, c.card_barcode AS customer_card_barcode,
-             COALESCE(c.bonus_balance, 0) AS customer_bonus_balance
+             COALESCE(c.bonus_balance, 0) AS customer_bonus_balance,
+             COALESCE(c.debt_balance, 0) AS customer_debt_balance
       FROM customer_orders o
       LEFT JOIN customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id
       WHERE ${where}
       ORDER BY CASE o.status WHEN 'ready' THEN 0 WHEN 'arrived' THEN 1 ELSE 2 END,
-               o.updated_at DESC
-      LIMIT ?
+               o.updated_at DESC, o.id
+      LIMIT ? OFFSET ?
     `).all(...params) as any[]
     return this.decorateOrders(rows, tenantId)
   }
@@ -1002,6 +1006,7 @@ export class LocalOrderRepository {
   }
 
   addPayment(orderId: string, input: {
+    expected_order?: PaymentSnapshot
     tenant_id?: string
     user_id?: string | null
     payment_id?: string
@@ -1046,6 +1051,7 @@ export class LocalOrderRepository {
     if (input.is_fiscal) throw new Error('Фіскалізація передоплати замовлення ще не підтримується цим каналом. Фіскальний чек не створено; оплату не записано.')
     if (['canceled', 'cancelled', 'archived'].includes(order.status)) throw new Error('Замовлення скасоване або архівоване. Оплату не прийнято.')
     const remaining = this.remainingDue(order)
+    assertPaymentSnapshot(input.expected_order, order, remaining)
     const canAcceptOpenDraftDeposit = isUnpricedOrder(order)
     if (!canAcceptOpenDraftDeposit && amount > remaining) throw new Error('Сума перевищує залишок до сплати')
     if (input.method === 'account' && !order.customer_id) throw new Error('Замовлення без клієнта — оплата з рахунку неможлива')
@@ -1200,6 +1206,7 @@ export class LocalOrderRepository {
      * Менеджер без своєї зміни видає в межах відкритої зміни каси.
      */
     on_debt?: boolean
+    debt_approval?: DebtApproval
   } = {}): { data: { success: true; sale_id: string; sale_number: string; debt_amount?: number } } {
     return this.db.transaction(() => this.completeOrderInTransaction(orderId, input))
   }
@@ -1211,7 +1218,28 @@ export class LocalOrderRepository {
    * Так у кожного замовлення, як і раніше, один чек видачі. Надлишок передоплати (внесли більше, ніж забирають) —
    * на рахунок клієнта (рішення власника: «или выдача с кассы, или остаться на счету по желанию клиента»).
    */
-  handOverItems(orderId: string, input: { tenant_id?: string; user_id: string; item_ids: string[] }): {
+  handOverItems(orderId: string, input: { tenant_id?: string; user_id: string; item_ids: string[]; debt_approval?: DebtApproval }) {
+    return this.issueLines(orderId, input)
+  }
+
+  partialIssue(orderId: string, userId: string, request: PartialRequest) {
+    const tenant = DEFAULT_TENANT_ID
+    return this.db.transaction(() => runPartialIssue(this.db, tenant, userId, orderId, request,
+      () => this.getOrder(orderId, tenant), (plan, order) => {
+        if (request.amount) this.addPaymentInTransaction(orderId, {
+          tenant_id: tenant, user_id: userId, shift_id: request.shift_id,
+          amount: request.amount, method: request.method!, confirm_repeat: request.confirm_repeat === true,
+          notes: 'Часткова видача замовлення №' + (this.getOrder(orderId, tenant)?.order_number ?? orderId),
+        })
+        splitQuantities(this.db, tenant, order, request.lines, this.nextTimestamp(tenant, orderId))
+        return this.issueLines(orderId, { user_id: userId, tenant_id: tenant, item_ids: request.lines.map(i => i.id),
+          debt_approval: { customerId:order.customer_id, amount:plan.due - (request.amount ?? 0), balance:plan.currentDebt,
+            limit:plan.debtLimit ?? undefined, confirmed:request.confirm_limit === true } },
+          plan, request.shift_id).data
+      }))
+  }
+
+  private issueLines(orderId: string, input: { tenant_id?: string; user_id: string; item_ids: string[]; debt_approval?: DebtApproval }, plan?: PartialPlan, shiftId?: string): {
     data: { success: true; sale_id: string; sale_number: string; debt_amount?: number; moved_to_account?: number; rest_order_id?: string; rest_order_number?: number }
   } {
     return this.db.transaction(() => {
@@ -1228,13 +1256,13 @@ export class LocalOrderRepository {
       if (notArrived.length) throw new Error(`Видати можна лише прибулі позиції й товар зі складу. Ще не прибуло: ${notArrived.slice(0, 3).map((item: any) => `«${item.name || 'Без назви'}»`).join(', ')}`)
       const rest = open.filter((item: any) => !wanted.has(String(item.id)))
       // Усе, що лишилось, видається — звичайна видача (неоплачене — борг).
-      if (!rest.length) return this.completeOrderInTransaction(orderId, { tenant_id: tenantId, user_id: input.user_id, on_debt: true })
+      if (!rest.length) return this.completeOrderInTransaction(orderId, { tenant_id: tenantId, user_id: input.user_id, on_debt: true, debt_approval: input.debt_approval })
 
       if (!order.customer_id) throw new Error('Частково видати можна лише замовлення з клієнтом. Виберіть клієнта в замовленні.')
-      if (num(order.discount_amount) > 0) throw new Error('Замовлення має знижку на все замовлення — його видають повністю. Частково видати не можна.')
+      if (!plan && num(order.discount_amount) > 0) throw new Error('Замовлення має знижку на все замовлення — його видають повністю. Частково видати не можна.')
       const ledger = this.db.prepare(`SELECT COALESCE(SUM(amount), 0) AS paid, COALESCE(SUM(CASE WHEN method = 'bonus' THEN amount ELSE 0 END), 0) AS bonus
         FROM order_payments WHERE tenant_id = ? AND order_id = ? AND deleted_at IS NULL`).get(tenantId, orderId) as { paid: number; bonus: number }
-      if (num(ledger.bonus) > 0) throw new Error('Замовлення частково оплачене бонусами — його видають повністю. Частково видати не можна.')
+      if (!plan && num(ledger.bonus) > 0) throw new Error('Замовлення частково оплачене бонусами — його видають повністю. Частково видати не можна.')
       // Видача записується в зміну каси — перевіряємо до розділення, щоб не розділити замовлення даремно.
       if (!this.handoverShift(input.user_id, tenantId)) throw new Error('Касова зміна не відкрита. Видача записується в зміну каси — спочатку відкрийте зміну на касі.')
 
@@ -1243,6 +1271,8 @@ export class LocalOrderRepository {
       const handedTotal = selected.reduce((sum: number, item: any) => sum + lineTotal(item), 0)
       const restTotal = rest.reduce((sum: number, item: any) => sum + lineTotal(item), 0)
       assertOrderTotal(handedTotal); assertOrderTotal(restTotal)
+      if (plan && (handedTotal !== plan.total + plan.discount || restTotal !== plan.rest + plan.restDiscount))
+        throw new Error('Суми після поділу не збігаються з попереднім розрахунком.')
 
       // Нове замовлення для решти: той самий клієнт, менеджер, авто, коментар; грошей у ньому ще немає.
       const restId = randomUUID()
@@ -1259,10 +1289,10 @@ export class LocalOrderRepository {
         )
         SELECT ?, tenant_id, ?, NULL, customer_id, chat_id, manager_id,
           vehicle_info_json, ?, 0, NULL,
-          0, ?, 0, 0,
+          0, ?, 0, ?,
           pickup_deadline_at, pickup_cell, ?, source, ?, ?, ?
         FROM customer_orders WHERE id = ? AND tenant_id = ?
-      `).run(restId, restNumber, restStatus, restTotal, restComment, timestamp, timestamp, timestamp, orderId, tenantId)
+      `).run(restId, restNumber, restStatus, restTotal, plan?.restDiscount ?? 0, restComment, timestamp, timestamp, timestamp, orderId, tenantId)
       const moveItem = this.db.prepare(`UPDATE customer_order_items SET order_id = ?, dirty_at = ?, updated_at = ?
         WHERE id = ? AND order_id = ? AND tenant_id = ? AND deleted_at IS NULL`)
       for (const item of rest) {
@@ -1271,15 +1301,19 @@ export class LocalOrderRepository {
 
       // Надлишок передоплати — на рахунок клієнта; у замовленні лишається рівно стільки, скільки коштує видане.
       const paid = Math.max(num(order.total_paid), num(order.prepayment), num(ledger.paid))
-      const surplus = Math.max(0, paid - handedTotal)
-      this.db.prepare(`UPDATE customer_orders SET total_amount = ?, status = 'ready', total_paid = ?, prepayment = ?, dirty_at = ?, updated_at = ?
-        WHERE id = ? AND tenant_id = ?`).run(handedTotal, paid - surplus, Math.min(num(order.prepayment), paid - surplus), timestamp, timestamp, orderId, tenantId)
+      const surplus = Math.max(0, paid - (plan?.total ?? handedTotal))
+      this.db.prepare(`UPDATE customer_orders SET total_amount = ?, discount_amount = ?, status = 'ready', total_paid = ?, prepayment = ?, dirty_at = ?, updated_at = ?
+        WHERE id = ? AND tenant_id = ?`).run(handedTotal, plan?.discount ?? 0, paid - surplus, Math.min(num(order.prepayment), paid - surplus), timestamp, timestamp, orderId, tenantId)
       this.syncOrderReserves(orderId, tenantId)
       this.syncOrderReserves(restId, tenantId)
 
       // Спершу замовлення (сервер замінює позиції знімком: старе віддає перенесені позиції, нове їх приймає), потім гроші й видача.
-      this.addOutbox(tenantId, 'customer_order', orderId, 'order.updated', this.getOrder(orderId, tenantId), timestamp)
-      this.addOutbox(tenantId, 'customer_order', restId, 'order.created', this.getOrder(restId, tenantId), timestamp)
+      const issuedOrder = this.getOrder(orderId, tenantId)
+      const remainder = this.getOrder(restId, tenantId)
+      // Загальну знижку старого замовлення сервер розподіляє між обома частинами за одну транзакцію.
+      if (plan && num(order.discount_amount) > 0) issuedOrder.partial_rest = remainder
+      this.addOutbox(tenantId, 'customer_order', orderId, 'order.updated', issuedOrder, timestamp)
+      this.addOutbox(tenantId, 'customer_order', restId, 'order.created', remainder, timestamp)
       if (surplus > 0) {
         const customer = this.db.prepare(`SELECT id, COALESCE(deposit_balance, 0) AS deposit_balance FROM customers
           WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL LIMIT 1`).get(order.customer_id, tenantId) as { id: string; deposit_balance: number } | undefined
@@ -1298,7 +1332,7 @@ export class LocalOrderRepository {
           notes, created_by: input.user_id, created_at: timestamp, balance_after: balanceAfter,
         }, timestamp)
       }
-      const issued = this.completeOrderInTransaction(orderId, { tenant_id: tenantId, user_id: input.user_id, on_debt: true })
+      const issued = this.completeOrderInTransaction(orderId, { tenant_id: tenantId, user_id: input.user_id, shift_id: shiftId, on_debt: true, debt_approval: input.debt_approval })
       return { data: { ...issued.data, moved_to_account: surplus, rest_order_id: restId, rest_order_number: restNumber } }
     })
   }
@@ -1502,6 +1536,7 @@ export class LocalOrderRepository {
         if (!onDebt || !order.customer_id) throw new Error(`Не всі оплати проведено. Залишилось ${(difference / 100).toFixed(2)} грн.`)
         debtAmount = difference
       }
+      checkDebt(this.db, tenantId, order.customer_id, debtAmount, input.debt_approval)
       const salePaymentMethod: 'cash' | 'card' | 'mixed' | 'transfer' | 'debt' = debtAmount === 0
         ? paymentMethod
         : paidForOrder === 0 ? 'debt' : 'mixed'
@@ -1774,6 +1809,7 @@ export class LocalOrderRepository {
         full_name: row.customer_full_name,
         card_barcode: row.customer_card_barcode,
         bonus_balance: num(row.customer_bonus_balance),
+        ...(row.customer_debt_balance == null ? {} : { debt_balance: num(row.customer_debt_balance) }),
       } : null,
       items: items.map((item) => ({
         ...returned.get(item.id),

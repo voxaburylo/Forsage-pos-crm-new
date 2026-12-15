@@ -1,7 +1,8 @@
+import { debtHistory } from './pos/debtHistory'
 import type { LocalDatabase } from '../db/localDatabase'
 export interface HistoryOptions { offset?: number; limit?: number; from?: string; to?: string }
 export function customerHistory(db: LocalDatabase, tenant: string, customer: string, kind: string, options: HistoryOptions = {}) {
-  if (kind !== 'sales' && kind !== 'deposit') throw new Error('Невідомий вид історії')
+  if (kind !== 'sales' && kind !== 'deposit' && kind !== 'debt') throw new Error('Невідомий вид історії')
   const offset = Number(options.offset ?? 0), limit = Number(options.limit ?? 50)
   if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error('Некоректна сторінка історії')
   const where = ['tenant_id=?', 'customer_id=?', 'deleted_at IS NULL']
@@ -14,6 +15,7 @@ export function customerHistory(db: LocalDatabase, tenant: string, customer: str
     }
   }
   if (options.from && options.to && options.from > options.to) throw new Error('Некоректний період')
+  if (kind === 'debt') return debtHistory(db, tenant, customer, options, limit, offset)
   const table = kind === 'sales' ? 'sales' : 'customer_deposit_transactions'
   const columns = kind === 'sales' ? 'id,sale_number,total,payment_method,status,completed_at' : 'id,amount,balance_after,method,order_id,sale_id,shift_id,notes,created_at'
   const rows=db.prepare(`SELECT ${columns} FROM ${table} WHERE ${where.join(' AND ')} ORDER BY ${field} DESC,id DESC LIMIT ? OFFSET ?`).all(...params,limit+1,offset)

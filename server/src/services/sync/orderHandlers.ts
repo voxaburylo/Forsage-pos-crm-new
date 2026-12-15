@@ -10,8 +10,14 @@ import { ORDER_STATUS_TRANSITIONS, isUuid, uuidOr } from './syncCore.js'
 import { orderStatusFromItems } from './orderReadiness.js'
 import type { SyncOutboxOperation } from './syncCore.js'
 import { randomUUID } from 'node:crypto'
+import type { PoolClient } from 'pg'
+import { splitOrderDiscount } from './splitOrderDiscount.js'
 
 export async function applyOrderUpsert(tenantId: string, userId: string, operation: SyncOutboxOperation): Promise<void> {
+  await runTransaction(client => saveOrderSnapshot(client, tenantId, userId, operation))
+}
+
+async function saveOrderSnapshot(client: PoolClient, tenantId: string, userId: string, operation: SyncOutboxOperation, restDiscount?: number) {
   const payload = operation.payload ?? {}
   const orderId = String(payload.id ?? operation.aggregate_id)
   if (!isUuid(orderId)) throw new AppError('SYNC_ORDER_INVALID', 'Некоректний ідентифікатор замовлення', 400)
@@ -19,7 +25,6 @@ export async function applyOrderUpsert(tenantId: string, userId: string, operati
   const items = hasIncomingItems ? payload.items : []
   const timestamp = operation.applied_at ?? operation.created_at
 
-  await runTransaction(async (client) => {
     const existingResult = await client.query(
       'SELECT * FROM customer_orders WHERE id = $1 AND tenant_id = $2 LIMIT 1 FOR UPDATE',
       [orderId, tenantId],
@@ -27,6 +32,25 @@ export async function applyOrderUpsert(tenantId: string, userId: string, operati
     const existing = existingResult.rows[0] ?? null
     // A delayed editor snapshot must never reopen or rewrite a terminal order.
     if (existing && ['completed', 'canceled', 'archived'].includes(String(existing.status))) return
+    if (restDiscount !== undefined && existing) throw new AppError('SYNC_ORDER_CONFLICT', 'Номер залишку вже використаний', 409)
+    const rest = payload.partial_rest
+    let discount = restDiscount ?? Number(existing?.discount_amount ?? 0)
+    let allocation: ReturnType<typeof splitOrderDiscount> | undefined
+    if (rest != null) {
+      if (restDiscount !== undefined || operation.operation_type !== 'order.updated' || !existing ||
+          !isUuid(rest.id) || rest.id === orderId || rest.partial_rest != null || rest.exchange_source_order_id ||
+          !isUuid(existing.customer_id) || existing.customer_id !== payload.customer_id || rest.customer_id !== existing.customer_id)
+        throw new AppError('SYNC_ORDER_SPLIT_INVALID', 'Перевірте замовлення та клієнта часткової видачі', 409)
+      const other = (await client.query('SELECT id, customer_id, total_amount, discount_amount FROM customer_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [tenantId, rest.id])).rows[0]
+      if (other) {
+        if (other.customer_id === existing.customer_id && Number(other.total_amount) === rest.total_amount &&
+            Number(other.discount_amount) === rest.discount_amount && Number(existing.total_amount) === payload.total_amount &&
+            discount === payload.discount_amount) return
+        throw new AppError('SYNC_ORDER_CONFLICT', 'Залишок замовлення змінився', 409)
+      }
+      allocation = splitOrderDiscount(existing, payload, rest)
+      discount = allocation.issued
+    }
     const owns = (key: string): boolean => Object.prototype.hasOwnProperty.call(payload, key)
     const fromPayload = (key: string, fallback: any): any => owns(key) ? payload[key] : fallback
     const managerId = uuidOr(fromPayload('manager_id', existing?.manager_id), userId)
@@ -58,7 +82,7 @@ export async function applyOrderUpsert(tenantId: string, userId: string, operati
         total_paid, discount_amount, pickup_deadline_at, pickup_cell, comment, source,
         exchange_source_order_id, created_at, updated_at, deleted_at
       ) VALUES (
-        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,0,$14,$15,$16,$17,$18,$19,$20,NULL
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$21,$14,$15,$16,$17,$18,$19,$20,NULL
       )
       ON CONFLICT (id) DO UPDATE SET
         order_number = EXCLUDED.order_number,
@@ -72,7 +96,7 @@ export async function applyOrderUpsert(tenantId: string, userId: string, operati
         prepayment_is_fiscal = EXCLUDED.prepayment_is_fiscal,
         total_amount = EXCLUDED.total_amount,
         total_paid = EXCLUDED.total_paid,
-        discount_amount = 0,
+        discount_amount = EXCLUDED.discount_amount,
         pickup_deadline_at = EXCLUDED.pickup_deadline_at,
         pickup_cell = EXCLUDED.pickup_cell,
         comment = EXCLUDED.comment,
@@ -101,6 +125,7 @@ export async function applyOrderUpsert(tenantId: string, userId: string, operati
         exchangeSourceId,
         existing?.created_at ?? payload.created_at ?? timestamp,
         timestamp,
+        discount,
       ],
     )
 
@@ -164,7 +189,11 @@ export async function applyOrderUpsert(tenantId: string, userId: string, operati
     } else {
       await client.query('DELETE FROM customer_order_items WHERE order_id = $1', [orderId])
     }
-  })
+    if (allocation) {
+      await saveOrderSnapshot(client, tenantId, userId, {
+        ...operation, operation_type:'order.created', aggregate_id:rest.id, payload:rest,
+      }, allocation.rest)
+    }
 }
 
 export async function applyOrderDeleted(tenantId: string, userId: string, operation: SyncOutboxOperation): Promise<void> {
@@ -583,7 +612,8 @@ export async function applyOrderCompleted(tenantId: string, userId: string, oper
        WHERE tenant_id = $1 AND order_id = $2 AND amount > 0 AND id <> $2`,
       [tenantId, orderId],
     )
-    let movedOut = Math.max(0, Math.round(Number(movedResult.rows[0]?.amount ?? 0)))
+    const movedToAccount = Math.max(0, Math.round(Number(movedResult.rows[0]?.amount ?? 0)))
+    let movedOut = movedToAccount
     for (const kind of ['cash', 'transfer', 'card'] as const) {
       const take = Math.min(paymentTotals[kind], movedOut)
       paymentTotals[kind] -= take
@@ -602,6 +632,15 @@ export async function applyOrderCompleted(tenantId: string, userId: string, oper
         ? 'Оплата перевищує суму замовлення. Спочатку поверніть або зарахуйте надлишок.'
         : 'Не всі оплати проведено через касу'
       throw new AppError(code, message, 409)
+    }
+
+    // Надлишок уже на рахунку клієнта. В історії виданого замовлення залишається лише зарахована сума.
+    if (movedToAccount > 0) {
+      if (movedOut !== 0) throw new AppError('SYNC_ORDER_ACCOUNT_CONFLICT', 'Перевірте суму перенесеної передоплати', 409)
+      await client.query(
+        'UPDATE customer_orders SET total_paid=$3, prepayment=LEAST(prepayment,$3) WHERE id=$1 AND tenant_id=$2',
+        [orderId, tenantId, authoritativePaid],
+      )
     }
 
     const itemResult = await client.query(

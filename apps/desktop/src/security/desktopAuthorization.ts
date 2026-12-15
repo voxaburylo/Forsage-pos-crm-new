@@ -17,7 +17,7 @@ const TEAM_ROLES: readonly DesktopRole[] = ['owner', 'admin', 'manager', 'cashie
 const MANAGER_SALE_EXACT = new Set<string>([
   ...['checkout', 'create-return', 'refund-core-deposit', 'open-shift', 'close-shift', 'create-cash-operation',
     'pay-debt', 'add-customer-deposit', 'payout-customer-deposit'].map(name => `desktop:pos:${name}`),
-  'desktop:orders:add-payment', 'desktop:orders:complete',
+  'desktop:orders:add-payment', 'desktop:orders:complete', 'desktop:orders:partial-issue',
 ])
 /** 22.11.2026: із дозволом «Може приймати задаток» менеджеру досить цих дій — своя зміна й оплата замовлення. */
 const MANAGER_DEPOSIT_EXACT = new Set<string>(['desktop:pos:open-shift', 'desktop:pos:close-shift', 'desktop:orders:add-payment'])
@@ -95,6 +95,7 @@ const EXACT_RULES = new Map<string, readonly DesktopRole[]>([
   ['desktop:pos:delete-customer', OWNER_ROLES],
   ['desktop:orders:add-payment', TILL_ROLES],
   ['desktop:orders:complete', TILL_ROLES],
+  ['desktop:orders:partial-issue', TILL_ROLES],
   // 25.11.2026 (рішення власника): замовлення видає менеджер, гроші приймає каса; неоплачене — борг клієнта.
   // Грошей ця дія не бере, тому менеджеру не потрібен дозвіл «Може продавати».
   ['desktop:orders:hand-over', TILL_ROLES],

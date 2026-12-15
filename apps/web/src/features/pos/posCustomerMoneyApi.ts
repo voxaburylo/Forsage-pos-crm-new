@@ -58,7 +58,7 @@ export const posCustomerMoneyApi = {
     })
   },
 
-  payDebt: async (customerId: string, body: { amount: number; method: MoneyMethod; shift_id?: string | null; notes?: string | null }, _opts: Options = {}) => {
+  payDebt: async (customerId: string, body: { amount: number; method: MoneyMethod; shift_id?: string | null; notes?: string | null; expected_debt?: number }, _opts: Options = {}) => {
     const local = localPos()
     if (local?.payDebt) {
       const payload = { ...body, customer_id: customerId, user_id: userId() }

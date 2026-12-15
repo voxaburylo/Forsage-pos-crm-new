@@ -9,6 +9,7 @@ import { OrderLanBadge } from './OrderLanNotice'
 import { isTerminalOrderStatus } from './orderStatus'
 import { formatOrderNo } from './orderActions'
 import { HandOverOrderButton } from './HandOverOrderButton'
+import { ManagerOrderPayment } from './ManagerOrderPayment'
 import { isDraftOrder as isDraft } from './orderQueues'
 import { allItemsReadyToIssue } from './orderWorkflow'
 import { OrderListExtraCars } from './OrderListCars'
@@ -94,8 +95,8 @@ export function OrderInlineView({
               {coreDepositTotal > 0 && (
                 <div className="text-xs text-yellow-600 font-medium">у т.ч. застава: {formatMoney(coreDepositTotal)}</div>
               )}
-              {totalPaid > 0 && <div className="text-xs text-green-600">Сплачено: {formatMoney(totalPaid)}</div>}
-              {remaining > 0 && !allHanded && <div className="text-xs text-orange-600">Залишок: {formatMoney(remaining)}</div>}
+              {totalPaid > 0 && <div className="text-sm font-medium text-green-700">Сплачено: {formatMoney(totalPaid)}</div>}
+              {remaining > 0 && !allHanded && <div className="text-base font-semibold text-orange-700">Залишок: {formatMoney(remaining)}</div>}
             </div>
           </div>
           {allItemsCanceled && canCancel && (
@@ -115,8 +116,9 @@ export function OrderInlineView({
           ) : canUseCash && canComplete && (
             <Button onClick={onPay} className="bg-green-600 hover:bg-green-700 text-white">{remaining > 0 ? '💰 Оплата / видача в касі' : '📦 Видати товар'}</Button>
           )}
-          {/* 25.11.2026: видає менеджер (або касир) — неоплачене одразу борг клієнта, гроші приймає каса. */}
-          {!draft && !terminal && <HandOverOrderButton order={order} onDone={onHandedOver} />}
+          <ManagerOrderPayment order={order} onChanged={onHandedOver}>
+            {!order.lan_sync && !draft && !terminal && <HandOverOrderButton order={order} onDone={onHandedOver} />}
+          </ManagerOrderPayment>
           {order.status === 'arrived' && (
             <>
               <Button size="sm" variant="secondary" onClick={() => onChangeStatus('called')}>📞 Подзвонив</Button>
