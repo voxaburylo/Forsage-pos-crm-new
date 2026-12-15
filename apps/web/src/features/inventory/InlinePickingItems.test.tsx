@@ -43,7 +43,7 @@ describe('inline picking in the order list', () => {
     const html = render(mixed)
     expect(html.match(/data-picking-scan/g)).toHaveLength(1)
     expect(html.match(/data-picking-toggle/g)).toHaveLength(1)
-    expect(html.replace(/<[^>]+>/g, '')).toContain('Збірка 0 з 2')
+    expect(html.replace(/<[^>]+>/g, '')).toContain('Готово 0 з 2')
     for (const text of ['W 79-s', '4 шт.', 'Полиця A-21', 'Послуга', 'Чекаємо', 'Приїхало', 'data-picking-arrival="supplier"'])
       expect(html).toContain(text)
     expect(html).not.toContain('data-picking-cell')

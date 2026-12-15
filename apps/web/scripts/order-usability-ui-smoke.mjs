@@ -271,7 +271,7 @@ try {
       assert.equal(await preview.locator('[data-order-day]').count(),0)
       await preview.locator('[data-order-search-scope]').waitFor()
       // Стан у рядку — кнопка з діями для цього замовлення (без запису: лише відкрити й закрити меню).
-      await preview.locator('[data-order-stage-button]').first().click()
+      await preview.locator('[data-order-stage-button]:visible').first().click()
       assert.match(await preview.locator('[data-order-stage-menu]').innerText(), /Замовлено постачальнику · 28 поз\./)
       await preview.mouse.click(5, 5)
       await preview.locator('[data-order-stage-menu]').waitFor({ state: 'detached' })

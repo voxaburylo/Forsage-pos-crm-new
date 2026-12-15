@@ -17,7 +17,7 @@ import { itemsToMarkArrived, itemsToMarkOrdered, markOrdered } from './orderBulk
 import { STATUS_CONFIG, type BadgeColor, type CustomerOrder } from './ordersPageModel'
 import { OrderListDayBar } from './OrderListDayBar'
 import { sortGroupsByDay, type OrderListSort } from './orderListDays'
-import type { OrderStageAction } from './OrderStageMenu'
+import { stageActions, type OrderStageAction } from './OrderStageMenu'
 import { applyStatusToItems } from './orderStatusItems'
 
 /**
@@ -66,8 +66,7 @@ export function OrdersTable({ orders, loading, search, verifiedSearch, setSearch
   const changingStage = useRef(false)
   // 11.12.2026: нова сторінка списку відкривається згори (OrderListScope.tsx).
   const pageTop = usePageTop<HTMLDivElement>(offset, loading, JSON.stringify([statusTab, search, day, sort]))
-  const work = useOrderWork(orders,pageTop,JSON.stringify([offset,statusTab,search,day,sort]),marking,()=>void onReload(),
-    order=>void runStageAction(order,'arrived'))
+  const work = useOrderWork(orders,pageTop,JSON.stringify([offset,statusTab,search,day,sort]),marking,()=>void onReload())
   const pickedOrders = useMemo(() => orders.filter(order => pickedIds.has(order.id)), [orders, pickedIds])
   const picked = useMemo(() => new Set(pickedOrders.map(order => order.id)), [pickedOrders])
   const toMark = useMemo(() => itemsToMarkOrdered(pickedOrders), [pickedOrders])
@@ -75,7 +74,7 @@ export function OrdersTable({ orders, loading, search, verifiedSearch, setSearch
   // 12.12.2026 (власник: «прям с бланка заказов сделай активную кнопку “замовлено”, “в роботі” і так далі»): стан у
   // рядку — кнопка з тими самими діями, що й масові, але для одного замовлення, без зайвого «Ви впевнені?».
   async function runStageAction(order: CustomerOrder, action: OrderStageAction) {
-    if (marking || work.busy || changingStage.current) return
+    if (marking || work.busy || changingStage.current || !stageActions(order).some(item=>item.action===action)) return
     changingStage.current=true
     setMarking(true)
     try {
@@ -86,6 +85,9 @@ export function OrdersTable({ orders, loading, search, verifiedSearch, setSearch
       })
       if (result?.ok) toast.success(result.message)
       else if (result) toast.error(result.message)
+      else if (action!=='ordered' && action!=='arrived') {
+        await orderApi.updateStatus(order.id,action,undefined,{silent:true})
+      }
       await onReload()
     } catch (error) {
       toast.error(getErrorMessage(error, 'Не вдалося змінити стан замовлення'))
@@ -145,7 +147,8 @@ export function OrdersTable({ orders, loading, search, verifiedSearch, setSearch
                   else pageTop.current?.querySelector<HTMLInputElement>('[data-picking-scan]')?.focus()
                 }}
                 data-order-list-search aria-label="Пошук замовлень за всі дні" disabled={work.busy}
-                placeholder="Клієнт, №, телефон, товар, авто…"
+                placeholder="Клієнт, №, телефон, товар…"
+                title="Пошук за клієнтом, номером, телефоном, товаром або авто"
                 className="h-11 w-full rounded-xl border border-slate-200 bg-slate-100 pl-10 pr-10 text-base text-slate-950 placeholder:text-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-400"
               />
               {search && (
@@ -178,9 +181,10 @@ export function OrdersTable({ orders, loading, search, verifiedSearch, setSearch
 
         {/* Список на ПК — картками, з галочками для масових дій (OrdersDesktopList.tsx, 06.12.2026). */}
         <OrdersDesktopList orders={work.rows} loading={loading} search={search} picked={picked}
-          control={work.control} panel={work.panel}
+          control={work.control} panel={work.panel} busy={marking || work.busy}
           phone={(o,control)=><OrderPhoneCard key={o.id} order={o} search={search} picked={picked.has(o.id)} canDelete={canDelete}
             work={control} grouped={sortGroupsByDay(sort)} selecting={picked.size>0}
+            busy={marking || work.busy} onStageAction={action=>void runStageAction(o,action)}
             onPick={on => setPicked(current => { const next = new Set(current); if (on) next.add(o.id); else next.delete(o.id); return next })}
             onOpen={() => onQuickView(o)} onQuickOrder={() => onQuickOrder(o)} onRepeat={() => startRepeatOrder(o, open)} onDelete={() => onDelete(o)} />}
           onPick={(order, on) => setPicked(current => { const next = new Set(current); if (on) next.add(order.id); else next.delete(order.id); return next })}

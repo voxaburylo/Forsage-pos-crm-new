@@ -7,10 +7,11 @@
  */
 import { OptionSelect } from '@/components/OptionSelect'
 
-export type OrderStatusTab = 'all' | 'drafts' | 'active' | 'ready' | 'completed' | 'canceled'
+export type OrderStatusTab = 'all' | 'open' | 'drafts' | 'active' | 'ready' | 'completed' | 'canceled'
 
 export const ORDER_STATUS_TABS: ReadonlyArray<{ id: OrderStatusTab; label: string; accent?: boolean }> = [
-  { id: 'all',       label: 'Усі активні' },
+  { id: 'all',       label: 'Усі замовлення' },
+  { id: 'open',      label: 'Усі активні' },
   { id: 'drafts',    label: 'Чернетки' },
   { id: 'active',    label: 'В роботі' },
   { id: 'ready',     label: 'До видачі', accent: true },
@@ -18,7 +19,7 @@ export const ORDER_STATUS_TABS: ReadonlyArray<{ id: OrderStatusTab; label: strin
   { id: 'canceled',  label: 'Скасовані' },
 ]
 
-/** Вкладка з адреси. Без параметра — «Усі активні»: пункт меню «Замовлення» завжди відкриває список, а не останню вкладку. */
+/** Пункт «Замовлення» без параметра відкриває загальний список. */
 export function orderTabFromUrl(raw: string | null): OrderStatusTab {
   // 28.11.2026: «Ліди» об'єднано з «Чернетками» — старі посилання ?tab=leads ведуть у чернетки.
   const value = raw === 'leads' ? 'drafts' : raw

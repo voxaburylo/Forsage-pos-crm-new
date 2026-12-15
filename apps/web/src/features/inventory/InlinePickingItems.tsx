@@ -70,7 +70,7 @@ function OrderPicking(props: InlinePickingProps) {
   return <section data-inline-picking={order.id} aria-label="Позиції замовлення" className="min-w-0 bg-white text-sm text-slate-800">
     <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pb-2 pt-1">
       {props.issueHeading ?? <h3 className="text-base font-semibold text-slate-900">
-        {total ? <>Збірка <span className={ready ? 'text-emerald-700' : 'text-slate-600'}>{picked} з {total}</span></> : 'Позиції'}
+        {total ? <>Готово <span className={ready ? 'text-emerald-700' : 'text-slate-600'}>{picked} з {total}</span></> : 'Позиції'}
       </h3>}
       {active && hasStock && <label className="flex min-h-10 min-w-0 flex-[1_1_15rem] items-center gap-2 rounded-lg border border-slate-300 px-2.5 focus-within:border-amber-500 focus-within:ring-1 focus-within:ring-amber-400 sm:max-w-xs">
         <Barcode size={19} aria-hidden="true" className="shrink-0 text-slate-500" />

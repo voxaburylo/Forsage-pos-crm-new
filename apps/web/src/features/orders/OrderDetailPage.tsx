@@ -105,7 +105,7 @@ const STATUS_CONFIG: Record<CustomerOrderStatus, { label: string; color: BadgeCo
   in_progress:{ label: 'В роботі',   color: 'yellow' },
   ordered:    { label: 'Замовлено',  color: 'yellow' },
   arrived:    { label: 'Прибуло',    color: 'green'  },
-  called:     { label: 'Повідомл.',  color: 'blue'   },
+  called:     { label: 'Зателефонували', color: 'blue' },
   no_answer:  { label: 'Не відповів', color: 'orange' },
   ready:      { label: 'До видачі',  color: 'green'  },
   completed:  { label: 'Видано',     color: 'green'  },
@@ -421,7 +421,7 @@ export default function OrderDetailPage() {
           {serverActionsReady && hasPendingWarehouseItems && !terminal && !isDraft && (
             <Button variant="secondary" disabled={workBusy} aria-expanded={workOpen} data-order-pick
               onClick={() => setPickingId(workOpen ? undefined : order.id)}>
-              {workOpen ? 'Згорнути' : <>🧺<span>&nbsp;Зібрати</span></>}
+              {workOpen ? 'Згорнути' : <span>Звірити товар</span>}
             </Button>
           )}
 
@@ -664,7 +664,7 @@ export default function OrderDetailPage() {
         {/* Позиції */}
         {(workOpen || receipt) && <div className="scroll-mt-3" ref={workArea}>
           {receipt && <IssuedNotice result={receipt} close={() => setReceipt(undefined)} />}
-          {workOpen && <Suspense fallback={<p role="status">Відкриваємо збірку…</p>}>
+          {workOpen && <Suspense fallback={<p role="status">Відкриваємо позиції…</p>}>
             <WorkPanel key={order.id} id={order.id} version={order.updated_at}
               onBusy={setWorkBusy} onReload={() => void load()}
               onIssued={result => {

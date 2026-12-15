@@ -96,7 +96,8 @@ export function listSearchForTab(tab: string, chatMode: boolean, search: string)
 export const SEARCHABLE_ORDER_STATUSES = ACTIVE_ORDER_STATUSES + ',completed,archived,canceled'
 
 const statuses: Record<OrderStatusTab,string> = {
-  all:'lead,quoted,' + ACTIVE_ORDER_STATUSES,
+  all:'lead,quoted,' + SEARCHABLE_ORDER_STATUSES,
+  open:'lead,quoted,' + ACTIVE_ORDER_STATUSES,
   active:WORK_ORDER_STATUSES.join(','),
   ready:READY_ORDER_STATUSES.join(','),
   completed:'completed,archived',

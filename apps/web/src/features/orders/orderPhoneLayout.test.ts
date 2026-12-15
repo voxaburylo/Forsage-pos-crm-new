@@ -24,10 +24,11 @@ describe('orders: a denser list and card on the phone, labelled buttons', () => 
     expect(read('./OrderDetailPage.tsx')).toContain('title={orderCardTitle(formatOrderNo(order), formatDate(order.created_at))}')
   })
 
-  it('header buttons of the card have words on the phone; «Зібрати» no longer shares the icon with «Видати товар»', () => {
+  it('labels the shelf check separately from the final handover', () => {
     const card = read('./OrderDetailPage.tsx')
     expect(card).toContain('<span>Редагувати</span>')
-    expect(card).toContain('🧺<span>&nbsp;Зібрати</span>')
+    expect(card).toContain('<span>Звірити товар</span>')
+    expect(card).not.toContain('🧺')
     expect(card).toContain('📦<span>&nbsp;Видати товар</span>')
     expect(card).toContain('<span className="sm:hidden">&nbsp;Оплата</span>')
     expect(read('./ViberCopyButton.tsx')).toContain('<span className="sm:hidden">Вайбер</span>')

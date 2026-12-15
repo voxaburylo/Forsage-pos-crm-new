@@ -52,12 +52,19 @@ describe('order list: drafts without a stale search, the scope hint, a new page 
   it('the hint names the previous view, even if that view was «Усі активні»', () => {
     expect(searchScopeLabel('петренко', 'ready')).toBe('До видачі')
     expect(searchScopeLabel('петренко', 'completed')).toBe('Виконані')
-    expect(searchScopeLabel('петренко', 'all')).toBe('Усі активні')
+    expect(searchScopeLabel('петренко', 'all')).toBe('Усі замовлення')
+    expect(searchScopeLabel('петренко', 'open')).toBe('Усі активні')
     expect(searchScopeLabel('петренко', 'drafts')).toBeNull()
     expect(searchScopeLabel('   ', 'ready')).toBeNull()
   })
 
-  it.each(['all','ready','active','completed','canceled'] as const)('search in %s includes historical orders before paging and omits both date bounds', tab => {
+  it('opens all orders and retains the optional active-only filter',()=>{
+    const all=orderListScope('all',false,'','created_desc','')
+    const open=orderListScope('open',false,'','created_desc','')
+    expect(all.status).toBe(open.status+',completed,archived,canceled')
+    expect(open.status).toBe('lead,quoted,new,in_progress,ordered,arrived,called,no_answer,ready')
+  })
+  it.each(['all','open','ready','active','completed','canceled'] as const)('search in %s includes historical orders before paging and omits both date bounds', tab => {
     const scope = orderListScope(tab,false,'  Петренко  ','created_asc','2026-11-16')
     expect(scope).toEqual({search:'Петренко',sort:'created_asc',status:'new,in_progress,ordered,arrived,called,no_answer,ready,completed,archived,canceled'})
     const previous = orderListScope(tab,false,'  ','created_asc','2026-11-16')

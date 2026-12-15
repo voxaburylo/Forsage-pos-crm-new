@@ -10,7 +10,6 @@ import {
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/authStore'
 import { orderNumber, validateOrderRows, isReadyOrderStatus, isWorkOrderStatus, orderEditPath } from './orderUx'
-import { SubNavTabs, ORDERS_TABS } from '@/components/SubNavTabs'
 import { orderApi } from './orderApi'
 import { OrderLanBadge, OrderLanNotice } from './OrderLanNotice'
 import { isCompletedOrderStatus, isTerminalOrderStatus } from './orderStatus'
@@ -96,7 +95,7 @@ interface CustomerSearchResult {
 
 type Vehicle = CustomerVehicle
 
-type Tab = 'all' | 'drafts' | 'bots' | 'active' | 'ready' | 'completed' | 'canceled'
+type Tab = 'all' | 'open' | 'drafts' | 'bots' | 'active' | 'ready' | 'completed' | 'canceled'
 
 type Selection = { kind: 'chat'; id: string } | { kind: 'order'; id: string } | null
 
@@ -784,8 +783,7 @@ export default function OrdersPage() {
 
   useEffect(() => {
     if (chatMode) return   // у режимі чатів вкладка завжди «чати»
-    // 30.11.2026 (пакет А): вкладку задає адреса. Без параметра — «Усі активні»: пункт меню «Замовлення» відкриває список,
-    // а не запам'ятовану вкладку (після «Чернеток» список було не повернути). Сторінка й пошук запам'ятовуються, як і були.
+    // Без параметра відкриваємо загальний список. Сторінка й пошук запам'ятовуються.
     // «bots» свідомо НЕ дозволений у блоці /orders — чати живуть лише на /chats (меню «Чат-боти»).
     const urlTab: Tab = orderTabFromUrl(searchParams.get('tab'))
     const urlSearch = searchParams.get('search')
@@ -1046,10 +1044,8 @@ export default function OrdersPage() {
     }
     return orders.filter((o) => {
       if (tab === 'bots')      return false
-      // «Список замовлень» → «Усі активні»: усі відкриті замовлення, включно з
-      // відкритими лідами (щоб збережені «Зберегти»-замовлення не губились —
-      // окремої вкладки «Ліди» більше немає). Ховаємо лише рукописні чернетки.
-      if (tab === 'all')       return !isTerminalOrderStatus(o.status)
+      if (tab === 'all')       return true
+      if (tab === 'open')      return !isTerminalOrderStatus(o.status)
       if (tab === 'drafts')    return isDraft(o)
       if (tab === 'active')    return isWorkOrderStatus(o.status)
       if (tab === 'ready')     return isReadyOrderStatus(o.status)
@@ -1265,7 +1261,6 @@ export default function OrdersPage() {
           </div>
           )}
         </header>
-        {!chatMode && <SubNavTabs tabs={ORDERS_TABS} currentRole={role} />}
 
         {/* робоча площина */}
         <div className="flex-1 flex min-h-0 min-w-0">

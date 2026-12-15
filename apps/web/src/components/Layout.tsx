@@ -11,7 +11,6 @@ import {
   SubNavTabs,
   PRODUCTS_TABS,
   CUSTOMERS_TABS,
-  ORDERS_TABS,
   FINANCE_TABS,
   RECEIVING_TABS,
   SUPPLIERS_TABS,
@@ -20,7 +19,6 @@ import {
   STAFF_TABS,
   SETTINGS_TABS
 } from './SubNavTabs'
-// Де смуга вкладок зайва: «Збірка замовлень» (свій пункт меню, огляд 29.11.2026) і відкрита ревізія (власник, 04.12.2026).
 import { subNavHidden } from './subNavVisibility'
 
 interface Props {
@@ -41,7 +39,6 @@ export function Layout({ children, title, actions, onBack, contentClassName = ''
   const allGroups = [
     PRODUCTS_TABS,
     CUSTOMERS_TABS,
-    ORDERS_TABS,
     FINANCE_TABS,
     RECEIVING_TABS,
     SUPPLIERS_TABS,

@@ -13,13 +13,12 @@ import { canDeleteDraftOrder } from './orderStatus'
 import { OrderLanBadge } from './OrderLanNotice'
 import { OrderListExtraCars } from './OrderListCars'
 import { OrderDayHeader } from './OrderDayHeader'
-import { OrderStageMenu, type OrderStageAction } from './OrderStageMenu'
+import type { OrderStageAction } from './OrderStageMenu'
 import { groupOrdersByDay } from './orderListDays'
-import { OrderArrivalAction, OrderWorkToggle } from './OrderWorkToggle'
+import { OrderRowActions } from './OrderWorkToggle'
 import type { WorkControl } from './orderWorkState'
 
 /** Рядок списку і розгорнута збірка мають залишатися разом при оновленні. */
-type StageColor = 'green' | 'orange' | 'red' | 'blue' | 'gray' | 'yellow'
 export interface ListOrder {
   lan_sync?: { state: 'pending' | 'blocked' | 'cached'; message: string }
   id: string; order_number: number | null; kp_number: string | null; status: string; source: string
@@ -32,10 +31,6 @@ export interface ListOrder {
 /** 11.12.2026 (скарга власника «багато дрібних деталей», «Так, усі 9»): «Магазин», «Мобільний», «Телефон» більше не
  * показуємо — це звичайні замовлення; позначка лишилась лише там, де вона щось каже: замовлення прийшло ззовні. */
 const SOURCE_BADGE: Record<string, string> = { site: 'Сайт', telegram_bot: 'Telegram' }
-const STAGE_BADGE: Record<StageColor, string> = {
-  green: 'bg-green-50 text-green-700', red: 'bg-red-50 text-red-700', yellow: 'bg-yellow-50 text-yellow-800',
-  orange: 'bg-orange-50 text-orange-700', blue: 'bg-blue-50 text-blue-700', gray: 'bg-gray-100 text-gray-700',
-}
 /** Одна сітка для шапки й рядків: галочка · замовлення · клієнт і авто · запчастини (уся вільна ширина) · сума · стан і дії. */
 // Остання колонка — сталої ширини, а не «за вмістом»: кожна картка — своя сітка, і з «auto» колонки не збігались би між рядками.
 // 07.12.2026 (перевірка власника, ноутбук ~1024): шість колонок не вміщались — стан і «Відкрити» йшли за правий край,
@@ -56,7 +51,8 @@ const copy = (text: string, done: string) => {
   navigator.clipboard.writeText(text).then(() => toast.success(done), () => toast.error('Не вдалося скопіювати — виділіть і скопіюйте вручну'))
 }
 
-export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search, picked, onPick, onPickAll, stageOf, onOpen, onQuickOrder, onDelete, canDelete, footer, groupByDay = false, onStageAction, phone, control, panel }: {
+export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search, picked, onPick, onPickAll, stageOf, onOpen, onQuickOrder, onDelete, canDelete, footer, groupByDay = false, onStageAction, phone, control, panel, busy }: {
+  busy?:boolean
   phone?: (order:T, work?:WorkControl)=>ReactNode
   control?: (order:T)=>WorkControl|undefined
   panel?: (order:T)=>ReactNode
@@ -98,13 +94,11 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
           const preview = orderItemPreview(order.items,search,more?Infinity:2)
           const hasDebt = orderHasDebt(order, paid)
           const stage = stageOf(order)
-          const color = (stage.color in STAGE_BADGE ? stage.color : 'gray') as StageColor
           const car = [order.vehicle_info?.make, order.vehicle_info?.model, order.vehicle_info?.year ? `(${order.vehicle_info.year})` : ''].filter(Boolean).join(' ')
           const vin = order.vehicle_info?.vin
           const isPicked = picked.has(order.id)
           const work = control?.(order)
           const expanded = work?.expanded
-          const stageInAction = work && (expanded || (!work.keepStage && stage.label!=='Прибуло — подзвонити'))
           return (
             <div key={order.id} data-work-row={order.id}>
             {phone && <div className={expanded?'sticky top-0 z-10 md:hidden':'md:hidden'}>{phone(order,work)}</div>}
@@ -145,7 +139,7 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
               </div>
 
               <div className={'min-w-0 space-y-0.5 ' + AT.parts}>
-                {expanded ? <p className="font-medium text-slate-700">Збірка й видача</p> : preview.items.map(item => (
+                {!expanded && preview.items.map(item => (
                   <div key={item.id} className="flex items-baseline gap-2 text-sm" title={item.name}>
                     <span className={`line-clamp-2 min-w-0 flex-1 break-words ${item.item_status === 'canceled' ? 'text-gray-400 line-through' : 'text-gray-800'}`}>{item.name}</span>
                     {/* 12.12.2026: «Скасовано» — перед номером, щоб номер і кількість стояли рівною колонкою. */}
@@ -182,15 +176,11 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                 </div>}
               </div>
 
-              <div className={'flex flex-col items-end gap-1.5 ' + AT.actions}>
-                <div className="flex flex-wrap items-center justify-end gap-1 empty:hidden">
-                  {work?.waiting && !work.keepStage ? <OrderArrivalAction work={work}/> : stageInAction ? null : onStageAction && !expanded
-                    ? <OrderStageMenu order={order} label={stage.label} hint={stage.hint} className={STAGE_BADGE[color]} onAction={action => onStageAction(order, action)} />
-                    : <span title={stage.hint} data-order-stage className={`whitespace-nowrap rounded-full px-2.5 py-1 text-sm font-semibold ${stage.hint ? 'cursor-help' : ''} ${STAGE_BADGE[color]}`}>{stage.label}</span>}
-                  <OrderLanBadge order={order} />
-                </div>
-                <div className="flex items-center justify-end gap-1.5" onClick={event => event.stopPropagation()}>
-                  {work && <OrderWorkToggle work={work}/>}
+              <div className={'flex flex-col items-end gap-1 ' + AT.actions}>
+                <OrderRowActions order={order} stage={stage} work={work} disabled={busy}
+                  onAction={onStageAction && (action=>onStageAction(order,action))}/>
+                <OrderLanBadge order={order} />
+                <div className="flex items-center justify-end gap-1.5 empty:hidden" onClick={event => event.stopPropagation()}>
                   {isDraftOrder(order) && !order.items.some(item => item.is_draft_note) && <Button size="sm" title="Оформити замовлення клієнта" onClick={() => onQuickOrder(order)}>Оформити</Button>}
                   {!expanded && canDelete && canDeleteDraftOrder(order) && <Button variant="danger-outline" size="sm" icon={<Trash2 size={13} />} title="Видалити замовлення" onClick={() => onDelete(order)} />}
                 </div>

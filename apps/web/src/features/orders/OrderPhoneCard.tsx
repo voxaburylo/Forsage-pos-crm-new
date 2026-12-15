@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { CheckSquare, Copy, MoreHorizontal, Trash2 } from 'lucide-react'
-import { Badge, Button } from '@/components/ui'
+import { Button } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { formatDateTime, formatMoney } from '@/lib/utils'
 import { customerName } from './customerLabel'
@@ -14,10 +14,13 @@ import { orderStageOr } from './orderStage'
 import { canDeleteDraftOrder } from './orderStatus'
 import { isDraftOrder } from './orderQueues'
 import { STATUS_CONFIG, type BadgeColor, type CustomerOrder } from './ordersPageModel'
-import { OrderArrivalAction, OrderWorkToggle } from './OrderWorkToggle'
+import { OrderRowActions, OrderWorkToggle } from './OrderWorkToggle'
+import type { OrderStageAction } from './OrderStageMenu'
 import type { WorkControl } from './orderWorkState'
 
 type Props = {
+  onStageAction?:(action:OrderStageAction)=>void
+  busy?:boolean
   work?: WorkControl
   order: CustomerOrder; search: string; picked: boolean; canDelete: boolean
   grouped: boolean; selecting: boolean
@@ -97,18 +100,19 @@ export function OrderPhoneCard(props: Props) {
           onClick={e=>{e.stopPropagation();setShowAll(!showAll)}}>{showAll?'Згорнути':'+'+preview.remaining}</button>}
       </div>}
       {o.comment && <p className="line-clamp-1 break-words text-amber-800">{o.comment}</p>}
-      <div className="my-0.5 flex flex-wrap items-center justify-between gap-1">
-        {(!work || work.keepStage || conf.label==='Прибуло — подзвонити') && <Badge color={conf.color}>{conf.label}</Badge>}
-        {work && <><OrderWorkToggle work={work}/><OrderArrivalAction work={work}/></>}
-        {['lead','quoted'].includes(o.status) && !o.items.some(i=>i.is_draft_note) && <Button size="sm" title="Оформити замовлення клієнта"
-          onClick={e=>{e.stopPropagation();onQuickOrder()}}>Оформити</Button>}
-      </div>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-2 pb-1 tabular-nums">
-        {paid>0 && (hasDebt || !openOrder) && <span className="text-slate-600">Внесено {formatMoney(paid)}</span>}
-        <span className={'ml-auto '+(hasDebt && ['completed','archived'].includes(o.status)?'text-red-800':'text-slate-600')}>
-          {openOrder ? due>0 ? orderBalanceLabel(o.status) : 'Оплачено' : 'Сума'}{' '}
-          <b className="ml-1 text-base text-slate-950">{formatMoney(openOrder && due>0 ? due : orderPayable(o))}</b>
-        </span>
+      <div className="flex items-center justify-between gap-2 py-1">
+        <div className="min-w-0 text-slate-600 tabular-nums">
+          {paid>0 && (hasDebt || !openOrder) && <div>Внесено {formatMoney(paid)}</div>}
+          <div className={hasDebt && ['completed','archived'].includes(o.status)?'font-semibold text-red-800':''}>
+            {openOrder ? due>0 ? orderBalanceLabel(o.status) : 'Оплачено' : 'Сума'}{' '}
+            <b className="inline-block text-base text-slate-950">{formatMoney(openOrder && due>0 ? due : orderPayable(o))}</b>
+          </div>
+        </div>
+        <div className="flex max-w-[55%] shrink-0 flex-col items-end gap-1">
+          <OrderRowActions order={o} stage={conf} work={work} onAction={props.onStageAction} disabled={props.busy}/>
+          {['lead','quoted'].includes(o.status) && !o.items.some(i=>i.is_draft_note) && <Button size="sm" title="Оформити замовлення клієнта"
+            onClick={e=>{e.stopPropagation();onQuickOrder()}}>Оформити</Button>}
+        </div>
       </div>
     </>}
   </div>
