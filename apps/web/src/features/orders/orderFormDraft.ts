@@ -20,6 +20,8 @@ export function readOrderFormDraft<T>(key: string, storage?: Pick<Storage, 'getI
       if (entry.data[field] != null && !record(entry.data[field])) throw Error()
     }
     if (entry.data.draftHint && !Array.isArray(entry.data.draftHint.items)) throw Error()
+    const contact = entry.data.manualContact
+    if (contact !== undefined && (!record(contact) || typeof contact.name !== 'string' || typeof contact.phone !== 'string')) throw Error()
     if (!storage && localStorage.getItem(key) === null) localStorage.setItem(key, raw)
     return entry.data as T
   } catch { throw new Error('Не вдалося прочитати збережену форму замовлення. Дані не видалено й не перезаписано; потрібна перевірка локального сховища.') }
@@ -58,12 +60,13 @@ export function orderFormHasInput(form: {
   items?: ReadonlyArray<{ name?: string; sku?: string }>
   customerId?: string | null
   selectedVehicle?: unknown
+  draftHint?: unknown
   comment?: string
   newCustName?: string; newCustPhone?: string
   newVehBrand?: string; newVehModel?: string; newVehVin?: string
 }): boolean {
   const filled = (value: unknown) => typeof value === 'string' && value.trim().length > 0
   return Boolean(form.items?.some(item => filled(item.name) || filled(item.sku)))
-    || Boolean(form.customerId) || Boolean(form.selectedVehicle) || filled(form.comment)
+    || Boolean(form.customerId) || Boolean(form.selectedVehicle) || Boolean(form.draftHint) || filled(form.comment)
     || [form.newCustName, form.newCustPhone, form.newVehBrand, form.newVehModel, form.newVehVin].some(filled)
 }

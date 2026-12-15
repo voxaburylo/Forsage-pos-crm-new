@@ -34,6 +34,7 @@ import { allItemsReadyToIssue, allowedOrderStatusTransitions, missingIssueProduc
 import { itemReadyToHandOver } from './orderReadiness'
 import { isPickedStock, mixedOrderProgress, orderStage, stageRepeatsStatus } from './orderStage'
 import { canUseOrderCash, orderEditPath } from './orderUx'
+import { orderContact, quickDraftList } from './quickDraft'
 import { isDraftOrder } from './orderQueues'
 import { orderCardTitle } from './orderCardTitle'
 import { useAuthStore } from '@/stores/authStore'
@@ -381,6 +382,8 @@ export default function OrderDetailPage() {
   // 11.12.2026: чернетка — те саме, що у списку (orderQueues.ts): будь-яке ще не оформлене замовлення. Раніше картка
   // вважала чернеткою лише нотатку з телефона, і неоформлене замовлення мало «Зібрати», «Видати», «Замовлено постачальнику».
   const isDraft     = isDraftOrder(order)
+  const noteLines = quickDraftList(order)
+  const contact = orderContact(order)
   // Звичайне (не чернетка, не завершене/скасоване) замовлення можна редагувати
   // напряму — раніше кнопки редагування тут не було взагалі
   const canEdit     = !isDraft && !terminal && order.lan_sync?.state !== 'blocked'
@@ -395,7 +398,7 @@ export default function OrderDetailPage() {
         <div className="flex max-w-full flex-wrap items-center gap-1.5 md:gap-2">
           {isDraft && order.lan_sync?.state !== 'blocked' && (
             <Button icon={<FilePen size={15} />} onClick={() => open(orderEditPath(order))}>
-              <span>Редагувати чернетку</span>
+              <span>{noteLines===null?'Редагувати чернетку':'Дозамовлення'}</span>
             </Button>
           )}
           {canEdit && (
@@ -581,6 +584,11 @@ export default function OrderDetailPage() {
                       </span>
                     )}
                   </div>
+                ) : contact.name || contact.phone ? (
+                  <div className="flex flex-wrap gap-x-2 [overflow-wrap:anywhere]">
+                    {contact.name && <span className="font-medium text-gray-900">{contact.name}</span>}
+                    {contact.phone && <span className="tabular-nums">{contact.phone}</span>}
+                  </div>
                 ) : (
                   <div className="text-gray-400">Клієнт не вказаний</div>
                 )}
@@ -682,8 +690,12 @@ export default function OrderDetailPage() {
           </div>
           <UnlinkedPackages order={order} disabled={!connected || arrival.busy || loading || workBusy} onBusy={setWorkBusy} onRefresh={load}/>
 
+          {noteLines!==null && noteLines.length>0 && <details className="mb-3 rounded-lg bg-amber-50 px-3 text-sm text-slate-900">
+            <summary className="cursor-pointer py-2.5 font-semibold">Чернетка · {noteLines.length}</summary>
+            <ol className="list-decimal space-y-1.5 pb-3 pl-5 [overflow-wrap:anywhere]">{noteLines.map((line,i)=><li key={i}>{line}</li>)}</ol>
+          </details>}
           {order.items.length === 0 ? (
-            <p className="text-sm text-gray-400">Позиції відсутні</p>
+            !noteLines?.length && <p className="text-sm text-slate-500">Позиції відсутні</p>
           ) : (
             <div className="space-y-2.5">
               {/* 10.12.2026: замовлення на кілька авто — позиції по авто й «Для Вайбера» під кожним (orderCars.ts). */}

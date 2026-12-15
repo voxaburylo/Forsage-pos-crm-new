@@ -7,7 +7,9 @@ import { canReplaceLine, orderEditSurplus, savedVehicleByVin } from './orderEdit
 import { readOrderList } from './orderConvenience'
 import { OrderReadError } from './OrderReadError'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
-import { Plus, Car, ChevronRight, Search, ClipboardList, X, MoreHorizontal, Pencil } from 'lucide-react'
+import { Plus, Car, ChevronRight, Search, MoreHorizontal, Pencil } from 'lucide-react'
+import { DraftChecklist } from './DraftChecklist'
+import { draftCar, orderContact, quickDraftList, quickDraftVin, viewedQuickDraft, withDraftList } from './quickDraft'
 import { orderApi, type CreateOrderPayload, type CustomerOrder } from './orderApi'
 import { productApi } from '@/features/products/productApi'
 import { productIdFromParam } from '@/features/products/analogModel'
@@ -130,6 +132,7 @@ interface FormBackup {
   newCustName: string; newCustPhone: string; newVehBrand: string; newVehModel: string
   newVehYear: string; newVehVin: string; showAddCustomer: boolean; showAddVehicle: boolean
   draftHint: CustomerOrder | null; totalPaid: number; loadedStatus: string
+  manualContact?: ReturnType<typeof orderContact>
   orderDiscountKop?: number
   extraCars?: OrderExtraCar[]; activeCar?: string | null
 }
@@ -147,12 +150,14 @@ export default function OrderFormPage() {
 }
 
 function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: () => void }) {
+  const { id } = useParams()
   const canSeeSupplierPurchase = useStaffRights().purchase_prices
   const [initialBackup] = useState(() => {
     try { return { backup: readOrderFormDraft<FormBackup>(backupKey), savedAt: readOrderFormDraftSavedAt(backupKey), pending: readOrderSaveAttempt(backupKey), error: '' } }
     catch (error) { return { backup: null, savedAt: null, pending: null, error: (error as Error).message } }
   })
-  const backup = initialBackup.backup
+  const viewed = initialBackup.pending ? null : viewedQuickDraft(initialBackup.backup,id)
+  const backup = viewed ? null : initialBackup.backup
   const [pendingSave, setPendingSave] = useState(initialBackup.pending)
   const [checkingSave, setCheckingSave] = useState(false)
   const backupFinished = useRef(false)
@@ -167,7 +172,6 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     else navigate(target, { state: location.state })
   }
   const [searchParams] = useSearchParams()
-  const { id } = useParams()
   const [loading, setLoading] = useState(!backup && Boolean(id || searchParams.get('draftId')))
   const [loadError, setLoadError] = useState('')
   const sourceDraftId = !id ? searchParams.get('draftId') : null
@@ -179,7 +183,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   const [orderDiscountKop, setOrderDiscountKop] = useState(0)
   const [loadedStatus, setLoadedStatus] = useState('lead')
   const [draftHint, setDraftHint] = useState<CustomerOrder | null>(null)
-  const [draftHintOpen, setDraftHintOpen] = useState(!!sourceDraftId)
+  const [manualContact, setManualContact] = useState(() => orderContact())
 
   // ORD-3: на десктопі (≥1024px) показуємо всі секції на одному екрані без кроків
   const [isDesktop, setIsDesktop] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches)
@@ -349,9 +353,12 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     orderApi.get(sourceDraftId)
       .then(({ data: draft }) => {
         if (cancelled) return
+        if (quickDraftList(draft)!==null) {
+          navigate('/orders/'+draft.id+'/edit',{replace:true})
+          return
+        }
         const request = ++customerVehicleRequest.current
         setDraftHint(draft)
-        setDraftHintOpen(true)
         setComment(draft.comment ?? '')
         if (draft.customer) {
           setCustomerId(draft.customer.id)
@@ -387,7 +394,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     orderApi.get(id)
       .then((r) => {
         if (cancelled) return
-        const o = r.data
+        const saved=r.data
+        const note=quickDraftList(saved)
+        if (note!==null) setDraftHint(viewed && viewed.updated_at===saved.updated_at ? viewed : saved)
+        if (!saved.customer_id && !saved.customer) setManualContact(orderContact(saved))
+        const o = note===null && !saved.vehicle_info?.draft_contact ? saved : {...saved,vehicle_info:draftCar(saved.vehicle_info)}
         if (!o?.updated_at) throw new Error('Не отримано актуальну версію замовлення')
         const request = ++customerVehicleRequest.current
         setLoadedOrderVersion(o.updated_at)
@@ -534,10 +545,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     setNewVehBrand(backup.newVehBrand ?? ''); setNewVehModel(backup.newVehModel ?? ''); setNewVehYear(backup.newVehYear ?? ''); setNewVehVin(backup.newVehVin ?? '')
     setShowAddCustomer(backup.showAddCustomer ?? false); setShowAddVehicle(backup.showAddVehicle ?? false)
     setDraftHint(backup.draftHint ?? null); setTotalPaid(backup.totalPaid ?? 0); setOrderDiscountKop(backup.orderDiscountKop ?? 0); setLoadedStatus(backup.loadedStatus ?? 'lead')
+    setManualContact(backup.manualContact ?? orderContact({vehicle_info:backup.draftHint?.vehicle_info}))
     setFormReady(true)
   }, [backup])
 
-  const snapshot: FormBackup = { items, customerId, selectedCustomer, selectedVehicle, vehicles, loadedVehicleInfo, loadedOrderVersion, comment, isUrgent, step,
+  const snapshot: FormBackup = { items, customerId, selectedCustomer, selectedVehicle, vehicles, loadedVehicleInfo, loadedOrderVersion, comment, isUrgent, step, manualContact,
     newCustName, newCustPhone, newVehBrand, newVehModel, newVehYear, newVehVin, showAddCustomer, showAddVehicle, draftHint, totalPaid, loadedStatus, orderDiscountKop,
     extraCars: cars.extraCars, activeCar: cars.activeCar }
   const snapshotRef = useRef(snapshot)
@@ -635,7 +647,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     setSelectedCustomer(null)
     setCustomerId('')
     setSelectedVehicle(null)
-    setLoadedVehicleInfo(null)
+    if (!quickDraftVin(draftHint,loadedVehicleInfo?.vin,customerId,'')) setLoadedVehicleInfo(null)
     setVehicles([])
     setCustomerVehiclesError('')
     setCustomerVehiclesLoading(false)
@@ -679,7 +691,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         const list = r.data ?? []
         setVehicles(list)
         // ORD-4: якщо авто рівно одне — підставляємо й одразу до товарів
-        if (list.length === 1) {
+        const vin=quickDraftVin(draftHint,loadedVehicleInfo?.vin,customerId,c.id)
+        if (vin) {
+          setSelectedVehicle(list.find(v=>v.vin?.trim().toUpperCase()===vin) ?? null)
+          setStep(3)
+        } else if (list.length === 1) {
           setSelectedVehicle(list[0])
           setStep(3)
         } else {
@@ -1184,7 +1200,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       customer_id: customerId || null,
       ...(!id ? { source: action === 'save' ? 'mobile_draft' as const : 'walk_in' as const } : {}),
       // 10.12.2026: наступні авто — у vehicle_info.cars із номерами своїх позицій (orderCars.ts).
-      vehicle_info: vehicleInfoWithCars(vehicleInfo, validItems, cars.extraCars),
+      vehicle_info: withDraftList(vehicleInfoWithCars(vehicleInfo, validItems, cars.extraCars),draftHint,action==='save',customerId,manualContact),
       comment: [isUrgent ? '[ТЕРМІНОВО]' : '', comment.trim()].filter(Boolean).join(' ') || null,
       items: validItems.map((row) => ({
         id: carRowId(row), name: row.name.trim(), sku: row.sku.trim() || null,
@@ -1326,14 +1342,16 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   }
 
   return (
-    <Layout title={id ? "Редагування замовлення" : "Нове замовлення"} onBack={back} contentClassName="bg-white"
+    <Layout title={id && draftHint ? (isDesktop ? 'Дозамовлення' : draftHint.order_number ? '№'+draftHint.order_number : 'Підбір') : id ? "Редагування замовлення" : "Нове замовлення"} onBack={back} contentClassName="bg-white"
       actions={<fieldset disabled={saving || checkingSave || !!pendingSave} className="flex min-w-0 flex-wrap items-center justify-end gap-x-2">
         {isDesktop && step > 1 && (
-          <OrderFormHeader customerName={selectedCustomer?.full_name ?? null} customerPhone={selectedCustomer?.phone ?? null}
+          <OrderFormHeader customerName={customerId ? selectedCustomer?.full_name ?? null : manualContact.name}
+            customerPhone={customerId ? selectedCustomer?.phone ?? null : manualContact.phone}
             debtKop={Number(selectedCustomer?.debt_balance ?? 0)}
             vehicle={selectedCustomer ? { text: orderVehicleText(selectedVehicle, loadedVehicleInfo), vin: selectedVehicle?.vin ?? loadedVehicleInfo?.vin ?? null } : null}
             vehicleChoosing={step === 2} onChangeCustomer={customerLocked ? undefined : () => setStep(1)} onChangeVehicle={() => setStep(2)} />
         )}
+        {draftHint && <DraftChecklist key={draftHint.id} draft={draftHint} onChange={setDraftHint} onAdd={addDraftHintItemToOrder}/>}
         {(discardPrompt || orderFormHasInput(snapshot)) && <details className="relative" onKeyDown={event => { if (event.key === 'Escape') event.currentTarget.open = false }}
           onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false }}>
           <summary className="flex size-10 cursor-pointer list-none items-center justify-center rounded-lg hover:bg-gray-100" aria-label="Дії із замовленням"><MoreHorizontal size={20} /></summary>
@@ -1346,7 +1364,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         <p>Збереження замовлення ще не підтверджене. Спочатку перевірте результат — це не створює новий документ.</p>
         <Button disabled={saving || checkingSave} onClick={handleCheckSave}>Перевірити збереження</Button>
       </div>}
-      <fieldset disabled={saving || checkingSave || !!pendingSave} className={`mx-auto min-w-0 max-w-4xl space-y-4 transition-[margin] lg:max-w-none ${draftHintOpen ? 'xl:mr-[26rem]' : ''}`}>
+      <fieldset disabled={saving || checkingSave || !!pendingSave} className="mx-auto min-w-0 max-w-4xl space-y-4 lg:max-w-none">
         {restoredOpen && !pendingSave && <RestoredOrderFormNotice savedAt={initialBackup.savedAt} onContinue={() => setRestoredOpen(false)} onStartNew={() => {
           try { removeOrderFormDraft(backupKey) } catch { toast.error('Не вдалося очистити форму'); return }
           backupFinished.current = true
@@ -1435,6 +1453,10 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                       if (customerListLoading || customerListError) return
                       const phone = customerPhoneFromSearch(customerSearch)
                       if (phone) setNewCustPhone(current => current.trim() ? current : phone)
+                      if (!customerId && !customerSearch.trim()) {
+                        setNewCustName(current => current || manualContact.name)
+                        setNewCustPhone(current => current || manualContact.phone)
+                      }
                       setShowAddCustomer(true)
                     }}
                     className="w-full border-2 border-dashed border-gray-200 hover:border-yellow-400 hover:bg-yellow-50/20 text-gray-600 hover:text-yellow-700 font-semibold py-3 px-4 rounded-xl text-center text-sm transition-all duration-200 cursor-pointer flex items-center justify-center gap-2"
@@ -1653,12 +1675,13 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
               <div className="border-b border-gray-200 pb-2" data-order-phone-header>
                 <button type="button" disabled={customerLocked} onClick={() => setStep(1)} aria-label="Змінити клієнта" data-order-change-customer
                   className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-base font-semibold">
-                  <span className="break-words">{selectedCustomer?.full_name || selectedCustomer?.phone || 'Обрати клієнта'}</span>
+                  <span className="break-words">{selectedCustomer?.full_name || selectedCustomer?.phone ||
+                    (!customerId && (manualContact.name || manualContact.phone)) || 'Обрати клієнта'}</span>
                   {!customerLocked && <Pencil size={17} className="shrink-0" />}
                 </button>
                 {selectedCustomer && <button type="button" onClick={() => setStep(2)} aria-label="Змінити авто"
                   className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-[15px] text-gray-600">
-                  {orderVehicleText(selectedVehicle, loadedVehicleInfo)}<ChevronRight size={17} />
+                  {(!selectedVehicle && !loadedVehicleInfo?.make && !loadedVehicleInfo?.model && loadedVehicleInfo?.vin) || orderVehicleText(selectedVehicle, loadedVehicleInfo)}<ChevronRight size={17} />
                 </button>}
                 {!!selectedCustomer?.debt_balance && selectedCustomer.debt_balance > 0 && <span className="font-semibold text-red-700">Борг {formatMoney(selectedCustomer.debt_balance)}</span>}
               </div>
@@ -1876,62 +1899,6 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
       </fieldset>
 
-      {draftHint && !draftHintOpen && (
-        <button
-          type="button"
-          onClick={() => setDraftHintOpen(true)}
-          className="fixed bottom-4 right-4 z-30 rounded-full border border-yellow-300 bg-yellow-400 px-4 py-2 text-sm font-extrabold text-black shadow-xl hover:bg-yellow-300"
-        >
-          Чернетка-підказка · {draftHint.items.length}
-        </button>
-      )}
-      {draftHint && draftHintOpen && (
-        <aside className="fixed bottom-4 right-4 top-20 z-30 flex w-[24rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-yellow-300 bg-white shadow-2xl">
-          <div className="flex items-start justify-between gap-3 border-b border-yellow-200 bg-yellow-50 px-4 py-3">
-            <div className="flex gap-2">
-              <ClipboardList size={19} className="mt-0.5 shrink-0 text-yellow-700" />
-              <div>
-                <p className="font-bold text-gray-900">Чернетка-підказка</p>
-                <p className="text-xs text-gray-500">Залишається відкритою, поки ви її не закриєте</p>
-              </div>
-            </div>
-            <button type="button" onClick={() => setDraftHintOpen(false)} className="rounded-lg p-1.5 text-gray-500 hover:bg-white" aria-label="Закрити чернетку">
-              <X size={18} />
-            </button>
-          </div>
-          <div className="flex-1 space-y-4 overflow-y-auto p-4">
-            <div className="space-y-1 text-sm">
-              <p className="font-semibold text-gray-900">{draftHint.customer?.full_name ?? 'Без імені'}</p>
-              {draftHint.customer?.phone && <p className="font-mono text-gray-600">{draftHint.customer.phone}</p>}
-              {draftHint.vehicle_info?.vin && (
-                <p className="break-all rounded-lg bg-gray-100 px-2.5 py-2 font-mono text-sm font-bold tracking-wide text-gray-900">
-                  VIN {draftHint.vehicle_info.vin}
-                </p>
-              )}
-            </div>
-            <div>
-              <p className="mb-2 text-xs font-bold uppercase tracking-wide text-gray-400">Що потрібно знайти</p>
-              <ol className="space-y-2">
-                {draftHint.items.map((item, index) => (
-                  <li key={item.id} className="flex items-start gap-2 rounded-xl border border-gray-100 bg-gray-50 p-3 text-sm font-medium text-gray-800">
-                    <span className="text-gray-400">{index + 1}.</span>
-                    <span className="min-w-0 flex-1">{item.name}</span>
-                    <button type="button" onClick={() => addDraftHintItemToOrder(item)} className="shrink-0 rounded-lg bg-white px-2 py-1 text-xs font-bold text-yellow-700 shadow-sm hover:bg-yellow-100">
-                      + в заказ
-                    </button>
-                  </li>
-                ))}
-              </ol>
-            </div>
-            {draftHint.comment && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-                <p className="mb-1 text-xs font-bold uppercase">Нотатка</p>
-                <p className="whitespace-pre-wrap">{draftHint.comment}</p>
-              </div>
-            )}
-          </div>
-        </aside>
-      )}
 
     </Layout>
   )

@@ -4,6 +4,7 @@ import { durableLocalRequest } from '@/lib/durableLocalRequest'
 import { useAuthStore } from '@/stores/authStore'
 import { moneyOnlyAtTill } from '@/lib/moneyOnlyAtTill'
 import { exchangeOrderParts } from './orderExchange'
+import type { DraftFields } from './quickDraft'
 
 // ---------- Типи ----------
 
@@ -42,7 +43,7 @@ export interface CustomerOrder {
   customer_id: string | null
   chat_id: string | null
   manager_id: string
-  vehicle_info: { make?: string; model?: string; year?: number; vin?: string; engine_volume?: string } | null
+  vehicle_info: ({ make?: string; model?: string; year?: number; vin?: string; engine_volume?: string } & DraftFields) | null
   status: CustomerOrderStatus
   prepayment: number
   prepayment_method: string | null
@@ -87,7 +88,7 @@ export interface CreateOrderPayload {
   initial_status?: 'ordered' | 'arrived' | 'called' | 'archived' | 'new'
   customer_id?: string | null
   chat_id?: string | null
-  vehicle_info?: { make?: string; model?: string; year?: number; vin?: string } | null
+  vehicle_info?: ({ make?: string; model?: string; year?: number; vin?: string } & DraftFields) | null
   comment?: string | null
   source?: OrderSource
   prepayment?: number

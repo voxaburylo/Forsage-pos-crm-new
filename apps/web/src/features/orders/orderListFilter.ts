@@ -10,6 +10,7 @@
 // («067 123 45 67»). Тепер ці поля перевіряються так само, як у orderRepository.listOrders на касі.
 import { formatOrderNo } from './orderActions'
 import { orderVehicleSearchText } from './orderCars'
+import { orderContact, quickDraftList } from './quickDraft'
 import { ACTIVE_ORDER_STATUSES } from './orderStatus'
 import { READY_ORDER_STATUSES, WORK_ORDER_STATUSES } from './orderUx'
 import { orderDayRange, type OrderListSort } from './orderListDays'
@@ -18,6 +19,8 @@ import type { OrderListFilters } from './orderApi'
 
 export interface OrderListSearchRow {
   id: string
+  status?: string
+  customer_id?: string | null
   order_number?: number | null
   kp_number?: string | null
   comment?: string | null
@@ -67,11 +70,14 @@ export function orderMatchesListSearch(order: OrderListSearchRow, sq: string): b
 function orderMatchesWord(order: OrderListSearchRow, sq: string): boolean {
   const phone = orderPhoneNeedle(sq)
   const compact = compactSearchText(sq)
+  const contact = orderContact(order)
+  const lines = quickDraftList({status:order.status ?? '',vehicle_info:order.vehicle_info})
   return Boolean(
     (compact.length >= 3 && order.items.some(item => compactSearchText(item.name).includes(compact) || compactSearchText(item.sku).includes(compact))) ||
-    order.customer?.full_name?.toLowerCase().includes(sq) ||
-    order.customer?.phone?.includes(sq) ||
-    (phone && order.customer?.phone && phoneKey(order.customer.phone).includes(phone)) ||
+    contact.name.toLowerCase().includes(sq) ||
+    contact.phone.includes(sq) ||
+    (phone && phoneKey(contact.phone).includes(phone)) ||
+    lines?.some(line=>line.toLowerCase().includes(sq) || (compact.length>=3 && compactSearchText(line).includes(compact))) ||
     (order.customer?.card_barcode?.toLowerCase().includes(sq) ?? false) ||
     (order.comment?.toLowerCase().includes(sq) ?? false) ||
     formatOrderNo(order).toLowerCase().includes(sq) ||
@@ -93,10 +99,10 @@ export function listSearchForTab(tab: string, chatMode: boolean, search: string)
   return chatMode || tab === 'bots' || tab === 'drafts' ? undefined : search.trim() || undefined
 }
 
-export const SEARCHABLE_ORDER_STATUSES = ACTIVE_ORDER_STATUSES + ',completed,archived,canceled'
+export const SEARCHABLE_ORDER_STATUSES = 'lead,quoted,' + ACTIVE_ORDER_STATUSES + ',completed,archived,canceled'
 
 const statuses: Record<OrderStatusTab,string> = {
-  all:'lead,quoted,' + SEARCHABLE_ORDER_STATUSES,
+  all:SEARCHABLE_ORDER_STATUSES,
   open:'lead,quoted,' + ACTIVE_ORDER_STATUSES,
   active:WORK_ORDER_STATUSES.join(','),
   ready:READY_ORDER_STATUSES.join(','),

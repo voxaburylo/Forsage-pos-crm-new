@@ -15,6 +15,7 @@ import { OrderLanBadge, OrderLanNotice } from './OrderLanNotice'
 import { isCompletedOrderStatus, isTerminalOrderStatus } from './orderStatus'
 import { startRepeatOrder, formatOrderNo } from './orderActions'
 import { quickRegisterOrder } from './orderQuickRegister'
+import { quickDraftList } from './quickDraft'
 import { orderPaidAmount, orderPayable } from './orderMoney'
 import { cancellationText, paymentHint } from './orderSettlementText'
 import { useStaffRights } from '@/lib/staffRights'
@@ -788,10 +789,12 @@ export default function OrdersPage() {
     const urlTab: Tab = orderTabFromUrl(searchParams.get('tab'))
     const urlSearch = searchParams.get('search')
     setView(previous => {
+      if (urlTab==='drafts' && location.state?.quickDraftSaved)
+        return {...previous,tab:urlTab,search:'',day:'',sort:'updated_desc',offset:0,beforeSearchOffset:undefined}
       if (previous.tab !== urlTab) return { ...previous, tab: urlTab, search: urlSearch ?? previous.search, offset: 0, beforeSearchOffset: undefined }
       return urlSearch === null || previous.search === urlSearch ? previous : changeOrderSearch(previous,urlSearch)
     })
-  }, [searchParams, chatMode, setView])
+  }, [searchParams, chatMode, setView, location.state])
   const [selection, setSelection] = useState<Selection>(null)
   const [serverSearch, setServerSearch] = useState(search.trim())
   const searching = !chatMode && tab !== 'drafts' && !!search.trim()
@@ -1183,6 +1186,7 @@ export default function OrdersPage() {
 
   // Register the customer's order; supply progress is tracked separately per item.
   async function handleQuickOrder(order: CustomerOrder) {
+    if (quickDraftList(order)!==null) {viewNavigation.open('/orders/'+order.id+'/edit');return}
     try {
       // 11.12.2026: те саме правило, що й у бланку, — без закупки не оформлюємо (orderQuickRegister.ts).
       const refusal = await quickRegisterOrder(order, canSeePurchase, id => orderApi.updateStatus(id, 'new', undefined, { silent: true }))
@@ -1255,8 +1259,10 @@ export default function OrdersPage() {
             <h1 className="font-bold text-gray-900 text-base md:text-lg leading-tight truncate">{chatMode ? 'Чат-боти' : 'Замовлення'}</h1>
           </div>
           {!chatMode && (
-          <div className="ml-auto flex items-center gap-1.5 md:gap-2 shrink-0">
+          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5 md:gap-2">
             <OrderVinPhotoButton loading={vehiclePhotoLoading} onPhoto={openOrderFromVehiclePhoto} />
+            <button type="button" data-quick-draft-new className="inline-flex h-9 items-center rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+              onClick={()=>viewNavigation.open('/quotes/new')}>Чернетка</button>
             <OrderNewButton onOpen={() => viewNavigation.open('/orders/new')} />
           </div>
           )}
@@ -1463,7 +1469,7 @@ export default function OrdersPage() {
               onNextPage={() => setOffset(offset + 50)}
               onPage={jumpToPage}
               hasMore={hasMoreOrders && !searchPending}
-              onQuickView={(o) => viewNavigation.open('/orders/' + o.id)}
+              onQuickView={(o) => viewNavigation.open('/orders/' + o.id + (quickDraftList(o)!==null && !o.lan_sync ? '/edit' : ''))}
               onQuickOrder={handleQuickOrder}
               onDelete={handleDeleteOrder}
               canDelete={role === 'owner' || role === 'admin'}

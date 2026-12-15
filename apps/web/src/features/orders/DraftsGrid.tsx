@@ -13,6 +13,8 @@ import { draftAge, draftConvertPath, draftSourceLabel } from './draftAge'
 import { customerName } from './customerLabel'
 import { OrderStatusTabs, type OrderStatusTab } from './OrderStatusTabs'
 import { usePageTop } from './OrderListScope'
+import { quickDraftList } from './quickDraft'
+import { QuickDraftCard } from './QuickDraftCard'
 
 /**
  * Чернетки замовлень (винесено з OrdersPage.tsx 28.11.2026, пакет 6 плану замовлень).
@@ -21,6 +23,9 @@ import { usePageTop } from './OrderListScope'
  */
 export interface DraftOrderCard {
   id: string
+  order_number?: number|null
+  updated_at?:string
+  lan_sync?:{state:string;message:string}
   status: string
   source?: string | null
   comment: string | null
@@ -74,11 +79,7 @@ export function DraftsGrid({ orders, loading, onLoad, offset, onPrevPage, onNext
     <div ref={pageTop} className="flex-1 p-4 md:p-6 overflow-y-auto bg-gray-50/50">
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Кнопка «Нове замовлення» — у шапці сторінки; тут її не повторюємо (було три однакові на порожньому екрані). */}
-        <div>
-          <h2 className="text-lg md:text-xl font-bold text-gray-900">Чернетки</h2>
-          <p className="text-xs text-gray-500">Ще не оформлені замовлення: товар не бронюється, доки не натиснете «Оформити замовлення».</p>
-        </div>
-        <OrderStatusTabs value={statusTab} onChange={onStatusTab} className="-mt-2" />
+        <OrderStatusTabs value={statusTab} onChange={onStatusTab} />
 
         {loading && drafts.length === 0 ? (
           <LoadingCards />
@@ -93,6 +94,11 @@ export function DraftsGrid({ orders, loading, onLoad, offset, onPrevPage, onNext
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {drafts.map((d) => {
+              const note=quickDraftList(d)
+              if (note!==null) return <QuickDraftCard key={d.id} draft={d} lines={note}
+                onOpen={()=>open('/orders/'+d.id+'/edit')}
+                onEdit={()=>open('/quotes/'+d.id)}
+                onDelete={()=>void handleDelete(d.id,d.customer?.full_name || '№'+(d.order_number ?? ''))}/>
               const isUrgent = d.comment?.toLowerCase().includes('терміново')
               const age = draftAge(d.created_at)
               return (

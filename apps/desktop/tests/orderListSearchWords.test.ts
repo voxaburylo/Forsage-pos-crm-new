@@ -74,6 +74,40 @@ describe('order list search: words in any order, article without separators', ()
     expect(found('gd')).toEqual([wanted])
   })
 
+  it('finds a free contact and separate handwritten lines on the till and manager PC', () => {
+    const draft = orders.saveOrder({ manager_id: randomUUID(), source: 'mobile_draft', items: [],
+      vehicle_info: { draft_contact: { name: 'Шпак Олена', phone: '+38 (050) 876-54-32' },
+        draft_list: ['Пильовик', 'Ліва опора W-83/7'], draft_checked: [1], vin: 'TEST992' } })
+    for (const search of ['ОЛЕНА шпак', '0508765432', '+380508765432', '050 876-54-32', '876.54.32',
+      'Шпак опора', 'пильовик ліва', 'TEST992 олена', 'w837', 'W-83/7']) {
+      expect(found(search), search).toEqual([draft.id])
+      expect(orderRowMatchesSearch(draft, search), search).toBe(true)
+    }
+    for (const search of ['Олена свічка', 'draft_list', 'draft_checked', 'draft_contact', 'опора GDB1330', '0508765433']) {
+      expect(found(search), search).toEqual([])
+      expect(orderRowMatchesSearch(draft, search), search).toBe(false)
+    }
+    const active = orders.updateOrderStatus(draft.id, 'new')
+    expect(found('опора')).toEqual([])
+    expect(orderRowMatchesSearch(active, 'опора')).toBe(false)
+    expect(found('Шпак')).toEqual([active.id])
+    expect(orderRowMatchesSearch(active, 'Шпак')).toBe(true)
+  })
+
+  it('ignores malformed notes and a stale contact after selecting a real customer', () => {
+    const customer_id = orders.getOrder(wanted).customer_id
+    const linked = orders.saveOrder({ manager_id: randomUUID(), source: 'mobile_draft', items: [], customer_id,
+      vehicle_info: { draft_contact: { name: 'Старий', phone: '0507778888' }, draft_list: ['Рейка'] } })
+    const broken = orders.saveOrder({ manager_id: randomUUID(), source: 'mobile_draft', items: [],
+      vehicle_info: { draft_contact: { name: ['Старий'], phone: 380507778888 }, draft_list: ['Інше', { name: 'Зайве' }] } })
+    for (const search of ['Старий', '050 777 88 88', 'Інше', 'Зайве']) {
+      expect(found(search), search).toEqual([])
+      for (const row of [broken, linked]) expect(orderRowMatchesSearch(row, search), search).toBe(false)
+    }
+    expect(found('рейка Петренко')).toEqual([linked.id])
+    expect(orderRowMatchesSearch(linked, 'рейка Петренко')).toBe(true)
+  })
+
   it('the same rule for an order that is already read (the manager PC queue)', () => {
     const row = orders.getOrder(wanted)
     for (const search of ['Олег Петренко', 'GDB 1330', 'W753', 'Петренко Megane', 'колодки фільтр', '067 123 45 67']) {

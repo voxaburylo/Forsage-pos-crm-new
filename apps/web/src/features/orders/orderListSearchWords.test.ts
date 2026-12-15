@@ -13,6 +13,14 @@ const order = {
 const found = (search: string) => orderMatchesListSearch(order, search.toLowerCase().trim())
 
 describe('order list search on the screen: the same rule as the till', () => {
+  it('finds the note by any optional field or a handwritten position without a customer card',()=>{
+    const draft={id:'d',status:'lead',items:[],vehicle_info:{vin:'TEST112',draft_contact:{name:'Андрій',phone:'000 123-45-67'},draft_list:['Шарова опора','Фільтр W75/3']}}
+    for(const text of ['андрій шарова','+380001234567','000 123 45 67','test112 фільтр','w753']) {
+      expect(orderMatchesListSearch(draft,text),text).toBe(true)
+    }
+    expect(orderMatchesListSearch({...draft,status:'ready'},'шарова')).toBe(false)
+    expect(orderMatchesListSearch({...draft,customer_id:'other'},'андрій')).toBe(false)
+  })
   it('the words', () => {
     expect(orderSearchWords('  олег   петренко ')).toEqual(['олег', 'петренко'])
     expect(orderSearchWords('067 123 45 67')).toEqual(['067 123 45 67'])
@@ -66,11 +74,11 @@ describe('order list: drafts without a stale search, the scope hint, a new page 
   })
   it.each(['all','open','ready','active','completed','canceled'] as const)('search in %s includes historical orders before paging and omits both date bounds', tab => {
     const scope = orderListScope(tab,false,'  Петренко  ','created_asc','2026-11-16')
-    expect(scope).toEqual({search:'Петренко',sort:'created_asc',status:'new,in_progress,ordered,arrived,called,no_answer,ready,completed,archived,canceled'})
+    expect(scope).toEqual({search:'Петренко',sort:'created_asc',status:'lead,quoted,new,in_progress,ordered,arrived,called,no_answer,ready,completed,archived,canceled'})
     const previous = orderListScope(tab,false,'  ','created_asc','2026-11-16')
     expect(previous.date_from).toBeTruthy()
     expect(previous.date_to).toBeTruthy()
-    expect(previous.status).not.toBe(scope.status)
+    expect(previous.status===scope.status).toBe(tab==='all')
     expect(previous.search).toBeUndefined()
   })
 

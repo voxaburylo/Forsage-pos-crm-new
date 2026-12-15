@@ -16,6 +16,7 @@ import { OrderDayHeader } from './OrderDayHeader'
 import type { OrderStageAction } from './OrderStageMenu'
 import { groupOrdersByDay } from './orderListDays'
 import { OrderRowActions } from './OrderWorkToggle'
+import { draftPreview, orderContact } from './quickDraft'
 import type { WorkControl } from './orderWorkState'
 
 /** Рядок списку і розгорнута збірка мають залишатися разом при оновленні. */
@@ -94,6 +95,9 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
           const preview = orderItemPreview(order.items,search,more?Infinity:2)
           const hasDebt = orderHasDebt(order, paid)
           const stage = stageOf(order)
+          const note = draftPreview(order)
+          const contact = orderContact(order)
+          const title = order.customer ? customerName(order.customer) : contact.name || (contact.phone ? 'Без імені' : '')
           const car = [order.vehicle_info?.make, order.vehicle_info?.model, order.vehicle_info?.year ? `(${order.vehicle_info.year})` : ''].filter(Boolean).join(' ')
           const vin = order.vehicle_info?.vin
           const isPicked = picked.has(order.id)
@@ -120,12 +124,12 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
               </div>
 
               <div className={'min-w-0 ' + AT.client}>
-                <div className="line-clamp-2 break-words font-semibold text-gray-900" title={order.customer ? customerName(order.customer) : undefined}>{order.customer ? customerName(order.customer) : '—'}</div>
+                <div className="line-clamp-2 break-words font-semibold text-gray-900" title={title || undefined}>{title || '—'}</div>
                 {/* 11.12.2026 («Так, усі 9»): без значків копіювання — копіює клік по самому номеру (підказка при наведенні). */}
-                {order.customer?.phone && (
+                {contact.phone && (
                   <button type="button" title="Скопіювати телефон" className="inline-flex items-center font-mono text-sm text-gray-600 hover:text-gray-900"
-                    onClick={event => { event.stopPropagation(); copy(order.customer?.phone ?? '', 'Телефон скопійовано') }}>
-                    {order.customer.phone}
+                    onClick={event => { event.stopPropagation(); copy(contact.phone, 'Телефон скопійовано') }}>
+                    {contact.phone}
                   </button>
                 )}
                 {car && <div className="mt-0.5 flex items-center gap-1 text-sm text-gray-700" title={car}><Car size={12} className="shrink-0 text-gray-400" /><span className="line-clamp-2 break-words">{car}</span></div>}
@@ -160,12 +164,13 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                   onClick={e=>{e.stopPropagation();setMoreItems(more?'':order.id)}}>
                   {more?'Згорнути позиції':'Ще '+preview.remaining+' із '+preview.total}
                 </button>}
-                {preview.total === 0 && <p className="text-sm text-gray-400">Без позицій</p>}
+                {note && <p className="line-clamp-2 text-sm text-slate-700 [overflow-wrap:anywhere]">{note}</p>}
+                {preview.total===0 && !note && <p className="text-sm text-slate-500">{note===null?'Без позицій':'Порожня чернетка'}</p>}
                 {order.comment && <p className="line-clamp-2 break-words text-sm text-amber-800" title={order.comment}>{order.comment}</p>}
               </div>
 
               <div className={AT.sum}>
-                {!expanded && <div className="tabular-nums" title={'Сума '+formatMoney(orderPayable(order))}>
+                {!expanded && (note===null || order.total_amount>0 || paid>0) && <div className="tabular-nums" title={'Сума '+formatMoney(orderPayable(order))}>
                   {hasDebt && <div className="text-sm text-slate-600">{orderBalanceLabel(order.status)}</div>}
                   <b className={'text-base '+(hasDebt && ['completed','archived'].includes(order.status)?'text-red-800':'text-slate-950')}>
                     {formatMoney(hasDebt?orderDue(order):orderPayable(order))}
@@ -181,7 +186,7 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                   onAction={onStageAction && (action=>onStageAction(order,action))}/>
                 <OrderLanBadge order={order} />
                 <div className="flex items-center justify-end gap-1.5 empty:hidden" onClick={event => event.stopPropagation()}>
-                  {isDraftOrder(order) && !order.items.some(item => item.is_draft_note) && <Button size="sm" title="Оформити замовлення клієнта" onClick={() => onQuickOrder(order)}>Оформити</Button>}
+                  {isDraftOrder(order) && !order.items.some(item => item.is_draft_note) && <Button size="sm" disabled={!!order.lan_sync} title={note===null?'Оформити замовлення клієнта':'Дозамовлення'} onClick={() => onQuickOrder(order)}>{note===null?'Оформити':'Дозамовлення'}</Button>}
                   {!expanded && canDelete && canDeleteDraftOrder(order) && <Button variant="danger-outline" size="sm" icon={<Trash2 size={13} />} title="Видалити замовлення" onClick={() => onDelete(order)} />}
                 </div>
               </div>

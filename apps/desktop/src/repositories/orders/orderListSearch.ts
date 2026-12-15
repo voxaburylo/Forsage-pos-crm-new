@@ -58,6 +58,27 @@ export function compactSearchText(value: unknown): string {
   return out
 }
 
+// Як у quickDraft.ts: після прив'язки діє картка клієнта, а підказки — лише до оформлення.
+// Читаємо тільки текстові значення, а не ключі JSON, індекси позначок чи номери інших записів.
+function draftSearchSql(phone: string, byCompact: boolean) {
+  return `(CASE WHEN json_valid(o.vehicle_info_json) THEN (
+    (o.customer_id IS NULL AND (
+      (json_type(o.vehicle_info_json, '$.draft_contact.name') = 'text'
+        AND instr(forsage_lower(json_extract(o.vehicle_info_json, '$.draft_contact.name')), forsage_lower(?)) > 0)
+      OR (json_type(o.vehicle_info_json, '$.draft_contact.phone') = 'text' AND (
+        instr(json_extract(o.vehicle_info_json, '$.draft_contact.phone'), ?) > 0
+        ${phone ? "OR instr(forsage_phone(json_extract(o.vehicle_info_json, '$.draft_contact.phone')), ?) > 0" : ''}
+      ))
+    ))
+    OR (o.status IN ('lead','quoted') AND json_type(o.vehicle_info_json, '$.draft_list') = 'array'
+      AND NOT EXISTS (SELECT 1 FROM json_each(o.vehicle_info_json, '$.draft_list') WHERE type <> 'text')
+      AND EXISTS (SELECT 1 FROM json_each(o.vehicle_info_json, '$.draft_list') line
+        WHERE instr(forsage_lower(line.value), forsage_lower(?)) > 0
+          ${byCompact ? 'OR instr(forsage_compact(line.value), ?) > 0' : ''})
+    )
+  ) ELSE 0 END)`
+}
+
 /** Умова WHERE списку замовлень за рядком пошуку (псевдоніми: замовлення `o`, клієнт `c`) і її параметри. */
 export function orderListSearchSql(raw: string): { sql: string; params: string[] } {
   const params: string[] = []
@@ -81,8 +102,10 @@ export function orderListSearchSql(raw: string): { sql: string; params: string[]
               ${byCompact ? 'OR instr(forsage_compact(i.name), ?) > 0 OR instr(forsage_compact(i.sku), ?) > 0' : ''})
         )
         OR ${ORDER_VEHICLE_SEARCH_SQL}
+        OR ${draftSearchSql(phone, byCompact)}
       )`
     params.push(q, q, q, q, ...(phone ? [phone] : []), q, q, q, q, ...(byCompact ? [compact, compact] : []), q)
+    params.push(q, q, ...(phone ? [phone] : []), q, ...(byCompact ? [compact] : []))
   }
   return { sql, params }
 }
@@ -91,15 +114,23 @@ export function orderListSearchSql(raw: string): { sql: string; params: string[]
 export function orderRowMatchesSearch(row: any, raw: string): boolean {
   const lower = (value: unknown) => String(value ?? '').toLocaleLowerCase('uk-UA')
   const cars = Array.isArray(row?.vehicle_info?.cars) ? row.vehicle_info.cars.flatMap((car: any) => [car?.vin, car?.car]) : []
+  const contact = row?.customer || row?.customer_id ? null : row?.vehicle_info?.draft_contact
+  const name = typeof contact?.name === 'string' ? contact.name : ''
+  const number = typeof contact?.phone === 'string' ? contact.phone : ''
+  const lines = row?.vehicle_info?.draft_list
+  const hints: string[] = ['lead', 'quoted'].includes(row?.status) && Array.isArray(lines)
+    && lines.every(line => typeof line === 'string') ? lines : []
   const items: any[] = Array.isArray(row?.items) ? row.items : []
   const text = lower([row?.order_number, row?.kp_number, row?.comment, row?.customer?.phone, row?.customer?.full_name, row?.customer?.card_barcode,
-    row?.vehicle_info?.vin, row?.vehicle_info?.make, row?.vehicle_info?.model, ...cars, ...items.flatMap(item => [item?.name, item?.sku])].join(' '))
+    row?.vehicle_info?.vin, row?.vehicle_info?.make, row?.vehicle_info?.model, ...cars, name, number, ...hints,
+    ...items.flatMap(item => [item?.name, item?.sku])].join(' '))
   const compactItems = items.flatMap(item => [compactSearchText(item?.name), compactSearchText(item?.sku)])
   return orderSearchWords(raw).every(word => {
     const phone = orderPhoneNeedle(word)
-    if (phone && customerPhoneKey(row?.customer?.phone).includes(phone)) return true
+    if (phone && (customerPhoneKey(row?.customer?.phone).includes(phone) || customerPhoneKey(number).includes(phone))) return true
     if (text.includes(lower(word))) return true
     const compact = compactSearchText(word)
-    return compact.length >= 3 && compactItems.some(value => value.includes(compact))
+    return compact.length >= 3 && (compactItems.some(value => value.includes(compact))
+      || hints.some(line => compactSearchText(line).includes(compact)))
   })
 }
