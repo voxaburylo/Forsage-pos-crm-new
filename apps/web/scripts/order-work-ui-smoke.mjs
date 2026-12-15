@@ -83,7 +83,7 @@ window.fixture={rows,errors:[],auth:{session:{user:{id:'manager-test',app_metada
   api:{get:async()=>({data:[]})},orders:{get:async id=>({data:get(id)}),listPayments:async()=>({data:[]}),list:async()=>({data:[],meta:{has_more:false}})},order:main,
   products:{get:async()=>({data:{storage_bin:null}}),search:async sku=>({data:[a,b,c,d].filter(i=>i.sku===sku).map(i=>({id:i.product_id,sku}))})},
   calls:[],bridge:{catalog:{},purchases:{productSuppliers:async()=>[]},
-    staff:{myRights:async()=>({order_picking:!fixture.old,order_payments:true,order_issue:true,order_debt:true})},
+    staff:{myRights:async()=>({order_picking:!fixture.old,order_issue_preflight:!fixture.old,order_payments:true,order_issue:true,order_debt:true})},
     pos:{getCustomer:async()=>customer,getCustomerDeposit:async()=>({balance:0}),getOpenShift:async cashier_id=>({id:'shift',cashier_id,status:'open'})},
     orders:{get:async id=>get(id),
       updateItemStatus:async(id,line,status,_,version)=>update(id,version,o=>{

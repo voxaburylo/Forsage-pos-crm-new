@@ -91,7 +91,7 @@ if(MODE.has('manager') || MODE.has('role')){
     if (MODE.has('none')) fixture.order.items=fixture.order.items.map(i=>({...i,item_status:'pending'}))
   }
   if (MODE.has('cached')) fixture.order.lan_sync={state:'cached',message:'Без зв’язку'}
-  fixture.bridge.staff={myRights:async()=>role==='manager'?({order_payments:!MODE.has('noPay'),order_debt:!MODE.has('depositOnly'),order_issue:!MODE.has('depositOnly')}):{}}
+  fixture.bridge.staff={myRights:async()=>role==='manager'?({order_issue_preflight:true,order_payments:!MODE.has('noPay'),order_debt:!MODE.has('depositOnly'),order_issue:!MODE.has('depositOnly')}):{order_issue_preflight:true}}
   fixture.shiftOpen=!MODE.has('noShift')
   fixture.bridge.pos={getOpenShift:async cashier_id=>fixture.shiftOpen?({id:role+'-shift',cashier_id:MODE.has('foreign')?'another':cashier_id,status:'open'}):null,
     openShift:async body=>{fixture.calls.shifts.push(body);fixture.shiftOpen=true},
@@ -489,6 +489,7 @@ try {
         assert.equal(calls.payments[0].amount,126000)
         assert.equal(calls.payments[0].method,'card')
         assert.equal(calls.payments[0].user_id,'cashier-1')
+        assert.equal(calls.payments[0].issue_after_payment,true)
         assert.equal(calls.completed[0].shift_id,'cashier-shift')
         assert.equal(calls.completed[0].user_id,'cashier-1')
       } else if (name==='manager-shift') {
@@ -643,7 +644,10 @@ try {
         }
         assert.equal(c.payments.length,['debt','restricted','paid','partial','partial-qty'].includes(name)?0:1,name)
         if(c.payments.length) assert.equal(c.payments[0].amount,['some-now','recover-debt','lost'].includes(name)?76000:126000)
-        if(name==='full') assert.equal(c.payments[0].method,'card')
+        if(name==='full') {
+          assert.equal(c.payments[0].method,'card')
+          assert.equal(c.payments[0].issue_after_payment,true)
+        }
         if(name==='account' || name==='bonus') assert.equal(c.payments[0].method,name)
         if(name==='repeat') assert.equal(c.payments[0].confirm_repeat,true)
       }

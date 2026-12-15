@@ -10,6 +10,8 @@ import { handOverPlan } from './HandOverOrderButton'
 import { orderDue, orderPaidAmount } from './orderMoney'
 import { settlementAccess } from './orderSettlementText'
 import { issueAmounts, issueSelection, checkIssueSnapshot } from './inlineIssueModel'
+import { issuePaymentRefusal, paymentIssueRights } from './orderPaymentPreflight'
+import { allItemsReadyToIssue } from './orderWorkflow'
 
 export type IssueActor = {id:string;role:string}
 export type IssueResult = { message:string; rest?:{id:string;number:number} }
@@ -89,7 +91,12 @@ export async function submitIssue(input:Submission):Promise<IssueResult> {
   if (error || choice.error || (over && !limitConfirmed) || amount + debt !== plan.due || (debt && !order.customer?.id))
     throw Error(error || choice.error || 'Перевірте суму та підтвердження боргу.')
   const balanceOwner = amount>0 && (method==='account' || method==='bonus') ? order.customer?.id : undefined
-  const [current,row] = await Promise.all([inlineAccess(actor,balanceOwner),desktopBridge()?.orders?.get(order.id)])
+  const payingForFullIssue = !choice.partial && amount > 0
+  if (payingForFullIssue && !allItemsReadyToIssue(order)) throw Error('Для видачі звірте картки та готовність товарів.')
+  const [current,row] = await Promise.all([
+    payingForFullIssue ? paymentIssueRights().then(rights => inlineAccess(actor,balanceOwner,rights)) : inlineAccess(actor,balanceOwner),
+    desktopBridge()?.orders?.get(order.id),
+  ])
   checkIssueSnapshot(order,row)
   const partial = choice.partial && access.sale
   if (access.sale !== current.sale || ((partial || amount > 0) && (!current.sale || !current.shift || current.shift !== access.shift)))
@@ -120,6 +127,8 @@ export async function submitIssue(input:Submission):Promise<IssueResult> {
       attempted = true
       const result = await posOrderApi.addPayment(order.id,{
         amount,method,is_fiscal:false,shift_id:access.shift,
+        issue_after_payment:true,expected_picked_at:order.updated_at,
+        ...(debt ? {debt_approval:{customerId:id,amount:debt,balance:plan.currentDebt,limit:plan.debtLimit!,confirmed:over && limitConfirmed}} : {}),
         expected_order:{customer_id:id,updated_at:order.updated_at,due:orderDue(order),paid:orderPaidAmount(order)},
         notes:debt ? 'Касова передоплата замовлення' : 'Касова повна оплата замовлення',
         ...(repeat ? {confirm_repeat:true} : {}),
@@ -144,7 +153,12 @@ export async function submitIssue(input:Submission):Promise<IssueResult> {
     return issued(order,plan,debt,resultData.rest_order_id ? {id:resultData.rest_order_id,number:resultData.rest_order_number} : undefined)
   } catch (e) {
     if (paid) throw new PaymentRecorded('Оплату ' + formatMoney(amount) + ' збережено. Видачу не підтверджено. Повторюйте лише видачу. ' + (e instanceof Error ? e.message : ''), confirmed)
-    if (attempted) throw new PaymentUnverified(e instanceof Error ? e.message : 'Не отримано відповіді на оплату.')
+    if (attempted) {
+      const message = e instanceof Error ? e.message : 'Не отримано відповіді на оплату.'
+      const refusal = issuePaymentRefusal(message)
+      if (refusal) throw Error(refusal)
+      throw new PaymentUnverified(message)
+    }
     throw e
   }
 }

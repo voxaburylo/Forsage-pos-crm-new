@@ -10,7 +10,7 @@ import { itemReadyToHandOver } from './orderReadiness'
  */
 export type StageColor = 'gray' | 'yellow' | 'green' | 'blue' | 'orange'
 export interface OrderStage { label: string; color: StageColor; hint: string }
-type StageItem = { item_status?: string | null; source_type?: string | null; item_type?: string | null }
+type StageItem = { item_status?: string | null; source_type?: string | null; item_type?: string | null; product_id?: string | null }
 
 /**
  * 05.12.2026 (огляд зручності, слово власника «Роби все»): товар зі складу, який ще не зібрали. Раніше одразу після
@@ -39,6 +39,8 @@ export function orderStage(order: { status: string; items?: readonly StageItem[]
   if (!COMPUTED_STATUSES.has(status)) return null
   const active = (order.items ?? []).filter(item => !['canceled', 'returned', 'handed'].includes(String(item.item_status ?? '')))
   if (active.length === 0) return null
+  if (active.some(item => item.item_status==='arrived' && (item.product_id===null || item.product_id==='')))
+    return { label: 'Звірити отримання', color: 'orange', hint: 'Підтвердьте отримання або виберіть картку з накладної.' }
   // Прибуле від постачальника; зібране зі складу рахується окремо (isPickedStock).
   const arrived = active.filter(item => item.item_status === 'arrived' && !isPickedStock(item)).length
   const waiting = active.filter(item => !itemReadyToHandOver(item, status))

@@ -34,7 +34,7 @@ describe('cashier order search', () => {
     expect(checkoutMatches([other], [payer], '20000004')).toEqual({ found: [], balances: [payer] })
   })
   it('prioritises collectible orders and leaves paid ones visible', () => {
-    const ready = { ...order, id: 'ready', status: 'ready', items: [{ ...order.items[0], item_status: 'arrived' }] }
+    const ready = { ...order, id: 'ready', status: 'ready', items: [{ ...order.items[0], item_status: 'arrived', product_id: 'p1' }] }
     const paid = { ...order, id: 'paid', total_paid: 200050 }
     expect(checkoutMatches([paid, order, ready], [], '').found.map(r => r.order.id)).toEqual(['ready','o1','paid'])
   })

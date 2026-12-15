@@ -1,6 +1,7 @@
 import type { EnrichedCustomerOrder as Order, EnrichedOrderItem as Item } from '@/features/inventory/pickingApi'
 import type { PartialLines } from '@/features/pos/partialIssueApi'
 import { itemReadyToHandOver } from './orderReadiness'
+import { hasIssueProduct } from './orderWorkflow'
 import { orderPaidAmount, orderPayable } from './orderMoney'
 import { ACTIVE_ORDER_STATUSES } from './orderStatus'
 
@@ -27,7 +28,7 @@ export function issueCount({active,lines,error}:Choice) {
 
 /** A reservation is not a physical pick. Only non-stock services skip the shelf step. */
 export function pickedForIssue(item: Item, status: string) {
-  return Boolean(item.product_id) && (item.item_status === 'arrived' ||
+  return hasIssueProduct(item) && (item.item_status === 'arrived' ||
     (item.item_type === 'service' && itemReadyToHandOver(item, status)))
 }
 

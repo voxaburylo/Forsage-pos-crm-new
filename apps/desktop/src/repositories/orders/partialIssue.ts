@@ -7,6 +7,8 @@ import { itemReadyToHandOver } from './orderItemReadiness'
 import { assertPickedForIssue } from './orderPicking'
 import { assertHandOverNotBelowCost, handOverUnitCost } from './orderHandOverCost'
 import { assertBonusFitsGoods } from './orderBonusPayment'
+import { orderIssueStock } from './orderIssuePlan'
+import { rememberExistingStock } from './orderPackages'
 
 type Line = {
   id: string; qty: number; item_status: string; source_type: string; product_id: string | null
@@ -50,7 +52,7 @@ export function partialPlan(db: LocalDatabase, tenant: string, user: string, ord
   if (req.expected_picked_at !== undefined) assertPickedForIssue(order, req.expected_picked_at, new Set(picks.keys()))
   let goods = 0, deposit = 0, issuing = 0, security = 0, restCount = 0
   const costs = [[], []] as Array<Array<{name:string; qty:number; unitPrice:number; unitCost:number}>>
-  const lookup = db.prepare('SELECT purchase_price, requires_core_return, core_deposit_amount FROM products WHERE id=? AND tenant_id=? AND deleted_at IS NULL')
+  const stock = orderIssueStock(db, tenant, order.id)
   for (const line of order.items) {
     if (line.item_status === 'canceled') continue
     if (['returned','handed'].includes(line.item_status)) throw Error('Звірте раніше видані позиції цього замовлення.')
@@ -59,8 +61,10 @@ export function partialPlan(db: LocalDatabase, tenant: string, user: string, ord
     if (qty > line.qty || (qty !== line.qty && (!Number.isInteger(qty) || (qty && !Number.isInteger(line.qty)))))
       throw Error('Перевірте кількість. Розділяти можна цілі одиниці.')
     if (qty && !itemReadyToHandOver(line, order.status)) throw Error('Можна видати тільки отримані або зарезервовані на складі позиції.')
-    const product = line.product_id ? lookup.get(line.product_id, tenant) as {purchase_price:number; requires_core_return:number; core_deposit_amount:number} | undefined : undefined
+    const product = stock.lookup(line.product_id)
     if (qty && !product) throw Error('Прив’яжіть позицію до картки товару: ' + line.name)
+    // За рештою вже отриманих деталей після поділу зберігається окрема бронь.
+    if (product && itemReadyToHandOver(line, order.status)) stock.check(product, line.qty)
     if (qty && !line.core_deposit_amount && product?.requires_core_return && product.core_deposit_amount > 0)
       throw Error('Змінилася застава. Перевірте замовлення до оплати.')
     const remaining = subtractStockQuantity(line.qty, qty)
@@ -117,6 +121,9 @@ export function splitQuantities(db: LocalDatabase, tenant: string, order: Order,
       FROM customer_order_items WHERE id=? AND tenant_id=? AND order_id=? AND deleted_at IS NULL`)
       .run(id, remaining, at, at, at, line.id, tenant, order.id)
     if (Number(clone.changes) !== 1) throw Error('Не вдалося поділити позицію.')
+    // Решта фізично отримана разом із виданою частиною, повторно її не оприбутковуємо.
+    if (line.source_type==='supplier' && line.item_status==='arrived' && line.product_id)
+      rememberExistingStock(db,tenant,id,line.product_id,at)
     db.prepare('UPDATE customer_order_items SET qty=?, dirty_at=?, updated_at=? WHERE id=? AND tenant_id=? AND order_id=?')
       .run(pick.qty, at, at, line.id, tenant, order.id)
     db.prepare('INSERT INTO app_meta(key,value_json,updated_at) SELECT ?,value_json,? FROM app_meta WHERE key=?')

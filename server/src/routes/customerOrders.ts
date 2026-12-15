@@ -704,6 +704,7 @@ router.post('/:id/payments', requireRole('owner', 'admin', 'cashier'), async (re
       amount:     z.number().int().min(1),
       method:     z.enum(['cash', 'card', 'transfer', 'account']),
       is_fiscal:  z.boolean().default(false),
+      issue_after_payment: z.boolean().optional(),
       shift_id:   z.string().guid().optional().nullable(),
       notes:      z.string().max(500).optional().nullable(),
     })

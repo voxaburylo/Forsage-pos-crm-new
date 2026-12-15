@@ -2271,6 +2271,7 @@ app.whenReady().then(async () => {
     const db = requireLocalDatabase()
     return { ...effectiveStaffRights(db, session.id, session.role), ...managerOrderAccess(db, session.id, session.role),
       order_picking: isDesktopChannelAllowed('desktop:orders:set-pickup-cell', session.role),
+      order_issue_preflight: true,
       adjust_debt: isDesktopChannelAllowed('desktop:pos:adjust-debt', session.role) }
   })
   handleDesktopIpc('desktop:staff:employee-pricing', () => employeePricing(requireLocalDatabase()))
@@ -2447,12 +2448,26 @@ app.whenReady().then(async () => {
   handleDesktopIpc('desktop:orders:update-status', (_event, id: string, status: string, tenantId?: string) =>
     requireLocalOrders().updateOrderStatus(id, status, tenantId),
   )
-  handleDesktopIpc('desktop:orders:update-item-status', (_event, orderId: string, itemId: string, status: string, tenantId?: string, expectedUpdatedAt?: string) =>
-    requireLocalOrders().updateOrderItemStatus(orderId, itemId, status, tenantId, expectedUpdatedAt),
+  const canReceivePackage = () => {
+    const actor = requireDesktopSession()
+    return effectiveStaffRights(requireLocalDatabase(), actor.id, actor.role).receiving
+  }
+  handleDesktopIpc('desktop:orders:update-item-status', (_event, orderId: string, itemId: string, status: string, _tenantId?: string, expectedUpdatedAt?: string) =>
+    requireLocalOrders().updateOrderItemStatus(orderId, itemId, status, requireDesktopSession().tenant_id, expectedUpdatedAt, canReceivePackage()),
   )
+  handleDesktopIpc('desktop:orders:confirm-packages', (_event, orderId: string, expectedUpdatedAt: string) => {
+    if (!canReceivePackage()) throw Error('Для приймання потрібне право на прихід товару.')
+    return requireLocalOrders().confirmPackages(orderId, expectedUpdatedAt, requireDesktopSession().tenant_id)
+  })
   handleDesktopIpc('desktop:orders:set-pickup-cell', (_event, orderId: string, cell: string, expectedUpdatedAt: string) =>
     requireLocalOrders().setPickupCell(orderId, cell, expectedUpdatedAt, requireDesktopSession().tenant_id),
   )
+  handleDesktopIpc('desktop:orders:link-product', (_event, orderId: string, itemId: string, input) => {
+    const actor = requireDesktopSession()
+    const rights = effectiveStaffRights(requireLocalDatabase(), actor.id, actor.role)
+    if (!rights.orders && !rights.receiving) throw Error('Недостатньо прав для прив’язки товару.')
+    return requireLocalOrders().linkProduct(orderId, itemId, input, actor.tenant_id, rights.receiving)
+  })
   handleDesktopIpc('desktop:orders:cancel', (_event, id: string, input) =>
     requireLocalOrders().cancelOrder(id, { ...(input ?? {}), user_id: requireDesktopSession().id }),
   )
@@ -2463,8 +2478,8 @@ app.whenReady().then(async () => {
   handleDesktopIpc('desktop:orders:pending-items', (_event, supplierId: string, tenantId?: string) =>
     requireLocalOrders().listPendingItems(supplierId, tenantId),
   )
-  handleDesktopIpc('desktop:orders:bulk-arrival', (_event, itemIds: string[], tenantId?: string, snapshot?: Parameters<ReturnType<typeof requireLocalOrders>['bulkArrival']>[2]) =>
-    requireLocalOrders().bulkArrival(itemIds, tenantId, snapshot),
+  handleDesktopIpc('desktop:orders:bulk-arrival', (_event, itemIds: string[], _tenantId?: string, snapshot?: Parameters<ReturnType<typeof requireLocalOrders>['bulkArrival']>[2]) =>
+    requireLocalOrders().bulkArrival(itemIds, requireDesktopSession().tenant_id, snapshot, canReceivePackage()),
   )
   // 23.11.2026 (план C3): «Замовити в постачальника».
   // 24.11.2026 (план C2): скасувати всю пачку одного завантаження блокнота.
@@ -2486,9 +2501,12 @@ app.whenReady().then(async () => {
   handleDesktopIpc('desktop:orders:list-payments-period', (_event, input?: { date_from?: string; date_to?: string; shift_id?: string }) =>
     requireLocalOrders().listPaymentsByPeriod(input),
   )
-  handleDesktopIpc('desktop:orders:add-payment', (_event, orderId: string, input: any) =>
-    requireLocalOrders().addPayment(orderId, { ...input, user_id: requireDesktopSession().id }),
-  )
+  handleDesktopIpc('desktop:orders:add-payment', (_event, orderId: string, input: any) => {
+    const actor = requireDesktopSession()
+    if (input?.issue_after_payment === true && actor.role === 'manager' && !managerCanSell(requireLocalDatabase(), actor.id))
+      throw Error('Оплату не записано. ' + MANAGER_DEPOSIT_ONLY)
+    return requireLocalOrders().addPayment(orderId, { ...input, user_id: actor.id, tenant_id: actor.tenant_id })
+  })
   handleDesktopIpc('desktop:orders:partial-issue', (_event, orderId: string, request: Parameters<ReturnType<typeof requireLocalOrders>['partialIssue']>[2]) =>
     requireLocalOrders().partialIssue(orderId, requireDesktopSession().id, request),
   )

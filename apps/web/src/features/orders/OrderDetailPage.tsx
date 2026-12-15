@@ -30,7 +30,7 @@ import { arrivalLinks, arrivalMessage, buildOrderLabelDocument } from './orderAr
 import { itemPhotoThumbnails, useOrderItemPhotos } from './orderItemPhotos'
 import { loadSellerRequisites, loadOrderThumbnails, printOrderForm } from './orderDocuments'
 import { isTerminalOrderStatus } from './orderStatus'
-import { allItemsReadyToIssue, allowedOrderStatusTransitions } from './orderWorkflow'
+import { allItemsReadyToIssue, allowedOrderStatusTransitions, missingIssueProducts } from './orderWorkflow'
 import { itemReadyToHandOver } from './orderReadiness'
 import { isPickedStock, mixedOrderProgress, orderStage, stageRepeatsStatus } from './orderStage'
 import { canUseOrderCash, orderEditPath } from './orderUx'
@@ -45,6 +45,7 @@ import { ManagerOrderPayment } from './ManagerOrderPayment'
 import { useStaffRights } from '@/lib/staffRights'
 import { ProductSupplyNote } from './ProductSupplyNote'
 import { useOrderItemSupply } from './useOrderItemSupply'
+import { OrderProductLink, UnlinkedPackages } from './OrderProductLink'
 import { itemPurchaseText } from './orderPriceView'
 import { orderDiscount, orderDue, orderPaidAmount, orderPayable } from './orderMoney'
 import { orderBalanceLabel } from './orderListDebt'
@@ -184,6 +185,7 @@ export default function OrderDetailPage() {
   const [canceling, setCanceling]     = useState(false)
 
   const [payments, setPayments] = useState<Payment[]>([])
+  const [readingPayments, setReadingPayments] = useState(true)
   const [actionsOpen, setActionsOpen] = useState(false)
   // 24.11.2026 (план C2): мініатюри позицій (зі скриншота кошика чи з довідника) — зберігає головний ПК.
   const itemPhotos = useOrderItemPhotos(id, order?.updated_at)
@@ -198,21 +200,25 @@ export default function OrderDetailPage() {
     return () => window.removeEventListener('click', handleClick)
   }, [actionsOpen])
 
+  const request=useRef(0)
   const load = useCallback(async () => {
     if (!id) return
+    const latest=++request.current
     setLoading(true)
     try {
       const result = await orderApi.get(id, { silent: true })
+      if (latest!==request.current) return
       setOrder((result as { data: CustomerOrder }).data)
     } catch (error) {
+      if (latest!==request.current) return
       toast.error(getErrorMessage(error, 'Замовлення не знайдено'))
       back()
     } finally {
-      setLoading(false)
+      if (latest===request.current) setLoading(false)
     }
   }, [id, back])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => { void load(); return ()=>{request.current++} }, [load])
   useEffect(() => {
     const refresh = () => { void load() }
     window.addEventListener('forsage:lan-orders-changed', refresh)
@@ -234,9 +240,11 @@ export default function OrderDetailPage() {
     if (!id) return
     let active = true
     setPayments([])
+    setReadingPayments(true)
     orderApi.listPayments(id, { silent: true, timeoutMs: ORDER_DETAIL_READ_TIMEOUT_MS })
       .then((r) => { if (active) setPayments((r.data ?? []) as Payment[]) })
       .catch(() => {})
+      .finally(() => { if (active) setReadingPayments(false) })
     return () => { active = false }
   }, [id, order?.updated_at, order?.total_paid, order?.prepayment])
 
@@ -350,10 +358,12 @@ export default function OrderDetailPage() {
   if (loading && order?.id !== id) return <Layout title="Замовлення"><div className="text-center py-20 text-gray-400">Завантаження...</div></Layout>
   if (!order) return null
 
-  const conf = STATUS_CONFIG[order.status] ?? { label: order.status, color: 'gray' as const }
+  const unlinked = missingIssueProducts(order)>0
+  const conf = order.status==='ready' && unlinked ? {label:'Приїхало',color:'yellow' as const}
+    : STATUS_CONFIG[order.status] ?? { label: order.status, color: 'gray' as const }
   const progress = mixedOrderProgress(order)
   const summary = orderStage(order)
-  const stage = progress && summary && /^Прибуло \d+ з \d+$/.test(summary.label) ? null : summary
+  const stage = (unlinked && summary?.color==='green') || (progress && summary && /^Прибуло \d+ з \d+$/.test(summary.label)) ? null : summary
   // 07.12.2026: одне правило з касою — знижка віднімається (orderMoney.ts). Було «сума − сплачено»: повністю
   // оплачене замовлення зі знижкою показувало «Залишок» на суму знижки. Скасоване нічого не винне.
   const totalPaid = orderPaidAmount(order)
@@ -534,7 +544,7 @@ export default function OrderDetailPage() {
                     aria-label="Загальний статус замовлення"
                   >
                     {[order.status, ...allowedOrderStatusTransitions(order.status)].map((status) => (
-                      <option key={status} value={status}>{STATUS_CONFIG[status]?.label ?? status}</option>
+                      <option key={status} value={status}>{status===order.status ? conf.label : STATUS_CONFIG[status]?.label ?? status}</option>
                     ))}
                   </select>
                 ) : <Badge color={conf.color}>{conf.label}</Badge>}
@@ -578,15 +588,16 @@ export default function OrderDetailPage() {
                 {/* 23.11.2026 (план C3): товар прибув — повідомлення клієнту й наклейка «чий товар». */}
                 {['arrived', 'ready', 'called', 'no_answer'].includes(order.status) && (() => {
                   const arrived = (order.items ?? []).filter(item => item.item_status === 'arrived')
-                  const message = arrivalMessage({ order_number: order.order_number ?? 0, customer_name: order.customer?.full_name, complete: order.status !== 'arrived' })
+                  const canNotify = !unlinked || arrived.some(item=>item.product_id)
+                  const message = arrivalMessage({ order_number: order.order_number ?? 0, customer_name: order.customer?.full_name, complete: !unlinked && order.status !== 'arrived' })
                   const links = arrivalLinks(order.customer?.phone, message)
                   return (
                     <div className="flex flex-wrap gap-2 pt-1 text-xs" data-order-arrival-actions>
-                      <button type="button" className="rounded-md border border-gray-300 px-2 py-1 font-semibold text-gray-700 hover:bg-gray-50" onClick={() => {
+                      {canNotify && <button type="button" className="rounded-md border border-gray-300 px-2 py-1 font-semibold text-gray-700 hover:bg-gray-50" onClick={() => {
                         navigator.clipboard.writeText(message).then(() => toast.success('Текст скопійовано — вставте в Viber чи SMS'), () => toast.error('Не вдалося скопіювати текст'))
-                      }}>Скопіювати «прибуло»</button>
+                      }}>Скопіювати «прибуло»</button>}
                       {links && <a href={links.viber} className="rounded-md border border-violet-300 px-2 py-1 font-semibold text-violet-700 hover:bg-violet-50">Viber</a>}
-                      {links && <a href={links.sms} className="rounded-md border border-gray-300 px-2 py-1 font-semibold text-gray-700 hover:bg-gray-50">SMS</a>}
+                      {canNotify && links && <a href={links.sms} className="rounded-md border border-gray-300 px-2 py-1 font-semibold text-gray-700 hover:bg-gray-50">SMS</a>}
                       {isDesktopRuntime() && arrived.length > 0 && (
                         <button type="button" className="rounded-md border border-gray-300 px-2 py-1 font-semibold text-gray-700 hover:bg-gray-50" onClick={() => {
                           void loadProductLabelSettings().catch(() => ({}))
@@ -669,6 +680,7 @@ export default function OrderDetailPage() {
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-semibold text-gray-800">Позиції замовлення</h3>
           </div>
+          <UnlinkedPackages order={order} disabled={!connected || arrival.busy || loading || workBusy} onBusy={setWorkBusy} onRefresh={load}/>
 
           {order.items.length === 0 ? (
             <p className="text-sm text-gray-400">Позиції відсутні</p>
@@ -702,6 +714,8 @@ export default function OrderDetailPage() {
                           ? <SupplierArrivalToggle item={item} disabled={arrival.busy || loading}
                             onChange={status=>void arrival.change(order,item,status,load)} />
                           : <Badge color={!order.lan_sync && item.item_status === 'pending' && itemReadyToHandOver(item, order.status) ? 'green' : ITEM_STATUS_COLOR[item.item_status]}>{itemStatusLabel(item, order.lan_sync, order.status)}</Badge>}
+                        {!item.product_id && <OrderProductLink order={order} item={item}
+                          disabled={!connected || arrival.busy || loading || workBusy} onBusy={setWorkBusy} onRefresh={load}/>}
                         {/* 29.11.2026 (пакет 4): постачальник рядка видно одразу. */}
                         {item.supplier_id && supplierNames.get(item.supplier_id) && <span className="text-sm text-gray-700" data-order-item-supplier>🚚 {supplierNames.get(item.supplier_id)}</span>}
                         {item.expected_date && (
@@ -755,7 +769,11 @@ export default function OrderDetailPage() {
           </div>
           {/* 12.12.2026: пояснення «гроші лише в касі» прибрано — власник: «це й так зрозуміло». */}
           {payments.length === 0 ? (
-            <p className="text-sm text-gray-400">{order.lan_sync ? 'Історію оплат можна перевірити після підтвердження головного ПК.' : 'Ще не було оплат'}</p>
+            <p className="text-sm text-gray-600" role="status">
+              {readingPayments ? 'Звіряємо платежі…' : totalPaid > 0
+                ? `Внесено ${formatMoney(totalPaid)}. Історія недоступна. Не повторюйте платіж.`
+                : 'Історію оплат можна перевірити після підтвердження головного ПК.'}
+            </p>
           ) : (
             <table className="w-full text-sm">
               <thead>

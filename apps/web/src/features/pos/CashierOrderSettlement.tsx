@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { isUnpricedOrder, canIssueOrderFromPos } from '@/features/orders/orderWorkflow'
+import { Link } from 'react-router-dom'
+import { isUnpricedOrder, canIssueOrderFromPos, missingIssueProducts } from '@/features/orders/orderWorkflow'
+import { useStaffRights } from '@/lib/staffRights'
 import { parseMoneyInput } from '@/lib/parseMoneyInput'
 import { cashierAmounts, cashierMoney as money } from './cashierSearch'
 import { orderPaymentMethods } from './OrderPaymentDialog'
@@ -50,11 +52,22 @@ function useAccount(id?: string, updated?: string) {
   return balance
 }
 
+export function OrderProductWarning({ orderId, locked }: { orderId: string; locked: boolean }) {
+  const { orders } = useStaffRights()
+  return <div data-order-missing-product role="status" className="text-sm font-medium text-amber-200">
+    {orders && !locked
+      ? <Link className="inline-flex min-h-10 items-center font-semibold underline underline-offset-4"
+          to={'/orders/' + encodeURIComponent(orderId)}>Пов’язати товар у замовленні</Link>
+      : <span>{orders ? 'Для видачі потрібна картка товару.' : 'Щоб пов’язати товар, зверніться до менеджера.'}</span>}
+  </div>
+}
+
 export function CashierOrderSettlement(p: Props) {
   const { order, locked, loading, shiftId } = p
   const { total, paid, due } = cashierAmounts(order)
   const unpriced = isUnpricedOrder(order)
   const ready = canIssueOrderFromPos(order)
+  const missing = missingIssueProducts(order)
   const canCharge = unpriced || due > 0
   const key = reviewKey(order, shiftId)
   const customerId = order.customer?.id
@@ -65,6 +78,7 @@ export function CashierOrderSettlement(p: Props) {
   const [raw, setRaw] = useState(initial)
   const [method, setMethod] = useState<Method>('cash')
   const [issue, setIssue] = useState(ready)
+  const [payOnly, setPayOnly] = useState(false)
   function reconcile() {
     const samePayer = customerId === reviewed.customerId && shiftId === reviewed.shiftId
     // A missing reply does not mean the previous payment failed.
@@ -76,6 +90,7 @@ export function CashierOrderSettlement(p: Props) {
       entry.current = 'edited'
     }
     setIssue(ready && !canCharge)
+    setPayOnly(false)
     review({ key, customerId, shiftId })
   }
   const account = useAccount(order.customer?.id, key)
@@ -85,6 +100,7 @@ export function CashierOrderSettlement(p: Props) {
   const remainder = Math.max(0, due - amount)
   const allowDebt = !!order.customer?.id && posOrderApi.canHandOver()
   const onDebt = issue && remainder > 0
+  const confirmOnly = missing > 0 && due > 0 && amount === due
   const invalid = !shiftId ? 'Спочатку відкрийте касову зміну.'
     : parsed == null ? (raw ? 'Перевірте суму. Після коми — до двох цифр.' : 'Вкажіть суму оплати.')
     : !unpriced && amount > due ? 'Сума перевищує залишок до сплати.'
@@ -109,6 +125,7 @@ export function CashierOrderSettlement(p: Props) {
         {due > 0 && <dd className="text-lg font-bold text-yellow-300">{money(due)}</dd>}
       </div>}
     </dl>
+    {missing > 0 && <OrderProductWarning orderId={order.id} locked={locked}/>}
     {p.reconciling ? <p role="status" className="text-amber-200">Оплату прийнято. Звіряємо замовлення з касою…</p> : stale ? <>
       <p className="text-amber-200" role="status">Дані змінилися. Перевірте товари й залишок.</p>
       <button type="button" className={submitClass} disabled={locked || loading}
@@ -131,26 +148,30 @@ export function CashierOrderSettlement(p: Props) {
           <input type="text" aria-label="Сума зараз" data-scanner-ignore="true" inputMode="decimal" autoComplete="off" disabled={locked}
             className="min-w-0 flex-1 !bg-transparent text-right text-base font-semibold !text-white focus:!outline-none" value={raw}
             onFocus={e => e.currentTarget.select()}
-            onChange={e => { entry.current = 'edited'; setRaw(e.target.value); setIssue(false) }}/>
+            onChange={e => { entry.current = 'edited'; setRaw(e.target.value); setIssue(false); setPayOnly(false) }}/>
           ₴
         </label>
       </div>}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {(canCharge || ready) && <div className="flex flex-wrap items-center justify-between gap-2">
         {ready && due > 0 && (!remainder || allowDebt) && <label className={'flex min-h-9 items-center gap-2 font-medium ' + (remainder ? 'text-amber-200' : '')}>
           <input className="h-5 w-5 shrink-0 accent-yellow-400" type="checkbox" disabled={locked || parsed == null || amount > due}
             checked={issue} onChange={e => setIssue(e.target.checked)}/>
           {remainder ? (issue ? 'Видати товар · у борг ' + money(remainder) : 'Видати товар у борг') : 'Видати товар'}
         </label>}
-        {!ready && !unpriced && <span className="text-gray-300">Очікуємо готовності до видачі</span>}
+        {confirmOnly && <label className="flex min-h-10 items-center gap-2 font-medium text-amber-200">
+          <input className="size-5 accent-yellow-400" type="checkbox" disabled={locked} checked={payOnly}
+            onChange={e=>setPayOnly(e.target.checked)}/>Лише оплата без видачі
+        </label>}
+        {!ready && !unpriced && !missing && <span className="text-gray-300">Очікуємо готовності до видачі</span>}
         {p.fiscalAvailable && method !== 'bonus'
           ? <label className="flex items-center gap-2"><input type="checkbox" disabled={locked} checked={p.fiscal}
               onChange={e => p.setFiscal(e.target.checked)}/>Фіскальний чек</label>
           : <span className="text-gray-300">Без фіскального чека</span>}
-      </div>
+      </div>}
       {invalid && (canCharge || ready) && <p role="alert" className="text-amber-200">{invalid}</p>}
       {!invalid && remainder > 0 && !onDebt && <p className="text-gray-200">Залишиться до сплати {money(remainder)}</p>}
       {(canCharge || ready) && <button type="button" data-cashier-submit className={submitClass}
-        disabled={locked || loading || !!invalid || (issue && !ready)}
+        disabled={locked || loading || !!invalid || (issue && !ready) || (confirmOnly && !payOnly)}
         onClick={() => void p.submit({ order, amount, method, issue, onDebt, onSend: () => { entry.current = 'sent' } })}>{caption}</button>}
     </>}
   </div>

@@ -16,6 +16,10 @@ describe('customer open orders at the till', () => {
     expect(customerOrdersSummary([order({ prepayment: 20000, total_paid: 0 })])).toMatchObject({ paid: 20000, due: 80000 })
     expect(customerOrdersSummary([order({ total_paid: 150000 })])).toMatchObject({ paid: 100000, due: 0 })
   })
+  it('keeps a paid but unlinked order in the list without counting it as ready for issue', () => {
+    const blocked = { ...order({ status: 'ready', total_paid: 100000 }), items: [{ item_status: 'arrived', product_id: null }] }
+    expect(customerOrdersSummary([blocked])).toEqual({ count: 1, ready: 0, paid: 100000, due: 0 })
+  })
   it('ignores closed orders and broken numbers', () => {
     expect(customerOrdersSummary([order({ status: 'completed' }), order({ status: 'canceled' }), order({ status: 'archived' })])).toEqual({ count: 0, ready: 0, paid: 0, due: 0 })
     expect(customerOrdersSummary([order({ total_amount: Number.NaN, total_paid: -5 })])).toEqual({ count: 1, ready: 0, paid: 0, due: 0 })

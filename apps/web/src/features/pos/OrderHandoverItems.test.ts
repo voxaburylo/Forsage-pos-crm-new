@@ -12,8 +12,9 @@ describe('order items at handover (stage 5, owner decision 22.11.2026: handover 
       item({ id: 'i3', item_status: 'pending', source_type: 'warehouse', product_id: 'p3' }),
       item({ id: 'i4', item_status: 'pending' }),
       item({ id: 'i5', item_status: 'handed' }),
+      item({ id: 'i6', item_status: 'arrived', product_id: 'p6' }),
     ]).map(row => [row.id, row.state, row.productId])).toEqual([
-      ['i1', 'waiting', null], ['i2', 'here', null], ['i3', 'here', 'p3'], ['i4', 'waiting', null], ['i5', 'handed', null],
+      ['i1', 'waiting', null], ['i2', 'unlinked', null], ['i3', 'here', 'p3'], ['i4', 'waiting', null], ['i5', 'handed', null], ['i6', 'here', 'p6'],
     ])
   })
   it('hides cancelled and returned items and counts the line total', () => {

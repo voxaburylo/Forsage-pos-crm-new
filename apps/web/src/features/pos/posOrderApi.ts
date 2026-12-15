@@ -4,10 +4,17 @@ import { durableLocalRequest } from '@/lib/durableLocalRequest'
 import { requestDesktopSync } from '@/features/products/productApi'
 import { useAuthStore } from '@/stores/authStore'
 import { moneyOnlyAtTill } from '@/lib/moneyOnlyAtTill'
+import type { DebtApproval } from './orderDebtApproval'
 
 const READ_TIMEOUT_MS = 10_000
 
 type Options = { silent?: boolean; timeoutMs?: number }
+type OrderPaymentInput = {
+  amount: number; method: 'cash' | 'card' | 'transfer' | 'account' | 'bonus'
+  payment_id?: string; shift_id?: string | null; is_fiscal?: boolean; notes?: string; confirm_repeat?: boolean
+  expected_order?: { customer_id: string | null; updated_at: string; due: number; paid: number }
+  issue_after_payment?: boolean; expected_picked_at?: string; debt_approval?: DebtApproval
+}
 
 function userId(): string | undefined {
   return useAuthStore.getState().session?.user?.id ?? undefined
@@ -39,7 +46,7 @@ export const posOrderApi = {
     return api.get<{ data: any[] }>(`/api/v1/customer-orders/${orderId}/payments`, { silent: opts.silent ?? true, timeoutMs: opts.timeoutMs ?? READ_TIMEOUT_MS })
   },
 
-  addPayment: async (orderId: string, body: any, _opts: Options = {}) => {
+  addPayment: async (orderId: string, body: OrderPaymentInput, _opts: Options = {}) => {
     const local = localOrders()
     if (local?.addPayment) {
       const { payment_id: _transientId, ...details } = body

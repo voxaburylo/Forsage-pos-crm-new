@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { formatMoney } from '@/lib/utils'
 import { useOrderItemPhotos } from '@/features/orders/orderItemPhotos'
+import { hasIssueProduct } from '@/features/orders/orderWorkflow'
 import { cashierMoney } from './cashierSearch'
 
 export interface HandoverItem { id: string; product_id: string | null; sku: string | null; name: string; sell_price: number; qty: number; item_status: string; source_type?: 'warehouse' | 'supplier' }
-export interface HandoverRow { id: string; productId: string | null; name: string; sku: string; qty: number; total: number; state: 'here' | 'waiting' | 'handed' }
+export interface HandoverRow { id: string; productId: string | null; name: string; sku: string; qty: number; total: number; state: 'here' | 'waiting' | 'handed' | 'unlinked' }
 
-const STATE_LABEL: Record<HandoverRow['state'], string> = { here: 'на місці', waiting: 'ще не прибуло', handed: 'видано' }
-const STATE_COLOR: Record<HandoverRow['state'], string> = { here: 'text-green-400', waiting: 'text-orange-400', handed: 'text-gray-500' }
+const STATE_LABEL: Record<HandoverRow['state'], string> = { here: 'на місці', waiting: 'ще не прибуло', handed: 'видано', unlinked: 'без картки' }
+const STATE_COLOR: Record<HandoverRow['state'], string> = { here: 'text-green-400', waiting: 'text-orange-400', handed: 'text-gray-500', unlinked: 'text-amber-200' }
 
 /**
  * Позиції замовлення для видачі (етап 5, рішення власника 22.11.2026: видача з фото).
@@ -19,7 +20,9 @@ export function handoverRows(items: readonly HandoverItem[]): HandoverRow[] {
     id: item.id, productId: item.product_id || null, name: item.name, sku: item.sku ?? '',
     qty: Number(item.qty) || 0, total: Math.round((Number(item.sell_price) || 0) * (Number(item.qty) || 0)),
     state: item.item_status === 'handed' ? 'handed'
-      : item.item_status === 'arrived' || (item.source_type === 'warehouse' && item.item_status === 'pending') ? 'here' : 'waiting',
+      : item.item_status === 'arrived' || (item.source_type === 'warehouse' && item.item_status === 'pending')
+        ? hasIssueProduct(item) ? 'here' : 'unlinked'
+        : 'waiting',
   }))
 }
 

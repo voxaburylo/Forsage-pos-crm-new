@@ -7,7 +7,7 @@ import { orderDue } from './orderMoney'
 import { isDraftOrder } from './orderQueues'
 import { itemReadyToHandOver } from './orderReadiness'
 import { isTerminalOrderStatus } from './orderStatus'
-import { isUnpricedOrder } from './orderWorkflow'
+import { hasIssueProduct, isUnpricedOrder } from './orderWorkflow'
 import type { CustomerOrder } from './ordersPageModel'
 import type { ManagerAccess, OrderShortcut } from './orderSettlementText'
 
@@ -25,7 +25,7 @@ export function OrderCardSettlement({ order, access, disabled, start, children, 
   const unpriced = isUnpricedOrder(order)
   const deposit = access !== 'handover' && (due > 0 || unpriced)
   const pending = order.items.filter(i => !['canceled', 'returned', 'handed'].includes(i.item_status))
-  const ready = pending.filter(i => i.product_id && itemReadyToHandOver(i, order.status))
+  const ready = pending.filter(i => hasIssueProduct(i) && itemReadyToHandOver(i, order.status))
   const whole = ready.length > 0 && ready.length === pending.length
   const shelf = ready.filter(i => i.source_type === 'warehouse' && i.item_status === 'pending').length
   const customer = Boolean(order.customer?.id)

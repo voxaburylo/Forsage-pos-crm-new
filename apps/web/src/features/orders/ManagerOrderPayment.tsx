@@ -13,6 +13,7 @@ import type { PosMoneyCustomer } from '@/features/pos/posCustomerMoneyApi'
 import { OrderCardSettlement, type PaymentOrder } from './OrderCardSettlement'
 import { isCompletedOrderStatus } from './orderStatus'
 import { itemReadyToHandOver } from './orderReadiness'
+import { hasIssueProduct } from './orderWorkflow'
 import { orderDue, orderPaidAmount } from './orderMoney'
 import { managerSettlementAction, settlementAccess, orderShortcut, type OrderShortcut, type ManagerAccess } from './orderSettlementText'
 import { formatMoney } from '@/lib/utils'
@@ -150,7 +151,7 @@ function PaymentButton({ order, onChanged, actor, role, compact, children }: Pro
   }
   const cents = cash.trim() ? parseCustomerMoney(cash) : 0
   const paid = orderDue(order) === 0 && orderPaidAmount(order) > 0
-  const arrived = order.items?.some(item => itemReadyToHandOver(item, order.status)) ?? false
+  const arrived = order.items?.some(item => hasIssueProduct(item) && itemReadyToHandOver(item, order.status)) ?? false
   const action = completed ? (debt ? `Борг клієнта · ${formatMoney(debt)}` : 'Перевірити борг')
     : managerSettlementAction(access, paid, arrived)
   const disabled = busy || !!payment || !!opening

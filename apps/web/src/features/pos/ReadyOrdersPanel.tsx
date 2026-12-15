@@ -6,7 +6,7 @@ import { useSearchParams } from 'react-router-dom'
 import { canIssuePart, PartialIssueDialog } from './PartialIssueDialog'
 import { OrderPaymentDialog } from './OrderPaymentDialog'
 import { CashierOrderList } from './CashierOrderList'
-import { CashierOrderSettlement, type CashierPayment } from './CashierOrderSettlement'
+import { CashierOrderSettlement, OrderProductWarning, type CashierPayment } from './CashierOrderSettlement'
 import { checkoutPages, type Payer } from './cashierSearch'
 import { Package, ChevronDown, Loader2, User } from 'lucide-react'
 import { posOrderApi } from '@/features/pos/posOrderApi'
@@ -14,7 +14,8 @@ import { usePOSStore } from '@/stores/posStore'
 import { formatMoney } from '@/lib/utils'
 import { toast } from '@/components/ui/Toast'
 import { posCustomerMoneyApi } from './posCustomerMoneyApi'
-import { allItemsReadyToIssue, canIssueOrderFromPos, isUnpricedOrder } from '@/features/orders/orderWorkflow'
+import { allItemsReadyToIssue, canIssueOrderFromPos, isUnpricedOrder, missingIssueProducts } from '@/features/orders/orderWorkflow'
+import { issuePaymentRefusal, paymentIssueRights } from '@/features/orders/orderPaymentPreflight'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { customerOrdersSummary } from './customerOrdersSummary'
 import { createReadPoller } from '@/lib/readPoller'
@@ -373,7 +374,9 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     if (!payOrder || paying) return
     const updated = orders.find(row => row.id === payOrder.id)
     if (updated && !awaitingPaid.current.has(updated.id) && remainingDue(updated) === remainingDue(payOrder)
-      && updated.customer?.id === payOrder.customer?.id && (!closeAfterPayment || canIssueOrder(updated))) return
+      && updated.customer?.id === payOrder.customer?.id && updated.updated_at === payOrder.updated_at
+      && missingIssueProducts(updated) === missingIssueProducts(payOrder)
+      && (!closeAfterPayment || canIssueOrder(updated))) return
     closePaymentModal()
     if (scope) setOrderError('Замовлення змінилося. Перевірте залишок перед оплатою.')
     else toast.warning('Замовлення змінилося. Перевірте залишок перед оплатою.')
@@ -391,7 +394,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     setPayMethod('cash')
     setPayOrder(order)
     setPayAction(action)
-    setCloseAfterPayment(action === 'full' && issueAfterPayment && canIssueOrder(order))
+    setCloseAfterPayment(action === 'full' && issueAfterPayment)
     setPayAmount(action === 'full' ? (remaining / 100).toFixed(2) : '')
   }, [locked])
 
@@ -474,7 +477,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     const canAcceptOpenDraftDeposit = isUnpricedOrder(payOrder)
     setPaymentError('')
     const orderToComplete = payOrder
-    const shouldCompleteAfterPayment = payAction === 'full' && closeAfterPayment && canIssueOrder(orderToComplete)
+    const shouldCompleteAfterPayment = payAction === 'full' && closeAfterPayment
 
     const paymentFingerprint = [
       payOrder.id, amountVal, payMethod, shiftId ?? '', payAction, fiscal,
@@ -487,11 +490,19 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     paymentInFlight.current = true
     setPaying(true)
     try {
+      if (closeAfterPayment) {
+        if (scope?.canIssue === false || !canIssueOrder(payOrder) || (!shouldCompleteAfterPayment && !onDebt)) {
+          throw Error('Оплату не записано. Перевірте прив’язку та готовність товарів.')
+        }
+        await paymentIssueRights()
+      }
       // Check the customer and agree the new debt BEFORE accepting money.
       const approval = onDebt ? await approveHandover(payOrder, remaining - amountVal, amountVal) : null
       if (onDebt && !approval) return
       if (!embedded && shiftId !== usePOSStore.getState().currentShift?.id) throw Error('Касова зміна змінилась. Перевірте оплату.')
       const payment = {
+          ...(closeAfterPayment ? { issue_after_payment: true } : {}),
+          ...(approval ? { debt_approval: approval } : {}),
           ...(payOrder.updated_at ? { expected_order: {
             customer_id: payOrder.customer?.id ?? null, updated_at: payOrder.updated_at,
             due: remaining, paid: Math.max(payOrder.prepayment || 0, payOrder.total_paid || 0),
@@ -563,8 +574,10 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         onChanged?.()
       }
     } catch (e) {
-      const message = getErrorMessage(e, 'Помилка внесення оплати')
-      if (message.includes('Замовлення або оплата змінилися')) {
+      const raw = getErrorMessage(e, 'Помилка внесення оплати')
+      const refusal = issuePaymentRefusal(raw)
+      const message = refusal ?? raw
+      if (message.includes('Замовлення або оплата змінилися') || refusal) {
         if (scope) { setOrderError(message); scope.refreshOrder?.() }
         else toast.error(message)
         paymentInFlight.current = false
@@ -745,6 +758,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     account={payOrderCustomerId ? accountBalance ?? 0 : 0} bonus={payOrderCustomerId ? bonusBalance : 0}
     fiscalAvailable={!localOrderFiscalUnsupported} fiscal={fiscal} setFiscal={setFiscal}
     canIssue={scope?.canIssue !== false && payAction === 'full' && canIssueOrder(payOrder)}
+    missingProducts={missingIssueProducts(payOrder)}
     issue={closeAfterPayment} setIssue={setCloseAfterPayment} shelf={!!needsShelfPick(payOrder)}
     error={invalidPayment || paymentError} invalid={!!invalidPayment} saving={paying} cancel={cancelPayment} submit={handleAddPayment}
   />
@@ -885,6 +899,11 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
               statusLabel = 'Виданий'
               statusColor = 'bg-gray-900 text-gray-500'
             }
+            const missing = missingIssueProducts(order)
+            if (missing) {
+              statusLabel = 'Без картки товару · ' + missing + ' поз.'
+              statusColor = 'bg-amber-950 text-amber-200'
+            }
             
             return (
               <div
@@ -916,6 +935,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
                   </div>
                 </div>
                 <OrderHandoverItems items={order.items ?? []} orderId={order.id} />
+                {missing > 0 && <OrderProductWarning orderId={order.id} locked={locked}/>}
                 {renderOrderActions(order, 'mobile')}
               </div>
             )

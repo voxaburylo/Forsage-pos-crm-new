@@ -33,7 +33,22 @@ function overlap(items: Line[], previous: Line[]) {
 
 /** Runs inside the posting transaction. The prompt is shown only after rollback. */
 export function reviewReceiving(db: LocalDatabase, tenant: string, invoice: Header, items: Line[], confirmation?: string, source?: unknown) {
-  if (!invoice.supplier_id) return
+  // Після «Приїхало» кількість уже є в залишку, навіть якщо пакет встигли видати.
+  // Окрема поставка можлива — використовуємо звичне підтвердження повтору.
+  const incomingIds = new Set(items.map(row=>row.product_id))
+  const recent = new Date(Date.now()-7*86400000).toISOString()
+  const packages = (db.prepare(`
+    SELECT m.source_id, m.product_id, o.order_number, i.name, round(sum(m.qty_delta),3) qty, max(m.created_at) stamp
+      FROM inventory_movements m JOIN customer_order_items i ON i.tenant_id=m.tenant_id AND i.id=m.source_id
+      JOIN customer_orders o ON o.tenant_id=i.tenant_id AND o.id=i.order_id
+      WHERE m.tenant_id=? AND m.source_type IN ('order_arrival','order_arrival_undo') AND m.deleted_at IS NULL
+        AND (i.supplier_id IS NULL OR i.supplier_id=? OR ? IS NULL)
+      GROUP BY m.source_id,m.product_id
+      HAVING round(sum(m.qty_delta),3)>0 AND (max(m.created_at)>=? OR i.item_status='arrived' OR o.updated_at>=?)
+      ORDER BY m.source_id,m.product_id
+  `).all(tenant, invoice.supplier_id ?? null,invoice.supplier_id ?? null,recent,recent) as
+    Array<{product_id:string;order_number:number;name:string;qty:number}>).filter(row=>incomingIds.has(row.product_id))
+  if (!invoice.supplier_id && !packages.length) return
   const created = Date.parse(invoice.created_at ?? '')
   const draftDate = Number.isFinite(created) ? new Date(created).toISOString() : null
   const rows = db.prepare(`
@@ -46,7 +61,7 @@ export function reviewReceiving(db: LocalDatabase, tenant: string, invoice: Head
         OR ABS(julianday(coalesce(v.posted_at,v.created_at)) - julianday(?)) <= 30
         OR ABS(julianday(v.created_at) - julianday(?)) <= 30)
     ORDER BY stamp DESC, v.id, i.id
-  `).all(tenant, invoice.supplier_id, invoice.id, draftDate, draftDate) as unknown as Array<Omit<Previous, 'lines'> & Line>
+  `).all(tenant, invoice.supplier_id ?? null, invoice.id, draftDate, draftDate) as unknown as Array<Omit<Previous, 'lines'> & Line>
   const groups = new Map<string, Previous>()
   for (const row of rows) {
     let group = groups.get(row.id)
@@ -74,10 +89,10 @@ export function reviewReceiving(db: LocalDatabase, tenant: string, invoice: Head
     if (!sameNumber && !full && !near) continue
     matches.push({doc, count, sameNumber, full, rank: (full ? 4 : 0) + (sameNumber ? 2 : 0) + (invoice.total === doc.total ? 1 : 0)})
   }
-  if (!matches.length) return
+  if (!matches.length && !packages.length) return
   matches.sort((a, b) => b.rank - a.rank || b.count - a.count)
   const token = createHash('sha256').update(JSON.stringify([tenant, invoice.supplier_id, invoice.id, number, invoice.total,
-    invoice.paid_amount, source ?? signature(items), matches.map(({doc}) => doc)])).digest('hex')
+    invoice.paid_amount, source ?? signature(items), matches.map(({doc}) => doc), packages])).digest('hex')
   if (token === confirmation) return
   const examples = matches.slice(0, 3).map(({doc, count, sameNumber, full}) => {
     const date = new Date(doc.stamp).toLocaleString('uk-UA', {dateStyle:'short',timeStyle:'short'})
@@ -86,7 +101,9 @@ export function reviewReceiving(db: LocalDatabase, tenant: string, invoice: Head
       + '\n' + (sameNumber ? 'Збігається номер. ' : '')
       + (full ? 'Усі товари й сумарні кількості збігаються.' : 'Збіг товару й кількості: ' + count + ' з ' + items.length + ' рядків.')
   })
-  throw new Error('RECEIVING_REPEAT:' + token + ':У цього постачальника вже є схожа накладна.\n' + examples.join('\n')
+  const warnings = packages.slice(0,3).map(row=>'Замовлення №'+row.order_number+' · '+row.name.slice(0,60)+' · '+row.qty+' шт. уже прийнято через «Приїхало».')
+  if (matches.length) warnings.push('У цього постачальника вже є схожа накладна.',...examples)
+  throw new Error('RECEIVING_REPEAT:' + token + ':' + warnings.join('\n')
     + '\nЗараз: ' + money(invoice.total) + ', оплата ' + money(invoice.paid_amount)
     + '.\nПроведення ще раз додасть товар на склад. Це окрема поставка?')
 }

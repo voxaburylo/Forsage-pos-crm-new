@@ -273,6 +273,10 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
           ...(expectedUpdatedAt === undefined ? [] : [expectedUpdatedAt])),
       setPickupCell: (orderId: string, cell: string, expectedUpdatedAt: string) =>
         ipcRenderer.invoke('desktop:orders:set-pickup-cell', orderId, cell, expectedUpdatedAt),
+      linkProduct: (orderId: string, itemId: string, input: unknown) =>
+        ipcRenderer.invoke('desktop:orders:link-product', orderId, itemId, input),
+      confirmPackages: (orderId: string, expectedUpdatedAt: string) =>
+        ipcRenderer.invoke('desktop:orders:confirm-packages', orderId, expectedUpdatedAt),
       cancel: (id: string, input?: unknown) => ipcRenderer.invoke('desktop:orders:cancel', id, input),
       pendingItems: (supplierId: string, tenantId?: string) => ipcRenderer.invoke('desktop:orders:pending-items', supplierId, tenantId),
       bulkArrival: (itemIds: string[], tenantId?: string, snapshot?: { order_id: string; expected_updated_at: string }) =>

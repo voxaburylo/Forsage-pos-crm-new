@@ -766,7 +766,7 @@ export interface ForsageDesktopBridge {
     outboxPreview?: () => Promise<{ rows: number; bytes: number; older_than: string; journal_rows: number; journal_bytes: number }>
     outboxCompact?: () => Promise<{ rows: number; bytes: number }>
     setRight?: (id: string, right: string, enabled: boolean) => Promise<{ orders: boolean; purchase_prices: boolean; reports: boolean; writeoffs?: boolean; inventory_complete?: boolean; receiving?: boolean }>
-    myRights?: () => Promise<{ orders: boolean; purchase_prices: boolean; reports: boolean; writeoffs?: boolean; inventory_complete?: boolean; receiving?: boolean; order_payments?: boolean; order_debt?: boolean; order_issue?: boolean; adjust_debt?: boolean; order_picking?: boolean }>
+    myRights?: () => Promise<{ orders: boolean; purchase_prices: boolean; reports: boolean; writeoffs?: boolean; inventory_complete?: boolean; receiving?: boolean; order_payments?: boolean; order_debt?: boolean; order_issue?: boolean; adjust_debt?: boolean; order_picking?: boolean; order_issue_preflight?: boolean }>
     /** 22.11.2026: менеджери, яким власник дозволив лише приймати задаток за замовленнями. */
     depositAccess?: () => Promise<string[]>
     setDepositAccess?: (id: string, enabled: boolean) => Promise<string[]>
@@ -853,6 +853,11 @@ export interface ForsageDesktopBridge {
     updateStatus?: (id: string, status: string, tenantId?: string) => Promise<any>
     updateItemStatus?: (orderId: string, itemId: string, status: string, tenantId?: string, expectedUpdatedAt?: string) => Promise<any>
     setPickupCell?: (orderId: string, cell: string, expectedUpdatedAt: string) => Promise<import('@/features/inventory/pickingApi').EnrichedCustomerOrder>
+    confirmPackages?: (orderId: string, expectedUpdatedAt: string) => Promise<import('@/features/inventory/pickingApi').EnrichedCustomerOrder>
+    linkProduct?: (orderId: string, itemId: string, input: {
+      expected_updated_at: string; product_id?: string; expected_product_updated_at?: string
+      create?: boolean; sku?: string; allow_waiting?: boolean
+    }) => Promise<{ order: import('@/features/inventory/pickingApi').EnrichedCustomerOrder; awaiting_invoice: boolean; created: boolean }>
     cancel?: (id: string, input?: any) => Promise<any>
     pendingItems?: (supplierId: string, tenantId?: string) => Promise<any[]>
     bulkArrival?: (itemIds: string[], tenantId?: string, expected?: {order_id:string;expected_updated_at:string}) => Promise<{ updated: number }>
