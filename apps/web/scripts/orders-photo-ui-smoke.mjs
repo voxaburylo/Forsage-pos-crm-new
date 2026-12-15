@@ -53,19 +53,20 @@ try {
  await normal.locator('[data-sub-nav-tabs]').waitFor({timeout:5000})
  for(const width of [320,360,393,430,768,1366]){
   await normal.setViewportSize({width,height:840});await settle(normal)
-  assert.equal(await button(normal).innerText(),'VIN з фото')
+  assert.equal(await button(normal).innerText(),width<640?'VIN':'VIN з фото')
+  assert.equal(await normal.locator('[data-order-new-draft]').innerText(),'Чернетка')
   assert.equal(await normal.locator('header h1').evaluate(el=>el.scrollWidth<=el.clientWidth),true)
   const bounds=await normal.evaluate(()=>{
    const tabs=document.querySelector('[data-sub-nav-tabs]').getBoundingClientRect()
-   return [...document.querySelectorAll('header button[aria-busy],header [data-order-new]')].map(el=>{
+   return [...document.querySelectorAll('header button[aria-busy],header [data-order-new-draft],header [data-order-new]')].map(el=>{
     const r=el.getBoundingClientRect()
     const atBottom=document.elementFromPoint(r.x+r.width/2,r.bottom-2)
     return {height:r.height,gap:tabs.top-r.bottom,fits:r.left>=0&&r.right<=innerWidth&&el.scrollWidth<=el.clientWidth,clickable:el.contains(atBottom)}
    })
   })
   console.log(width,JSON.stringify(bounds))
-  assert.equal(bounds.length,2)
-  for(const b of bounds)assert.ok(b.height>=36&&b.gap>=8&&b.fits&&b.clickable)
+  assert.equal(bounds.length,3)
+  for(const b of bounds)assert.ok(b.height>=(width<768?44:36)&&b.gap>=8&&b.fits&&b.clickable)
   if(process.argv[2])await normal.screenshot({path:path.join(process.argv[2],'orders-'+width+'.png'),clip:{x:0,y:0,width,height:200}})
  }
  const chooser=normal.waitForEvent('filechooser')

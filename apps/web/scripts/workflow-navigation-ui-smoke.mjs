@@ -103,7 +103,7 @@ try {
   await orders.locator('[data-order-card]').first().click();await orders.getByRole('button',{name:'Test back',exact:true}).waitFor();await back(orders)
   await orders.locator('[data-order-card]').first().waitFor()
   assert.equal(await orders.locator('[data-order-list-search]').inputValue(),'Target')
-  assert.deepEqual(await orders.evaluate(()=>{const r=fixture.reads.filter(r=>r.kind==='orders').at(-1);return{offset:r.offset,status:r.status,search:r.search}}),{offset:50,status:'new,in_progress,ordered,arrived,called,no_answer,ready,completed,archived,canceled',search:'Target'})
+  assert.deepEqual(await orders.evaluate(()=>{const r=fixture.reads.filter(r=>r.kind==='orders').at(-1);return{offset:r.offset,status:r.status,search:r.search}}),{offset:50,status:'lead,quoted,new,in_progress,ordered,arrived,called,no_answer,ready,completed,archived,canceled',search:'Target'})
   await orders.evaluate(()=>fixture.go('/orders?tab=ready&search='));await waitRead(orders,'orders','status','ready,arrived,called,no_answer')
   assert.equal(await orders.locator('[data-order-list-search]').inputValue(),'')
   assert.equal(await orders.evaluate(()=>fixture.writes.length),0);await orders.close()
