@@ -1,4 +1,5 @@
 // Real forms with delayed synthetic writes; no live accounts, money or database.
+/* global fixture */
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -49,7 +50,7 @@ const server=await createServer({cacheDir:createSmokeCache(),configFile:false,ro
 let browser
 try{
   await server.listen();browser=await chromium.launch({headless:true});const base=server.resolvedUrls.local[0],errors=[],blocked=[]
-  async function setup(mode,route='/customers/new',salaryPayments=[],{timezoneId,now}={}){
+  const setup=async(mode,route='/customers/new',salaryPayments=[],{timezoneId,now}={})=>{
     const page=await browser.newPage({viewport:{width:1400,height:1100},timezoneId})
     if(now)await page.clock.setFixedTime(new Date(now))
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});page.on('dialog',d=>d.accept())
@@ -212,14 +213,20 @@ try{
   await full.evaluate(()=>fixture.pending.find(p=>p.kind==='customer-update').resolve({data:fixture.customer('b')}));await full.waitForTimeout(100)
   assert.equal(await full.getByTestId('location').innerText(),'/elsewhere');await full.close()
   const edit=await setup('edit');await wait(edit,'garage')
+  const openCar=edit.getByRole('button',{name:'+ Авто',exact:true})
   const addCar=edit.getByRole('button',{name:'Додати автомобіль',exact:true})
-  assert.equal(await addCar.isDisabled(),true)
+  await edit.getByRole('heading',{name:'Автомобіль клієнта',exact:true}).waitFor()
+  assert.equal(await openCar.count(),0,'garage must finish loading before a vehicle can be added')
+  assert.equal(await addCar.count(),0)
   await edit.evaluate(()=>fixture.pending.find(p=>p.kind==='garage').resolve({data:[]}))
+  await openCar.click()
+  assert.equal(await addCar.isDisabled(),true,'empty vehicle form cannot be submitted')
   await edit.getByLabel('Марка *',{exact:true}).fill('Test brand');await edit.getByLabel('Модель *',{exact:true}).fill('Test model')
   await double(addCar);await wait(edit,'car-create');await edit.keyboard.press('Escape')
   assert.equal(await edit.getByRole('dialog').count(),1)
   await edit.evaluate(()=>fixture.switchCustomer('b'));await wait(edit,'garage',2)
   await edit.evaluate(()=>{fixture.pending.filter(p=>p.kind==='garage')[1].resolve({data:[]});fixture.pending.find(p=>p.kind==='car-create').resolve({data:{id:'old-car',brand:'WRONG CUSTOMER',model:'Late'}})})
+  await edit.getByRole('heading',{name:'Автомобілі (0)',exact:true}).waitFor()
   await edit.waitForTimeout(100);assert.equal(await edit.getByText('WRONG CUSTOMER Late').count(),0)
   await edit.getByLabel("Ім'я",{exact:true}).fill('Edited before switching')
   await edit.locator('form').evaluate(form=>{form.requestSubmit();form.requestSubmit()});await wait(edit,'customer-update')
