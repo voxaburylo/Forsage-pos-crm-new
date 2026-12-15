@@ -3,7 +3,7 @@ import { customerApi } from './customerApi'
 import type { Customer } from '@/types/customer'
 import { Modal, Button, Input } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
-import { searchCustomersOffline } from '@/lib/offlineDB'
+import { useQuickCustomerSearch } from './useQuickCustomerSearch'
 import { useAuthStore } from '@/stores/authStore'
 import { pricingApi } from '@/features/admin/pricingApi'
 import type { PriceTier } from '@/features/admin/pricingApi'
@@ -59,9 +59,7 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
   const canEdit = canEditCustomerCard(role)
   const canManageStatus = canManageCustomerStatus(role)
   const [mode, setMode]             = useState<Mode>('search')
-  const [query, setQuery]           = useState('')
-  const [results, setResults]       = useState<Customer[]>([])
-  const [searching, setSearching]   = useState(false)
+  const { query, setQuery, searching, results, searchError, retry } = useQuickCustomerSearch(open && mode === 'search', scopeKey, offline)
 
   const [phone, setPhone] = useState('')
   const [name, setName]   = useState('')
@@ -84,35 +82,45 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
   const [recentPhones, setRecentPhones] = useState<string[]>([])
   const previousScope = useRef(scopeKey)
 
-  // Reset state on open
-  useEffect(() => {
-    if (open) {
-      setMode('search')
-      if (resumeSearch && previousScope.current === scopeKey) return
-      previousScope.current = scopeKey
-      setQuery('')
-      setResults([])
-      setPhone('')
-      setName('')
-      setEmail('')
-      setNotes('')
-      setCardBarcode('')
-      setTags([])
-      setPriceTierId('')
-      setDiscountPct('0')
-      setLoyaltyMode('discount')
-      setClientStatus('client')
-      setCarBrand('')
-      setCarModel('')
-      setCarYear('')
-      setCarVin('')
-      setCarNotes('')
-      setRecentPhones(getRecentItems('recent_phones'))
-      if (!offline) pricingApi.listTiers().then((res) => setTiers(res.data)).catch(() => setTiers([]))
-    }
-  }, [open, scopeKey, resumeSearch])
+  const draftKey = customerPhoneFromSearch(query) || query.trim()
+  const [draftOrigin, setDraftOrigin] = useState({ key: '', prefill: '' })
+  function resetDraft(key: string, prefill: string) {
+    setDraftOrigin({ key, prefill })
+    setPhone(prefill)
+    setName('')
+    setEmail('')
+    setNotes('')
+    setCardBarcode('')
+    setTags([])
+    setPriceTierId('')
+    setDiscountPct('0')
+    setLoyaltyMode('discount')
+    setClientStatus('client')
+    setCarBrand('')
+    setCarModel('')
+    setCarYear('')
+    setCarVin('')
+    setCarNotes('')
+  }
 
-  const createDirty = Boolean(phone || name || email || notes || cardBarcode || tags.length || priceTierId || discountPct !== '0' || loyaltyMode !== 'discount' || clientStatus !== 'client' || carBrand || carModel || carYear || carVin || carNotes)
+  useEffect(() => {
+    if (!open) return
+    setMode('search')
+    if (resumeSearch && previousScope.current === scopeKey) return
+    previousScope.current = scopeKey
+    setQuery('')
+    resetDraft('', '')
+    setRecentPhones(getRecentItems('recent_phones'))
+  }, [open, scopeKey, resumeSearch])
+  useEffect(() => {
+    if (!open || offline) return
+    let active = true
+    setTiers([])
+    pricingApi.listTiers().then(res => { if (active) setTiers(res.data) }).catch(() => {})
+    return () => { active = false }
+  }, [open, offline, scopeKey])
+
+  const createDirty = Boolean(phone !== draftOrigin.prefill || name || email || notes || cardBarcode || tags.length || priceTierId || discountPct !== '0' || loyaltyMode !== 'discount' || clientStatus !== 'client' || carBrand || carModel || carYear || carVin || carNotes)
   useUnsavedChanges(open && createDirty, open && saving)
   function requestClose() {
     if (action.isBusy()) return
@@ -123,35 +131,8 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
     if (offline) setMode('search')
   }, [offline])
 
-  // Debounced search
-  useEffect(() => {
-    if (!open || mode !== 'search' || query.trim().length < 2) {
-      setResults([])
-      setSearching(false)
-      return
-    }
-    let active = true
-    setSearching(true)
-    const t = setTimeout(async () => {
-      setSearching(true)
-      try {
-        if (offline) {
-          const rows = await searchCustomersOffline(query.trim(), 6, scopeKey) as Customer[]
-          if (active) setResults(rows)
-        } else {
-          const r = await customerApi.list({ search: query.trim(), per_page: 6 })
-          if (active) setResults((r as { data: Customer[] }).data ?? [])
-        }
-      } catch {
-        if (active) { setResults([]); toast.error('Не вдалося знайти клієнтів. Повторіть пошук.') }
-      } finally {
-        if (active) setSearching(false)
-      }
-    }, 300)
-    return () => { active = false; clearTimeout(t) }
-  }, [query, mode, offline, scopeKey, open])
-
   function selectCustomer(c: Customer) {
+    if (createDirty && !confirm('Вибрати клієнта з бази та відкинути незбережені дані нової картки?')) return
     saveRecentItem('recent_phones', c.phone)
     onCreated(c)
     onClose()
@@ -162,14 +143,21 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
   }
 
   function startCreate() {
-    if (action.isBusy() || !canEdit || offline) return
-    setPhone((current) => current || customerPhoneFromSearch(query))
+    if (mode === 'create' || action.isBusy() || !canEdit || offline || searching || searchError) return
+    // Returning to the same query preserves manual corrections. A different query starts a clean card.
+    if (draftKey !== draftOrigin.key) {
+      if (createDirty && !confirm('Є незбережені дані попереднього клієнта. Відкинути їх і почати нову картку? Скасування поверне до попереднього пошуку.')) {
+        setQuery(draftOrigin.key)
+        return
+      }
+      resetDraft(draftKey, customerPhoneFromSearch(query))
+    }
     setMode('create')
   }
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault()
-    if (action.isBusy() || !canEdit) return
+    if (!open || mode !== 'create' || draftKey !== draftOrigin.key || action.isBusy() || !canEdit) return
     if (offline) {
       toast.error('Створення нового клієнта потребує інтернету')
       return
@@ -225,10 +213,10 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
         {((offline || !canEdit ? ['search'] : ['search', 'create']) as Mode[]).map((m) => (
           <button
             key={m}
-            disabled={saving}
+            disabled={saving || (m === 'create' && (searching || searchError))}
             onClick={() => { if (!action.isBusy()) { if (m === 'create') startCreate(); else setMode(m) } }}
             className={
-              'px-4 py-2 text-sm font-medium border-b-2 transition-colors ' +
+              'min-h-11 px-3 py-2 text-sm font-medium border-b-2 transition-colors disabled:opacity-50 ' +
               (mode === m
                 ? 'border-yellow-400 text-yellow-700'
                 : 'border-transparent text-gray-500 hover:text-gray-700')
@@ -256,13 +244,13 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
 
           {recentPhones.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mt-1 items-center">
-              <span className="text-[10px] text-gray-400 font-semibold uppercase tracking-wider">Нещодавні:</span>
+              <span className="text-sm font-medium text-gray-600">Нещодавні</span>
               {recentPhones.map((p) => (
                 <button
                   key={p}
                   type="button"
                   onClick={() => setQuery(p)}
-                  className="text-[10px] bg-gray-100 hover:bg-yellow-100 text-gray-700 px-2 py-0.5 rounded-full transition font-mono border border-gray-200/50"
+                  className="min-h-9 text-sm bg-gray-100 hover:bg-yellow-100 text-gray-700 px-2 rounded-lg transition font-mono border border-gray-200/50"
                 >
                   {p}
                 </button>
@@ -270,19 +258,17 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
             </div>
           )}
 
-          {searching && (
-            <p className="text-sm text-gray-400 text-center py-2">Пошук...</p>
-          )}
-
-          {!searching && query.trim().length >= 2 && results.length === 0 && (
-            <div className="text-center py-4">
-              <p className="text-sm text-gray-500 mb-3">Клієнта не знайдено</p>
-              {!offline && (
-                <Button variant="secondary" size="sm" onClick={startCreate}>
-                  Створити нового
-                </Button>
-              )}
+          {searching && <p role="status" className="py-2 text-center text-sm text-gray-600">Пошук…</p>}
+          {searchError && (
+            <div role="alert" className="space-y-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+              <p>Не вдалося перевірити клієнтів. Перевірте зв’язок і повторіть пошук.</p>
+              <Button variant="secondary" onClick={retry}>Повторити пошук</Button>
             </div>
+          )}
+          {!searchError && !searching && query.trim().length >= 2 && results.length === 0 && (
+            <p role="status" className="py-2 text-center text-sm text-gray-700">
+              Клієнта не знайдено.{canEdit && !offline && ' Виберіть «Новий клієнт».'}
+            </p>
           )}
 
           {results.length > 0 && (
@@ -299,7 +285,7 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
                         <p className="truncate text-sm font-medium text-gray-900">
                           {c.full_name ?? '—'}
                         </p>
-                        <p className="font-mono text-xs text-gray-500">{c.phone}</p>
+                        <p className="break-all font-mono text-sm text-gray-700">{c.phone}</p>
                       </div>
                       <div className="max-w-[48%] shrink-0 break-words text-right">
                         {customerDiscountText(c) && (
@@ -348,17 +334,6 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
               ))}
             </div>
           )}
-          {!offline && canEdit && (
-            <p className="text-xs text-gray-400 text-center">
-              Або{' '}
-              <button
-                className="text-yellow-600 hover:underline"
-                onClick={startCreate}
-              >
-                створіть нового клієнта
-              </button>
-            </p>
-          )}
         </div>
       ) : (
         <form onSubmit={handleCreate} className="customer-sheet">
@@ -367,13 +342,13 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
               onPhone={setPhone} onName={setName} onStatus={canManageStatus ? setClientStatus : undefined}
               recent={recentPhones.length > 0 && (
               <div className="flex flex-wrap gap-1.5 mt-1.5 items-center">
-                <span className="text-[10px] text-gray-400 font-semibold uppercase tracking-wider">Нещодавні:</span>
+                <span className="text-sm font-medium text-gray-600">Нещодавні</span>
                 {recentPhones.map((p) => (
                   <button
                     key={p}
                     type="button"
                     onClick={() => setPhone(p)}
-                    className="text-[10px] bg-gray-100 hover:bg-yellow-100 text-gray-700 px-2 py-0.5 rounded-full transition font-mono border border-gray-200/50"
+                    className="min-h-9 text-sm bg-gray-100 hover:bg-yellow-100 text-gray-700 px-2 rounded-lg transition font-mono border border-gray-200/50"
                   >
                     {p}
                   </button>

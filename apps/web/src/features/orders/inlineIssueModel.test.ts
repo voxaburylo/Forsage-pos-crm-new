@@ -1,12 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import type { EnrichedCustomerOrder as Order } from '@/features/inventory/pickingApi'
-import { issueAmounts, issueSelection, checkIssueSnapshot } from './inlineIssueModel'
+import { issueAmounts, issueSelection, issueRemainders, checkIssueSnapshot } from './inlineIssueModel'
 
 const item = {id:'a',product_id:'p1',name:'Фільтр',item_status:'arrived',source_type:'warehouse',qty:2,sell_price:10000}
 const order = {id:'o',customer_id:'c',customer:{id:'c'},status:'ready',updated_at:'v1',total_amount:30000,discount_amount:3000,
   total_paid:0,prepayment:5000,items:[item,{...item,id:'b',qty:1}]} as unknown as Order
 
 describe('issue from an expanded order row',()=>{
+  it('keeps split units, omitted lines and invalid edits distinct from picked stock',()=>{
+    expect(issueRemainders(issueSelection(order))).toEqual({})
+    expect(issueRemainders(issueSelection(order,{a:'1',b:null}))).toEqual({
+      a:'Видаємо 1 з 2 шт. · залишиться 1',b:'Не видаємо зараз',
+    })
+    for(const a of ['', '0','-1','1.5','3','NaN']) {
+      expect(issueRemainders(issueSelection(order,{a})).a).toBe('Перевірте кількість')
+    }
+  })
   it('does not issue a reservation, a waiting supplier item or an unlinked line',()=>{
     for(const override of [{item_status:'pending'},{item_status:'ordered',source_type:'supplier'},{product_id:null}]) {
       const selection = issueSelection({...order,items:[{...item,...override},order.items[1]]} as Order)

@@ -81,6 +81,7 @@ if(MODE.has('manager') || MODE.has('role')){
   fixture.order.total_paid=paid
   fixture.order.prepayment=paid
   fixture.order.customer={...fixture.order.customer,debt_balance:50000,debt_terms:{balance:50000,limit:150000}}
+  if (MODE.has('funds')) Object.assign(fixture.order.customer,{deposit_balance:145000,bonus_balance:127000})
   if (MODE.has('ready')) {
     fixture.order.status='ready'
     fixture.order.items=fixture.order.items.map(i=>({...i,product_id:i.product_id||'p-last',item_status:'arrived'}))
@@ -112,6 +113,7 @@ if(MODE.has('manager') || MODE.has('role')){
       if (MODE.has('repeat') && !body.confirm_repeat) throw Error('Такий самий платіж за це замовлення вже внесено щойно')
       fixture.calls.payments.push({id,...body})
       fixture.order={...fixture.order,updated_at:'v2',total_paid:fixture.order.total_paid+body.amount}
+      if (MODE.has('lost')) throw Error('Втрачено відповідь')
       return {order:fixture.order}
     },
     complete:async(id,body)=>{fixture.calls.completed.push({id,...body});if(MODE.has("fail"))throw Error("Немає залишку");finish(0);return {data:{sale_id:'sale-1',success:true}}},
@@ -135,7 +137,7 @@ if(MODE.has('manager') || MODE.has('role')){
 `
 const server = await createServer({ cacheDir: createSmokeCache(), configFile: false, root: path.join(root, 'apps/web'), logLevel: 'error',
   optimizeDeps: { entries: [], include: ['react', 'react-dom', 'react-dom/client', 'react-router-dom', 'zustand', 'lucide-react'] }, esbuild: { jsx: 'automatic' },
-  resolve: { alias: { '@': path.join(root, 'apps/web/src') } }, server: { host: '127.0.0.1', port: 0 }, plugins: [tailwindcss(), {
+  resolve: { alias: { '@': path.join(root, 'apps/web/src') } }, server: { host: '127.0.0.1', port: 0, hmr:false, watch:null }, plugins: [tailwindcss(), {
     name: 'order-card-supply-fixtures', enforce: 'pre',
     resolveId(id) { if (id === 'virtual:order-card-supply.tsx' || Object.hasOwn(mocks, id)) return '\0' + id },
     async load(id) {
@@ -223,7 +225,7 @@ try {
       assert.equal(await button('Внести передоплату').isDisabled(), true)
       await page.locator('input[type=number]').fill('200')
       if (shots) await page.screenshot({animations:'disabled',  path: path.join(shots, 'manager-deposit.png') })
-      await button('Внести передоплату').evaluate(el => { el.click(); el.click() })
+      await page.getByRole('button',{name:/Внести передоплату.*200,00/}).evaluate(el => { el.click(); el.click() })
       await page.getByRole('cell', { name: /200,00/ }).waitFor()
       const paid = await page.evaluate(() => fixture.calls.payments)
       assert.equal(paid.length, 1)
@@ -233,7 +235,7 @@ try {
       assert.equal(paid[0].amount, 20000)
       assert.equal(paid[0].user_id, 'manager-1')
       await actions.getByRole('button', {name:'Повна оплата'}).click()
-      await page.getByRole('dialog', {name:/Повна оплата/}).waitFor()
+      await page.getByRole('dialog', {name:/Лише оплата/}).waitFor()
       await button('Скасувати').last().click()
       await page.getByRole('dialog').waitFor({state:'detached'})
       assert.equal((await page.evaluate(()=>fixture.calls.payments)).length,1)
@@ -301,13 +303,13 @@ try {
         assert.equal((await receipt()).payments[0].amount,35000)
         assert.equal(await page.getByRole('dialog').count(),0)
       } else {
-        await chooser.getByRole('button',{name:'Повна оплата'}).click()
-        const panel=page.getByRole('dialog',{name:/Повна оплата/})
+        await chooser.getByRole('button',{name:'Лише оплата'}).click()
+        const panel=page.getByRole('dialog',{name:/Лише оплата|Оплата й видача/})
         await panel.getByRole('checkbox',{name:/одразу видати/}).check()
         await panel.getByRole('button',{name:'Оплатити і видати товар'}).click()
         await summary.getByText('Сплачено',{exact:true}).waitFor()
         await chooser.getByRole('alert').filter({hasText:'Оплату збережено, але замовлення НЕ видано'}).waitFor()
-        assert.equal(await chooser.getByRole('button',{name:'Повна оплата'}).count(),0)
+        assert.equal(await chooser.getByRole('button',{name:'Лише оплата'}).count(),0)
         assert.equal((await receipt()).payments[0].amount,126000)
       }
       assert.deepEqual((await receipt()).refresh,['order-a'])
@@ -343,10 +345,10 @@ try {
       await button('Загальний борг').click()
       await page.locator('input[type=number]').fill('500.01')
       await page.getByRole('alert').filter({ hasText: 'Сума перевищує борг' }).waitFor()
-      assert.equal(await button('ОПЛАТИТИ БОРГ').isDisabled(), true)
+      assert.equal(await button('Погасити борг').isDisabled(), true)
       await button('Це замовлення').click()
-      await panel.getByRole('button', {name:'Повна оплата'}).click()
-      await page.getByRole('dialog', { name: /Повна оплата/ }).getByText(/1\s?260,00/).waitFor()
+      await panel.getByRole('button', {name:'Лише оплата'}).click()
+      await page.getByRole('dialog', { name: /Лише оплата/ }).getByText(/1\s?260,00/).first().waitFor()
       await button('Скасувати').last().click()
       await button('Готово').click()
     } else if (['manager-cached','storekeeper'].includes(name)) {
@@ -381,7 +383,7 @@ try {
         await page.locator('input[type=number]').fill('200')
         await page.getByText(/Після оплати залишиться 300,00/).waitFor()
         await snapshot('admin-debt')
-        await page.getByRole('button',{name:'ОПЛАТИТИ БОРГ'}).evaluate(el=>{el.click();el.click()})
+        await page.getByRole('button',{name:/Погасити.*200,00/}).evaluate(el=>{el.click();el.click()})
         await page.getByRole('button',{name:/Борг клієнта.*300,00/}).waitFor()
         const calls=await receipt()
         assert.equal(calls.debt.length,1)
@@ -396,7 +398,7 @@ try {
         await page.getByText(/Залишок: 1\s?260,00/).first().waitFor()
       } else if (name === 'manager-issue-failed') {
         await action('Повна оплата').click()
-        const panel = page.getByRole('dialog',{name:/Повна оплата/})
+        const panel = page.getByRole('dialog',{name:/Лише оплата|Оплата й видача/})
         await panel.getByRole('checkbox',{name:/одразу видати/}).check()
         await panel.getByRole('button',{name:'Оплатити і видати товар'}).click()
         const warning=page.getByRole('alert').filter({hasText:'Оплату збережено, але замовлення НЕ видано'})
@@ -475,7 +477,7 @@ try {
       } else if (name==='cashier-full') {
         await snapshot('cashier-inline')
         await action('Повна оплата').click()
-        const panel = page.getByRole('dialog',{name:/Повна оплата/})
+        const panel = page.getByRole('dialog',{name:/Лише оплата|Оплата й видача/})
         await panel.getByRole('button',{name:'Термінал'}).click()
         await panel.getByRole('checkbox',{name:/одразу видати/}).check()
         assert.equal((await receipt()).payments.length,0)
@@ -523,6 +525,8 @@ try {
     ['shift','cashier&noShift'],['stale','manager'],['unpicked','manager&none'],
     ['restricted','manager&depositOnly'],['repeat','cashier&repeat'],
     ['recover-debt','manager&failHandover'],
+    ['lost','manager&lost'],
+    ['account','manager&funds'],['bonus','cashier&funds'],['balance-changed','manager&funds'],
   ]) {
     const context=await browser.newContext({viewport:{width:375,height:730}})
     const page=await context.newPage()
@@ -552,7 +556,7 @@ try {
       await confirm.waitFor()
       if (name==='stale') {
         await page.evaluate(()=>{fixture.order.items[0].item_status='pending'})
-      } else if (['restricted','debt','some-now','recover-debt'].includes(name)) {
+      } else if (['restricted','debt','some-now','recover-debt','lost'].includes(name)) {
         if(name==='restricted') {
           assert.ok(await confirm.isDisabled())
           assert.equal(await get('method').count(),0)
@@ -560,7 +564,7 @@ try {
         await get('credit').check()
         await get('limit').waitFor()
         assert.ok(await confirm.isDisabled())
-        if(name==='some-now' || name==='recover-debt') {
+        if(name==='some-now' || name==='recover-debt' || name==='lost') {
           await get('amount').fill('760')
           await get('limit').waitFor({state:'detached'})
         } else await get('limit').check()
@@ -577,6 +581,11 @@ try {
           await get('amount').fill('395')
         }
       } else if(name==='full') await get('method').selectOption('card')
+      else if(name==='account' || name==='bonus') await get('method').selectOption(name)
+      else if(name==='balance-changed') {
+        await get('method').selectOption('account')
+        await page.evaluate(()=>{fixture.order.customer.deposit_balance=1000})
+      }
       await snap()
       assert.equal(await page.getByRole('dialog').count(),0)
       assert.equal((await calls()).payments.length,0)
@@ -588,6 +597,12 @@ try {
         assert.ok(await confirm.isDisabled())
         await get('repeat').check()
         await confirm.click()
+      } else if(name==='lost') {
+        await get('review').waitFor()
+        assert.equal(await get('amount').inputValue(),'0')
+        assert.ok(await confirm.isDisabled())
+        await get('review').check()
+        await confirm.filter({hasText:'Видати в борг'}).click()
       } else if(name==='recover-debt') {
         await get('error').filter({hasText:/Повторюйте лише видачу/}).waitFor()
         await confirm.filter({hasText:'Видати в борг'}).click()
@@ -595,8 +610,8 @@ try {
         await get('error').filter({hasText:/Повторюйте лише видачу/}).waitFor()
         await confirm.filter({hasText:'Видати'}).click()
       }
-      if(name==='stale') {
-        await get('error').filter({hasText:/змінилися/}).waitFor()
+      if(name==='stale' || name==='balance-changed') {
+        await get('error').filter({hasText:name==='stale'?/змінилися/:/доступний баланс/}).waitFor()
         assert.equal((await calls()).payments.length,0)
         assert.equal((await calls()).issued.length,0)
       } else {
@@ -615,10 +630,10 @@ try {
           assert.equal(issues[0].amount,name==='partial'?39500:89500)
           assert.equal(issues[0].on_debt,name==='partial')
           assert.deepEqual(c.issued[0].rest,{id:'rest-1',number:252})
-        } else if(['debt','restricted','some-now','recover-debt','paid'].includes(name)) {
+        } else if(['debt','restricted','some-now','recover-debt','paid','lost'].includes(name)) {
           assert.equal(c.handOver.length,1)
           const a=c.handOver[0].approval
-          const mixed=['some-now','recover-debt'].includes(name)
+          const mixed=['some-now','recover-debt','lost'].includes(name)
           assert.equal(a.amount,name==='paid'?0:mixed?50000:126000)
           assert.equal(a.expected_picked_at,mixed?'v2':'v1')
           if(a.amount>0) assert.equal(a.confirmed,!mixed)
@@ -627,8 +642,9 @@ try {
           assert.equal(c.completed[0].expected_picked_at,'v2')
         }
         assert.equal(c.payments.length,['debt','restricted','paid','partial','partial-qty'].includes(name)?0:1,name)
-        if(c.payments.length) assert.equal(c.payments[0].amount,['some-now','recover-debt'].includes(name)?76000:126000)
+        if(c.payments.length) assert.equal(c.payments[0].amount,['some-now','recover-debt','lost'].includes(name)?76000:126000)
         if(name==='full') assert.equal(c.payments[0].method,'card')
+        if(name==='account' || name==='bonus') assert.equal(c.payments[0].method,name)
         if(name==='repeat') assert.equal(c.payments[0].confirm_repeat,true)
       }
     }

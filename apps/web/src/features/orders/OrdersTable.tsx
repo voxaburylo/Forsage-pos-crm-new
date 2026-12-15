@@ -35,6 +35,7 @@ export interface OrdersTableProps {
   orders: CustomerOrder[]
   loading: boolean
   search: string
+  verifiedSearch?: string
   setSearch: (s: string) => void
   offset: number
   onPrevPage: () => void
@@ -56,7 +57,7 @@ export interface OrdersTableProps {
   onDay: (day: string) => void
 }
 
-export function OrdersTable({ orders, loading, search, setSearch, offset, onPrevPage, onNextPage, onPage, hasMore, onQuickView, onQuickOrder, onDelete, canDelete, statusTab, onStatusTab, onReload, sort, day, onSort, onDay }: OrdersTableProps) {
+export function OrdersTable({ orders, loading, search, verifiedSearch, setSearch, offset, onPrevPage, onNextPage, onPage, hasMore, onQuickView, onQuickOrder, onDelete, canDelete, statusTab, onStatusTab, onReload, sort, day, onSort, onDay }: OrdersTableProps) {
   const { open } = useViewNavigation('/orders')
   // 06.12.2026 (власник: «вибираю пʼять і для всіх натискаю “замовлено постачальнику”»). Вибір живе, доки замовлення
   // є у списку: після пошуку, іншої вкладки чи сторінки зайві галочки відпадають самі.
@@ -118,9 +119,9 @@ export function OrdersTable({ orders, loading, search, setSearch, offset, onPrev
   }
 
   return (
-    <div ref={pageTop} className="flex-1 p-4 md:p-6 overflow-y-auto min-w-0 bg-gray-50/50" data-order-list-scroll
+    <div ref={pageTop} className="flex-1 overflow-y-auto min-w-0 bg-gray-50/50" data-order-list-scroll
       onClickCapture={e=>{if(work.busy && !(e.target as Element).closest('[data-order-work]')){e.preventDefault();e.stopPropagation()}}}>
-      <div className="max-w-7xl mx-auto space-y-4">
+      <div className="max-w-7xl mx-auto space-y-4 p-4 md:p-6 box-content">
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <h2 className="text-lg md:text-xl font-bold text-gray-900">База замовлень</h2>
@@ -130,7 +131,22 @@ export function OrdersTable({ orders, loading, search, setSearch, offset, onPrev
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Escape') setSearch('') }}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return
+                  if (e.key === 'Escape') { setSearch(''); return }
+                  if (e.key !== 'Enter') return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  if (e.repeat || loading || marking || work.busy || offset || hasMore || orders.length!==1 ||
+                    !search.trim() || verifiedSearch!==search.trim() || search!==e.currentTarget.value) return
+                  const action = work.control(orders[0])
+                  if (!action) onQuickView(orders[0])
+                  else if (!action.expanded) {
+                    e.currentTarget.blur()
+                    action.toggle()
+                  }
+                  else pageTop.current?.querySelector<HTMLInputElement>('[data-picking-scan]')?.focus()
+                }}
                 data-order-list-search aria-label="Пошук замовлень за всі дні" disabled={work.busy}
                 placeholder="Пошук: №, клієнт, телефон, товар, авто…"
                 className={`w-full bg-white border border-gray-200 rounded-lg pl-9 ${search ? 'pr-9' : 'pr-4'} py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400`}

@@ -42,6 +42,8 @@ export interface LineSourceRow {
   source_type?: 'warehouse' | 'supplier'
   name_manual?: boolean
   sell_manual?: boolean
+  buy_manual?: boolean
+  supplier_hint?: string
   article_warning?: string
 }
 
@@ -186,6 +188,7 @@ export function sourcePatch(row: LineSourceRow, option: LineSourceOption, option
     supplier_hint: option.supplier_id ? '' : option.supplier,
     expected_date: expectedDate(option.days, now),
     ...(option.buy ? { buy_price: kopecksToHryvnia(option.buy) } : {}),
+    ...(option.buy && row.buy_manual ? { buy_manual: false } : {}),
     // Ціна від постачальника — це ціна за сіткою: зміна закупки її перерахує (orderLineAutoPrice.ts).
     ...(keepPrice || !(sell > 0) ? {} : { sell_price: kopecksToHryvnia(sell), sell_auto: !row.product_id }),
     ...(row.name_manual || row.product_id || !row.name.trim() ? {} : { name: withSupplierNote(row.name, option, suppliers) }),
@@ -199,12 +202,20 @@ export function sourcePatch(row: LineSourceRow, option: LineSourceOption, option
  * Збережені позиції (є id), рядки з уже вписаною закупкою й вибір людини («вкажу сам») не чіпаємо.
  */
 export function autoSourceOption(row: LineSourceRow & { id?: string }, options: readonly LineSourceOption[], currentKey: string): LineSourceOption | null {
-  if (row.article_warning || row.id || row.source_type !== 'supplier' || currentKey !== 'supplier' || row.supplier_id) return null
+  if (row.article_warning || row.id || row.buy_manual || row.source_type !== 'supplier' || currentKey !== 'supplier' || row.supplier_id || row.supplier_hint) return null
   // Закупка нашої картки — від минулого приходу, а не від постачальника цього замовлення: її не вважаємо вписаною людиною.
   if (!row.product_id && (orderNumber(row.buy_price ?? '0') || 0) > 0) return null
   if (manyMakers(options)) return null
   const need = orderNumber(row.qty ?? '1') || 1
   return options.find(option => option.qty >= need) ?? null
+}
+
+/** У картки без залишку вже є відповідь постачальника. Не чекаємо другого пошуку в рядку. */
+export function cardWithSource<T extends LineSourceRow>(row:T, offers:readonly SupplierOffer[]):T {
+  if (row.source_type!=='supplier' || !row.product_id || !offers.length) return row
+  const options=lineSourceOptions(row,offers)
+  const source=autoSourceOption(row,options,'supplier')
+  return source ? {...row,...sourcePatch(row,source,options)} : row
 }
 
 /**

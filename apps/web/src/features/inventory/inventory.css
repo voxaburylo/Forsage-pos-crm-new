@@ -142,6 +142,15 @@
   .inv-search { position: sticky; top: 0; z-index: 12; }
   .inv-row, .inv-row :is(button,input,textarea,select) { scroll-margin-block: 128px 84px; }
 }
-.inv-row :is(textarea, input):focus ~ .text-amber-800 { display: none; }
+.inv-row :is(textarea, input):focus ~ [data-inventory-review="unsaved"] { display: none; }
+.inv-review { overflow-wrap: anywhere; scroll-margin-block: 150px 94px; }
+.inv-review:focus { outline: 2px solid #d97706; outline-offset: 2px; }
+.inv-prices > div:has(.inv-review):not(:has(input:focus)),
+.inv-prices > div:has([data-inventory-review="conflict"]),
+.inv-numbers:has([data-inventory-review="conflict"]) .inv-fact,
+.inv-numbers:has(.inv-review):not(:has(input:focus)) .inv-fact { grid-column: 1 / -1; }
+.inv-numbers:has([data-inventory-review="conflict"]) > div:not(.inv-fact),
+.inv-numbers:has(.inv-review):not(:has(input:focus)) > div:not(.inv-fact) { display: none; }
+.inv-hint:has(.text-red-700) { font-size: 14px; }
 .inv-row input[type="checkbox"] { width: 17px; height: 17px; }
 .inv-row:has([data-inventory-full-card] > [aria-expanded=true]) [data-inventory-full-card] { border-color: #e0e6ed; }

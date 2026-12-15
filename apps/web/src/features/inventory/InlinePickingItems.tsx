@@ -111,8 +111,9 @@ function OrderPicking(props: InlinePickingProps) {
           <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-medium text-slate-900">{item.name}</span>
-              <strong className="shrink-0 tabular-nums">{item.qty}{item.item_type !== 'service' ? ' шт.' : ''}</strong>
+              {!props.issueNotes?.[item.id] && <strong className="shrink-0 tabular-nums">{item.qty}{item.item_type !== 'service' ? ' шт.' : ''}</strong>}
             </div>
+            {props.issueNotes?.[item.id] && <p data-picking-issue className="mt-1 font-semibold text-blue-800">{props.issueNotes[item.id]}</p>}
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600">
               {item.sku && <span className="font-mono">{item.sku}</span>}
               {bin && <span data-picking-bin className="font-semibold text-slate-900">Полиця {bin}</span>}

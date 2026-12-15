@@ -7,7 +7,7 @@ import { canReplaceLine, orderEditSurplus, savedVehicleByVin } from './orderEdit
 import { readOrderList } from './orderConvenience'
 import { OrderReadError } from './OrderReadError'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
-import { Plus, User, Car, ChevronRight, Search, ClipboardList, X } from 'lucide-react'
+import { Plus, Car, ChevronRight, Search, ClipboardList, X } from 'lucide-react'
 import { orderApi, type CreateOrderPayload, type CustomerOrder } from './orderApi'
 import { productApi } from '@/features/products/productApi'
 import { productIdFromParam } from '@/features/products/analogModel'
@@ -24,7 +24,9 @@ import { Button, Input, Card } from '@/components/ui'
 import { OrderCarSections } from './OrderCarSections'
 import { CarSuggestInput } from './CarSuggestInput'
 import { brandSuggestions, modelSuggestions } from './carCatalog'
-import { vinMake } from './vinDecode'
+import { OrderCustomerOption } from './OrderCustomerOption'
+import { OrderProductStepFooter, focusOrderPurchase } from './OrderProductStepFooter'
+import { cardWithSource } from './orderLineSources'
 import { useVinAutofill } from './useVinAutofill'
 import { useOrderCars } from './useOrderCars'
 import { carNumber, carRowId, rowsWithCars, vehicleInfoWithCars, type OrderExtraCar } from './orderCars'
@@ -893,18 +895,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       if (replaceIndex !== null) {
         return rows.map((row, index) => index === replaceIndex && canReplaceLine(row, target) ? replaceOrderProduct(row, p) : row)
       }
-      const base = rows
-      // 10.12.2026: той самий товар додає кількість лише в межах свого авто (orderCars.ts).
-      const existingIndex = base.findIndex((row) => row.product_id === p.id && sameOrderTerms(row, {
-        car_key: cars.activeCar ?? undefined, qty: '1', sell_price: kopecksToHryvnia(p.retail_price),
-        source_type: stock > 0 || p.is_service ? 'warehouse' : 'supplier',
-      }))
-      if (existingIndex >= 0) {
-        return base.map((row, index) => index === existingIndex
-          ? { ...row, qty: combinedOrderQty(row.qty, '1') }
-          : row)
-      }
-      return [...base, {
+      const fresh = cardWithSource<ItemRow>({
         ...EMPTY_ITEM,
         local_key: crypto.randomUUID(),
         name: p.name,
@@ -918,7 +909,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         stock,
         source_type: stock > 0 || p.is_service ? 'warehouse' : 'supplier',
         item_type: p.is_service ? 'service' : 'product',
-      }]
+      }, searchRows.find(row=>row.ours?.id===p.id)?.offers ?? [])
+      const existingIndex=rows.findIndex(row=>row.product_id===p.id && (row.supplier_hint || '')===(fresh.supplier_hint || '') &&
+        sameOrderTerms(row,{...fresh,car_key:cars.activeCar ?? undefined}))
+      if (existingIndex<0) return [...rows,fresh]
+      return rows.map((row,index)=>index===existingIndex ? {...row,qty:combinedOrderQty(row.qty,'1')} : row)
     })
     setSearch('')
     setSearchResults([])
@@ -1172,7 +1167,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     const validItems = pricedItems.filter((row) => row.name.trim())
     if (!validItems.length) { toast.error('Додайте хоча б одну позицію з назвою'); setStep(3); return }
     const error = validateOrderRows(validItems) ?? (action === 'order' ? missingPurchaseError(validItems, canSeeSupplierPurchase) : null)
-    if (error) { toast.error(error); setStep(3); return }
+    if (error) { toast.error(error); setStep(3); if (action==='order') focusOrderPurchase(); return }
     let vehicleInfo = selectedVehicle
       ? { make: selectedVehicle.brand, model: selectedVehicle.model, year: selectedVehicle.year ?? undefined, vin: selectedVehicle.vin ?? undefined }
       : loadedVehicleInfo
@@ -1420,39 +1415,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                 <OrderReadError message={customerListError} onRetry={() => setCustomerReadRevision(value => value + 1)} />
               ) : customerList.length > 0 ? (
                 <div ref={customerListRef} className="divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden mb-6 bg-white shadow-sm">
-                  {customerList.map((c) => (
-                    <button
-                      key={c.id}
-                      onClick={() => handleCustomerSelect(c)}
-                      className="w-full text-left px-4 py-3.5 flex items-center justify-between hover:bg-gray-50/50 transition-colors"
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
-                          <User size={16} />
-                        </div>
-                        <div>
-                          <p className="font-bold text-gray-900 text-sm">{c.full_name ?? 'Без імені'}</p>
-                          <p className="text-xs text-gray-400 mt-0.5">{c.phone}</p>
-                        </div>
-                      </div>
-                      
-                      <div className="flex items-center gap-2">
-                        {c.debt_balance > 0 && (
-                          <span className="text-xs bg-red-50 text-red-600 font-semibold px-2 py-0.5 rounded">
-                            Борг {formatMoney(c.debt_balance)}
-                          </span>
-                        )}
-                        {c.primary_vin ? (
-                          <span className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded">
-                            {vinMake(c.primary_vin)} ({c.primary_vin.slice(0, 6)}...)
-                          </span>
-                        ) : (
-                          <span className="text-[10px] text-gray-300">Немає авто</span>
-                        )}
-                        <ChevronRight size={16} className="text-gray-400" />
-                      </div>
-                    </button>
-                  ))}
+                  {customerList.map(c => <OrderCustomerOption key={c.id} customer={c} onSelect={handleCustomerSelect} />)}
                 </div>
               ) : (
                 <div className="text-center text-gray-400 py-6 border border-dashed border-gray-200 rounded-xl mb-6">
@@ -1687,25 +1650,24 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                 03.12.2026: стрілки «назад» у заголовках кроків прибрано — їх дублюють кроки-кнопки вгорі й «Назад» унизу. */}
             {!isDesktop && (
             <div className="bg-white border border-gray-100 rounded-2xl px-3 py-2 shadow-sm flex flex-wrap justify-between items-center gap-x-3 gap-y-1" data-order-phone-header>
-              <div className="flex items-center gap-3">
-                <div>
-                  <p className="text-xs text-gray-400 mt-0.5">
-                    Клієнт: <span className="font-bold text-gray-700">{selectedCustomer ? (selectedCustomer.full_name ?? 'Без імені') : 'Гість'}</span>
+              <div className="min-w-0 flex-1 basis-56 text-sm text-gray-600">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="min-w-0 break-words">Клієнт: <b className="text-gray-900">{selectedCustomer ? (selectedCustomer.full_name ?? 'Без імені') : 'Гість'}</b></span>
                     {/* 02.12.2026 (власник: «не можу вибрати чи змінити клієнта»): на телефоні була лише «Назад» двічі. */}
-                    {!customerLocked && <button type="button" onClick={() => setStep(1)} className="ml-1.5 text-yellow-700 hover:text-yellow-800 font-semibold underline" data-order-change-customer>змінити</button>}
+                    {!customerLocked && <button type="button" onClick={() => setStep(1)} aria-label="Змінити клієнта" className="min-h-11 shrink-0 rounded-md px-2 font-semibold text-blue-800 underline" data-order-change-customer>змінити</button>}
+                  </div>
                     {selectedCustomer && (selectedCustomer as any).debt_balance > 0 && (
-                      <span className="ml-2 inline-flex items-center gap-1 text-[11px] font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-700"
+                      <span className="inline-flex items-center gap-1 text-sm font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-700"
                         title="У клієнта є непогашений борг">
                         ⚠ Борг: {formatMoney((selectedCustomer as any).debt_balance)}
                       </span>
                     )}
                     {selectedCustomer && (
-                      <> | Авто: <span className="font-bold text-gray-700">{selectedVehicle ? `${selectedVehicle.brand} ${selectedVehicle.model}${selectedVehicle.year ? ` (${selectedVehicle.year})` : ''}` : loadedVehicleInfo ? (`${loadedVehicleInfo.make ?? ''} ${loadedVehicleInfo.model ?? ''}`.trim() || 'З замовлення') : 'Не обрано'}</span>
-                        <button type="button" onClick={() => setStep(2)} className="ml-1.5 text-yellow-600 hover:text-yellow-700 font-semibold underline">змінити</button>
-                      </>
+                      <div className="flex items-center justify-between gap-1 border-t border-gray-100">
+                        <span className="min-w-0 break-words">Авто: <b className="text-gray-900">{orderVehicleText(selectedVehicle,loadedVehicleInfo)}</b></span>
+                        <button type="button" onClick={() => setStep(2)} aria-label="Змінити авто" className="min-h-11 shrink-0 rounded-md px-2 font-semibold text-blue-800 underline">змінити</button>
+                      </div>
                     )}
-                  </p>
-                </div>
               </div>
               {/* 11.12.2026 (незручність 16): заголовок кроку і сума великим блоком з’їдали екран — сума одним рядком. */}
               <p className="text-sm font-bold text-yellow-600">{formatMoney(totalKop - discountKop)}{discountKop > 0 && <span className="ml-1 text-xs font-normal text-gray-500">знижка −{formatMoney(discountKop)}</span>}</p>
@@ -1784,10 +1746,9 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                 } />
 
               {!isDesktop && (
-                <div className="px-4 py-3 border-t border-gray-100 flex gap-2 justify-end bg-gray-50/50">
-                  <Button variant="secondary" onClick={() => setStep(selectedCustomer ? 2 : 1)}>Назад</Button>
-                  <Button disabled={!hasValidItems} onClick={() => setStep(4)}>Далі</Button>
-                </div>
+                <OrderProductStepFooter lineCount={items.length} hasItems={hasValidItems} back={()=>setStep(selectedCustomer ? 2 : 1)}
+                  missing={(!id || ['lead','quoted'].includes(loadedStatus)) && !!missingPurchaseError(pricedItems, canSeeSupplierPurchase)}
+                  next={()=>setStep(4)} saveDraft={()=>void handleSave('save')} />
               )}
               {/* 05.12.2026 (огляд зручності): на порожньому бланку не лаємо наперед — підказка «Почніть із пошуку» вже є. */}
               {!isDesktop && !hasValidItems && items.length > 0 && (
@@ -1877,7 +1838,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                           key={tag}
                           type="button"
                           onClick={() => setComment((c) => c.includes(tag) ? c : (c.trim() ? `${c.trim()}, ${tag}` : tag))}
-                          className="text-[11px] font-medium px-2 py-1 rounded-full bg-gray-100 text-gray-600 hover:bg-yellow-100 hover:text-yellow-700 transition-colors"
+                          className="min-h-10 text-sm font-medium px-2.5 py-1 rounded-full bg-gray-100 text-gray-700 hover:bg-yellow-100 hover:text-yellow-700 transition-colors"
                         >
                           + {tag}
                         </button>

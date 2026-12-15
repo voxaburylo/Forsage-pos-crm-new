@@ -88,7 +88,9 @@ describe('order list: drafts without a stale search, the scope hint, a new page 
     const drafts = readFileSync(new URL('./DraftsGrid.tsx', import.meta.url), 'utf8')
     expect(page).toContain('orderListScope(tab, chatMode, query, listSort, listDay)')
     expect(page).toContain('<OrderSearchScopeHint search={search} tab={statusTab} day={day} />')
-    expect(page).toContain('<div ref={pageTop} className="flex-1 p-4 md:p-6 overflow-y-auto')
+    // Відступ всередині списку, щоб над закріпленим номером не було видно чужих рядків.
+    expect(page).toMatch(/<div ref=\{pageTop\} className="[^"]*overflow-y-auto[^"]*" data-order-list-scroll/)
+    expect(page).toContain('verifiedSearch={verifiedSearch}')
     expect(drafts).toContain('<div ref={pageTop} className="flex-1 p-4 md:p-6 overflow-y-auto')
   })
 })

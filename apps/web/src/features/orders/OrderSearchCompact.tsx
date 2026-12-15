@@ -8,7 +8,7 @@ import { searchMoreButton, type SearchMore } from './searchMoreButton'
  * по MANN, по WIX, по MAHLE… Не треба складів і всього іншого, лише основні крос-номери. Замовляти ми можемо де завгодно»).
  *
  * Один рядок = одна деталь: назва, виробник і номер. Один дотик — позиція в замовленні з правильною назвою.
- * Постачальника, склад і дату програма не підставляє: де замовляти, менеджер вирішує сам. Єдина позначка — «є у нас»,
+ * Той самий вибір, що й на ПК, разом із цінами пропозиції. Єдина позначка — «є у нас»,
  * щоб не замовляти те, що лежить на полиці (тоді дотик бере товар зі складу з бронню).
  * На ПК лишається повна таблиця зі складами (OrderSearchTable.tsx).
  */
@@ -21,13 +21,13 @@ export function plainLineName(row: Pick<OrderSearchRow, 'name' | 'brand' | 'code
 
 export interface PlainLine { name: string; sku: string; price: number | null }
 
-export function OrderSearchCompact({ rows, all, onAll, more, onPickOurs, onPickPlain }: {
+export function OrderSearchCompact({ rows, all, onAll, more, onPickRow, onPickPlain }: {
   rows: readonly OrderSearchRow[]
   all: boolean
   onAll: () => void
   /** 05.12.2026: дочитати базу тією ж кнопкою «Показати ще» (OrderSearchTable.searchMoreButton). */
   more?: SearchMore
-  onPickOurs: (row: OrderSearchRow) => void
+  onPickRow: (row: OrderSearchRow) => boolean
   onPickPlain: (line: PlainLine) => void
 }) {
   const visible = all ? rows : rows.slice(0, COMPACT_ROWS)
@@ -42,8 +42,10 @@ export function OrderSearchCompact({ rows, all, onAll, more, onPickOurs, onPickP
           const head = plainLineName(row).slice(row.name.trim().length).trim()
           return (
             <li key={row.key}>
-              <button type="button" data-compact-pick={ours ? 'ours' : 'plain'}
-                onClick={() => ours ? onPickOurs(row) : onPickPlain({ name: plainLineName(row), sku: row.code, price: row.price })}
+              <button type="button" data-compact-pick={ours ? 'ours' : row.inStock ? 'offer' : 'plain'}
+                onClick={() => {
+                  if (!onPickRow(row)) onPickPlain({ name: plainLineName(row), sku: row.code, price: row.price })
+                }}
                 className="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left active:bg-yellow-50">
                 <span className="min-w-0 flex-1">
                   <span className="break-words text-[15px] leading-snug text-gray-900">{row.name || head}</span>

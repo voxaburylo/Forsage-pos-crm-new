@@ -25,7 +25,7 @@ interface Props {
   focus: SearchFocusView
   status: { loading: boolean; copyAt?: string | null }
   /** Головна дія рядка — та сама, що й Enter у полі пошуку. */
-  onPick: (row: OrderSearchRow) => void
+  onPick: (row: OrderSearchRow) => boolean
   onPickPlain: (line: PlainLine) => void
 }
 
@@ -33,7 +33,7 @@ export function OrderSearchFocusList({ query, rows, activeIndex, replacing, show
   const needle = query.trim()
   const similar = focus.hidden > 0 && (
     <button type="button" onClick={focus.onExpand} data-search-similar
-      className="min-h-9 w-full border-t border-gray-100 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50">
+      className="min-h-11 w-full border-t border-gray-100 py-1.5 text-sm font-semibold text-blue-700 hover:bg-blue-50">
       Показати схожі й аналоги ({focus.hidden})
     </button>
   )
@@ -84,7 +84,7 @@ export function OrderSearchFocusList({ query, rows, activeIndex, replacing, show
                 {!replacing && row.supplierFrom != null && <span className="block text-[11px] font-normal text-gray-500" data-search-supplier-from>у постач. від {formatMoney(row.supplierFrom)}{showPurchase && supplierFromPurchase(row) ? ', ' + purchaseText(supplierFromPurchase(row), true) : ''}</span>}
               </p>
               <button type="button" data-avail-pick data-search-add onClick={() => onPick(row)}
-                className="shrink-0 rounded-lg bg-yellow-400 px-3 py-1.5 text-sm font-semibold hover:bg-yellow-500 focus:outline-none focus:ring-2 focus:ring-yellow-600">
+                className="min-h-10 shrink-0 rounded-lg bg-yellow-400 px-3 py-1.5 text-sm font-semibold hover:bg-yellow-500 focus:outline-none focus:ring-2 focus:ring-yellow-600">
                 {replacing ? 'Замінити' : 'Додати'}
               </button>
             </li>
@@ -93,7 +93,7 @@ export function OrderSearchFocusList({ query, rows, activeIndex, replacing, show
       </ul>
 
       {/* Телефон: той самий короткий перелік, що й раніше (OrderSearchCompact.tsx). */}
-      <OrderSearchCompact rows={rows} all onAll={() => undefined} onPickOurs={row => onPick(row)} onPickPlain={onPickPlain} />
+      <OrderSearchCompact rows={rows} all onAll={() => undefined} onPickRow={onPick} onPickPlain={onPickPlain} />
       {similar}
     </section>
   )

@@ -1,4 +1,6 @@
 // Real inventory screen, synthetic data and no external connections.
+/* global fixture */
+import process from 'node:process'
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -47,6 +49,9 @@ let browser
 try{
   await server.listen();browser=await chromium.launch({headless:true})
   const page=await browser.newPage({viewport:{width:1280,height:900}}),errors=[],blocked=[],base=server.resolvedUrls.local[0]
+  const photo=async name=>{
+    if(process.env.LEARN_SHOTS)await page.screenshot({path:path.join(process.env.LEARN_SHOTS,name+'.png'),animations:'disabled'})
+  }
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});page.on('dialog',d=>d.accept())
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():(blocked.push(route.request().url()),route.abort()))
   await page.goto(base+'inventory-revision-test?list')
@@ -135,8 +140,27 @@ try{
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('forsage:inventory:test:active-draft:v1'))?.rowQuantityDrafts?.item?.value==='98')
   await page.reload();await input.waitFor()
   assert.equal(await input.inputValue(),'98')
-  await page.getByRole('button',{name:'Завершити та застосувати залишки',exact:true}).click()
-  await page.waitForFunction(()=>fixture.errors.some(m=>m.includes('незбережена')))
+  const review=page.getByRole('button',{name:/Звірити правки · 1/})
+  await review.waitFor()
+  assert.equal(await complete.count(),0)
+  await page.getByRole('button',{name:/Додані товари/}).click()
+  await review.click()
+  const conflict=page.locator('[data-inventory-review="conflict"]')
+  await page.waitForFunction(()=>document.activeElement?.dataset.inventoryReview==='conflict')
+  assert.match(await conflict.innerText(),/У базі 56\s+Ваш підрахунок 98/)
+  await input.focus();await input.blur()
+  assert.equal(await page.evaluate(()=>fixture.writes.length),0,'No automatic overwrite on a conflicting blur')
+  for (const width of [1280,390,320]) {
+    await page.setViewportSize({width,height:width===1280?900:844})
+    await review.click()
+    await page.waitForFunction(()=>document.activeElement?.dataset.inventoryReview==='conflict')
+    const save=page.getByRole('button',{name:'Звірив — зберегти моє'})
+    const touch=await save.boundingBox()
+    assert.ok(touch && touch.height>=44 && touch.x>=0 && touch.x+touch.width<=width)
+    assert.ok(await save.evaluate(el=>{const b=el.getBoundingClientRect();return el===document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)}))
+    await photo('conflict-'+width)
+  }
+  await page.setViewportSize({width:1280,height:900})
   assert.equal(await page.evaluate(()=>fixture.complete),0)
   assert.equal(await page.getByRole('dialog').count(),0,'Failed drafts block review until fixed')
   await page.getByRole('button',{name:'Звірив — зберегти моє'}).click()
@@ -164,6 +188,7 @@ try{
   await retail.fill('25.00')
   await page.evaluate(()=>{fixture.item.product.retail_price=1800;sessionStorage.setItem('db-item',JSON.stringify(fixture.item))})
   await retail.blur();await page.getByRole('button',{name:'Звірив — зберегти моє'}).waitFor()
+  assert.match(await conflict.innerText(),/У базі 18\.00\s+Ваше значення 25\.00/)
   assert.equal(await retail.inputValue(),'25.00')
   assert.equal(await page.evaluate(()=>fixture.item.product.retail_price),1800)
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('forsage:inventory:test:active-draft:v1'))?.rowProductDrafts?.item?.retail_price?.base===1500)
@@ -199,6 +224,8 @@ try{
   await page.evaluate(()=>fixture.removed=true)
   await page.getByRole('button',{name:'Повторити',exact:true}).click()
   await page.getByRole('button',{name:'Відкинути правки прибраного рядка',exact:true}).waitFor()
+  await review.click()
+  await page.waitForFunction(()=>document.activeElement?.id==='inventory-orphan-item')
   assert.equal(await page.getByText('Назва: Введене до видалення',{exact:true}).count(),1)
   await page.getByRole('button',{name:'Відкинути правки прибраного рядка',exact:true}).click()
   await page.waitForFunction(()=>!JSON.parse(localStorage.getItem('forsage:inventory:test:active-draft:v1'))?.rowProductDrafts?.item)

@@ -11,6 +11,7 @@ import { exactScanProducts } from './pickingScan'
 
 export type InlinePickingProps = {
   order: Order
+  issueNotes?: Record<string,string>
   onRefresh: () => Promise<void>
   onBusy: (busy: boolean) => void
   disabled: boolean
@@ -151,6 +152,11 @@ export function useInlinePicking(props: InlinePickingProps) {
   }
 
   function toggle(item: Item, status: 'arrived' | 'pending' | 'ordered') {
+    // Не чекаємо відповіді каси. Наступний скан вже може надходити в чергу.
+    if (window.matchMedia('(pointer:fine)').matches &&
+      (document.activeElement === document.body || document.activeElement?.matches('[data-picking-toggle], [data-picking-arrival]'))) {
+      input.current?.focus({preventScroll:true})
+    }
     run(async current => {
       if (!current.items.some(row => samePickItem(row, item))) throw Error('Стан позиції змінився. Звірте замовлення.')
       await commit(() => pickingApi.pickVersioned(current, item.id, status), item.id)

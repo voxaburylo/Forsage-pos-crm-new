@@ -1,4 +1,4 @@
-import { Check, ChevronDown } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import type { WorkControl } from './orderWorkState'
 
 export function OrderArrivalAction({work}:{work:WorkControl}) {
@@ -6,8 +6,8 @@ export function OrderArrivalAction({work}:{work:WorkControl}) {
   return <button type="button" disabled={work.disabled} data-order-arrival={work.id}
     title="Позначити всі замовлені позиції постачальника. Для окремих деталей розгорніть замовлення."
     onClick={e=>{e.stopPropagation();work.arrive()}}
-    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-60">
-    <Check size={15} aria-hidden/>Приїхало{work.waiting>1 ? ' все · '+work.waiting : ''}
+    className="inline-flex min-h-10 items-center rounded-lg border border-blue-300 bg-white px-2 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-60">
+    Прийняти {work.waiting} поз.
   </button>
 }
 
@@ -21,7 +21,7 @@ export function OrderWorkToggle({ work }: { work: WorkControl }) {
     onClick={e=>{e.stopPropagation();toggle()}}
     className={'inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-amber-500 disabled:opacity-60 '+tone}>
     {expanded ? 'Згорнути' : state.label}
-    {!expanded && state.count>1 && state.ready<state.count && state.label!=='Без картки' && <span className="font-normal tabular-nums">{state.ready}/{state.count}</span>}
+    {!expanded && state.count>1 && state.ready<state.count && state.label!=='Без картки' && state.label!=='Чекаємо' && <span className="font-normal tabular-nums">{state.ready}/{state.count}</span>}
     <ChevronDown size={16} aria-hidden className={expanded?'rotate-180':''}/>
   </button>
 }

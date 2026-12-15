@@ -15,7 +15,7 @@ type Method = keyof typeof methods
 const inputClass = 'mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-base text-gray-900 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200'
 const failed = 'Не вдалося звірити операцію з касою. Перевірте історію боргу, перш ніж повторювати оплату.'
 
-export function DebtEditor({ customer: c, action, onSaved, onClose }: Props) {
+export function DebtEditor({ customer: c, action, match, onSaved, onClose }: Props) {
   const [actor] = useState(() => useAuthStore.getState().session?.user.id)
   const editing = action === 'adjust'
   const original = c.debt_balance
@@ -98,7 +98,9 @@ export function DebtEditor({ customer: c, action, onSaved, onClose }: Props) {
   return <Modal open onClose={close} title={editing?'Редагування боргу':'Погашення боргу'}>
     <div className="space-y-4 text-base text-slate-900" data-debt-dialog={action}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0 break-words"><strong>{c.full_name || 'Без імені'}</strong><div className="text-sm text-slate-600">{c.phone}</div></div>
+        <div className="min-w-0 break-words"><strong>{c.full_name || 'Без імені'}</strong><div className="text-sm text-slate-600">{c.phone}</div>
+          {match && <div className="text-sm text-slate-600">{match}</div>}
+        </div>
         <div className="font-bold tabular-nums text-red-700">Борг {formatMoney(original)}</div>
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>}

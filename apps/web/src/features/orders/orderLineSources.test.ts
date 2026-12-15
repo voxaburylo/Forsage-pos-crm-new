@@ -4,7 +4,7 @@ import type { Product } from '@/types/product'
 import type { SupplierOffer } from './SupplierOfferSuggestions'
 import { refillQuery } from './orderLineRefill'
 import {
-  clearLineSourceCache, currentSourceKey, lineSourceOptions, lineWithOurCard, loadLineSources, ourCardForLine, shownSources, sourceHint, sourceLabel, sourcePatch,
+  autoSourceOption, cardWithSource, clearLineSourceCache, currentSourceKey, lineSourceOptions, lineWithOurCard, loadLineSources, ourCardForLine, shownSources, sourceHint, sourceLabel, sourcePatch,
 } from './orderLineSources'
 
 // 04.12.2026 (власник: «вибір постачальника з випадаючого списку, ціна в пріоритеті менша… очищення номенклатури
@@ -25,6 +25,22 @@ describe('«Де взяти» in an order line', () => {
   const omega = offer('Омега', 'o1', 45000, [['Київ 1', 80, 3], ['Харків', 5, 1], ['Порожній s', 0, 1]])
   const gpl = offer('GPL', 'g1', 41000, [['ПЛТВ', 6, 5]])
   const options = lineSourceOptions(row, [omega, gpl, offer('GPL', 'g2', 39000, [['ПЛТВ', 9, 1]], { number: 'OC 90' }), offer('Омега', 'o3', 30000, [], { total_qty: 0 })])
+
+  it('uses the offer already seen on an out-of-stock card before the second request, including an offline price copy', () => {
+    const card = { ...row, product_id: 'p1', supplier_id: '', sell_price: '390.00', buy_price: '0' }
+    const chosen = cardWithSource(card, [omega, { ...gpl, copy_at: '2026-12-04T10:05:00Z' }])
+    expect(chosen).toMatchObject({ product_id: 'p1', supplier_id: 'sup-GPL', buy_price: '287.00', sell_price: '410.00' })
+    expect(autoSourceOption(chosen, [options[1]], 'supplier')).toBeNull()
+    expect(cardWithSource({ ...card, sell_manual: true }, [omega])).toMatchObject({ supplier_id: 'sup-Омега', buy_price: '315.00', sell_price: '390.00' })
+    expect(cardWithSource({ ...card, source_type: 'warehouse' }, [omega])).toMatchObject({ supplier_id: '', source_type: 'warehouse' })
+    expect(cardWithSource(card, [{ ...omega, number: 'OC 90' }])).toBe(card)
+    expect(cardWithSource(card, [])).toBe(card)
+  })
+  it('keeps a manual purchase and a pending supplier link when later results arrive', () => {
+    const card = { ...row, product_id: 'p1', supplier_id: '' }
+    expect(autoSourceOption({ ...card, buy_manual: true }, options, 'supplier')).toBeNull()
+    expect(autoSourceOption({ ...card, supplier_hint: 'Омега' }, options, 'supplier')).toBeNull()
+  })
 
   it('one point per supplier with the same number, the cheapest first; no city, no stock count, no delivery term', () => {
     // 05.12.2026 (пакет 169, власник: «Автотехнікс, Омега чи свій — це один пункт, Київ, Дніпро не треба»).

@@ -15,6 +15,8 @@ describe('creation fields visible rule and permissions', () => {
   it('explains price-group precedence over a personal percentage', () => {
     const html = renderToStaticMarkup(<CustomerCreationLoyaltyFields {...base} role="manager" tierId="tier" />)
     expect(html).toContain('«СТО» — 10%')
+    expect(html).toContain('data-active-discount')
+    expect(html).toContain('disabled=""')
     expect(html).toContain('Для персональної знижки виберіть її у списку вище')
   })
   it('explains the personal bonus rate without showing a conflicting group discount', () => {
@@ -36,5 +38,12 @@ describe('creation fields visible rule and permissions', () => {
     const html = renderToStaticMarkup(<CustomerCreationLoyaltyFields {...base} role="viewer" />)
     expect(html).not.toContain('<select')
     expect(html).toContain('disabled=""')
+  })
+  it('keeps a mistaken personal rate editable until corrected and shows the effective private rate', () => {
+    const wrong = renderToStaticMarkup(<CustomerCreationLoyaltyFields {...base} role="manager" tierId="tier" discount="150" />)
+    expect(wrong).toContain('від 0 до 100')
+    expect(wrong).not.toContain('disabled=""')
+    const valid = renderToStaticMarkup(<CustomerCreationLoyaltyFields {...base} role="manager" discount="7,5" />)
+    expect(valid).toContain('Персональна знижка в чеку — 7.5%')
   })
 })

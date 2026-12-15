@@ -7,7 +7,7 @@ import { desktopBridge } from '@/lib/desktopBridge'
 import { formatMoney } from '@/lib/utils'
 import { customerApi } from './customerApi'
 import { DebtEditor } from './DebtEditor'
-import { debtorMatches, debtorPages, type Debtor, type DebtSelection } from './debtModel'
+import { findDebtors, debtorPages, type Debtor, type DebtSelection } from './debtModel'
 import { useDebtAccess } from './useDebtAccess'
 
 export function DebtorsPage() {
@@ -42,8 +42,8 @@ export function DebtorsPage() {
       window.removeEventListener('forsage:lan-orders-changed',refresh)
     }
   }, [load,local])
-  const visible = useMemo(()=>customers.filter(c=>debtorMatches(c,search)),[customers,search])
-  const total = visible.reduce((sum,c)=>sum+c.debt_balance,0)
+  const visible = useMemo(()=>findDebtors(customers,search),[customers,search])
+  const total = visible.reduce((sum,row)=>sum+row.customer.debt_balance,0)
 
   function close() {
     setSelection(undefined)
@@ -80,18 +80,23 @@ export function DebtorsPage() {
       {error && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-red-800">{error} <button className="underline" disabled={loading} onClick={()=>void load()}>Повторити</button></p>}
       {!error && visible.length===0 && <p className="py-8 text-center text-slate-600" role="status">
         {loading ? 'Звіряємо борги…' : customers.length ? 'За цим запитом боржників немає.' : 'Боржників немає.'}</p>}
+      {!error && visible.length>1 && visible[0].exact &&
+        <p role="status" className="mb-2 rounded-lg bg-amber-50 p-2 text-sm font-medium text-amber-950">Кілька точних збігів. Звірте ім’я й телефон перед оплатою.</p>}
       {!error && <ul className="divide-y divide-gray-200" aria-label="Клієнти з боргом">
-        {visible.map(c => <li key={c.id} data-debtor className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 [content-visibility:auto] [contain-intrinsic-size:auto_76px]">
+        {visible.map(({customer:c,match,exact}) => <li key={c.id} data-debtor className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 [content-visibility:auto] [contain-intrinsic-size:auto_76px]">
           <button type="button" className="min-w-0 flex-1 basis-32 text-left hover:text-blue-700" title="Картка клієнта"
             onClick={()=>open('/customers/'+encodeURIComponent(c.id))}>
             <strong className="break-words text-base font-semibold">{c.full_name || c.phone || 'Без імені'}</strong>
             {c.client_status==='sto' && !/^сто\s/i.test(c.full_name || '') && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-bold text-slate-700">СТО</span>}
             {c.full_name && c.phone && <div className="text-sm tabular-nums text-slate-600">{c.phone}</div>}
+            {match && <div data-debtor-match={exact?'exact':'partial'} className={exact?'text-sm font-semibold text-emerald-800':'text-sm text-slate-600'}>
+              {match}{exact && ' · точний збіг'}
+            </div>}
           </button>
           <strong className="ml-auto whitespace-nowrap tabular-nums text-red-700">{formatMoney(c.debt_balance)}</strong>
           {local && (access.pay||access.adjust) && <div className="flex w-full gap-2 min-[560px]:w-auto">
-            {access.pay && <Button className="min-h-10 flex-1 whitespace-nowrap border border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100" onClick={()=>setSelection({customer:c,action:'pay'})}>Погасити</Button>}
-            {access.adjust && <Button variant="secondary" icon={<Pencil size={15}/>} className="min-h-10" onClick={()=>setSelection({customer:c,action:'adjust'})}>Редагувати</Button>}
+            {access.pay && <Button className="min-h-10 flex-1 whitespace-nowrap border border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100" onClick={()=>setSelection({customer:c,action:'pay',match})}>Погасити</Button>}
+            {access.adjust && <Button variant="secondary" icon={<Pencil size={15}/>} className="min-h-10" onClick={()=>setSelection({customer:c,action:'adjust',match})}>Редагувати</Button>}
           </div>}
         </li>)}
       </ul>}

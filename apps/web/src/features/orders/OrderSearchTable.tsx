@@ -124,7 +124,7 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
   // 05.12.2026: за номером — сам товар одним стислим рядком (OrderSearchFocusList.tsx); повна таблиця — за кнопкою.
   if (focus && (focus.waiting || (focus.focused && list.length > 0))) {
     return <OrderSearchFocusList query={query} rows={list} activeIndex={activeIndex} replacing={replacing} showPurchase={showPurchase} focus={focus} status={status}
-      onPick={row => { pickSearchRow(row, replacing, onPickOurs, onPickOffer) }} onPickPlain={onPickPlain} />
+      onPick={row => pickSearchRow(row, replacing, onPickOurs, onPickOffer)} onPickPlain={onPickPlain} />
   }
   if (!list.length) {
     if (!status.article || replacing) return null
@@ -151,8 +151,8 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
       <button type="button" data-avail-pick data-search-ours={has ? 'stock' : 'empty'} onClick={() => onPickOurs(item)}
         title={(has ? 'Додати зі складу магазину: ' : 'Картка є, на складі немає — додати під замовлення: ') + item.name}
         className={has
-          ? 'whitespace-nowrap rounded-lg bg-green-50 px-2 py-1 text-sm font-semibold text-green-800 ring-1 ring-green-300 hover:bg-green-100 focus:outline-none focus:ring-2 focus:ring-green-500'
-          : 'whitespace-nowrap rounded-lg bg-white px-2 py-1 text-sm text-orange-800 ring-1 ring-orange-300 hover:bg-orange-50 focus:outline-none focus:ring-2 focus:ring-orange-500'}>
+          ? 'min-h-10 whitespace-nowrap rounded-lg bg-green-50 px-2 py-1 text-sm font-semibold text-green-800 ring-1 ring-green-300 hover:bg-green-100 focus:outline-none focus:ring-2 focus:ring-green-500'
+          : 'min-h-10 whitespace-nowrap rounded-lg bg-white px-2 py-1 text-sm text-orange-800 ring-1 ring-orange-300 hover:bg-orange-50 focus:outline-none focus:ring-2 focus:ring-orange-500'}>
         {row.service ? 'послуга' : has ? qtyText(row.oursQty) + ' ' + (item.product?.unit ?? 'шт') : 'немає · ' + verb}{has && item.price ? ' · ' + formatMoney(item.price) : ''}
       </button>
     )
@@ -170,7 +170,7 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
         {shownChips.map(({ offer, rest }) => (
           <button key={offer.external_id} type="button" data-avail-pick onClick={() => onPickOffer({ offer, warehouse: rest })}
             title={`${supplier}: ${offer.name} — є ${qtyText(offer.total_qty)} шт. Додати під замовлення.`}
-            className="rounded-lg bg-white px-2 py-1 text-left text-sm text-emerald-900 ring-1 ring-emerald-300 hover:bg-emerald-50 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            className="min-h-10 rounded-lg bg-white px-2 py-1 text-left text-sm text-emerald-900 ring-1 ring-emerald-300 hover:bg-emerald-50 focus:outline-none focus:ring-2 focus:ring-emerald-500">
             {/* 05.12.2026 (пакет 169): у плашці — ціна продажу й закупка; без складу, кількості й строку. */}
             {offer.retail_price > 0 ? <span className="font-semibold" data-chip-price>{formatMoney(offer.retail_price)}</span> : 'ціну не вказано'}
             {purchaseText(offer.purchase_price, showPurchase) && <span className="block text-[13px] text-gray-600" data-chip-purchase>{purchaseText(offer.purchase_price, showPurchase)}</span>}
@@ -248,7 +248,8 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
       </table>
 
       {/* Телефон: короткий перелік «назва · виробник і номер» без складів (OrderSearchCompact.tsx). Під час заміни товару — лише наші картки. */}
-      <OrderSearchCompact rows={list} all={all} onAll={showMore} more={more} onPickOurs={row => { if (row.ours) onPickOurs(row.ours) }} onPickPlain={onPickPlain} />
+      <OrderSearchCompact rows={list} all={all} onAll={showMore} more={more}
+        onPickRow={row => pickSearchRow(row, replacing, onPickOurs, onPickOffer)} onPickPlain={onPickPlain} />
 
       {moreButton && (
         <button type="button" onClick={showMore} disabled={moreButton.disabled} className="hidden w-full border-t border-gray-100 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-60 md:block" data-search-more>

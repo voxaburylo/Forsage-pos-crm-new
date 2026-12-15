@@ -38,6 +38,11 @@ function bootstrap(role){
     card_barcode:'QA224-'+(i+1),client_status:i===0||i===2?'sto':'client',deposit_balance:0,
   }))
   sample.rows=rows
+  rows[0].card_barcode='2977123456787'
+  rows[1].card_barcode='2906700000013'
+  rows[6].phone='+380670000001'
+  rows[7].card_barcode='0000000014'
+  rows[114].card_barcode='7712345678'
   const get=id=>rows.find(c=>c.id===id)
   window.forsageDesktop={
     staff:{myRights:async()=>({order_debt:sample.role==='manager',adjust_debt:role==='owner'})},
@@ -110,11 +115,27 @@ try{
  await btn(page,'Редагувати').waitFor()
  await shot(page,'debtors')
  const search=page.getByLabel('Пошук боржника')
- for (const term of ['QA224-115','0000000115','Тестовий клієнт 115','129,00']){
+ for (const term of ['7712345678','0000000115','Тестовий клієнт 115','129,00']){
    await search.fill(term)
    assert.equal(await page.locator('[data-debtor]').count(),1,term)
    await page.getByText('Тестовий клієнт 115',{exact:true}).waitFor()
+   if (term==='7712345678') {
+     assert.match(await page.locator('[data-debtor-match=exact]').innerText(),/Картка ··5678/)
+     await shot(page,'card-exact')
+     await btn(page,'Погасити').click()
+     await page.locator('[data-debt-dialog]').getByText('Картка ··5678').waitFor()
+     await btn(page,'Скасувати').click()
+     assert.equal(await page.evaluate(()=>window.sample.writes.length),0)
+   }
  }
+ await search.fill('0670000001')
+ assert.equal(await page.locator('[data-debtor]').count(),1)
+ assert.match(await page.locator('[data-debtor-match=exact]').textContent(),/Телефон/)
+ await page.getByText('Тестовий клієнт 7',{exact:true}).waitFor()
+ await search.fill('0000000014')
+ await page.getByText(/Кілька точних збігів/).waitFor()
+ assert.equal(await page.locator('[data-debtor-match=exact]').count(),2)
+ assert.equal(await page.evaluate(()=>window.sample.writes.length),0)
  await search.fill('')
  await btn(page,'Погасити').click()
  const amount=page.getByLabel('Сума погашення, грн')
@@ -138,7 +159,7 @@ try{
  await btn(page,'Підтвердити коригування').click()
  await waitClosed(page)
  assert.deepEqual(await page.evaluate(()=>window.sample.changes.map(w=>[w.expected_debt,w.debt_balance])),[[85000,80025]])
- await search.fill('QA224-1')
+ await search.fill('2977123456787')
  await btn(page,'Погасити').click()
  await btn(page,/Прийняти/).click()
  await waitClosed(page)
@@ -168,6 +189,13 @@ try{
    await btn(p,'Погасити').waitFor()
    assert.equal(await p.getByRole('button',{name:'Редагувати'}).count(),0)
    if (role==='cashier')await shot(p,'phone')
+   const look=p.getByLabel('Пошук боржника')
+   await look.fill('0670000001')
+   await p.getByText('Тестовий клієнт 7',{exact:true}).waitFor()
+   assert.equal(await p.locator('[data-debtor]').count(),1)
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width)
+   if(role==='cashier')await shot(p,'phone-exact')
+   await look.fill('')
    await btn(p,'Погасити').click()
    if(role==='manager'){
      await btn(p,'Відкрити зміну').click()

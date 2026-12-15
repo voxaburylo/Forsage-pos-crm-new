@@ -24,10 +24,13 @@ function assertActor(actor: IssueActor) {
     throw Error('Перевірте вхід та зв’язок з головним ПК.')
 }
 
-export async function inlineAccess(actor:IssueActor, customerId?:string) {
+export type DisplayRights = Parameters<typeof settlementAccess>[1]
+
+// Лише для показу. Перед відкриттям зміни та записом права читаємо заново.
+export async function inlineAccess(actor:IssueActor, customerId?:string, displayRights?:DisplayRights) {
   assertActor(actor)
   const pc = desktopBridge()!
-  const rights = actor.role === 'manager' ? await pc.staff?.myRights?.() : undefined
+  const rights = actor.role === 'manager' ? displayRights ?? await pc.staff?.myRights?.() : undefined
   const access = settlementAccess(actor.role,rights)
   if (!access.access || (actor.role === 'manager' && typeof rights?.order_issue !== 'boolean'))
     throw Error('Не вдалося підтвердити права на видачу.')
@@ -78,18 +81,21 @@ export class PaymentRecorded extends Error {
   constructor(message:string, readonly confirmed?:Order) { super(message) }
 }
 
+export class PaymentUnverified extends Error {}
+
 export async function submitIssue(input:Submission):Promise<IssueResult> {
   const {actor,order,choice,access,plan,method,credit,amount,limitConfirmed,repeat} = input
   const {debt,over,error} = issueAmounts(plan.due,amount,credit,plan.currentDebt,plan.debtLimit)
   if (error || choice.error || (over && !limitConfirmed) || amount + debt !== plan.due || (debt && !order.customer?.id))
     throw Error(error || choice.error || 'Перевірте суму та підтвердження боргу.')
-  const [current,row] = await Promise.all([inlineAccess(actor),desktopBridge()?.orders?.get(order.id)])
+  const balanceOwner = amount>0 && (method==='account' || method==='bonus') ? order.customer?.id : undefined
+  const [current,row] = await Promise.all([inlineAccess(actor,balanceOwner),desktopBridge()?.orders?.get(order.id)])
   checkIssueSnapshot(order,row)
   const partial = choice.partial && access.sale
   if (access.sale !== current.sale || ((partial || amount > 0) && (!current.sale || !current.shift || current.shift !== access.shift)))
     throw Error('Змінилися права або касова зміна. Звірте замовлення.')
   const id = row.customer?.id ?? null
-  if (id !== (row.customer_id ?? null) || (method === 'account' && amount > current.account) || (method === 'bonus' && amount > current.bonus))
+  if (id !== (row.customer_id ?? null) || (method === 'account' && !(amount <= current.account)) || (method === 'bonus' && !(amount <= current.bonus)))
     throw Error('Звірте клієнта та доступний баланс.')
   assertActor(actor)
   if (partial) {
@@ -105,11 +111,13 @@ export async function submitIssue(input:Submission):Promise<IssueResult> {
     if (terms.balance !== plan.currentDebt || terms.limit !== plan.debtLimit) throw Error('Борг або ліміт змінився. Звірте розрахунок.')
   }
   let paid = false
+  let attempted = false
   let confirmed:Order|undefined
   try {
     let fresh = row
     if (amount > 0) {
       assertActor(actor)
+      attempted = true
       const result = await posOrderApi.addPayment(order.id,{
         amount,method,is_fiscal:false,shift_id:access.shift,
         expected_order:{customer_id:id,updated_at:order.updated_at,due:orderDue(order),paid:orderPaidAmount(order)},
@@ -136,6 +144,7 @@ export async function submitIssue(input:Submission):Promise<IssueResult> {
     return issued(order,plan,debt,resultData.rest_order_id ? {id:resultData.rest_order_id,number:resultData.rest_order_number} : undefined)
   } catch (e) {
     if (paid) throw new PaymentRecorded('Оплату ' + formatMoney(amount) + ' збережено. Видачу не підтверджено. Повторюйте лише видачу. ' + (e instanceof Error ? e.message : ''), confirmed)
+    if (attempted) throw new PaymentUnverified(e instanceof Error ? e.message : 'Не отримано відповіді на оплату.')
     throw e
   }
 }

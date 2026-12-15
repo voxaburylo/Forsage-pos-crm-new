@@ -494,7 +494,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
           { ...orderToComplete, total_paid: paid },
           { skipPaymentCheck: true, quietSuccess: true, method: payMethod === 'card' ? 'card' : 'cash' },
         )
-        if (issued) toast.success('Оплату внесено, замовлення видано!')
+        if (issued) toast.success(`Прийнято ${formatMoney(amountVal)}. Замовлення видано.`)
         else {
           const warning = 'Оплату збережено, але замовлення НЕ видано. Усуньте причину та повторіть лише видачу.'
           if (scope) {
@@ -505,7 +505,10 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
           await load()
         }
       } else {
-        toast.success(payAction === 'full' ? 'Повну оплату внесено!' : (payMethod === 'bonus' ? 'Оплачено бонусами!' : payMethod === 'account' ? 'Списано з рахунку клієнта!' : 'Передоплату внесено!'))
+        const action = payMethod === 'bonus' ? 'Списано бонусів' : payMethod === 'account' ? 'Списано з рахунку' :
+          payAction === 'full' ? 'Оплачено' : 'Передоплата'
+        const due = Math.max(0,payableTotal(orderToComplete)-paid)
+        toast.success(`${action} ${formatMoney(amountVal)}. ${canAcceptOpenDraftDeposit ? 'Суму ще не визначено' : 'Залишок '+formatMoney(due)}. Товар не видано.`)
         await load()
         onChanged?.()
       }
@@ -635,7 +638,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
             style={minHeight}
             className={`py-2.5 text-sm ${rounded} bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-semibold transition-colors`}
           >
-            Повна оплата
+            Лише оплата
           </button>
         )}
         {canIssueAction && (
@@ -649,7 +652,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
             style={minHeight}
             className={`py-2.5 text-sm ${rounded} font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed bg-green-600 hover:bg-green-500 active:bg-green-700 text-white ${canDeposit || canFullPay ? '' : 'col-span-2'}`}
           >
-            {isCompleting ? <Loader2 size={12} className="animate-spin mx-auto" /> : 'Видати товар'}
+            {isCompleting ? <Loader2 size={12} className="animate-spin mx-auto" /> : remaining>0 ? 'Оплата й видача' : 'Видати товар'}
           </button>
         )}
         {canIssueAction && remaining > 0 && order.customer?.id && posOrderApi.canHandOver() && (
@@ -672,7 +675,8 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     number={payOrder.order_number ?? payOrder.id.slice(0, 8)} name={payOrder.customer?.full_name || payOrder.customer?.phone || 'Без клієнта'}
     total={payableTotal(payOrder)} due={remainingDue(payOrder)} paid={Math.max(payOrder.total_paid || 0, payOrder.prepayment || 0)}
     breakdown={<OrderBreakdown order={payOrder} />} full={payAction === 'full'}
-    amount={payAmount} setAmount={value => { setPaymentError(''); setPayAmount(value) }}
+    amount={payAmount} amountCents={amountVal} unpriced={canAcceptOpenDraftDeposit}
+    setAmount={value => { setPaymentError(''); setPayAmount(value) }}
     method={payMethod} setMethod={value => { setPaymentError(''); setPayMethod(value) }}
     account={payOrderCustomerId ? accountBalance ?? 0 : 0} bonus={payOrderCustomerId ? bonusBalance : 0}
     fiscalAvailable={!localOrderFiscalUnsupported} fiscal={fiscal} setFiscal={setFiscal}

@@ -1,4 +1,4 @@
-import { manualOrderPrice } from './orderManualPrice'
+import { agreedOrderPrice, manualOrderPrice } from './orderManualPrice'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, Trash2, X } from 'lucide-react'
 import type { Product } from '@/types/product'
@@ -7,6 +7,7 @@ import { formatMoney } from '@/lib/utils'
 import { OrderLineAnalogPicker } from './OrderLineAnalogPicker'
 import { OrderLineCarSelect } from './OrderLineCarChoice'
 import { OrderLinePriceWarning } from './OrderLinePriceWarning'
+import { missingPurchase } from './orderPriceView'
 import { OrderLineSourcePicker } from './OrderLineSourcePicker'
 import { SupplierQuickPicker, type Supplier } from './SupplierQuickPicker'
 import { clearedLinePatch } from './orderLineRefill'
@@ -39,6 +40,7 @@ export interface OrderLine {
   item_type?: 'product' | 'service'
   item_status?: ItemStatus
   buy_price?: string
+  buy_manual?: boolean
   source_type?: 'warehouse' | 'supplier'
   /** 24.11.2026 (план C2): мініатюра зі скриншота кошика чи з довідника — зберігає головний ПК. '' — прибрати збережену. */
   photo_data_url?: string
@@ -116,6 +118,7 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
   }
   // Телефон: другорядні поля згорнуті; рядок без закупки чи постачальника відкритий одразу — там є що заповнити.
   const backorder = row.source_type === 'supplier'
+  const needPurchase = showPurchase && missingPurchase(row)
   const [more, setMore] = useState(backorder && !(orderNumber(row.buy_price ?? '0') > 0))
   const locked = !!row.item_status && row.item_status !== 'pending'
   const service = row.item_type === 'service'
@@ -150,7 +153,7 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
           </span>
         )}
         {/* 05.12.2026 (власник: «стрілочка зліва на початку вводу номенклатури — вибираю аналог, і артикул міняється»). */}
-        {!locked && !service && <OrderLineAnalogPicker row={row} index={index} onPatch={onPatch} onPickCard={(product, code) => onPickAnalogCard?.(product, code)} />}
+        {!locked && !service && <OrderLineAnalogPicker row={row} index={index} onPatch={patch => onPatch({ ...patch, ...agreedOrderPrice(row) })} onPickCard={(product, code) => onPickAnalogCard?.(product, code)} />}
         <label className="relative min-w-0 flex-1">
           <span className="sr-only">Назва запчастини, бренд *</span>
           <input data-order-line-name value={row.name} ref={nameInput} onChange={(event) => onPatch({ name: event.target.value, article_warning: '', name_manual: true })}
@@ -177,37 +180,38 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
       <div className="mt-1.5 grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2 lg:ml-7 lg:flex lg:flex-wrap">
         {/* 06.12.2026: артикул на телефоні видно одразу, не під «ще». 10.12.2026 (огляд зручності, «Выправляй все»): на
             телефоні позиція займала ~пів екрана — артикул і закупка тепер в одному ряду (по половині), на ПК без змін. */}
-        <label className="col-span-2 -order-2 lg:order-1 lg:w-36" data-order-line-sku-block>
+        <div className="col-span-4 -order-1 flex items-end gap-2 lg:contents">
+        <label className="min-w-0 flex-1 lg:order-1 lg:w-36 lg:flex-none" data-order-line-sku-block>
           <span className={caption}>Артикул / OEM</span>
           {/* 03.12.2026: номер у полі артикулу при порожній назві теж підтягує назву (як з поля назви). */}
           <input value={row.sku} onChange={(event) => onPatch({ sku: event.target.value, article_warning: '' })} className={field} data-order-line-sku
             onFocus={() => { before.current.sku = row.sku }} onBlur={() => onSkuCommitted?.(committed('sku', row.sku))}
             onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onSkuCommitted?.(committed('sku', row.sku)) } }} />
         </label>
-        <label className="lg:order-2 lg:w-20">
-          <span className={caption}>Кількість</span>
-          <input type="number" min="0" step="1" value={row.qty} onChange={(event) => onPatch({ qty: event.target.value })} className={field} aria-invalid={shortage} />
-        </label>
         {/* 05.12.2026 (пакет 169, власник: «менеджер має бачити ціну закупки й ціну продажу»): закупка видна й на телефоні. */}
-        <div className="col-span-2 -order-1 lg:order-3" data-order-line-buy-block>
-          <label>
-            <span className={caption}>Закупка, грн</span>
-            <span className="flex gap-1">
+        {showPurchase && <div className="flex items-end gap-1 lg:order-3" data-order-line-buy-block>
+          <label className="w-24 sm:w-28">
+              <span className={caption}>Закупка, грн</span>
               {/* 05.12.2026: Enter у закупці теж рахує ціну за сіткою (раніше — лише коли курсор виходив з поля). */}
-              <input inputMode="decimal" value={row.buy_price ?? '0'} onChange={(event) => onPatch({ buy_price: event.target.value })} data-order-line-buy
+              <input inputMode="decimal" value={row.buy_price ?? '0'} onChange={(event) => onPatch({ buy_price: event.target.value, buy_manual:true })} data-order-line-buy
+                aria-label={`Закупка, грн, позиція ${index+1}`} aria-invalid={needPurchase}
                 onBlur={() => onBuyCommitted(committed('buy', row.buy_price ?? '0'))}
                 onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onBuyCommitted(committed('buy', row.buy_price ?? '0')) } }}
-                onFocus={(event) => { before.current.buy = row.buy_price ?? '0'; event.target.select() }} className={field + ' min-w-0 lg:w-24'} />
+                onFocus={(event) => { before.current.buy = row.buy_price ?? '0'; event.target.select() }} className={field + ' min-w-0 aria-invalid:border-amber-600 aria-invalid:ring-1 aria-invalid:ring-amber-500'} />
+          </label>
               <select value="" aria-label={`Націнка позиції ${index + 1}`} title="Розрахувати ціну продажу"
                 onChange={(event) => { const value = event.target.value; if (value === 'table') onMarkupTable(); else if (value) onMarkup(Number(value)) }}
-                className="w-20 shrink-0 rounded-lg border border-gray-200 bg-white px-1 text-[13px] lg:w-24">
+                className="min-h-10 w-20 shrink-0 rounded-lg border border-gray-200 bg-white px-1 text-[13px] lg:min-h-9 lg:w-24">
                 <option value="">Націнка</option>
                 <option value="table">За таблицею</option>
                 {markupOptions.map((percent) => <option key={percent} value={percent}>{percent}%</option>)}
               </select>
-            </span>
-          </label>
+        </div>}
         </div>
+        <label className="lg:order-2 lg:w-20">
+          <span className={caption}>Кількість</span>
+          <input type="number" min="0" step="1" value={row.qty} onChange={(event) => onPatch({ qty: event.target.value })} className={field} aria-invalid={shortage} />
+        </label>
         <label className="lg:order-4 lg:w-36">
           <span className={caption + ' lg:whitespace-nowrap'}>Продаж, грн{row.sell_auto ? <span className="text-gray-400" data-sell-auto> · за сіткою</span> : null}</span>
           <input inputMode="decimal" value={row.sell_price} onChange={(event) => onPatch(manualOrderPrice(event.target.value))}
@@ -253,7 +257,8 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
       )}
       {!more && backorder && supplyWarning && <p className="text-sm text-amber-800 lg:hidden">{supplyWarning}</p>}
       {row.article_warning && <p role="status" className="mt-1 text-sm text-amber-800 lg:ml-7">{row.article_warning}</p>}
-      <div className="lg:ml-7"><OrderLinePriceWarning name={row.name} itemType={row.item_type} buy={row.buy_price} sell={priced.sell_price} /></div>
+      {showPurchase && !outOfTotal && (needPurchase || orderNumber(row.buy_price ?? '0')>0) &&
+        <div className="lg:ml-7"><OrderLinePriceWarning name={row.name} itemType={row.item_type} buy={row.buy_price} sell={priced.sell_price} /></div>}
       {shortage && <p role="alert" className="mt-1 text-xs font-medium text-red-700 lg:ml-7">Доступно {row.stock}, потрібно {row.qty}. Зменшіть кількість або виберіть «Під замовлення».</p>}
     </div>
   )

@@ -755,6 +755,7 @@ export default function OrdersPage() {
   const [messages, setMessages] = useState<Message[]>([])
   const [loadingChats, setLoadingChats] = useState(chatMode && !offlineMode)
   const [loadingOrders, setLoadingOrders] = useState(true)
+  const [verifiedSearch,setVerifiedSearch] = useState('')
   const canSeePurchase = useStaffRights().purchase_prices
 
   const [hasMoreOrders, setHasMoreOrders] = useState(false)
@@ -950,9 +951,11 @@ export default function OrdersPage() {
       jumpReturnOffset.current = null
       orderCacheRef.current.set(cacheKey, {rows: next, hasMore: response.meta?.has_more ?? false})
       setHasMoreOrders(response.meta?.has_more ?? false)
+      setVerifiedSearch(query)
       setOrders(next)
     } catch (error) {
       if (requestId === orderLoadRequestRef.current && showLoading) {
+        setVerifiedSearch('')
         toast.error(getErrorMessage(error, 'Помилка завантаження замовлень'))
       }
     } finally {
@@ -1457,6 +1460,7 @@ export default function OrdersPage() {
             <OrdersTable 
               orders={displayOrders} 
               loading={loadingOrders || searchPending}
+              verifiedSearch={verifiedSearch}
               search={search}
               setSearch={setSearch} 
               offset={offset}

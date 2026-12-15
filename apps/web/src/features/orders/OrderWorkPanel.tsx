@@ -5,6 +5,10 @@ import { formatMoney } from '@/lib/utils'
 import { pickingApi, type EnrichedCustomerOrder } from '@/features/inventory/pickingApi'
 import { InlinePickingItems } from '@/features/inventory/InlinePickingItems'
 import { InlineOrderIssue } from './InlineOrderIssue'
+import { issueRemainders, issueSelection, type IssueSelection } from './inlineIssueModel'
+import type { DisplayRights } from './inlineIssueApi'
+import { customerName } from './customerLabel'
+import { formatOrderNo } from './orderActions'
 import { orderPaidAmount, orderPayable } from './orderMoney'
 import { orderWorkState, type IssueResult } from './orderWorkState'
 import type { CustomerOrder } from './orderApi'
@@ -22,6 +26,8 @@ export type OrderWorkPanelProps = {
 export default function OrderWorkPanel({id,version,disabled,onBusy,onReload,onIssued,onVerified}: OrderWorkPanelProps) {
   const online=useWritesToMainPc()
   const [detail,setDetail]=useState<EnrichedCustomerOrder>()
+  const [rights,setRights]=useState<DisplayRights>()
+  const [selection,setSelection]=useState<IssueSelection>({})
   const [error,setError]=useState('')
   const [checking,setChecking]=useState(false)
   const [picking,setPicking]=useState(false)
@@ -55,6 +61,7 @@ export default function OrderWorkPanel({id,version,disabled,onBusy,onReload,onIs
       if (rights?.order_picking!==true) throw Error('Оновіть програму на головному ПК для збірки в замовленні.')
       if (order.id!==id || order.lan_sync || !order.updated_at) throw Error('Не вдалося звірити замовлення з касою.')
       if (!orderWorkState(order)) throw Error('Стан замовлення змінився. Перевірте його в картці.')
+      setRights(rights)
       setDetail(order)
       callbacks.current.onVerified?.({...order,items:order.items.map(i=>({...i,item_type:i.item_type ?? 'product'}))})
       lastSeen.current=order.updated_at
@@ -102,16 +109,23 @@ export default function OrderWorkPanel({id,version,disabled,onBusy,onReload,onIs
       <button type="button" disabled={!online||checking||issuing||picking} className="font-semibold underline" onClick={()=>void read()}>Оновити</button>
     </p>}
     {!detail && !error && online && <p role="status" className="p-3 text-sm text-slate-600">Звіряємо позиції з касою…</p>}
+    {detail && <div data-work-context className="sticky top-0 z-10 -mx-3 flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2 text-sm lg:hidden">
+      <strong>{formatOrderNo(detail)}</strong>
+      <span className="min-w-0 flex-1 truncate font-medium">{detail.customer ? customerName(detail.customer) : 'Без клієнта'}</span>
+      <span className="shrink-0 tabular-nums">Всього <b>{formatMoney(orderPayable(detail))}</b></span>
+    </div>}
     {detail && <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,34%)]">
       <div className="min-w-0">
-        <InlinePickingItems order={detail} onRefresh={refreshAfterWrite} onBusy={pickBusy} disabled={issuing || !!disabled || !online || !!error}/>
+        <InlinePickingItems order={detail} issueNotes={issueRemainders(issueSelection(detail,selection))}
+          onRefresh={refreshAfterWrite} onBusy={pickBusy} disabled={issuing || !!disabled || !online || !!error}/>
       </div>
       <div className="min-w-0 space-y-3 border-t pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
         <div className="flex flex-wrap justify-between gap-x-2 text-sm tabular-nums text-slate-600">
-          <span>Замовлення <strong className="text-slate-900">{formatMoney(orderPayable(detail))}</strong></span>
+          <span className="hidden lg:inline">Замовлення <strong className="text-slate-900">{formatMoney(orderPayable(detail))}</strong></span>
           {!!paid && <span className="text-emerald-800">Внесено <strong>{formatMoney(paid)}</strong></span>}
         </div>
-        <InlineOrderIssue order={detail} onRefresh={refreshAfterWrite} onBusy={issueBusy} disabled={locked||picking} onIssued={issued}/>
+        <InlineOrderIssue order={detail} displayRights={rights} selection={{value:selection,set:setSelection}}
+          onRefresh={refreshAfterWrite} onBusy={issueBusy} disabled={locked||picking} onIssued={issued}/>
       </div>
     </div>}
   </section>

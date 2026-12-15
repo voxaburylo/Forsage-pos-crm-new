@@ -5,6 +5,7 @@ vi.mock('@/components/ui/Toast', () => ({ toast: { error: vi.fn(), success: vi.f
 vi.mock('@/features/products/productApi', () => ({ productApi: { getAnalogs: vi.fn() } }))
 vi.mock('./orderApi', () => ({ orderApi: { list: vi.fn() } }))
 import { OrderFormHeader, orderVehicleText } from './OrderFormHeader'
+import { vehicleSummary } from './OrderCustomerOption'
 import { OrderLineRow, type OrderLine } from './OrderLineRow'
 import { autoPriceMode, autoPriceResult } from './orderLineAutoPrice'
 import { openOrderLines } from './CustomerOpenOrders'
@@ -19,6 +20,12 @@ const line = (extra: Partial<OrderLine> = {}): OrderLine => ({ name: 'Колод
 
 // 30.11.2026 (план замовлень, пакет Б): бланк «на один екран».
 describe('order form header: customer and car in one line', () => {
+  it('only claims no car when the customer list explicitly reports an empty garage', () => {
+    expect(vehicleSummary({ car_count: 1, primary_vin: null })).toBe('Авто · 1')
+    expect(vehicleSummary({ car_count: 2, main_car: 'Škoda Octavia' })).toBe('Škoda Octavia')
+    expect(vehicleSummary({ car_count: 0 })).toBe('Немає авто')
+    expect(vehicleSummary({})).toBe('')
+  })
   it('shows the customer, the debt and the car with «змінити»; a quick order has no car', () => {
     const html = renderToStaticMarkup(<OrderFormHeader customerName="Павло s" customerPhone="0687935449" debtKop={150000}
       vehicle={{ text: 'Renault Clio (2012)', vin: 'VF1BR2V0H47347161' }} vehicleChoosing={false} onChangeCustomer={noop} onChangeVehicle={noop} />)
@@ -55,7 +62,7 @@ describe('order form header: customer and car in one line', () => {
 })
 
 describe('order line: the name takes the whole width, the price follows the markup grid', () => {
-  const render = (row: OrderLine) => renderToStaticMarkup(<OrderLineRow row={row} index={0} suppliers={[]} markupOptions={[30]} onPatch={noop} onRemove={noop} onReplace={noop}
+  const render = (row: OrderLine,showPurchase=true) => renderToStaticMarkup(<OrderLineRow row={row} showPurchase={showPurchase} index={0} suppliers={[]} markupOptions={[30]} onPatch={noop} onRemove={noop} onReplace={noop}
     onMarkup={noop} onMarkupTable={noop} onBuyCommitted={noop} onCreateSupplier={async () => null} />)
   it('a «to order» line has the supplier in the same row of fields (05.12.2026: no «Очікуємо» date field)', () => {
     const html = render(line({ buy_price: '100', sell_price: '180', sell_auto: true }))
@@ -67,6 +74,11 @@ describe('order line: the name takes the whole width, the price follows the mark
     expect(html).toContain('180,00')
     // Назва не в сітці колонок: поле тягнеться на всю ширину рядка.
     expect(html).toMatch(/<label class="relative min-w-0 flex-1">/)
+  })
+  it('does not reveal or request a protected purchase price', () => {
+    expect(render(line({buy_price:'123.45',sell_price:'310'}),false)).not.toMatch(/123\.45|Націнка|Закупка|Вкажіть закупку|data-order-line-buy/)
+    expect(render(line(),false)).not.toContain('Вкажіть закупку')
+    expect(render(line())).toMatch(/data-order-line-buy=[^>]+aria-invalid="true"/)
   })
   it('a stock line shows the source select and has no supplier fields', () => {
     const html = render(line({ product_id: 'p1', source_type: 'warehouse', stock: 4, buy_price: '150', sell_price: '250' }))
@@ -81,8 +93,8 @@ describe('order line: the name takes the whole width, the price follows the mark
     expect(filled).toContain('aria-expanded="false"')
     // 06.12.2026 (огляд зручності): артикул на телефоні видно одразу, не під «ще»; довга назва — ще й повністю під полем.
     // 10.12.2026: на телефоні артикул і закупка — в одному ряду (по дві колонки з чотирьох).
-    expect(filled).toMatch(/class="col-span-2 -order-1 lg:order-3" data-order-line-buy-block/)
-    expect(filled).toMatch(/class="col-span-2 -order-2 lg:order-1 lg:w-36" data-order-line-sku-block/)
+    expect(filled).toMatch(/data-order-line-sku-block.*data-order-line-buy-block.*Кількість/)
+    expect(filled).toMatch(/<label class="w-24 sm:w-28"><span[^>]*>Закупка, грн/)
     expect(render(line({ name: 'Свічка NGK 7090', buy_price: '100', sell_price: '180' }))).not.toContain('data-order-line-full-name')
     const long = render(line({ name: 'Фильтр масляный MANN W79 (Омега)', buy_price: '100', sell_price: '180' }))
     // Server rendering has no measured overflow. Browser coverage checks the actual input width.

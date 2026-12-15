@@ -37,6 +37,21 @@ export function issueSelection(order: Order, selected: IssueSelection = {}) {
   return { active, available, lines, partial, splitQty, error }
 }
 
+/** Кількість виданих одиниць не завжди збігається з кількістю зібраних. */
+export function issueRemainders({available,lines}:ReturnType<typeof issueSelection>) {
+  const quantities = new Map(lines.map(line => [line.id,line.qty]))
+  const result:Record<string,string> = {}
+  for (const item of available) {
+    const qty = quantities.get(item.id) ?? 0
+    if (qty === item.qty) continue
+    result[item.id] = !qty && !quantities.has(item.id) ? 'Не видаємо зараз'
+      : !(qty > 0 && qty < item.qty && Number.isInteger(qty) && Number.isInteger(item.qty))
+        ? 'Перевірте кількість'
+        : 'Видаємо '+qty+' з '+item.qty+' шт. · залишиться '+(item.qty-qty)
+  }
+  return result
+}
+
 /** Excludes UI-only fields (storage bin, comments, supplier descriptions). */
 export function issueContents(order: Order) {
   return JSON.stringify([order.id,order.customer_id ?? order.customer?.id ?? null,order.customer?.id ?? null,

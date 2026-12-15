@@ -94,7 +94,7 @@ export function CashierOrderList<T extends SearchOrder>({ orders, debtors, searc
           {c && debt > 0 && <button type="button" disabled={locked} onClick={() => openDebt(c.id)}
             className="mb-2 ml-4 rounded bg-red-950 px-2 py-1.5 text-sm font-medium text-red-200 hover:underline">Загальний борг клієнта {formatMoney(debt)}</button>}
           {expanded && <div className="space-y-2 px-4 pb-4">
-            {partial && <p className="text-sm text-amber-200">Суми за все замовлення. «Повна оплата» включає товари, які ще не надійшли.</p>}
+            {partial && due>0 && <p className="text-sm text-amber-200">«Лише оплата» охоплює все замовлення, включно з товарами в дорозі.</p>}
             {details(order)}
           </div>}
         </article>

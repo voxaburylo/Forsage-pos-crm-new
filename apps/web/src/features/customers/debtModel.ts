@@ -3,7 +3,7 @@ import { parseMoneyInput, moneyFormatHint } from '@/lib/parseMoneyInput'
 
 export type Debtor = Pick<Customer, 'id' | 'full_name' | 'phone' | 'debt_balance' | 'card_barcode' | 'client_status'>
 export type DebtAction = 'pay' | 'adjust'
-export type DebtSelection = { customer: Debtor; action: DebtAction }
+export type DebtSelection = { customer: Debtor; action: DebtAction; match?: string }
 export const debtRoles = ['owner', 'admin', 'cashier', 'manager']
 export const changedDebt = 'Борг змінився. Закрийте вікно й перевірте актуальну суму.'
 export const maxDebt = 2_147_483_647
@@ -43,11 +43,41 @@ export async function debtorPages(read: (page: number) => Promise<PaginatedCusto
   return [...rows.values()].sort((a,b) => b.debt_balance - a.debt_balance || a.id.localeCompare(b.id))
 }
 
-export function debtorMatches(c: Debtor, input: string) {
+type DebtorHit = { customer: Debtor; match?: string; exact?: boolean }
+
+const normalizedPhone = (text: string) => text.replace(/\D/g, '').replace(/^(?:0038|38|8)(?=0\d{9}$)/, '')
+const cardKey = (code: string) => code.replace(/\s/g,'').toLocaleLowerCase('uk-UA')
+
+/** Compare all pages before applying the debt order. A phone may be part of another customer's card. */
+export function findDebtors(customers: readonly Debtor[], input: string): DebtorHit[] {
   const q = input.trim().toLocaleLowerCase('uk-UA')
-  const digits = q.replace(/\D/g, '')
-  if (!q || c.full_name?.toLocaleLowerCase('uk-UA').includes(q) || c.card_barcode?.toLocaleLowerCase('uk-UA').includes(q)) return true
-  if (c.client_status === 'sto' && ['сто','sto'].includes(q)) return true
-  if (digits && /^[+\d ()-]+$/.test(q) && c.phone?.replace(/\D/g, '').includes(digits.replace(/^38(?=0\d{9}$)/,''))) return true
-  return parseMoneyInput(q) === c.debt_balance
+  if (!q) return customers.map(customer=>({customer}))
+  const card = cardKey(q)
+  const phone = /^[+\d ().-]+$/.test(q) ? normalizedPhone(q) : ''
+  const fullPhone = /^0\d{9}$/.test(phone)
+  const amount = parseMoneyInput(q)
+  const exact: DebtorHit[] = []
+  const other: DebtorHit[] = []
+  for (const customer of customers) {
+    const barcode = cardKey(customer.card_barcode ?? '')
+    const stored = customer.phone?.replace(/\D/g,'') ?? ''
+    const cardLabel = 'Картка ··' + barcode.slice(-4).toUpperCase()
+    const cardHit = barcode === card
+    const phoneHit = fullPhone && normalizedPhone(stored) === phone
+    if (cardHit || phoneHit) {
+      exact.push({customer,exact:true,match:cardHit && phoneHit ? cardLabel+' і телефон' : cardHit ? cardLabel : 'Телефон'})
+    } else if (barcode.includes(card)) {
+      other.push({customer,match:'Частина номера · '+cardLabel})
+    } else if (phone && stored.includes(phone)) {
+      other.push({customer,match:'Частина телефону'})
+    } else if (customer.full_name?.toLocaleLowerCase('uk-UA').includes(q)
+      || (customer.client_status==='sto' && ['сто','sto'].includes(q)) || amount===customer.debt_balance) {
+      other.push({customer})
+    }
+  }
+  return exact.length ? exact : other
+}
+
+export function debtorMatches(c: Debtor, input: string) {
+  return findDebtors([c],input).length > 0
 }

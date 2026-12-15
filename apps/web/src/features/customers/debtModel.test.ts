@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { debtorMatches, debtorPages, debtEntry, maxDebt } from './debtModel'
+import { debtorMatches, debtorPages, debtEntry, findDebtors, maxDebt } from './debtModel'
 import type { Customer } from '@/types/customer'
 
 const debtor = { id:'test', phone:'0670000011', full_name:'Майстерня Приклад', card_barcode:'XX-21-A', debt_balance:85250, client_status:'sto' as const }
@@ -8,6 +8,25 @@ const makePage = (page:number,total:number,ids:string[]) => ({
   pagination:{page,per_page:2,total,total_pages:Math.ceil(total/2)},
 })
 describe('customer debts',()=>{
+  const sto={...debtor,id:'large',phone:'0000000001',card_barcode:'2977123456787',debt_balance:145000}
+  const target={...debtor,id:'target',phone:'+380670000001',card_barcode:'7712345678',debt_balance:12900}
+  it('keeps the exact short card ahead of a longer card even across pages and with a smaller debt', async()=>{
+    const rows = await debtorPages(async page=>({pagination:{page,total:2,total_pages:2,per_page:1},data:[(page===1?sto:target) as Customer]}))
+    expect(findDebtors(rows,'77 1234 5678')).toEqual([{customer:target,match:'Картка ··5678',exact:true}])
+    expect(findDebtors(rows,'2977123456787')[0].customer.id).toBe('large')
+    expect(findDebtors(rows,'771234').map(row=>row.customer.id)).toEqual(['large','target'])
+    expect(findDebtors(rows,'771234')[0].match).toContain('Частина')
+  })
+  it.each(['0670000001','+38 (067) 000-00-01','380670000001','+380670000001','067.000.00.01','00380670000001'])('prioritises the complete phone %s over a card fragment',q=>{
+    const rows=[{...sto,card_barcode:'2906700000013'},target]
+    expect(findDebtors(rows,q)).toEqual([{customer:target,exact:true,match:'Телефон'}])
+  })
+  it('keeps all exact identifiers on ambiguity and excludes accidental amount and fragment matches',()=>{
+    const other={...sto,card_barcode:'0670000001'}
+    expect(findDebtors([other,target,debtor],'0670000001').map(row=>row.match)).toEqual(['Картка ··0001','Телефон'])
+    expect(findDebtors([debtor,{...debtor,id:'2',card_barcode:'xx-21-a'}],'XX-21-A')).toHaveLength(2)
+    expect(findDebtors([target,{...sto,card_barcode:'129'}],'129').map(row=>row.customer.id)).toEqual(['large'])
+  })
   it('includes the last page and keeps customers with the same name and balance separate',async()=>{
     const rows=await debtorPages(async n=>makePage(n,3,n===1?['1','2']:['3']))
     expect(rows.map(r=>r.id)).toEqual(['1','2','3'])

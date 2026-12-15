@@ -22,6 +22,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { formatMoney } from '@/lib/utils'
 import './inventory.css'
 import { InventoryReview } from './InventoryReview'
+import { InventoryReviewLink } from './InventoryDraftChoices'
 import { InventorySelectedHead } from './InventorySelectedHead'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { hasSuspiciousInventorySku, inventoryQuickCreateSeed } from './inventoryQuickCreate'
@@ -1709,7 +1710,8 @@ export default function ActiveSession() {
           )}
           {showRecent && (
             <div className="divide-y divide-gray-100 border-t border-gray-100">
-              {missingDraftRows.map(itemId => <div key={itemId} className="border-b border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              {missingDraftRows.map(itemId => <div key={itemId} id={'inventory-orphan-'+itemId} tabIndex={-1}
+                className="scroll-mt-36 border-b border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                 <p className="font-semibold">Рядок або товар уже прибрано — залишилися ваші незбережені правки</p>
                 <p className="break-words">{[
                   rowQuantityDrafts[itemId] && `Кількість: ${rowQuantityDrafts[itemId].value}`,
@@ -1801,9 +1803,19 @@ export default function ActiveSession() {
           <div className="inv-footer sticky bottom-0 z-10 rounded-xl border border-gray-200 bg-white shadow-lg">
             <div className="inv-finish">
               <span role="status">{pendingRowWrites ? 'Зберігаю…' : failedInputWrites ? `Не збережено полів · ${failedInputWrites}` : `Пораховано · ${session.summary.counted_products}`}</span>
-              <Button onClick={openCompleteConfirm} loading={completing || reviewing} icon={<CheckCircle size={16} />}>
+              {failedInputWrites > 0 && !pendingRowWrites && !completing && !reviewing
+                ? <InventoryReviewLink count={failedInputWrites} reveal={() => {
+                  setShowRecent(true)
+                  setHighlightedItemId(null)
+                  const index = countedRows.findIndex(row => rowQuantityDrafts[row.id] || rowProductDrafts[row.id])
+                  if (missingDraftRows.length) return 'inventory-orphan-' + missingDraftRows[0]
+                  if (index < 0) return
+                  setCountedPage(Math.floor(index / INVENTORY_PAGE_SIZE))
+                  return 'inventory-row-' + countedRows[index].id
+                }} />
+                : <Button onClick={openCompleteConfirm} loading={completing || reviewing} icon={<CheckCircle size={16} />}>
                 {completing ? 'Застосовую залишки...' : reviewing ? 'Перевіряю залишки…' : 'Завершити та застосувати залишки'}
-              </Button>
+              </Button>}
             </div>
             {completing && (
               <p className="text-right text-xs font-medium text-blue-700">
