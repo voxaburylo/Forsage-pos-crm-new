@@ -4,6 +4,7 @@ import { AlertCircle, Copy, ExternalLink, FilePen, MessageSquare } from 'lucide-
 import { useAuthStore } from '@/stores/authStore'
 import { Card, Badge, Button } from '@/components/ui'
 import { desktopBridge } from '@/lib/desktopBridge'
+import { useWritesToMainPc } from '@/lib/mainPcData'
 import { SupplierArrivalToggle } from '@/features/inventory/SupplierArrivalToggle'
 import { hasArrivalSwitch, useOrderArrival } from './orderArrival'
 import { formatMoney, formatDate } from '@/lib/utils'
@@ -13,6 +14,7 @@ import { isTerminalOrderStatus } from './orderStatus'
 import { formatOrderNo } from './orderActions'
 import { HandOverOrderButton } from './HandOverOrderButton'
 import { ManagerOrderPayment } from './ManagerOrderPayment'
+import { canRecordOrderContact, OrderContactAction } from './OrderContactAction'
 import { isDraftOrder as isDraft } from './orderQueues'
 import { allItemsReadyToIssue } from './orderWorkflow'
 import { OrderListExtraCars } from './OrderListCars'
@@ -21,7 +23,7 @@ import { ITEM_STATUS_ACTIONS, ITEM_STATUS_CONFIG, SOURCE_CONFIG, STATUS_CONFIG, 
 
 export function OrderInlineView({
   order, now, onOpenFull, onEditDraft, onOpenChat,
-  onChangeStatus, onItemStatus, onPay, onHandedOver, onCancel, onRepeat,
+  onChangeStatus, contactDisabled = false, onItemStatus, onPay, onHandedOver, onCancel, onRepeat,
 }: {
   order: CustomerOrder
   now: Date
@@ -29,6 +31,7 @@ export function OrderInlineView({
   onEditDraft: () => void
   onOpenChat: (chatId: string) => void
   onChangeStatus: (status: string) => void
+  contactDisabled?: boolean
   onItemStatus: (itemId: string, status: string) => void
   onPay: () => void
   onHandedOver: () => void
@@ -39,6 +42,7 @@ export function OrderInlineView({
   const srcConf = SOURCE_CONFIG[order.source] ?? { label: order.source, icon: <AlertCircle size={10} /> }
   const draft = isDraft(order)
   const arrival = useOrderArrival()
+  const canRecordContact = useWritesToMainPc() && !!desktopBridge()?.orders?.updateStatus && canRecordOrderContact(order)
   // 07.12.2026: зі знижкою, одне правило з касою (orderMoney.ts).
   const totalPaid = orderPaidAmount(order)
   const remaining = orderDue(order)
@@ -47,8 +51,8 @@ export function OrderInlineView({
   const allHanded = order.items.every((i) => ['handed', 'canceled', 'returned'].includes(i.item_status))
   const terminal = isTerminalOrderStatus(order.status)
   const canUseCash = useAuthStore((state) => canUseOrderCash(state.session?.user.app_metadata?.role)) && !!desktopBridge()?.orders && !desktopBridge()?.orders?.addPayment
-  const canComplete = !order.lan_sync && allArrived && !allHanded && !terminal
-  const canCancel = !terminal
+  const canComplete = !order.lan_sync && allArrived && !allHanded && !terminal && !draft
+  const canCancel = !order.lan_sync && !terminal
   const overdue = order.pickup_deadline_at && new Date(order.pickup_deadline_at) < now
   const coreDepositTotal = order.items
     .filter((i) => i.item_status !== 'canceled')
@@ -62,18 +66,18 @@ export function OrderInlineView({
         {/* шапка */}
         <Card>
           <OrderLanBadge order={order} />
-          <div className="flex items-start justify-between gap-4">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
             <div className="space-y-2 flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-mono text-sm font-bold text-gray-800">{formatOrderNo(order)}</span>
-                <Badge color={conf.color}>{conf.label}</Badge>
-                <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-500">
+                {canRecordContact ? <OrderContactAction order={order} onChange={onChangeStatus}
+                  disabled={contactDisabled || arrival.busy} pendingLabel={conf.label + ' · Дзвінок'} />
+                  : <Badge color={conf.color}>{conf.label}</Badge>}
+                <span className="inline-flex items-center gap-1 text-xs text-gray-600">
                   {srcConf.icon}&nbsp;{srcConf.label}
                 </span>
                 {overdue && (
-                  <span className="text-[10px] bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full font-bold">
-                    ⚠️ Прострочено
-                  </span>
+                  <span className="text-sm font-medium text-red-800">Прострочено</span>
                 )}
                 <span className="text-xs text-gray-400">{formatDate(order.created_at)}</span>
               </div>
@@ -85,29 +89,29 @@ export function OrderInlineView({
                 )}
               </div>
               {order.vehicle_info && (
-                <p className="text-xs text-gray-500">
-                  🚗 {[order.vehicle_info.make, order.vehicle_info.model, order.vehicle_info.year].filter(Boolean).join(' ')}
-                  {order.vehicle_info.vin && <span className="ml-1 font-mono text-gray-400">{order.vehicle_info.vin}</span>}
+                <p className="text-sm text-gray-600">
+                  {[order.vehicle_info.make, order.vehicle_info.model, order.vehicle_info.year].filter(Boolean).join(' ')}
+                  {order.vehicle_info.vin && <span className="ml-1 break-all font-mono text-gray-600">{order.vehicle_info.vin}</span>}
                 </p>
               )}
               <OrderListExtraCars info={order.vehicle_info} items={order.items} />
-              {order.comment && <p className="text-xs text-gray-500 italic">{order.comment}</p>}
+              {order.comment && <p className="break-words text-sm text-gray-600">{order.comment}</p>}
             </div>
-            <div className="text-right shrink-0 space-y-1">
-              <div className="text-2xl font-bold text-gray-900">{formatMoney(orderPayable(order))}</div>
+            <div className="space-y-1 border-t border-gray-100 pt-3 text-right tabular-nums sm:max-w-[48%] sm:shrink-0 sm:border-0 sm:pt-0">
+              <div className="text-base font-semibold text-gray-900">{formatMoney(orderPayable(order))}</div>
               {orderPayable(order) < order.total_amount && <div className="text-xs text-gray-500">знижка −{formatMoney(order.total_amount - orderPayable(order))}</div>}
               {coreDepositTotal > 0 && (
-                <div className="text-xs text-yellow-600 font-medium">у т.ч. застава: {formatMoney(coreDepositTotal)}</div>
+                <div className="text-sm text-slate-600">у т.ч. застава: {formatMoney(coreDepositTotal)}</div>
               )}
-              {totalPaid > 0 && <div className="text-sm font-medium text-green-700">Сплачено: {formatMoney(totalPaid)}</div>}
-              {remaining > 0 && !terminal && !allHanded && <div className="text-base font-semibold text-orange-700">Залишок: {formatMoney(remaining)}</div>}
+              {totalPaid > 0 && <div className="text-sm font-medium text-emerald-800">Сплачено: {formatMoney(totalPaid)}</div>}
+              {remaining > 0 && totalPaid > 0 && !terminal && !allHanded && <div className="text-base font-semibold text-slate-900">Залишок: {formatMoney(remaining)}</div>}
             </div>
           </div>
           {allItemsCanceled && canCancel && (
-            <div className="mt-3 bg-red-50 border border-red-200 rounded-xl px-4 py-2.5 text-sm text-red-700 font-medium flex flex-wrap items-center justify-between gap-2">
-              <span>⚠️ Всі позиції скасовані — скасуйте замовлення або додайте нові позиції через редагування.</span>
-              <Button size="sm" onClick={onCancel} className="bg-red-600 hover:bg-red-700 text-white shrink-0">
-                ❌ Скасувати замовлення
+            <div className="mt-3 border-t border-slate-200 pt-3 text-sm text-slate-700 flex flex-wrap items-center justify-between gap-2">
+              <span>Усі позиції скасовані. Скасуйте замовлення або додайте нові позиції.</span>
+              <Button onClick={onCancel} className="min-h-11 border border-slate-200 bg-white text-red-800 hover:bg-slate-50 md:min-h-9 md:py-1.5">
+                Скасувати замовлення
               </Button>
             </div>
           )}
@@ -117,17 +121,11 @@ export function OrderInlineView({
         </Card>
 
         {/* кнопки дій */}
-        <div className="flex gap-2 flex-wrap">
+        <div className="flex gap-2 flex-wrap [&>button]:min-h-11 [&>button]:text-sm md:[&>button]:min-h-9 md:[&>button]:py-1.5">
           {draft ? (
-            <Button icon={<FilePen size={14} />} onClick={onEditDraft}>Редагувати чернетку</Button>
+            <Button variant="secondary" icon={<FilePen size={14} />} onClick={onEditDraft}>Редагувати чернетку</Button>
           ) : canUseCash && canComplete && (
-            <Button onClick={onPay} className="bg-green-600 hover:bg-green-700 text-white">{remaining > 0 ? '💰 Оплата / видача в касі' : '📦 Видати товар'}</Button>
-          )}
-          {order.status === 'arrived' && (
-            <>
-              <Button size="sm" variant="secondary" onClick={() => onChangeStatus('called')}>📞 Подзвонив</Button>
-              <Button size="sm" variant="secondary" onClick={() => onChangeStatus('no_answer')}>❌ Не відповів</Button>
-            </>
+            <Button onClick={onPay} className="bg-slate-800 text-white hover:bg-slate-900">{remaining > 0 ? 'Оплата / видача в касі' : 'Видати товар'}</Button>
           )}
           {order.chat_id && (
             <Button size="sm" variant="secondary" icon={<MessageSquare size={14} />} onClick={() => onOpenChat(order.chat_id!)}>
@@ -142,9 +140,9 @@ export function OrderInlineView({
               Повторити
             </Button>
           )}
-          {canCancel && (
-            <Button size="sm" variant="secondary" onClick={onCancel} className="text-red-500 hover:text-red-600">
-              ❌ Скасувати
+          {canCancel && !allItemsCanceled && (
+            <Button size="sm" variant="secondary" onClick={onCancel} className="text-red-800 hover:text-red-900">
+              Скасувати
             </Button>
           )}
         </div>
@@ -165,25 +163,25 @@ export function OrderInlineView({
                 return (
                   <div key={item.id} className="flex flex-col sm:flex-row sm:items-center justify-between bg-gray-50 rounded-lg px-3 py-2 text-sm gap-1.5">
                     <div className="flex-1 min-w-0">
-                      <span className="font-medium text-gray-800">{item.name}</span>
-                      {item.sku && <span className="text-gray-400 text-xs ml-1.5 font-mono">{item.sku}</span>}
+                      <span className="break-words font-medium text-gray-800">{item.name}</span>
+                      {item.sku && !item.name.includes(item.sku) && <span className="break-all text-gray-600 ml-1.5 font-mono">{item.sku}</span>}
                       {toggleArrival ? <SupplierArrivalToggle item={item} disabled={arrival.busy}
                         onChange={status=>void arrival.change(order,item,status,onHandedOver)} /> :
-                      <span className={`ml-2 text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${itemConf?.cls ?? 'bg-gray-100 text-gray-600'}`}>
+                      <span className={`ml-2 text-xs px-1.5 py-0.5 rounded-full font-medium ${itemConf?.cls ?? 'bg-gray-100 text-gray-600'}`}>
                         {itemConf?.label ?? item.item_status}
                       </span>}
                     </div>
-                    <div className="flex items-center gap-1.5 md:gap-2 shrink-0 ml-0 sm:ml-2 flex-wrap">
-                      <span className="text-gray-600 text-xs whitespace-nowrap">
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 sm:max-w-[55%]">
+                      <span className="w-full text-right text-base font-semibold tabular-nums text-gray-900">
                         {item.qty} × {formatMoney(item.sell_price)}
                         {(item.core_deposit_amount ?? 0) > 0 && item.item_status !== 'canceled' && (
-                          <span className="text-yellow-600"> +{formatMoney((item.core_deposit_amount ?? 0) * item.qty)} застава</span>
+                          <span className="text-sm font-normal text-gray-600"> +{formatMoney((item.core_deposit_amount ?? 0) * item.qty)} застава</span>
                         )}
                       </span>
                       {actions?.map((a) => (
                         <button key={a.status} onClick={() => onItemStatus(item.id, a.status)}
-                          className="text-[10px] px-1.5 py-0.5 rounded bg-white border border-gray-200 hover:bg-gray-100 transition-colors">
-                          {a.icon} <span className="hidden sm:inline">{a.label}</span>
+                          className="min-h-11 rounded-lg bg-white px-2 py-1.5 text-sm font-medium text-slate-700 border border-gray-200 hover:bg-gray-100 md:min-h-9">
+                          {a.label}
                         </button>
                       ))}
                     </div>

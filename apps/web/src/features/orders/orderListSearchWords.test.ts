@@ -21,6 +21,14 @@ describe('order list search on the screen: the same rule as the till', () => {
     expect(orderMatchesListSearch({...draft,status:'ready'},'шарова')).toBe(false)
     expect(orderMatchesListSearch({...draft,customer_id:'other'},'андрій')).toBe(false)
   })
+  it('finds unlinked draft contacts by name and normalized phone', () => {
+    const draft = { ...order, customer: null, vehicle_info: {draft_note: {name: 'Андрій', phone: '+380 (67) 765-43-21'}} }
+    expect(orderMatchesListSearch(draft, 'андрій фільтр')).toBe(true)
+    expect(orderMatchesListSearch(draft, '067 765 43 21')).toBe(true)
+    expect(orderMatchesListSearch(draft, 'петренко')).toBe(false)
+    expect(orderMatchesListSearch({...draft, status: 'completed'}, 'андрій')).toBe(false)
+  })
+
   it('the words', () => {
     expect(orderSearchWords('  олег   петренко ')).toEqual(['олег', 'петренко'])
     expect(orderSearchWords('067 123 45 67')).toEqual(['067 123 45 67'])
@@ -51,8 +59,8 @@ describe('order list search on the screen: the same rule as the till', () => {
 })
 
 describe('order list: drafts without a stale search, the scope hint, a new page from the top', () => {
-  it('drafts are read without the search typed in the list', () => {
-    expect(listSearchForTab('drafts', false, 'петренко')).toBeUndefined()
+  it('drafts use their own visible search', () => {
+    expect(listSearchForTab('drafts', false, 'петренко')).toBe('петренко')
     expect(listSearchForTab('all', false, 'петренко')).toBe('петренко')
     expect(listSearchForTab('ready', true, 'петренко')).toBeUndefined()
   })
@@ -83,7 +91,8 @@ describe('order list: drafts without a stale search, the scope hint, a new page 
   })
 
   it('preserves separate scopes for drafts and chats', () => {
-    expect(orderListScope('drafts',false,'Петренко','created_desc','')).toEqual({sort:'created_desc',status:'lead,quoted'})
+    expect(orderListScope('drafts',false,'Петренко','created_desc','')).toEqual({sort:'updated_desc',status:'lead,quoted',search:'Петренко'})
+    expect(orderListScope('drafts',false,'','created_asc','2026-11-16')).toEqual({sort:'updated_desc',status:'lead,quoted'})
     expect(orderListScope('bots',true,'Петренко','created_desc','2026-11-16')).toEqual({})
   })
 

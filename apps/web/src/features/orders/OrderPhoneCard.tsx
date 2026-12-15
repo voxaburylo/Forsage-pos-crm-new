@@ -86,7 +86,7 @@ export function OrderPhoneCard(props: Props) {
     {!grouped && !work?.expanded && <span className="text-sm text-slate-600">{date}</span>}
     {!work?.expanded && <>
       <div className="flex flex-wrap items-center justify-between gap-x-2 text-slate-600 empty:hidden">
-        {contact.phone && <button type="button" className="min-h-7 break-all tabular-nums" title="Скопіювати телефон" onClick={async e=>{
+        {contact.phone && <button type="button" className="min-h-10 break-all tabular-nums" title="Скопіювати телефон" onClick={async e=>{
           e.stopPropagation()
           try {await navigator.clipboard.writeText(contact.phone);toast.success('Телефон скопійовано')}
           catch {toast.error('Не вдалося скопіювати телефон')}

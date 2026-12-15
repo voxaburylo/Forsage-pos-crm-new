@@ -4,6 +4,8 @@ import { orderContact, quickDraftChecked } from './quickDraft'
 import type { DraftOrderCard } from './DraftsGrid'
 
 type Props = {
+  busy:boolean
+  canDelete:boolean
   draft:DraftOrderCard
   lines:string[]
   onOpen:()=>void
@@ -11,12 +13,12 @@ type Props = {
   onDelete:()=>void
 }
 
-export function QuickDraftCard({draft,lines,onOpen,onEdit,onDelete}:Props) {
+export function QuickDraftCard({draft,lines,busy,canDelete,onOpen,onEdit,onDelete}:Props) {
   const number=draft.order_number ? '№'+draft.order_number : ''
   const {name,phone}=orderContact(draft)
   const checked=quickDraftChecked(draft)
   const vin=draft.vehicle_info?.vin
-  const disabled=!!draft.lan_sync
+  const disabled=busy || !!draft.lan_sync
   return <article data-draft-card data-quick-draft-card className="flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white shadow-sm">
     <button type="button" disabled={disabled} className="min-w-0 flex-1 rounded-t-2xl p-4 text-left text-sm hover:bg-slate-50"
       onClick={onOpen} aria-label={'Відкрити чернетку '+number}>
@@ -38,17 +40,17 @@ export function QuickDraftCard({draft,lines,onOpen,onEdit,onDelete}:Props) {
         {!lines.length && !draft.items.length && <span className="block text-slate-500">Список порожній</span>}
       </span>
       {draft.items.length>0 && <span className="mt-2 block font-medium text-emerald-800">У замовленні · {draft.items.length} поз.</span>}
-      {disabled && <span className="mt-2 block text-amber-800">{draft.lan_sync?.message}</span>}
+      {draft.lan_sync && <span className="mt-2 block text-amber-800">{draft.lan_sync?.message}</span>}
     </button>
     <div className="flex flex-wrap items-center justify-between gap-1 border-t border-slate-100 px-3 py-2">
       <div className="flex">
         {!draft.items.length && <button type="button" aria-label="Редагувати список" title="Редагувати список" disabled={disabled}
-          className="grid size-10 place-items-center rounded-lg text-slate-600 hover:bg-slate-100" onClick={onEdit}><Pencil size={16}/></button>}
-        <button type="button" aria-label="Видалити чернетку" title="Видалити чернетку" disabled={disabled}
-          className="grid size-10 place-items-center rounded-lg text-red-700 hover:bg-red-50" onClick={onDelete}><Trash2 size={16}/></button>
+          className="grid size-11 md:size-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100" onClick={onEdit}><Pencil size={16}/></button>}
+        {canDelete && <button type="button" aria-label="Видалити чернетку" title="Видалити чернетку" disabled={disabled}
+          className="grid size-11 md:size-9 place-items-center rounded-lg text-red-700 hover:bg-red-50" onClick={onDelete}><Trash2 size={16}/></button>}
       </div>
       <button type="button" data-draft-continue disabled={disabled} onClick={onOpen}
-        className="min-h-10 rounded-lg bg-yellow-400 px-3 text-sm font-semibold text-slate-950 hover:bg-yellow-300 disabled:opacity-50">
+        className="min-h-11 md:min-h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 hover:bg-slate-50 disabled:opacity-50">
         Дозамовлення
       </button>
     </div>

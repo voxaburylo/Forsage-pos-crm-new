@@ -15,6 +15,7 @@ import { markOrderItemsArrived } from '../services/orderBulkArrivalService.js'
 import { cancelOrderSafely } from '../services/orderCancellationService.js'
 import { runTransaction } from '../db/pg.js'
 import { listCustomerOrders } from './customerOrdersList.js'
+import { orderVehicleSchema } from './customerOrderVehicle.js'
 import { assertPaidOrderCustomer } from '../services/paidOrderEdit.js'
 
 const router = Router()
@@ -143,13 +144,7 @@ async function auditOrder(
 const createOrderSchema = z.object({
   customer_id:           z.string().guid().optional().nullable(),
   chat_id:               z.string().guid().optional().nullable(),
-  vehicle_info:          z.object({
-    make: z.string().optional(),
-    model: z.string().optional(),
-    year: z.number().optional(),
-    engine_volume: z.string().optional(),
-    vin: z.string().optional(),
-  }).optional().nullable(),
+  vehicle_info:          orderVehicleSchema,
   comment:               z.string().max(2000).optional().nullable(),
   source:                z.enum(['walk_in', 'messenger', 'telegram_bot', 'mobile_draft', 'phone', 'site']).default('walk_in'),
   prepayment:            z.number().int().min(0).default(0),
@@ -1264,13 +1259,7 @@ router.put('/:id', requireRole('owner', 'admin', 'manager'), async (req, res, ne
   try {
     const schema = z.object({
       comment:               z.string().max(2000).optional().nullable(),
-      vehicle_info:          z.object({
-        make: z.string().optional(),
-        model: z.string().optional(),
-        year: z.number().optional(),
-        engine_volume: z.string().optional(),
-        vin: z.string().optional(),
-      }).optional().nullable(),
+      vehicle_info:          orderVehicleSchema,
       customer_id:           z.string().guid().optional().nullable(),
       prepayment:            z.number().int().min(0).optional(),
       prepayment_method:     z.enum(['cash', 'card', 'transfer']).optional().nullable(),

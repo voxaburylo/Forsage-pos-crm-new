@@ -103,9 +103,15 @@ export function orderListSearchSql(raw: string): { sql: string; params: string[]
         )
         OR ${ORDER_VEHICLE_SEARCH_SQL}
         OR ${draftSearchSql(phone, byCompact)}
+        OR (CASE WHEN o.customer_id IS NULL AND o.status IN ('lead', 'quoted') AND json_valid(o.vehicle_info_json) THEN
+          instr(forsage_lower(json_extract(o.vehicle_info_json, '$.draft_note.name')), forsage_lower(?)) > 0
+          OR instr(json_extract(o.vehicle_info_json, '$.draft_note.phone'), ?) > 0
+          ${phone ? "OR instr(forsage_phone(json_extract(o.vehicle_info_json, '$.draft_note.phone')), ?) > 0" : ''}
+        ELSE 0 END)
       )`
     params.push(q, q, q, q, ...(phone ? [phone] : []), q, q, q, q, ...(byCompact ? [compact, compact] : []), q)
     params.push(q, q, ...(phone ? [phone] : []), q, ...(byCompact ? [compact] : []))
+    params.push(q, q, ...(phone ? [phone] : []))
   }
   return { sql, params }
 }
@@ -114,7 +120,7 @@ export function orderListSearchSql(raw: string): { sql: string; params: string[]
 export function orderRowMatchesSearch(row: any, raw: string): boolean {
   const lower = (value: unknown) => String(value ?? '').toLocaleLowerCase('uk-UA')
   const cars = Array.isArray(row?.vehicle_info?.cars) ? row.vehicle_info.cars.flatMap((car: any) => [car?.vin, car?.car]) : []
-  const contact = row?.customer || row?.customer_id ? null : row?.vehicle_info?.draft_contact
+  const contact = row?.customer || row?.customer_id ? null : (row?.vehicle_info?.draft_contact ?? (['lead','quoted'].includes(row?.status) ? row?.vehicle_info?.draft_note : null))
   const name = typeof contact?.name === 'string' ? contact.name : ''
   const number = typeof contact?.phone === 'string' ? contact.phone : ''
   const lines = row?.vehicle_info?.draft_list

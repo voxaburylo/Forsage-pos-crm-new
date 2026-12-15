@@ -70,7 +70,7 @@ export function Modal({ open, onClose, title, children, size = 'md' }: Props) {
           <button
             type="button"
             onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 transition-colors p-1"
+            className="-mr-2 -my-2 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-50 md:-mr-1 md:-my-1 md:size-9"
             aria-label="Закрити"
             title="Закрити"
           >

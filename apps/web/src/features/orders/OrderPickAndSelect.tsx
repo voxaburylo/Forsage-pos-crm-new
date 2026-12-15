@@ -24,7 +24,7 @@ export function OrderPickAndSelect({rights,selection,onSelection,locked,...props
   const editing = !!selectable && (edit || !choice.lines.length)
   const heading = selectable ? <div className="flex min-w-0 grow flex-wrap items-center justify-between gap-1">
     <h3 className="text-base font-semibold">{choice.lines.length?'Видаємо '+issueCount(choice):'Що видати?'}</h3>
-    <button type="button" data-inline-issue-lines className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2 font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-60"
+    <button type="button" data-inline-issue-lines className="inline-flex min-h-11 md:min-h-9 items-center gap-1 rounded-lg px-2 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
       disabled={locked || !choice.lines.length} aria-expanded={editing} onClick={()=>setEdit(!edit)}>
       {editing?'Готово':'Змінити'} <ChevronDown size={16} className={editing?'rotate-180':''} aria-hidden />
     </button>
@@ -35,9 +35,9 @@ export function OrderPickAndSelect({rights,selection,onSelection,locked,...props
       const included=choice.lines.some(line=>line.id===item.id)
       const change=(value:string|null)=>onSelection(changeIssueLine(choice,item.id,value))
       return <div className="mt-1 flex flex-wrap items-center justify-between gap-1 rounded-lg bg-slate-50 px-2 py-1">
-        <label className="inline-flex min-h-10 items-center gap-2 font-medium">
+        <label className="inline-flex min-h-11 md:min-h-9 items-center gap-2 font-medium">
           <input type="checkbox" checked={included} data-inline-issue-line={item.id} disabled={locked}
-            aria-label={'До видачі · '+item.name} className="size-5 accent-blue-700"
+            aria-label={'До видачі · '+item.name} className="size-5 accent-slate-700"
             onChange={e=>change(e.target.checked?String(item.qty):null)}/>
           До видачі
         </label>

@@ -30,8 +30,8 @@ export function stageActions(order:StageOrder):Choice[] {
   const canCall=lines.length>0 && lines.every(i=>!i.is_draft_note && i.product_id &&
     (i.item_status==='arrived' || (i.item_type==='service' && i.source_type==='warehouse' && i.item_status==='pending')))
   for (const next of allowedOrderStatusTransitions(order.status as CustomerOrderStatus)) {
-    if (next==='called' && canCall) actions.push({action:next,label:'Зателефонували'})
-    if (next==='no_answer' && canCall) actions.push({action:next,label:'Не відповів'})
+    if (next==='called' && canCall) actions.push({action:next,label:'Дозвін'})
+    if (next==='no_answer' && canCall) actions.push({action:next,label:'Недозвін'})
     if (next==='ready' && canCall) actions.push({action:next,label:'Повернути до видачі'})
     if (next==='in_progress' && toOrder && !toArrive) actions.push({action:next,label:'В роботу'})
     if (next==='new' && order.status==='in_progress' && toOrder) actions.push({action:next,label:'Нове'})
@@ -95,7 +95,7 @@ export function OrderStageMenu({order,label,hint,className,onAction,onPositions,
     }}>
     <button type="button" ref={trigger} data-order-stage data-order-stage-button disabled={disabled}
       title={hint || 'Змінити стан'} aria-haspopup="menu" aria-expanded={open} onClick={()=>setOpened(open?'':version)}
-      className={'inline-flex min-h-10 max-w-full items-center gap-1 rounded-lg px-2 text-sm font-semibold hover:brightness-95 focus-visible:ring-2 focus-visible:ring-amber-500 disabled:opacity-60 md:min-h-8 '+className}>
+      className={'inline-flex min-h-11 max-w-full items-center gap-1 rounded-lg px-2 text-sm font-semibold border border-slate-200 hover:brightness-95 focus-visible:ring-2 focus-visible:ring-amber-500 disabled:opacity-60 md:min-h-8 '+className}>
       {label} <ChevronDown size={15} aria-hidden className="shrink-0"/>
     </button>
     {open && <div role="menu" aria-label="Стан замовлення" data-order-stage-menu

@@ -134,7 +134,7 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                 )}
                 {car && <div className="mt-0.5 flex items-center gap-1 text-sm text-gray-700" title={car}><Car size={12} className="shrink-0 text-gray-400" /><span className="line-clamp-2 break-words">{car}</span></div>}
                 {vin && (
-                  <button type="button" title="Скопіювати VIN" className="mt-0.5 flex max-w-full items-center gap-1 font-mono text-[13px] tracking-wide text-gray-600 hover:text-gray-900"
+                  <button type="button" title="Скопіювати VIN" className="mt-0.5 flex max-w-full items-center gap-1 font-mono text-sm tracking-wide text-gray-600 hover:text-gray-900"
                     onClick={event => { event.stopPropagation(); copy(vin, 'VIN скопійовано') }}>
                     {!car && <Car size={12} className="shrink-0 text-gray-400" />}<span className="truncate">{vin}</span>
                   </button>
@@ -147,11 +147,11 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                   <div key={item.id} className="flex items-baseline gap-2 text-sm" title={item.name}>
                     <span className={`line-clamp-2 min-w-0 flex-1 break-words ${item.item_status === 'canceled' ? 'text-gray-400 line-through' : 'text-gray-800'}`}>{item.name}</span>
                     {/* 12.12.2026: «Скасовано» — перед номером, щоб номер і кількість стояли рівною колонкою. */}
-                    {item.item_status === 'canceled' && <span className="shrink-0 text-[13px] text-gray-600">Скасовано</span>}
+                    {item.item_status === 'canceled' && <span className="shrink-0 text-sm text-gray-600">Скасовано</span>}
                     {/* 12.12.2026 (власник: «каталожные номера немного крупнее и чтоб копировалось по нажатию»). */}
                     {item.sku && (
                       <button type="button" title="Скопіювати номер" data-order-item-sku
-                        className="max-w-[42%] shrink-0 rounded px-1 font-mono text-[13px] font-semibold [overflow-wrap:anywhere] text-gray-700 hover:bg-gray-100 hover:text-gray-900"
+                        className="max-w-[42%] shrink-0 rounded px-1 font-mono text-sm font-semibold [overflow-wrap:anywhere] text-gray-700 hover:bg-gray-100 hover:text-gray-900"
                         onClick={event => { event.stopPropagation(); copy(item.sku ?? '', 'Номер скопійовано') }}>
                         {item.sku}
                       </button>

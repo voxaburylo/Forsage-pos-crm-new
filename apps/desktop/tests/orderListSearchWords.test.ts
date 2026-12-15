@@ -67,6 +67,58 @@ describe('order list search: words in any order, article without separators', ()
     }
   })
 
+  it('finds an unlinked draft contact before pagination and keeps a retried save as one lead', () => {
+    const vehicle_info = { vin: 'WVWZX99', draft_note: { name: 'Гнатюк Ірина', phone: '+38 (093) 123-77-66' } }
+    const input = { manager_id: randomUUID(), operation_id: randomUUID(), source: 'mobile_draft', vehicle_info, items: [] }
+    const { id } = orders.saveOrder(input)
+    expect(orders.saveOrder(input).id).toBe(id)
+    expect(orders.getOrder(id)).toMatchObject({ status: 'lead', vehicle_info, items: [], customer_id: null })
+    db.prepare("UPDATE customer_orders SET updated_at = '2020-01-01' WHERE id = ?").run(id)
+    expect(orders.listOrders({ limit: 1 })[0].id).not.toBe(id)
+
+    for (const status of ['lead', 'quoted']) {
+      db.prepare('UPDATE customer_orders SET status = ? WHERE id = ?').run(status, id)
+      for (const search of ['Ірина Гнатюк', 'гнатюк wvwzx99', '0931237766', '380931237766', '093 123 77 66', '1237766']) {
+        const rows = orders.listOrders({ search, status: 'lead,quoted', limit: 1 })
+        expect(rows.map(row => row.id), search).toEqual([id])
+        expect(orderRowMatchesSearch(rows[0], search), search).toBe(true)
+      }
+      expect(found('гнатюк')).toEqual([id])
+      expect(found('Гнатюк Петренко')).toEqual([])
+    }
+    db.prepare("UPDATE customer_orders SET status = 'new' WHERE id = ?").run(id)
+    expect(found('гнатюк')).toEqual([])
+    expect(orderRowMatchesSearch(orders.getOrder(id), '0931237766')).toBe(false)
+    expect(found('WVWZX99')).toEqual([id])
+  })
+
+  it('preserves an empty draft marker and ignores corrupt JSON in another draft', () => {
+    const id = orders.saveOrder({ manager_id: randomUUID(), vehicle_info: { draft_note: {} }, items: [] }).id
+    expect(orders.getOrder(id).vehicle_info).toEqual({ draft_note: {} })
+    db.prepare("UPDATE customer_orders SET vehicle_info_json = '{' WHERE id = ?").run(id)
+    expect(found('0671234567')).toEqual([wanted])
+    expect(found('гнатюк')).toEqual([])
+  })
+
+  it('replaces the contact on edit without registering the note or duplicating its line', () => {
+    const manager_id = randomUUID()
+    const item = { name: 'Ступиця ліва', qty: 1, sell_price: 0, buy_price: 0, source_type: 'supplier', is_draft_note: true }
+    const draft = orders.saveOrder({ manager_id, source: 'mobile_draft', items: [item], vehicle_info: { draft_note: { name: 'Гнатюк' } } })
+    const edited = orders.saveOrder({
+      manager_id, expected_updated_at: draft.updated_at, items: [{ ...item, id: draft.items[0].id }],
+      vehicle_info: { draft_note: { name: 'Коваленко', phone: '093 123 77 66' } },
+    }, draft.id)
+    expect(edited).toMatchObject({ id: draft.id, status: 'lead', items: [{ id: draft.items[0].id }] })
+    expect(found('Гнатюк')).toEqual([])
+    expect(found('Коваленко Ступиця')).toEqual([draft.id])
+    expect(found('+380931237766')).toEqual([draft.id])
+    const customerId = orders.getOrder(wanted).customer_id
+    db.prepare('UPDATE customer_orders SET customer_id = ? WHERE id = ?').run(customerId, draft.id)
+    expect(found('Коваленко')).toEqual([])
+    expect(orderRowMatchesSearch(orders.getOrder(draft.id), '0931237766')).toBe(false)
+    expect(found('Петренко Ступиця')).toEqual([draft.id])
+  })
+
   it('every word must be found: a foreign word finds nothing; wildcards are literal', () => {
     expect(found('Петренко свічка')).toEqual([])
     expect(found('олег BKR6E')).toEqual([])

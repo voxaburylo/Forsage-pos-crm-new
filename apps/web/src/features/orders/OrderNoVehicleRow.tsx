@@ -7,12 +7,12 @@ import { Car, Plus } from 'lucide-react'
  */
 export function OrderNoVehicleRow({ onAdd, onSkip }: { onAdd: () => void; onSkip: () => void }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-gray-100 bg-white px-4 py-2.5 text-sm shadow-sm" data-order-no-vehicle>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-gray-200 bg-white px-3 py-1 text-sm" data-order-no-vehicle>
       <span className="flex items-center gap-2 text-gray-500"><Car size={16} className="text-gray-400" /> У клієнта немає авто</span>
-      <button type="button" onClick={onAdd} className="flex items-center gap-1 font-semibold text-blue-600 hover:text-blue-700">
+      <button type="button" onClick={onAdd} className="flex min-h-11 items-center gap-1 rounded-lg px-2 font-medium text-gray-700 hover:bg-gray-50 lg:min-h-9">
         <Plus size={14} /> Додати авто
       </button>
-      <button type="button" onClick={onSkip} className="font-semibold text-gray-600 hover:text-gray-900">Без авто</button>
+      <button type="button" onClick={onSkip} className="min-h-11 rounded-lg px-2 font-medium text-gray-700 hover:bg-gray-50 lg:min-h-9">Без авто</button>
     </div>
   )
 }

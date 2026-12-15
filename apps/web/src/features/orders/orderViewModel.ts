@@ -1,10 +1,11 @@
 import type { CustomerOrder, CustomerOrderStatus, ItemStatus } from './orderApi'
+import { isQuickDraft, readDraftContact } from './draftAge'
 import { orderDue, orderPaidAmount } from './orderMoney'
 
 /** Перегляд замовлень у вебі: лише читання копії з каси. */
 export const ORDER_STATUS_LABEL: Record<CustomerOrderStatus, string> = {
   lead: 'Лід', quoted: 'Чернетка', new: 'Нове', in_progress: 'В роботі', ordered: 'Замовлено',
-  arrived: 'Прибуло', called: 'Повідомлено', no_answer: 'Не відповів', ready: 'До видачі',
+  arrived: 'Прибуло', called: 'Дозвін', no_answer: 'Недозвін', ready: 'До видачі',
   completed: 'Видано', canceled: 'Скасовано', archived: 'Архів',
 }
 
@@ -49,4 +50,16 @@ export function pickupOverdue(order: Pick<CustomerOrder, 'pickup_deadline_at' | 
 
 export function filterOrders(orders: readonly CustomerOrder[], group: OrderViewGroup): CustomerOrder[] {
   return group === 'all' ? [...orders] : orders.filter(order => orderGroup(order.status) === group)
+}
+
+
+export function orderViewContact(order: CustomerOrder) {
+  const quick = isQuickDraft(order)
+  const note = !order.customer && (order.status === 'lead' || order.status === 'quoted')
+    ? readDraftContact(order.vehicle_info) : null
+  const name = order.customer?.full_name || note?.name
+  const phone = order.customer?.phone || note?.phone
+  const info = order.vehicle_info
+  const car = [info?.make, info?.model, info?.year].filter(Boolean).join(' ')
+  return { quick, name, phone, car, vin: info?.vin }
 }

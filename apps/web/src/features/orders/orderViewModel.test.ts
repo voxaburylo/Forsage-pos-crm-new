@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { filterOrders, orderDebt, orderGroup, orderPaymentState, pickupOverdue } from './orderViewModel'
+import { orderViewContact, filterOrders, orderDebt, orderGroup, orderPaymentState, pickupOverdue } from './orderViewModel'
 
 const order = (over: Record<string, unknown>) => ({ id: 'o', status: 'new', total_amount: 10000, total_paid: 0, pickup_deadline_at: null, ...over }) as any
 
 describe('web order view', () => {
+  it('shows a note contact in the web copy, never leaking it into a registered order', () => {
+    const draft = order({status:'lead', total_amount:0, items:[], vehicle_info:{draft_note:{name:'Назар', phone:'0000'}, vin:'TESTVIN'}})
+    expect(orderViewContact(draft)).toMatchObject({name:'Назар', phone:'0000', quick:true, vin:'TESTVIN', car:''})
+    expect(orderViewContact({...draft, customer:{full_name:'Олег',phone:'1111'}})).toMatchObject({name:'Олег',phone:'1111'})
+    expect(orderViewContact({...draft, status:'new'})).toMatchObject({quick:false,phone:undefined})
+  })
+
   it('groups statuses as the shop sees them', () => {
     expect(orderGroup('ordered')).toBe('active')
     expect(orderGroup('arrived')).toBe('ready'); expect(orderGroup('ready')).toBe('ready'); expect(orderGroup('no_answer')).toBe('ready')

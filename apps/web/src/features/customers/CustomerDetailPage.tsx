@@ -164,7 +164,7 @@ export default function CustomerDetailPage() {
             <CustomerBalances customer={customer} deposit={depositError ? null : deposit?.balance}
               onDebt={desktopBridge()?.pos?.customerHistory ? () => showHistory.current?.('debt') : undefined}
               onDeposit={() => showHistory.current?.('deposit')}/>
-            {customer.debt_balance > 0 && debtAccess.pay && <Button disabled={cardBusy} onClick={()=>setPayingDebt(true)}>Погасити борг</Button>}
+            {customer.debt_balance > 0 && debtAccess.pay && <Button variant="secondary" className="min-h-11 md:min-h-9 !py-1.5" disabled={cardBusy} onClick={()=>setPayingDebt(true)}>Погасити борг</Button>}
             {isDesktopRuntime() && canUseOrderCash(role) && <Button size="sm" variant="secondary" disabled={draftState.busy || deleting} onClick={() => navigation.open(customerCashPath(customer.id))}>Розрахунки в касі</Button>}
           </div>
           {payingDebt && <DebtEditor action="pay" customer={customer} onClose={()=>setPayingDebt(false)}

@@ -1,20 +1,11 @@
 import { useEffect, useRef } from 'react'
-import { FileText, Truck } from 'lucide-react'
+import { ChevronUp, FileText, Truck } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { refreshSellerRequisites } from './sellerRequisitesShared'
 import { formatMoney } from '@/lib/utils'
 import { ViberCopyButton } from './ViberCopyButton'
 
-/**
- * Нижня панель бланка замовлення (винесено з OrderFormPage.tsx 28.11.2026, пакет 6 плану замовлень).
- * Рішення власника 27.11.2026: до оплати — рахунок-фактура, при видачі — видаткова накладна (акт не потрібен).
- * Тому обидва документи — окремими кнопками на виду, а бланк і текст для клієнта — у «Ще».
- *
- * 30.11.2026 (план замовлень, пакет А): панель НЕ була закріплена. Вона стояла всередині останнього розділу
- * («Завершення оформлення»), а «прилипання» діє лише в межах батьківського блока — тож панель з'являлась, тільки
- * коли долистаєш до кінця, і перекривала заголовок розділу. Тепер вона — останній елемент усієї форми
- * (OrderFormPage.tsx), один рядок заввишки: сума, документи, «Чернетка», «Оформити». Ctrl+Enter — головна дія.
- */
+/* The same default action is used by the footer and Ctrl+Enter. */
 export function orderFormMainAction(editing: boolean, draft: boolean): 'save' | 'order' {
   return !editing || draft ? 'order' : 'save'
 }
@@ -34,7 +25,7 @@ export function OrderFormActions(props: {
   viberText: () => string
   onSave: (action: 'save' | 'order') => void
 }) {
-  const { hasValidItems, saving, editing, draft, onPrint, viberText, onSave, totalKop, toPayKop, lineCount } = props
+  const { hasValidItems, saving, editing, draft, isDesktop, onPrint, viberText, onSave, totalKop, toPayKop, lineCount } = props
   // Реквізити продавця — спільні для ПК каси; друк читає копію, тож оновлюємо її при відкритті бланка.
   useEffect(() => { void refreshSellerRequisites() }, [])
 
@@ -54,36 +45,51 @@ export function OrderFormActions(props: {
   const hint = draft
     ? 'Чернетка товар не бронює. «Оформити замовлення» бронює складські позиції. Замовлення постачальнику менеджер робить окремо.'
     : 'Збереження оновлює бронь складських позицій. Замовлення постачальнику менеджер робить окремо.'
+  const saveLabel = saving ? 'Збереження…' : editing ? 'Зберегти зміни' : 'Зберегти чернетку'
+  const primary = 'bg-slate-800 text-white hover:bg-slate-900'
+  const control = 'min-h-11 !px-3 !py-1 text-sm lg:min-h-9'
+  const print = (kind: Parameters<typeof onPrint>[0]) => {
+    if (documents.current) documents.current.open = false
+    onPrint(kind)
+  }
+  const documents = useRef<HTMLDetailsElement>(null)
   return (
-    <div className="sticky bottom-0 z-20 border-t border-gray-200 bg-white py-3" data-order-form-actions>
+    <div className="sticky bottom-0 z-20 border-t border-gray-200 bg-white py-2" data-order-form-actions>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           {totalKop !== undefined && (
-            <p className="mr-1 whitespace-nowrap text-sm text-gray-700" data-order-form-total>
-              {toPayKop !== undefined ? 'До сплати' : 'Разом'}: <b className="text-base text-gray-900">{formatMoney(toPayKop ?? totalKop)}</b>{lineCount ? <span className="text-gray-500"> · позицій: {lineCount}</span> : ''}
+            <p className="mr-auto whitespace-nowrap text-sm tabular-nums text-gray-700 sm:mr-1" data-order-form-total>
+              {toPayKop !== undefined ? 'До сплати' : 'Разом'}: <b className="text-base text-gray-900">{formatMoney(toPayKop ?? totalKop)}</b>{!isDesktop && lineCount ? <span className="text-gray-500"> · позицій: {lineCount}</span> : ''}
             </p>
           )}
-          {/* 05.12.2026 (пакет 170, власник: «кнопка для зручного копіювання й відправки у Вайбер»; «простота й лаконічність»):
-              на виду — лише «Для Вайбера»; документи (рахунок-фактура, видаткова накладна, бланк) — у «Ще» і на ПК.
-              Рахунок і накладну з виду друкують із картки збереженого замовлення (OrderDocumentButtons). */}
           {hasValidItems && <ViberCopyButton size="sm" disabled={!hasValidItems} text={viberText} />}
-          <details className={hasValidItems ? 'relative' : 'hidden'} data-order-form-more>
-            <summary className="cursor-pointer rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium">Документи</summary>
-            <div className="absolute bottom-full left-0 mb-2 min-w-56 rounded-xl border border-gray-200 bg-white p-2 shadow-lg flex flex-col gap-1">
-              <Button variant="secondary" icon={<FileText size={14} />} disabled={!hasValidItems} onClick={() => onPrint('invoice')} title="Рахунок клієнту до оплати">Рахунок-фактура</Button>
-              <Button variant="secondary" icon={<Truck size={14} />} disabled={!hasValidItems} onClick={() => onPrint('delivery')} title="Документ при видачі товару">Видаткова накладна</Button>
-              <Button variant="secondary" disabled={!hasValidItems} onClick={() => onPrint('form')}>Бланк замовлення</Button>
+          <details ref={documents} className={hasValidItems ? 'relative' : 'hidden'} data-order-form-more
+            onKeyDown={event => { if (event.key === 'Escape') event.currentTarget.open = false }}
+            onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false }}>
+            <summary aria-label="Документи" title="Документи" className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center gap-2 rounded-lg border border-gray-200 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 lg:min-h-9">
+              <FileText size={16} className="sm:hidden" />
+              <span className="hidden sm:inline">Документи</span>
+              <ChevronUp size={15} className="hidden sm:block" />
+            </summary>
+            <div className="absolute bottom-full right-0 z-10 mb-2 flex min-w-56 flex-col gap-1 rounded-lg border border-gray-200 bg-white p-2 shadow-md sm:left-0 sm:right-auto">
+              <Button variant="secondary" icon={<FileText size={14} />} className={control} disabled={!hasValidItems} onClick={() => print('invoice')} title="Рахунок клієнту до оплати">Рахунок-фактура</Button>
+              <Button variant="secondary" icon={<Truck size={14} />} className={control} disabled={!hasValidItems} onClick={() => print('delivery')} title="Документ при видачі товару">Видаткова накладна</Button>
+              <Button variant="secondary" className={control} disabled={!hasValidItems} onClick={() => print('form')}>Бланк замовлення</Button>
             </div>
           </details>
         </div>
         {/* 03.12.2026: на телефоні «Чернетка» й «Оформити» — в один ряд на всю ширину (було по ряду на кнопку). */}
         <div className="flex w-full gap-2 sm:w-auto" title={hint} data-order-form-buttons>
-          <Button className="flex-1 sm:flex-none" variant={editing && !draft ? 'primary' : 'secondary'} disabled={!hasValidItems || saving} onClick={() => onSave('save')}
-            title={editing && !draft ? 'Ctrl+Enter' : hint}>
-            {saving ? 'Збереження…' : editing ? 'Зберегти зміни' : 'Зберегти чернетку'}
+          <Button className={control + ' flex-1 sm:flex-none ' + (editing && !draft ? primary : '')}
+            variant={editing && !draft ? 'primary' : 'secondary'} disabled={!hasValidItems || saving} onClick={() => onSave('save')}
+            aria-label={saveLabel} title={editing && !draft ? 'Ctrl+Enter' : hint}>
+            <span className="sm:hidden">{saving ? saveLabel : editing ? 'Зберегти' : 'Чернетка'}</span>
+            <span className="hidden sm:inline">{saveLabel}</span>
           </Button>
-          {(!editing || draft) && <Button className="flex-1 sm:flex-none" disabled={!hasValidItems || saving} onClick={() => onSave('order')} title={'Ctrl+Enter. ' + hint} data-order-form-submit>
-            Оформити замовлення
+          {(!editing || draft) && <Button className={control + ' flex-1 sm:flex-none ' + primary}
+            disabled={!hasValidItems || saving} onClick={() => onSave('order')} aria-label="Оформити замовлення" title={'Ctrl+Enter. ' + hint} data-order-form-submit>
+            <span className="sm:hidden">Оформити</span>
+            <span className="hidden sm:inline">Оформити замовлення</span>
           </Button>}
         </div>
       </div>

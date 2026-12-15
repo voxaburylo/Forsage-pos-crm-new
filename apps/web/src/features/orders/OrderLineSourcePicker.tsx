@@ -90,16 +90,16 @@ export function OrderLineSourcePicker({ row, index, showPurchase, compact, clien
 
   return (
     <span className="flex min-w-0 max-w-full flex-col" data-order-line-source>
-      <span className={compact ? 'relative flex min-h-11 items-center justify-between gap-2 rounded-lg focus-within:ring-2 focus-within:ring-amber-400' : 'contents'}>
+      <span className={compact ? 'relative flex min-h-11 items-center justify-between gap-2 rounded-lg focus-within:ring-2 focus-within:ring-gray-400' : 'contents'}>
       {compact && <>
-        <span className="text-[15px]">{current === 'warehouse' ? 'Зі складу' : 'Постачальник'}</span>
-        <span className="break-words text-right text-[15px] font-semibold">
+        <span className="text-sm">{current === 'warehouse' ? 'Зі складу' : 'Постачальник'}</span>
+        <span className="break-words text-right text-sm font-semibold">
           {current === 'warehouse' ? 'Доступно ' + (row.stock ?? '—') : selected?.supplier || supplierName || 'Вибрати'} <ChevronDown size={16} className="inline" />
         </span>
       </>}
       <select aria-label={`Джерело позиції ${index + 1}`} title="Де взяти товар: наш склад або постачальник (спочатку ті, у кого вистачає товару)"
         value={current} onChange={event => choose(event.target.value)}
-        className={compact ? 'absolute inset-0 h-full w-full cursor-pointer opacity-0' : 'min-h-10 max-w-full rounded-lg border border-gray-200 bg-white px-2 py-1 text-base lg:min-h-9 lg:max-w-[22rem] lg:text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300'}>
+        className={compact ? 'absolute inset-0 h-full w-full cursor-pointer opacity-0' : 'min-h-11 max-w-full rounded-lg border border-gray-200 bg-white px-2 py-1 text-base lg:min-h-9 lg:max-w-[22rem] focus:outline-none focus:ring-1 focus:ring-gray-400'}>
         {row.product_id && <option value="warehouse">Зі складу</option>}
         {ourCard && <option value="ours">Наш склад · {availableStock(ourCard)} шт · {(ourCard.retail_price / 100).toFixed(0)} грн</option>}
         {shown.map(option => <option key={option.key} value={option.key}>{sourceLabel(option, showPurchase, manyBrands)}{option.qty < need ? ' · лише ' + option.qty + ' шт' : ''}</option>)}
@@ -108,13 +108,13 @@ export function OrderLineSourcePicker({ row, index, showPurchase, compact, clien
       </select>
       </span>
       {selected && selected.sell > 0 && selected.sell !== Math.round(orderNumber(clientPrice) * 100) && (
-        <span className="text-[13px] text-gray-700" data-offer-price>Пропозиція {(selected.sell / 100).toLocaleString('uk-UA')} грн · клієнту {(orderNumber(clientPrice) || 0).toLocaleString('uk-UA')} грн</span>
+        <span className="text-sm text-gray-700" data-offer-price>Пропозиція {(selected.sell / 100).toLocaleString('uk-UA')} грн · клієнту {(orderNumber(clientPrice) || 0).toLocaleString('uk-UA')} грн</span>
       )}
       {current === 'supplier' && shortage &&
-        <span className="text-[13px] text-amber-800">{shortage}</span>}
-      {hint && <span className={'mt-0.5 max-w-full break-words text-[13px] ' + (shortage ? 'text-amber-800' : 'text-blue-800')} title={hint} data-order-line-source-hint>{hint}</span>}
+        <span className="text-sm text-amber-800">{shortage}</span>}
+      {hint && <span className={'mt-0.5 max-w-full break-words text-sm ' + (shortage ? 'text-amber-800' : 'text-gray-600')} title={hint} data-order-line-source-hint>{hint}</span>}
       {copyAt !== null && options.length > 0 && (
-        <span className="mt-0.5 max-w-[19rem] truncate text-[13px] text-amber-700" title="Немає звʼязку з сервером: ціни й залишки постачальників — на час цієї копії" data-order-line-source-copy>{copyLabel(copyAt)}</span>
+        <span className="mt-0.5 max-w-[19rem] truncate text-sm text-amber-700" title="Немає звʼязку з сервером: ціни й залишки постачальників — на час цієї копії" data-order-line-source-copy>{copyLabel(copyAt)}</span>
       )}
     </span>
   )

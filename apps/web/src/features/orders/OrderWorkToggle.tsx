@@ -16,7 +16,8 @@ type Props = {
 }
 
 export function rowStage(order:StageOrder, stage:Stage):Stage {
-  if (order.status==='called') return {...stage,label:'Зателефонували'}
+  if (order.status==='no_answer') return {...stage,label:'Недозвін'}
+  if (order.status==='called') return {...stage,label:'Дозвін'}
   if (order.status==='arrived') return {...stage,label:'Приїхало'}
   if (!['new','in_progress','ordered','ready'].includes(order.status)) return stage
   const goods=order.items?.filter(i=>i.item_type!=='service' && !i.is_draft_note &&
@@ -67,7 +68,7 @@ export function OrderWorkToggle({work}: {work:WorkControl}) {
   return <button type="button" data-order-work-toggle={id} aria-expanded={expanded}
     aria-controls={expanded ? 'order-work-'+id : undefined} disabled={disabled}
     onClick={e=>{e.stopPropagation();toggle()}}
-    className={'inline-flex min-h-10 max-w-full items-center justify-end gap-1 rounded-lg px-2.5 py-1 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-amber-500 disabled:opacity-60 md:min-h-9 '+tone}>
+    className={'inline-flex min-h-11 max-w-full items-center justify-end gap-1 rounded-lg px-2.5 py-1 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-amber-500 disabled:opacity-60 md:min-h-9 '+tone}>
     {expanded ? <><span className="max-md:sr-only">Згорнути</span><ChevronUp size={17} aria-hidden/></>
       : verify ? 'Звірити отримання' : 'Видати клієнту'}
   </button>

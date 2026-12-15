@@ -10,7 +10,6 @@ import { useViewScroll } from '@/hooks/useViewScroll'
 import {
   SubNavTabs,
   PRODUCTS_TABS,
-  CUSTOMERS_TABS,
   FINANCE_TABS,
   RECEIVING_TABS,
   SUPPLIERS_TABS,
@@ -38,7 +37,6 @@ export function Layout({ children, title, actions, onBack, contentClassName = ''
 
   const allGroups = [
     PRODUCTS_TABS,
-    CUSTOMERS_TABS,
     FINANCE_TABS,
     RECEIVING_TABS,
     SUPPLIERS_TABS,

@@ -161,14 +161,14 @@ function PaymentButton({ order, onChanged, actor, role, compact, children }: Pro
   }
   return <>
     {completed ? <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 empty:hidden">
-      {rest && <Link to={`/orders/${encodeURIComponent(rest.id)}`} className="text-sm font-semibold text-blue-700 underline">Залишок · №{rest.number}</Link>}
+      {rest && <Link to={`/orders/${encodeURIComponent(rest.id)}`} className="text-sm font-medium text-slate-700 underline underline-offset-4">Залишок · №{rest.number}</Link>}
       {access === 'sale' && (debt === 0
         ? <span className="text-sm font-medium text-emerald-800">Боргу немає</span>
-        : <Button type="button" disabled={disabled} onClick={() => begin()} className="bg-red-700 hover:bg-red-800 text-white">
+        : <Button type="button" disabled={disabled} onClick={() => begin()} className="min-h-11 border border-slate-200 bg-white tabular-nums text-slate-800 hover:bg-slate-50 md:min-h-9 md:py-1.5">
             {busy ? 'Перевіряємо…' : action}
           </Button>)}
     </div> : compact
-      ? action && <Button type="button" size="sm" variant="secondary" disabled={disabled} onClick={() => begin()}>{busy ? 'Перевіряємо…' : action}</Button>
+      ? action && <Button type="button" size="sm" className="min-h-11 text-sm md:min-h-9" variant="secondary" disabled={disabled} onClick={() => begin()}>{busy ? 'Перевіряємо…' : action}</Button>
       : <OrderCardSettlement order={order} access={access} debt={debt} disabled={disabled} start={begin}>{children}</OrderCardSettlement>}
     {opening && createPortal(<div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4">
       <div role="dialog" aria-modal="true" aria-label="Відкрити свою зміну" className="w-full max-w-sm rounded-xl bg-white p-5 text-gray-900 shadow-xl">
@@ -179,9 +179,9 @@ function PaymentButton({ order, onChanged, actor, role, compact, children }: Pro
             className="mt-1 w-full rounded-lg border p-3 text-lg" />
         </label>
         {cents === null && <p className="text-sm text-red-600">Вкажіть суму з точністю до копійок.</p>}
-        <div className="mt-4 flex flex-wrap justify-end gap-2">
+        <div className="mt-4 flex flex-wrap justify-end gap-2 [&>button]:min-h-11 md:[&>button]:min-h-9 md:[&>button]:py-1.5">
           <Button variant="secondary" disabled={busy} onClick={() => setOpening(null)}>Скасувати</Button>
-          <Button disabled={busy || cents === null} onClick={() => { if (cents !== null) void start(opening.shortcut, cents) }}>Відкрити зміну</Button>
+          <Button className="bg-slate-800 text-white hover:bg-slate-900" disabled={busy || cents === null} onClick={() => { if (cents !== null) void start(opening.shortcut, cents) }}>Відкрити зміну</Button>
         </div>
       </div>
     </div>, document.body)}

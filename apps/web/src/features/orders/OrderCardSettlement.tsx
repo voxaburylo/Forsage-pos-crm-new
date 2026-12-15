@@ -38,17 +38,21 @@ export function OrderCardSettlement({ order, access, disabled, start, children, 
 
   return <section data-order-settlement aria-label="Оплата та видача" className="mt-4 border-t border-slate-200 bg-white pt-3">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <h3 className="text-base font-semibold text-slate-900">{deposit ? (part || handOver ? 'Оплата та видача' : 'Оплата') : part || handOver || needsCustomer ? 'Видача' : 'Розрахунки'}</h3>
-      <fieldset disabled={disabled} className="flex min-w-0 flex-wrap gap-2 disabled:opacity-60">
-        {deposit && <Button type="button" variant={due ? 'secondary' : 'primary'} onClick={() => start('deposit')}>Передоплата</Button>}
-        {deposit && due > 0 && <Button type="button" variant={part && !whole ? 'secondary' : 'primary'}
-          className={part && !whole ? '' : 'bg-emerald-700 text-white hover:bg-emerald-800'} onClick={() => start('full')}>Повна оплата</Button>}
-        {part && <Button type="button" variant={whole ? 'secondary' : 'primary'}
-          className={whole ? '' : 'bg-emerald-700 text-white hover:bg-emerald-800'} onClick={() => start('partial')}>Видати частину</Button>}
-        {handOver && children}
+      <h3 className="text-sm font-semibold text-slate-900">{deposit ? (part || handOver ? 'Оплата та видача' : 'Оплата') : part || handOver || needsCustomer ? 'Видача' : 'Розрахунки'}</h3>
+      <fieldset disabled={disabled} className="flex min-w-0 flex-wrap gap-x-4 gap-y-2 disabled:opacity-60 [&_button]:min-h-11 md:[&_button]:min-h-9 md:[&_button]:py-1.5">
+        {deposit && <div role="group" aria-label="Прийняти оплату" className="flex flex-wrap gap-2">
+          <Button type="button" variant="secondary" onClick={() => start('deposit')}>Передоплата</Button>
+          {due > 0 && <Button type="button" variant={part && !whole ? 'secondary' : 'primary'}
+            className={part && !whole ? '' : 'bg-slate-800 text-white hover:bg-slate-900'} onClick={() => start('full')}>Повна оплата</Button>}
+        </div>}
+        {(part || handOver) && <div role="group" aria-label="Видати товар" className="flex flex-wrap gap-2 md:[&:not(:first-child)]:border-l md:[&:not(:first-child)]:border-slate-200 md:[&:not(:first-child)]:pl-4">
+          {part && <Button type="button" variant={whole ? 'secondary' : 'primary'}
+            className={whole ? '' : 'bg-slate-800 text-white hover:bg-slate-900'} onClick={() => start('partial')}>Видати частину</Button>}
+          {handOver && children}
+        </div>}
       </fieldset>
       {owes && <button type="button" disabled={disabled} onClick={() => start('debt')}
-        title="Погасити загальний борг за виданий товар" className="py-1 text-sm font-semibold text-red-800 underline underline-offset-4 hover:text-red-950 sm:ml-auto">
+        title="Погасити загальний борг за виданий товар" className="min-h-11 py-1 text-sm font-medium tabular-nums text-slate-700 underline decoration-slate-300 underline-offset-4 hover:text-slate-950 sm:ml-auto md:min-h-9">
         Борг клієнта · {formatMoney(debt)}
       </button>}
     </div>

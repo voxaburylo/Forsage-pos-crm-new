@@ -297,7 +297,7 @@ try {
   await menu('second')
   await snap('status-phone')
   await action('no_answer').click()
-  await stage('second').filter({hasText:/Не відповів/}).waitFor()
+  await stage('second').filter({hasText:/Недозвін/}).waitFor()
   await menu('second')
   await action('ready').click()
   await page.waitForFunction(()=>fixture.calls.length===2)
@@ -305,7 +305,7 @@ try {
   await menu('second')
   await snap('status-pc')
   await action('called').click()
-  await stage('second').filter({hasText:'Зателефонували'}).waitFor()
+  await stage('second').filter({hasText:'Дозвін'}).waitFor()
   assert.deepEqual(await page.evaluate(()=>fixture.calls),[
     {id:'second',from:'ready',to:'no_answer'},
     {id:'second',from:'no_answer',to:'ready'},

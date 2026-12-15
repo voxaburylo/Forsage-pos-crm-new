@@ -25,13 +25,13 @@ export function OrderListExtraCars({ info, items, className = '' }: { info: unkn
   const cars = orderListExtraCars(info, items)
   if (!cars.length) return null
   return (
-    <div data-order-list-extra-cars className={'space-y-0.5 text-xs text-gray-700 ' + className}>
+    <div data-order-list-extra-cars className={'space-y-0.5 text-sm text-gray-700 ' + className}>
       {cars.map(car => (
         <div key={car.number} data-order-list-extra-car={car.number} className="flex items-start gap-1">
           <Car size={12} className="mt-0.5 shrink-0 text-gray-400" />
           <span className="min-w-0">
             + Авто {car.number}:{car.car ? ' ' + car.car : ''}
-            {car.vin && <>{car.car ? ' · ' : ' '}<span className="whitespace-nowrap font-mono text-[11px] text-gray-500">{car.vin}</span></>}
+            {car.vin && <>{car.car ? ' · ' : ' '}<span className="whitespace-nowrap font-mono text-sm text-gray-500">{car.vin}</span></>}
           </span>
         </div>
       ))}
@@ -44,7 +44,7 @@ export function OrderCardCars({ info, items }: { info: FirstCar; items?: readonl
   return (
     <>
       {info?.make && (
-        <p className="text-xs text-gray-500 flex items-center gap-1">
+        <p className="text-sm text-gray-500 flex items-center gap-1">
           <Car size={12} className="text-gray-400" />
           {info.make} {info.model} {info.year ? `(${info.year})` : ''}
         </p>
@@ -52,12 +52,15 @@ export function OrderCardCars({ info, items }: { info: FirstCar; items?: readonl
       {info?.vin && (
         <button
           type="button"
-          onClick={(e) => {
+          title="Скопіювати VIN"
+          onClick={async (e) => {
             e.stopPropagation()
-            navigator.clipboard.writeText(info?.vin ?? '')
-            toast.success('VIN скопійовано')
+            try {
+              await navigator.clipboard.writeText(info?.vin ?? '')
+              toast.success('VIN скопійовано')
+            } catch { toast.error('Не вдалося скопіювати VIN') }
           }}
-          className="flex w-fit items-center gap-1 rounded bg-gray-100 px-2 py-1 font-mono text-xs font-bold tracking-wide text-gray-800"
+          className="flex min-h-11 max-w-full items-center gap-1 break-all rounded-lg font-mono text-sm font-medium text-gray-700"
         >
           VIN {info.vin} <Copy size={11} />
         </button>

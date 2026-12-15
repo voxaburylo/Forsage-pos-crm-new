@@ -1,4 +1,7 @@
 import { PrintService } from '@/lib/printService'
+import { allItemsReadyToIssue } from './orderWorkflow'
+import { isTerminalOrderStatus } from './orderStatus'
+import { customerName } from './customerLabel'
 
 /**
  * 23.11.2026 (план C3): повідомлення клієнту «замовлення прибуло» і наклейка на товар.
@@ -15,12 +18,28 @@ export function ukrainianPhone(raw: string | null | undefined): string | null {
   return full ? '+' + full : null
 }
 
-export function arrivalMessage(input: { order_number: number; customer_name?: string | null; complete: boolean }, shopName = 'Форсаж'): string {
+export function arrivalMessage(input: { order_number: number | null; customer_name?: string | null; complete: boolean }, shopName = 'Форсаж'): string {
   const name = input.customer_name?.trim()
   const greeting = name ? `Добрий день, ${name}!` : 'Добрий день!'
+  const number = input.order_number == null ? '' : ' № ' + input.order_number
   return input.complete
-    ? `${greeting} Ваше замовлення № ${input.order_number} прибуло в магазин «${shopName}». Можна забирати.`
-    : `${greeting} Частина вашого замовлення № ${input.order_number} прибула в магазин «${shopName}». Решту чекаємо — повідомимо.`
+    ? `${greeting} Ваше замовлення${number} прибуло в магазин «${shopName}». Можна забирати.`
+    : `${greeting} Частина вашого замовлення${number} прибула в магазин «${shopName}». Решту чекаємо — повідомимо.`
+}
+
+/** Результат дзвінка не свідчить про прибуття товару. Беремо лише відкриті позиції. */
+export function orderArrivalNotice(order: {
+  status: string; order_number: number | null; lan_sync?: unknown
+  customer?: { full_name?: string | null } | null
+  items: Array<{ item_status: string; product_id?: string|null; source_type?: string | null; item_type?: string; is_draft_note?: boolean }>
+}) {
+  if (order.lan_sync || ['lead', 'quoted'].includes(order.status) || isTerminalOrderStatus(order.status)) return null
+  const items = order.items.filter(item => !item.is_draft_note && !['canceled', 'returned', 'handed'].includes(item.item_status))
+  const goods = items.filter(item => item.item_type !== 'service')
+  if (!goods.length || goods.some(i => i.item_status==='arrived' && !i.product_id?.trim())) return null
+  const complete = allItemsReadyToIssue({ status: order.status, items })
+  if (!complete && !goods.some(item => item.item_status === 'arrived' && item.source_type !== 'warehouse')) return null
+  return { complete, message: arrivalMessage({ order_number: order.order_number, customer_name: customerName(order.customer, ''), complete }) }
 }
 
 /** Посилання для Viber (відкриває чат із номером) і SMS (на телефоні — з готовим текстом). */

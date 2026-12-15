@@ -116,6 +116,7 @@ describe('orders list tabs', () => {
     expect(drafts).toContain('<OrderStatusTabs value={statusTab} onChange={onStatusTab}')
     expect(list).toContain("const urlTab: Tab = orderTabFromUrl(searchParams.get('tab'))")
     // На порожньому екрані чернеток більше немає трьох кнопок «Нове замовлення».
-    expect(drafts.match(/Нове замовлення/g)?.length).toBe(2)
+    expect(drafts).not.toContain('Нове замовлення')
+    expect(list).toContain('data-order-new-draft')
   })
 })

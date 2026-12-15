@@ -1,3 +1,4 @@
+import { readDraftContact } from './draftAge'
 import { isDraftOrder } from './orderQueues'
 import type { CustomerOrder } from './orderApi'
 
@@ -6,7 +7,7 @@ export const QUICK_DRAFT_MAX_LENGTH = 500
 export type DraftContact = { name?:string; phone?:string }
 export type DraftFields = { draft_list?:string[]; draft_checked?:number[]; draft_contact?:DraftContact }
 type ContactSource = {
-  customer_id?:string|null; customer?:{ full_name?:string|null; phone?:string|null }|null; vehicle_info?:unknown
+  status?:string; customer_id?:string|null; customer?:{ full_name?:string|null; phone?:string|null }|null; vehicle_info?:unknown
 }
 type NoteSource = { status:string; vehicle_info?:unknown }
 type DraftCar = { vin?:string; make?:string; model?:string; year?:number; engine_volume?:string }
@@ -14,7 +15,7 @@ type DraftCar = { vin?:string; make?:string; model?:string; year?:number; engine
 // Текст із записки не є карткою клієнта. Ні збіг номера, ні ім'я не дають права на чужу знижку чи борг.
 export function orderContact(order?:ContactSource|null) {
   const linked=order?.customer
-  const manual=!linked && !order?.customer_id ? (order?.vehicle_info as DraftFields|null)?.draft_contact : null
+  const manual=!linked && !order?.customer_id ? (order?.vehicle_info as DraftFields|null)?.draft_contact ?? (order?.status && ['lead','quoted'].includes(order.status) ? readDraftContact(order.vehicle_info) : null) : null
   const name=linked?.full_name ?? manual?.name
   const phone=linked?.phone ?? manual?.phone
   return {name:typeof name==='string'?name.trim():'',phone:typeof phone==='string'?phone.trim():''}

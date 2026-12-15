@@ -37,14 +37,15 @@ export function OrderVinPhotoButton({ loading, onPhoto }: { loading: boolean; on
           if (file) void onPhoto(file)
           else toast.error('Перетягніть фото VIN або техпаспорта')
         }}
-        className={`inline-flex h-9 whitespace-nowrap items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors disabled:cursor-wait disabled:opacity-70 ${
+        className={`inline-flex h-11 min-w-11 justify-center md:h-9 whitespace-nowrap items-center gap-1.5 rounded-lg border px-2.5 text-sm font-medium transition-colors disabled:cursor-wait disabled:opacity-70 ${
           vehiclePhotoDragOver
-            ? 'border-yellow-500 bg-yellow-100 text-yellow-900'
-            : 'border-yellow-300 bg-yellow-50 text-yellow-800 hover:bg-yellow-100'
+            ? 'border-slate-400 bg-slate-100 text-slate-900'
+            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
         }`}
       >
         {loading ? <Loader2 size={15} className="animate-spin" /> : <Camera size={15} />}
-        <span>{loading ? 'Розпізнаю…' : 'VIN з фото'}</span>
+        <span className="hidden sm:inline">{loading ? 'Розпізнаю…' : 'VIN з фото'}</span>
+        <span className="max-[420px]:sr-only sm:hidden">VIN</span>
       </button>
     </>
   )

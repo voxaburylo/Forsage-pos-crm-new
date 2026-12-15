@@ -19,7 +19,7 @@ import {
 
 type Contact = NonNullable<CustomerOrder['customer']>
 type Initial = { order: CustomerOrder; lines: string[] }
-const field = 'block w-full rounded-lg border border-gray-200 px-3 py-2.5 text-base font-normal text-gray-900 focus:border-yellow-400 focus:outline-none focus:ring-2 focus:ring-yellow-100'
+const field = 'block w-full rounded-lg border border-gray-200 px-3 py-2.5 text-base font-normal text-gray-900 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-100'
 const label = 'block text-sm font-medium text-gray-700'
 const link = 'min-h-10 text-sm font-semibold text-blue-700 hover:underline'
 function actorScope(id?: string) {
@@ -33,7 +33,7 @@ export function editableDraftLines(order: CustomerOrder): string[] | null {
   if (!isDraftOrder(order) || !Array.isArray(order.items) || order.sale_id || order.exchange_source_order_id ||
       [order.prepayment, order.total_amount, order.total_paid, order.discount_amount].some(n => Number(n ?? 0) !== 0)) return null
   const info = order.vehicle_info
-  if (info && Object.entries(info).some(([k, v]) => !['vin','draft_list','draft_checked','draft_contact'].includes(k) && v != null && v !== '')) return null
+  if (info && Object.entries(info).some(([k, v]) => !['vin','draft_note','draft_list','draft_checked','draft_contact'].includes(k) && v != null && v !== '')) return null
   if (!order.items.length) return quickDraftList(order)
   if (info?.draft_list != null || info?.draft_checked != null) return null
   const notes = order.items.every(row => row.is_draft_note === true && typeof row.name === 'string' &&
@@ -181,7 +181,7 @@ function NoteEditor({ scope, initial }: { scope: string; initial?: Initial }) {
 
   const matches = search.results.filter(c => c?.id && !c.deleted_at)
   return <Layout title="Чернетка" contentClassName="bg-white" onBack={back} actions={
-    <Button type="button" onClick={() => void save()} disabled={action.busy}
+    <Button type="button" variant="secondary" className="min-h-11 md:min-h-9 md:py-1.5" onClick={() => void save()} disabled={action.busy}
       title="Зберегти (Ctrl+Enter)" aria-keyshortcuts="Control+Enter Meta+Enter" data-quick-draft-save>Зберегти</Button>
   }>
     <fieldset disabled={action.busy} className="mx-auto min-w-0 max-w-2xl space-y-4"
@@ -215,7 +215,7 @@ function NoteEditor({ scope, initial }: { scope: string; initial?: Initial }) {
           {matches.length>0 && <div className="absolute inset-x-0 top-full z-10 mt-1 max-h-48 divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg">
             {matches.map(customer => <button key={customer.id} type="button" data-quick-draft-pick={customer.id}
               onMouseDown={e => e.preventDefault()} onClick={() => pick(customer)}
-              className="flex min-h-11 w-full flex-wrap items-center justify-between gap-1 px-3 py-2 text-left hover:bg-yellow-50">
+              className="flex min-h-11 w-full flex-wrap items-center justify-between gap-1 px-3 py-2 text-left hover:bg-slate-50">
               {customer.full_name && <span className="min-w-0 truncate font-medium">{customer.full_name}</span>}
               <span className="text-sm tabular-nums text-gray-600">{customer.phone}</span>
             </button>)}

@@ -520,7 +520,8 @@ async function saveVin(chatId: number | string, vin: string): Promise<string | n
 // ─── Phase 8: Status Notifications ───
 
 export async function notifyStatusUpdate(orderId: string, newStatus: string, tenantId: string) {
-  if (!bot) return
+  // Результат дзвінка — внутрішня позначка працівника.
+  if (!bot || newStatus === 'called' || newStatus === 'no_answer') return
   try {
     // Отримуємо дані замовлення та клієнта
     const { data: o } = await db.from('customer_orders')
@@ -535,12 +536,12 @@ export async function notifyStatusUpdate(orderId: string, newStatus: string, ten
 
     const ic: Record<string, string> = {
       lead: '📨', new: '📝', in_progress: '💬', ordered: '🟡',
-      arrived: '🟢', called: '📞', no_answer: '⏳', ready: '🟣',
+      arrived: '🟢', ready: '🟣',
       completed: '✔️', canceled: '❌',
     }
     const lb: Record<string, string> = {
       lead: 'Новий лід', new: 'Нове замовлення', in_progress: 'В роботі', ordered: 'Замовлено',
-      arrived: 'Прибуло на склад', called: 'Клієнт повідомлений', no_answer: 'Не відповідає',
+      arrived: 'Прибуло на склад',
       ready: 'Готово до видачі', completed: 'Виконано (Закрито)', canceled: 'Скасовано',
     }
     const pickupCellLine = newStatus === 'ready' && (o as any).pickup_cell

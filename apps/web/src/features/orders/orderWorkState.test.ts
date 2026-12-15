@@ -50,7 +50,7 @@ describe('order work in the list',()=>{
     expect(label([waiting])).toBe('Чекаємо')
     expect(label([waiting,arrived])).toBe('Приїхало 1 з 2')
     expect(label([arrived],'ready')).toBe('Приїхало')
-    expect(label([arrived],'called')).toBe('Зателефонували')
+    expect(label([arrived],'called')).toBe('Дозвін')
     expect(label([ready],'ready')).toBe('Зібрано')
     expect(label([ready],'completed')).toBe(fallback.label)
   })
