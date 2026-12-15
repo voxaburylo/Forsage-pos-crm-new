@@ -21,6 +21,7 @@ import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
 import { PICKING_STATUSES, inPickingQueue } from '@/features/inventory/pickingApi'
 import { createReadPoller } from '@/lib/readPoller'
 import { AI_ASSISTANT_ROLES } from '@/features/ai/aiAccess'
+import { debtRoles } from '@/features/customers/debtModel'
 import { confirmUnsavedDeparture } from '@/hooks/useUnsavedChanges'
 import { BrandLogo } from '@/components/BrandLogo'
 import { BuildBadge } from '@/components/BuildBadge'
@@ -86,6 +87,7 @@ const NAV_GROUPS: NavGroup[] = [
     collapsible: false,
     items: [
       { to: '/customers',           icon: <Users size={18} />,           label: 'Клієнти' },
+      { to: '/customers?has_debt=true', icon: <Wallet size={18} />,       label: 'Боржники', roles: debtRoles },
       { to: '/orders',              icon: <ClipboardList size={18} />,   label: 'Замовлення',           roles: ['owner','admin','manager'], right: 'orders' },
       // Касир і комірник можуть працювати зі складською чергою без доступу до карток замовлень.
       { to: '/inventory/picking',   icon: <ClipboardList size={18} />,   label: 'Збірка замовлень',     roles: ['cashier','storekeeper'] },
@@ -133,6 +135,9 @@ function SidebarLink({ item, badge, onClose }: { item: NavItem; badge?: number; 
       )
       return pathMatches && paramsMatch
     }
+
+    // «Боржники» — окремий пункт меню, але використовує перевірений екран клієнтів з боргом.
+    if (item.to === '/customers' && location.pathname === '/customers' && new URLSearchParams(location.search).get('has_debt') === 'true') return false
 
     if (item.to === '/inventory') {
       // «Для потреб магазину» (/internal) — вкладка «Інвентаризації»: пункт меню лишається виділеним і там.

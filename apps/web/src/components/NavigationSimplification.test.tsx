@@ -29,6 +29,31 @@ describe('one destination per navigation choice', () => {
     expect(anchor(html, '/suppliers')).not.toContain('aria-current')
     expect(anchor(html, '/suppliers')).not.toContain('bg-yellow-50')
   })
+  it('places debtors between customers and orders, with only the current choice active', () => {
+    const href = '/customers?has_debt=true'
+    const html = sidebar(href)
+    expect(anchor(html, href)).toContain('aria-current="page"')
+    expect(anchor(html, '/customers')).not.toContain('aria-current')
+    expect(anchor(html, '/orders')).not.toContain('aria-current')
+    expect(html.indexOf('href="/customers"')).toBeLessThan(html.indexOf(`href="${href}"`))
+    expect(html.indexOf(`href="${href}"`)).toBeLessThan(html.indexOf('href="/orders"'))
+    const customers = sidebar('/customers')
+    expect(anchor(customers, '/customers')).toContain('aria-current="page"')
+    expect(anchor(customers, href)).not.toContain('aria-current')
+    const card = sidebar('/customers/customer-1')
+    expect(anchor(card, '/customers')).toContain('aria-current="page"')
+    expect(anchor(card, href)).not.toContain('aria-current')
+  })
+  it.each(['owner', 'admin', 'manager', 'cashier'])('shows debtors to %s in the web and on the till', role => {
+    state.role = role
+    expect(anchor(sidebar('/customers'), '/customers?has_debt=true')).not.toBe('')
+    state.desktop = false
+    expect(anchor(sidebar('/customers'), '/customers?has_debt=true')).not.toBe('')
+  })
+  it('does not expose the debtor section to a warehouse-only role', () => {
+    state.role = 'storekeeper'
+    expect(anchor(sidebar('/customers'), '/customers?has_debt=true')).toBe('')
+  })
   it('keeps supplier details within suppliers, not receiving', () => {
     const html = sidebar('/suppliers/supplier-1')
     expect(anchor(html, '/suppliers')).toContain('aria-current="page"')
