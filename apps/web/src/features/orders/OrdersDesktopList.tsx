@@ -15,6 +15,8 @@ import { OrderListExtraCars } from './OrderListCars'
 import { OrderDayHeader } from './OrderDayHeader'
 import { OrderStageMenu, type OrderStageAction } from './OrderStageMenu'
 import { groupOrdersByDay } from './orderListDays'
+import { OrderArrivalAction, OrderWorkToggle } from './OrderWorkToggle'
+import type { WorkControl } from './orderWorkState'
 
 /**
  * Список замовлень на ПК (06.12.2026, слово власника до знімка «База замовлень»: «купа вільного місця, інформація не
@@ -53,7 +55,7 @@ const STAGE_EDGE: Record<StageColor, string> = {
 // 07.12.2026 (перевірка власника, ноутбук ~1024): шість колонок не вміщались — стан і «Відкрити» йшли за правий край,
 // назви різались до «Комплект зч…». Тепер шість колонок — лише на широкому екрані (xl); вужче картка в три колонки:
 // зліва галочка, посередині номер → клієнт і авто → запчастини, справа сума, стан і кнопки.
-const WIDE = 'xl:grid-cols-[1.75rem_7.5rem_minmax(10rem,1fr)_minmax(13rem,2fr)_8.5rem_15.5rem] xl:gap-x-4 xl:gap-y-0'
+const WIDE = 'xl:grid-cols-[1.75rem_7.5rem_minmax(9rem,1fr)_minmax(11rem,2fr)_10.5rem_15.5rem] xl:gap-x-4 xl:gap-y-0'
 const GRID = 'grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 ' + WIDE
 const AT = {
   order: 'col-start-2 row-start-1 xl:col-start-auto xl:row-start-auto',
@@ -68,7 +70,10 @@ const copy = (text: string, done: string) => {
   navigator.clipboard.writeText(text).then(() => toast.success(done), () => toast.error('Не вдалося скопіювати — виділіть і скопіюйте вручну'))
 }
 
-export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search, picked, onPick, onPickAll, stageOf, onOpen, onQuickOrder, onDelete, canDelete, footer, groupByDay = false, onStageAction }: {
+export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search, picked, onPick, onPickAll, stageOf, onOpen, onQuickOrder, onDelete, canDelete, footer, groupByDay = false, onStageAction, phone, control, panel }: {
+  phone?: (order:T, work?:WorkControl)=>ReactNode
+  control?: (order:T)=>WorkControl|undefined
+  panel?: (order:T)=>ReactNode
   orders: T[]; loading: boolean; search: string
   picked: ReadonlySet<string>; onPick: (order: T, on: boolean) => void; onPickAll: (on: boolean) => void
   stageOf: (order: T) => { label: string; color: string; hint?: string }
@@ -80,7 +85,7 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
 }) {
   const allPicked = orders.length > 0 && orders.every(order => picked.has(order.id))
   return (
-    <div className="hidden overflow-x-auto md:block" data-orders-list>
+    <div className={phone ? 'min-w-0' : 'hidden overflow-x-auto md:block'} data-orders-list>
       <div className="space-y-2">
         <div className={`${GRID} hidden px-3 text-[13px] font-semibold uppercase tracking-wide text-gray-400 xl:grid`}>
           <label className="-m-1 flex cursor-pointer items-center p-1"><input type="checkbox" className="h-4 w-4" aria-label="Вибрати всі замовлення на сторінці" checked={allPicked} onChange={event => onPickAll(event.target.checked)} /></label>
@@ -109,11 +114,17 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
           const car = [order.vehicle_info?.make, order.vehicle_info?.model, order.vehicle_info?.year ? `(${order.vehicle_info.year})` : ''].filter(Boolean).join(' ')
           const vin = order.vehicle_info?.vin
           const isPicked = picked.has(order.id)
+          const work = control?.(order)
+          const expanded = work?.expanded
+          const stageInAction = work && (expanded || (!work.keepStage && stage.label!=='Прибуло — подзвонити'))
           return (
+            <div key={order.id} data-work-row={order.id}>
+            {phone && <div className="md:hidden space-y-3">{phone(order,work)}</div>}
+            <div className="hidden md:block">
             <div key={order.id} onClick={() => onOpen(order)} data-order-card={order.id}
-              className={`${GRID} cursor-pointer rounded-xl border border-l-4 bg-white px-3 py-2.5 text-sm shadow-sm transition-colors hover:border-gray-300 ${STAGE_EDGE[color]} ${isPicked ? 'border-yellow-300 bg-yellow-50/40' : 'border-gray-200'}`}>
+              className={`${GRID} cursor-pointer border border-l-4 bg-white px-3 py-2.5 text-sm shadow-sm transition-colors ${STAGE_EDGE[color]} ${expanded?'rounded-t-xl border-amber-300': 'rounded-xl hover:border-gray-300 '+(isPicked ? 'border-yellow-300 bg-yellow-50/40' : 'border-gray-200')}`}>
               <label className="-m-1 flex cursor-pointer items-center p-1" onClick={event => event.stopPropagation()}>
-                <input type="checkbox" className="h-4 w-4" aria-label={'Вибрати замовлення ' + formatOrderNo(order)} checked={isPicked} onChange={event => onPick(order, event.target.checked)} />
+                <input type="checkbox" className="h-4 w-4" disabled={work?.outsidePage} aria-label={'Вибрати замовлення ' + formatOrderNo(order)} checked={isPicked} onChange={event => onPick(order, event.target.checked)} />
               </label>
 
               <div className={'min-w-0 ' + AT.order}>
@@ -146,7 +157,7 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
               </div>
 
               <div className={'min-w-0 space-y-0.5 ' + AT.parts}>
-                {preview.items.map(item => (
+                {expanded ? <p className="font-medium text-slate-700">Збірка й видача</p> : preview.items.map(item => (
                   <div key={item.id} className="flex items-baseline gap-2 text-sm" title={item.name}>
                     <span className={`line-clamp-2 min-w-0 flex-1 break-words ${item.item_status === 'canceled' ? 'text-gray-400 line-through' : 'text-gray-800'}`}>{item.name}</span>
                     {/* 12.12.2026: «Скасовано» — перед номером, щоб номер і кількість стояли рівною колонкою. */}
@@ -162,7 +173,7 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                     <span className="w-9 shrink-0 text-right tabular-nums text-gray-600">× {item.qty}</span>
                   </div>
                 ))}
-                {preview.remaining > 0 && <p className="text-[13px] text-gray-600">Позицій: {preview.total} · ще {preview.remaining}</p>}
+                {!expanded && preview.remaining > 0 && <p className="text-[13px] text-gray-600">Позицій: {preview.total} · ще {preview.remaining}</p>}
                 {preview.total === 0 && <p className="text-sm text-gray-400">Без позицій</p>}
                 {order.comment && <p className="line-clamp-2 break-words text-sm italic text-amber-700" title={order.comment}>📝 {order.comment}</p>}
               </div>
@@ -170,25 +181,29 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
               <div className={AT.sum}>
                 {/* 07.12.2026: сума й борг — зі знижкою (orderMoney.ts), як рахує каса. */}
                 <div className="font-bold tabular-nums text-gray-900">{formatMoney(orderPayable(order))}</div>
-                {hasDebt
+                {expanded ? null : hasDebt
                   ? <div className="mt-0.5 inline-block rounded bg-amber-50 px-1.5 py-0.5 text-sm font-semibold text-amber-900">{orderBalanceLabel(order.status)} {formatMoney(orderDue(order))}</div>
                   : order.total_amount > 0 && orderDue(order) === 0 && !isDraftOrder(order) && order.status !== 'canceled'
                     ? <div className="mt-0.5 inline-block rounded bg-green-50 px-1.5 py-0.5 text-[13px] font-semibold text-green-700">Оплачено</div> : null}
-                {hasDebt && paid > 0 && <div className="mt-0.5 text-[13px] text-blue-600">Сплачено {formatMoney(paid)}</div>}
+                {!expanded && hasDebt && paid > 0 && <div className="mt-0.5 text-[13px] text-blue-600">Сплачено {formatMoney(paid)}</div>}
               </div>
 
               <div className={'flex flex-col items-end gap-1.5 ' + AT.actions}>
-                <div className="flex flex-wrap items-center justify-end gap-1">
-                  {onStageAction
+                <div className="flex flex-wrap items-center justify-end gap-1 empty:hidden">
+                  {work?.waiting && !work.keepStage ? <OrderArrivalAction work={work}/> : stageInAction ? null : onStageAction && !expanded
                     ? <OrderStageMenu order={order} label={stage.label} hint={stage.hint} className={STAGE_BADGE[color]} onAction={action => onStageAction(order, action)} />
                     : <span title={stage.hint} data-order-stage className={`whitespace-nowrap rounded-full px-2.5 py-1 text-sm font-semibold ${stage.hint ? 'cursor-help' : ''} ${STAGE_BADGE[color]}`}>{stage.label}</span>}
                   <OrderLanBadge order={order} />
                 </div>
                 <div className="flex items-center justify-end gap-1.5" onClick={event => event.stopPropagation()}>
+                  {work && <OrderWorkToggle work={work}/>}
                   {isDraftOrder(order) && !order.items.some(item => item.is_draft_note) && <Button size="sm" title="Оформити замовлення клієнта" onClick={() => onQuickOrder(order)}>Оформити</Button>}
-                  {canDelete && canDeleteDraftOrder(order) && <Button variant="danger-outline" size="sm" icon={<Trash2 size={13} />} title="Видалити замовлення" onClick={() => onDelete(order)} />}
+                  {!expanded && canDelete && canDeleteDraftOrder(order) && <Button variant="danger-outline" size="sm" icon={<Trash2 size={13} />} title="Видалити замовлення" onClick={() => onDelete(order)} />}
                 </div>
               </div>
+            </div>
+            </div>
+            {panel?.(order)}
             </div>
           )
         })}

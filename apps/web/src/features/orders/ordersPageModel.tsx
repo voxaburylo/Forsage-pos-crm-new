@@ -50,6 +50,8 @@ export const ITEM_STATUS_ACTIONS: Record<string, Array<{ status: string; label: 
 }
 
 export interface OrderItem {
+  item_type?: 'product' | 'service'
+  can_undo_arrival?: boolean
   id: string
   product_id: string | null
   sku: string | null
@@ -68,6 +70,7 @@ export interface OrderItem {
 }
 
 export interface CustomerOrder {
+  sale_id?: string | null
   lan_sync?: { state: 'pending' | 'blocked' | 'cached'; message: string }
   id: string
   order_number: number | null

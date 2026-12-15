@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
 import { Search, X } from 'lucide-react'
 import { Button } from '@/components/ui'
@@ -8,15 +8,15 @@ import { orderApi } from './orderApi'
 import { startRepeatOrder } from './orderActions'
 import { OrderStatusTabs, type OrderStatusTab } from './OrderStatusTabs'
 import { orderStageOr } from './orderStage'
-import { LoadingCards } from './OrderLoadingCards'
+import { useOrderWork } from './useOrderWork'
+import { arriveAll } from './orderArrival'
 import { OrdersDesktopList } from './OrdersDesktopList'
 import { OrderPhoneCard } from './OrderPhoneCard'
 import { OrderSearchScopeHint, usePageTop } from './OrderListScope'
 import { itemsToMarkArrived, itemsToMarkOrdered, markOrdered } from './orderBulkOrdered'
 import { STATUS_CONFIG, type BadgeColor, type CustomerOrder } from './ordersPageModel'
 import { OrderListDayBar } from './OrderListDayBar'
-import { OrderDayHeader } from './OrderDayHeader'
-import { groupOrdersByDay, sortGroupsByDay, type OrderListSort } from './orderListDays'
+import { sortGroupsByDay, type OrderListSort } from './orderListDays'
 import type { OrderStageAction } from './OrderStageMenu'
 import { applyStatusToItems } from './orderStatusItems'
 
@@ -62,8 +62,11 @@ export function OrdersTable({ orders, loading, search, setSearch, offset, onPrev
   // є у списку: після пошуку, іншої вкладки чи сторінки зайві галочки відпадають самі.
   const [pickedIds, setPicked] = useState<Set<string>>(new Set())
   const [marking, setMarking] = useState(false)
+  const changingStage = useRef(false)
   // 11.12.2026: нова сторінка списку відкривається згори (OrderListScope.tsx).
   const pageTop = usePageTop<HTMLDivElement>(offset, loading, JSON.stringify([statusTab, search, day, sort]))
+  const work = useOrderWork(orders,pageTop,JSON.stringify([offset,statusTab,search,day,sort]),marking,()=>void onReload(),
+    order=>void runStageAction(order,'arrived'))
   const pickedOrders = useMemo(() => orders.filter(order => pickedIds.has(order.id)), [orders, pickedIds])
   const picked = useMemo(() => new Set(pickedOrders.map(order => order.id)), [pickedOrders])
   const toMark = useMemo(() => itemsToMarkOrdered(pickedOrders), [pickedOrders])
@@ -71,21 +74,25 @@ export function OrdersTable({ orders, loading, search, setSearch, offset, onPrev
   // 12.12.2026 (власник: «прям с бланка заказов сделай активную кнопку “замовлено”, “в роботі” і так далі»): стан у
   // рядку — кнопка з тими самими діями, що й масові, але для одного замовлення, без зайвого «Ви впевнені?».
   async function runStageAction(order: CustomerOrder, action: OrderStageAction) {
-    if (marking) return
+    if (marking || work.busy || changingStage.current) return
+    changingStage.current=true
     setMarking(true)
     try {
       // Те саме, що й вибір стану в картці замовлення (orderStatusItems.ts).
       const result = await applyStatusToItems(order, action, {
         updateItemStatus: (orderId, itemId, itemStatus) => orderApi.updateItemStatus(orderId, itemId, itemStatus, { silent: true }),
-        bulkArrival: itemIds => orderApi.bulkArrival(itemIds, { silent: true }),
+        bulkArrival: itemIds => arriveAll(order,itemIds),
       })
       if (result?.ok) toast.success(result.message)
       else if (result) toast.error(result.message)
       await onReload()
-    } catch (error) { toast.error(getErrorMessage(error, 'Не вдалося змінити стан замовлення')) } finally { setMarking(false) }
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Не вдалося змінити стан замовлення'))
+      await onReload()
+    } finally { changingStage.current=false; setMarking(false) }
   }
   async function markPickedArrived() {
-    if (marking || toArrive.length === 0) return
+    if (marking || work.busy || toArrive.length === 0) return
     const ordersCount = new Set(toArrive.map(target => target.orderId)).size
     if (!window.confirm(`Відмітити «приїхало» ${toArrive.length} поз. у ${ordersCount} замовл.?`)) return
     setMarking(true)
@@ -97,7 +104,7 @@ export function OrdersTable({ orders, loading, search, setSearch, offset, onPrev
     } catch (error) { toast.error(getErrorMessage(error, 'Не вдалося відмітити «приїхало»')) } finally { setMarking(false) }
   }
   async function markPickedOrdered() {
-    if (marking || toMark.length === 0) return
+    if (marking || work.busy || toMark.length === 0) return
     const ordersCount = new Set(toMark.map(target => target.orderId)).size
     if (!window.confirm(`Відмітити «замовлено постачальнику» ${toMark.length} поз. у ${ordersCount} замовл.?`)) return
     setMarking(true)
@@ -111,7 +118,8 @@ export function OrdersTable({ orders, loading, search, setSearch, offset, onPrev
   }
 
   return (
-    <div ref={pageTop} className="flex-1 p-4 md:p-6 overflow-y-auto bg-gray-50/50" data-order-list-scroll>
+    <div ref={pageTop} className="flex-1 p-4 md:p-6 overflow-y-auto min-w-0 bg-gray-50/50" data-order-list-scroll
+      onClickCapture={e=>{if(work.busy && !(e.target as Element).closest('[data-order-work]')){e.preventDefault();e.stopPropagation()}}}>
       <div className="max-w-7xl mx-auto space-y-4">
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -123,7 +131,8 @@ export function OrdersTable({ orders, loading, search, setSearch, offset, onPrev
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Escape') setSearch('') }}
-                placeholder="Пошук: № замовлення, клієнт, телефон, авто…"
+                data-order-list-search aria-label="Пошук замовлень за всі дні" disabled={work.busy}
+                placeholder="Пошук: №, клієнт, телефон, товар, авто…"
                 className={`w-full bg-white border border-gray-200 rounded-lg pl-9 ${search ? 'pr-9' : 'pr-4'} py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400`}
               />
               {search && (
@@ -140,11 +149,10 @@ export function OrdersTable({ orders, loading, search, setSearch, offset, onPrev
         {/* Фільтр за статусом — доступний прямо у списку (раніше був лише в інбоксі чатів) */}
         {/* 12.12.2026: поруч — порядок («Нові зверху»…) і день (OrderListDayBar.tsx). */}
         <div className="-mt-2 flex flex-wrap items-center gap-2">
-          <OrderStatusTabs value={statusTab} onChange={onStatusTab} />
-          <OrderListDayBar sort={sort} day={day} onSort={onSort} onDay={onDay} />
+          {!search.trim() && <OrderStatusTabs value={statusTab} onChange={onStatusTab} />}
+          <OrderListDayBar sort={sort} day={day} onSort={onSort} onDay={onDay} searching={!!search.trim()} />
+          <OrderSearchScopeHint search={search} tab={statusTab} day={day} />
         </div>
-        {/* 11.12.2026: пошук діє лише в поточній вкладці — кажемо про це й даємо шукати в усіх активних. */}
-        <OrderSearchScopeHint search={search} tab={statusTab} onAll={() => onStatusTab('all')} />
 
         {picked.size > 0 && (
           <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm shadow-md" data-orders-bulk>
@@ -157,38 +165,15 @@ export function OrdersTable({ orders, loading, search, setSearch, offset, onPrev
           </div>
         )}
 
-        {/* Mobile card layout (ORD-12) */}
-        <div className="md:hidden space-y-3">
-          {loading && orders.length === 0 ? (
-            <LoadingCards count={2} />
-          ) : orders.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-gray-100 p-8 text-center">
-              <p className="text-gray-500 text-sm font-medium">{search ? 'Нічого не знайдено' : 'Тут поки порожньо'}</p>
-              <p className="text-gray-400 text-xs mt-1">{search ? 'Спробуйте інший запит — №, ім’я, телефон чи авто' : 'Створіть перше замовлення, щоб воно з’явилося тут'}</p>
-            </div>
-          ) : (sortGroupsByDay(sort) ? groupOrdersByDay(orders) : [{ day: '', orders }]).map(group => (
-            // 12.12.2026: на телефоні теж заголовок дня над його замовленнями (коли список іде за днем створення).
-            <div key={group.day || 'all'} className="space-y-3">
-              {group.day && <OrderDayHeader day={group.day} count={group.orders.length} />}
-              {group.orders.map((o: CustomerOrder) => (
-                // 11.12.2026: картка замовлення на телефоні — окремим файлом і щільніша (OrderPhoneCard.tsx).
-                <OrderPhoneCard key={o.id} order={o} search={search} picked={picked.has(o.id)} canDelete={canDelete}
-                  onPick={on => setPicked(current => { const next = new Set(current); if (on) next.add(o.id); else next.delete(o.id); return next })}
-                  onOpen={() => onQuickView(o)} onQuickOrder={() => onQuickOrder(o)} onRepeat={() => startRepeatOrder(o, open)} onDelete={() => onDelete(o)} />
-              ))}
-            </div>
-          ))}
-          {(offset > 0 || hasMore) && (
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <Button variant="secondary" size="sm" disabled={offset === 0} onClick={onPrevPage} className="flex-1">← Назад</Button>
-              <PageNumberInput page={offset / 50 + 1} disabled={loading} onPage={onPage} />
-              <Button variant="secondary" size="sm" disabled={!hasMore} onClick={onNextPage} className="flex-1">Далі →</Button>
-            </div>
-          )}
-        </div>
+        {work.notice}
 
         {/* Список на ПК — картками, з галочками для масових дій (OrdersDesktopList.tsx, 06.12.2026). */}
-        <OrdersDesktopList orders={orders} loading={loading} search={search} picked={picked}
+        <OrdersDesktopList orders={work.rows} loading={loading} search={search} picked={picked}
+          control={work.control} panel={work.panel}
+          phone={(o,control)=><OrderPhoneCard key={o.id} order={o} search={search} picked={picked.has(o.id)} canDelete={canDelete}
+            work={control}
+            onPick={on => setPicked(current => { const next = new Set(current); if (on) next.add(o.id); else next.delete(o.id); return next })}
+            onOpen={() => onQuickView(o)} onQuickOrder={() => onQuickOrder(o)} onRepeat={() => startRepeatOrder(o, open)} onDelete={() => onDelete(o)} />}
           onPick={(order, on) => setPicked(current => { const next = new Set(current); if (on) next.add(order.id); else next.delete(order.id); return next })}
           onPickAll={on => setPicked(on ? new Set(orders.map(order => order.id)) : new Set())}
           stageOf={order => orderStageOr(order, STATUS_CONFIG[order.status] ?? { label: order.status, color: 'gray' as BadgeColor })}
@@ -197,19 +182,19 @@ export function OrdersTable({ orders, loading, search, setSearch, offset, onPrev
           footer={<>
           {/* Пагінація замовлень — ховаємо, коли все вміщається на одну сторінку */}
           {(offset > 0 || hasMore) && (
-            <div className="flex items-center justify-between rounded-xl border border-gray-200 bg-white px-4 py-3">
-              <span className="text-xs text-gray-500">
+            <div className="flex flex-wrap items-center justify-between rounded-xl border border-gray-200 bg-white px-2 py-3 sm:px-4">
+              <span className="hidden text-xs text-gray-500 md:block">
                 Показано {orders.length} замовлень
               </span>
               <PageNumberInput page={offset / 50 + 1} disabled={loading} onPage={onPage} />
-              <div className="flex gap-2">
+              <div className="flex w-full items-center justify-between gap-2 md:w-auto">
                 <Button
                   variant="secondary"
                   size="sm"
                   disabled={offset === 0}
                   onClick={onPrevPage}
                 >
-                  Попередня сторінка
+                  <span className="hidden md:inline">Попередня сторінка</span><span className="md:hidden">Назад</span>
                 </Button>
                 <Button
                   variant="secondary"
@@ -217,7 +202,7 @@ export function OrdersTable({ orders, loading, search, setSearch, offset, onPrev
                   disabled={!hasMore}
                   onClick={onNextPage}
                 >
-                  Наступна сторінка
+                  <span className="hidden md:inline">Наступна сторінка</span><span className="md:hidden">Далі</span>
                 </Button>
               </div>
             </div>

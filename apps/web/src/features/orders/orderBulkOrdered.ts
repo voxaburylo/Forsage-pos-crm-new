@@ -38,7 +38,8 @@ export function itemsToMarkArrived(orders: readonly BulkOrder[]): OrderedTarget[
   for (const order of orders) {
     if (isDraftOrder(order) || isTerminalOrderStatus(order.status)) continue
     for (const item of order.items ?? []) {
-      if (!item.is_draft_note && item.item_status === 'ordered') targets.push({ orderId: order.id, itemId: item.id })
+      if (!item.is_draft_note && item.item_type !== 'service' && item.source_type === 'supplier' && item.item_status === 'ordered')
+        targets.push({ orderId: order.id, itemId: item.id })
     }
   }
   return targets

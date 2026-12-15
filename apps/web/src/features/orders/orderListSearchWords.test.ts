@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { compactSearchText, listSearchForTab, orderMatchesListSearch, orderSearchWords } from './orderListFilter'
+import { changeOrderSearch, compactSearchText, listSearchForTab, orderListScope, orderMatchesListSearch, orderSearchWords } from './orderListFilter'
 import { searchScopeLabel } from './OrderListScope'
 
 // 11.12.2026 (перевірка вкладки «Замовлення», незручності 8–11).
@@ -49,19 +49,45 @@ describe('order list: drafts without a stale search, the scope hint, a new page 
     expect(listSearchForTab('ready', true, 'петренко')).toBeUndefined()
   })
 
-  it('the hint appears only while searching outside «Усі активні»', () => {
+  it('the hint names the previous view, even if that view was «Усі активні»', () => {
     expect(searchScopeLabel('петренко', 'ready')).toBe('До видачі')
     expect(searchScopeLabel('петренко', 'completed')).toBe('Виконані')
-    expect(searchScopeLabel('петренко', 'all')).toBeNull()
+    expect(searchScopeLabel('петренко', 'all')).toBe('Усі активні')
+    expect(searchScopeLabel('петренко', 'drafts')).toBeNull()
     expect(searchScopeLabel('   ', 'ready')).toBeNull()
+  })
+
+  it.each(['all','ready','active','completed','canceled'] as const)('search in %s includes historical orders before paging and omits both date bounds', tab => {
+    const scope = orderListScope(tab,false,'  Петренко  ','created_asc','2026-11-16')
+    expect(scope).toEqual({search:'Петренко',sort:'created_asc',status:'new,in_progress,ordered,arrived,called,no_answer,ready,completed,archived,canceled'})
+    const previous = orderListScope(tab,false,'  ','created_asc','2026-11-16')
+    expect(previous.date_from).toBeTruthy()
+    expect(previous.date_to).toBeTruthy()
+    expect(previous.status).not.toBe(scope.status)
+    expect(previous.search).toBeUndefined()
+  })
+
+  it('preserves separate scopes for drafts and chats', () => {
+    expect(orderListScope('drafts',false,'Петренко','created_desc','')).toEqual({sort:'created_desc',status:'lead,quoted'})
+    expect(orderListScope('bots',true,'Петренко','created_desc','2026-11-16')).toEqual({})
+  })
+
+  it('keeps the pre-search page when editing a request or going to a second page', () => {
+    const view={sort:'created_asc',tab:'ready',day:'2026-11-16',search:'',offset:100}
+    const initial=changeOrderSearch(view,'Клієнт')
+    expect(initial.offset).toBe(0)
+    const next=changeOrderSearch({...initial,offset:50},'Клієнт Авто')
+    expect(next.offset).toBe(0)
+    expect(changeOrderSearch({...next,offset:150},'')).toMatchObject(view)
+    expect(changeOrderSearch(view,'  ').offset).toBe(100)
   })
 
   it('the list and the drafts use them', () => {
     // 12.12.2026: таблицю списку винесено з OrdersPage.tsx в OrdersTable.tsx.
     const page = readFileSync(new URL('./OrdersPage.tsx', import.meta.url), 'utf8') + readFileSync(new URL('./OrdersTable.tsx', import.meta.url), 'utf8')
     const drafts = readFileSync(new URL('./DraftsGrid.tsx', import.meta.url), 'utf8')
-    expect(page).toContain('search: listSearchForTab(tab, chatMode, serverSearch)')
-    expect(page).toContain("<OrderSearchScopeHint search={search} tab={statusTab} onAll={() => onStatusTab('all')} />")
+    expect(page).toContain('orderListScope(tab, chatMode, query, listSort, listDay)')
+    expect(page).toContain('<OrderSearchScopeHint search={search} tab={statusTab} day={day} />')
     expect(page).toContain('<div ref={pageTop} className="flex-1 p-4 md:p-6 overflow-y-auto')
     expect(drafts).toContain('<div ref={pageTop} className="flex-1 p-4 md:p-6 overflow-y-auto')
   })

@@ -1,7 +1,7 @@
 import { api } from '@/lib/api'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { requestDesktopSync } from '@/features/products/productApi'
-import type { CustomerOrder } from '@/features/orders/orderApi'
+import type { CustomerOrder, ItemStatus } from '@/features/orders/orderApi'
 import { isPickLine } from './pickLine'
 
 export interface EnrichedOrderItem {
@@ -13,7 +13,9 @@ export interface EnrichedOrderItem {
   supplier_id: string | null
   source_type: 'warehouse' | 'supplier'
   item_type?: 'product' | 'service'
-  item_status: 'pending' | 'ordered' | 'arrived' | 'handed' | 'canceled'
+  is_draft_note?: boolean
+  can_undo_arrival?: boolean
+  item_status: ItemStatus
   buy_price: number
   sell_price: number
   qty: number
@@ -59,7 +61,39 @@ async function localOrders(): Promise<EnrichedCustomerOrder[]> {
     .map(enrich)
 }
 
+// Вбудована збірка виконується лише на касі з контролем версій. Стара програма
+// може проігнорувати додатковий аргумент updateItemStatus, тому перевіряємо обидва методи.
+function pickingTill() {
+  const orders = desktopBridge()?.orders
+  if (!orders?.setPickupCell || !orders.updateItemStatus)
+    throw new Error('Для збірки потрібен зв’язок з оновленою касою.')
+  return { setPickupCell: orders.setPickupCell, updateItemStatus: orders.updateItemStatus }
+}
+
+function confirmedPicking(before: EnrichedCustomerOrder, after: EnrichedCustomerOrder | null | undefined) {
+  if (!after || after.id !== before.id || !after.updated_at || after.updated_at === before.updated_at || !Array.isArray(after.items))
+    throw new Error('Каса не підтвердила зміни. Звірте замовлення.')
+  return enrich(after)
+}
+
 export const pickingApi = {
+  pickVersioned: async (order: EnrichedCustomerOrder, itemId: string, status: 'pending' | 'arrived' | 'ordered') => {
+    if (!order.updated_at) throw new Error('Оновіть замовлення перед збіркою.')
+    const result = await pickingTill().updateItemStatus(order.id, itemId, status, undefined, order.updated_at)
+    const saved = confirmedPicking(order, result)
+    if (!saved.items.some(item => item.id === itemId && item.item_status === status))
+      throw new Error('Стан позиції змінився. Звірте замовлення.')
+    requestDesktopSync()
+    return saved
+  },
+  setVersionedCell: async (order: EnrichedCustomerOrder, cell: string) => {
+    if (!order.updated_at || !cell.trim() || cell.trim().length > 50) throw new Error('Перевірте комірку видачі.')
+    const result = await pickingTill().setPickupCell(order.id, cell.trim(), order.updated_at)
+    const saved = confirmedPicking(order, result)
+    if (saved.pickup_cell?.trim() !== cell.trim()) throw new Error('Каса не підтвердила комірку. Звірте замовлення.')
+    requestDesktopSync()
+    return saved
+  },
   listOrders: async () => {
     if (desktopBridge()?.orders?.list) return { data: await localOrders() }
     return api.get<{ data: EnrichedCustomerOrder[] }>('/api/v1/picking/orders')
@@ -82,9 +116,10 @@ export const pickingApi = {
     if (local?.list && local.updateItemStatus) {
       const owner = orderId ?? (await localOrders()).find((row) => row.items.some((item) => item.id === itemId))?.id
       if (!owner) throw new Error('Позицію замовлення не знайдено')
-      await local.updateItemStatus(owner, itemId, status)
+      const saved = await local.updateItemStatus(owner, itemId, status)
       requestDesktopSync()
-      return { data: { success: true } }
+      // Наступна відмітка постачальника має використовувати версію після сканування складу.
+      return { data: { success: true }, order: saved?.id === owner && saved.updated_at && Array.isArray(saved.items) ? enrich(saved) : undefined }
     }
     return api.patch<{ data: { success: boolean } }>(`/api/v1/picking/items/${itemId}`, { item_status: status })
   },

@@ -10,6 +10,11 @@
 // («067 123 45 67»). Тепер ці поля перевіряються так само, як у orderRepository.listOrders на касі.
 import { formatOrderNo } from './orderActions'
 import { orderVehicleSearchText } from './orderCars'
+import { ACTIVE_ORDER_STATUSES } from './orderStatus'
+import { READY_ORDER_STATUSES, WORK_ORDER_STATUSES } from './orderUx'
+import { orderDayRange, type OrderListSort } from './orderListDays'
+import type { OrderStatusTab } from './OrderStatusTabs'
+import type { OrderListFilters } from './orderApi'
 
 export interface OrderListSearchRow {
   id: string
@@ -85,5 +90,35 @@ function orderMatchesWord(order: OrderListSearchRow, sq: string): boolean {
  * набраний у списку запит діяв далі — і показувалось «Чернеток немає», хоча вони є. Чернетки читаються без пошуку.
  */
 export function listSearchForTab(tab: string, chatMode: boolean, search: string): string | undefined {
-  return chatMode || tab === 'drafts' ? undefined : search
+  return chatMode || tab === 'bots' || tab === 'drafts' ? undefined : search.trim() || undefined
+}
+
+export const SEARCHABLE_ORDER_STATUSES = ACTIVE_ORDER_STATUSES + ',completed,archived,canceled'
+
+const statuses: Record<OrderStatusTab,string> = {
+  all:'lead,quoted,' + ACTIVE_ORDER_STATUSES,
+  active:WORK_ORDER_STATUSES.join(','),
+  ready:READY_ORDER_STATUSES.join(','),
+  completed:'completed,archived',
+  canceled:'canceled',
+  drafts:'lead,quoted',
+}
+
+// Apply scope before LIMIT/OFFSET, including over the bridge to the main PC.
+// Drafts and chat history do not inherit a search typed in the orders list.
+export function orderListScope(tab: OrderStatusTab | 'bots', chatMode:boolean, query:string, sort:OrderListSort, day:string): OrderListFilters {
+  if (chatMode || tab === 'bots') return {}
+  const search = listSearchForTab(tab,chatMode,query)
+  if (search) return {search,sort,status:SEARCHABLE_ORDER_STATUSES}
+  return {sort,status:statuses[tab],...(orderDayRange(day) ?? {})}
+}
+
+// Search pages have their own cursor. Clearing the field returns to the previous
+// filtered page, even after a trip to the order card or page 2 of search results.
+export function changeOrderSearch<T extends {search:string;offset:number;beforeSearchOffset?:number}>(view:T,search:string):T {
+  if (view.search.trim()===search.trim()) return {...view,search}
+  return {...view,search,
+    offset:search.trim() ? 0 : view.beforeSearchOffset ?? 0,
+    beforeSearchOffset:search.trim() ? (view.search.trim() ? view.beforeSearchOffset : view.offset) : undefined,
+  }
 }

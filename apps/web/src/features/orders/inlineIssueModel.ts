@@ -1,0 +1,68 @@
+import type { EnrichedCustomerOrder as Order, EnrichedOrderItem as Item } from '@/features/inventory/pickingApi'
+import type { PartialLines } from '@/features/pos/partialIssueApi'
+import { itemReadyToHandOver } from './orderReadiness'
+import { orderPaidAmount, orderPayable } from './orderMoney'
+import { ACTIVE_ORDER_STATUSES } from './orderStatus'
+
+export type IssueSelection = Record<string, string | null>
+
+/** A reservation is not a physical pick. Only non-stock services skip the shelf step. */
+export function pickedForIssue(item: Item, status: string) {
+  return Boolean(item.product_id) && (item.item_status === 'arrived' ||
+    (item.item_type === 'service' && itemReadyToHandOver(item, status)))
+}
+
+export function issueSelection(order: Order, selected: IssueSelection = {}) {
+  const active = order.items.filter(i => i.item_status !== 'canceled')
+  const available = active.filter(i => pickedForIssue(i,order.status))
+  const lines: PartialLines = []
+  const custom = Object.keys(selected).length > 0
+  let error = ''
+  for (const item of available) {
+    const requested = selected[item.id]
+    if (requested === null || (custom && requested === undefined)) continue
+    const qty = requested === undefined ? item.qty : Number(requested)
+    if (!(qty > 0 && qty <= item.qty) || (qty !== item.qty && !(Number.isInteger(qty) && Number.isInteger(item.qty)))) {
+      error = 'Перевірте кількість вибраних товарів.'
+    }
+    lines.push({ id:item.id, qty })
+  }
+  if (!lines.length) error = 'Виберіть, що забирає клієнт.'
+  const splitQty = available.some(i => selected[i.id] != null && Number(selected[i.id]) !== i.qty)
+  const partial = lines.length !== active.length || splitQty
+  if (partial && !order.customer?.id) error = 'Для часткової видачі потрібен клієнт.'
+  if (!order.updated_at || order.sale_id || order.lan_sync || !ACTIVE_ORDER_STATUSES.split(',').includes(order.status) ||
+      active.some(i => ['handed','returned'].includes(i.item_status))) error = 'Перевірте стан замовлення на головному ПК.'
+  if (orderPaidAmount(order) > orderPayable(order)) error = 'Внесено більше, ніж коштує замовлення. Звірте передоплату.'
+  return { active, available, lines, partial, splitQty, error }
+}
+
+/** Excludes UI-only fields (storage bin, comments, supplier descriptions). */
+export function issueContents(order: Order) {
+  return JSON.stringify([order.id,order.customer_id ?? order.customer?.id ?? null,order.customer?.id ?? null,
+    order.total_amount,order.discount_amount ?? 0,order.status,
+    [...order.items].sort((a,b) => a.id.localeCompare(b.id)).map(i => [
+      i.id,i.product_id,i.qty,i.sell_price,(i as Item & {core_deposit_amount?:number}).core_deposit_amount ?? 0,
+      i.source_type,i.item_type,i.item_status,
+    ])])
+}
+
+export function checkIssueSnapshot(expected: Order, current: Order | null, paidNow = 0): asserts current is Order {
+  if (!current || !current.updated_at || current.sale_id || current.lan_sync || issueContents(current) !== issueContents(expected) ||
+      (paidNow === 0 && current.updated_at !== expected.updated_at) ||
+      orderPaidAmount(current) !== orderPaidAmount(expected) + paidNow) {
+    throw Error('Замовлення, збірка або оплата змінилися. Звірте позиції та суму ще раз.')
+  }
+}
+
+export function issueAmounts(due:number, received:number | null, credit:boolean, balance:number, limit:number | null) {
+  const amount = credit ? received : due
+  const valid = Number.isSafeInteger(amount) && amount != null && amount >= 0 && amount <= due && (!credit || amount < due)
+  const debt = valid ? due - amount : 0
+  const after = balance + debt
+  const over = !!(debt && limit && limit > 0 && after > limit)
+  const error = !valid ? 'Вкажіть від нуля до суми, меншої за залишок.'
+    : debt && (!Number.isSafeInteger(after) || balance < 0 || limit == null || !Number.isSafeInteger(limit) || limit < 0)
+      ? 'Не вдалося звірити борг і ліміт клієнта.' : ''
+  return {amount:amount ?? 0,debt,after,over,error}
+}

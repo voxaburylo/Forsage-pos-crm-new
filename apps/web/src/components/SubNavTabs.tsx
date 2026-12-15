@@ -26,7 +26,8 @@ export function SubNavTabs({ tabs, currentRole }: SubNavTabsProps) {
   const rights = useStaffRights()
 
   const visibleTabs = tabs.filter(
-    (tab) => navigationAllowed(tab.to.split('?')[0], isDesktopRuntime())
+    (tab) => !(location.pathname === '/orders' && tab.to === '/inventory/picking')
+      && navigationAllowed(tab.to.split('?')[0], isDesktopRuntime())
       && (!tab.serverOnly || !offlineMode) && (!tab.webOnly || !isDesktopRuntime()) && (!tab.roles || !currentRole || tab.roles.includes(currentRole) || Boolean(tab.right && rights[tab.right]))
   )
 
@@ -104,7 +105,7 @@ export const PRODUCTS_TABS = [
 ]
 
 // 05.12.2026 (власник: «Замовити постачальнику — роби»): «Замовити постачальникам» — вкладка «Замовлень», а не окремий пункт меню.
-// 05.12.2026 (те саме слово): «Збірка замовлень» — теж вкладка. Касир і комірник «Замовлень» не бачать — їм «Збірка» лишається в меню.
+// У списку збирають просто під замовленням. Старе посилання й окрема черга складу лишаються доступними.
 export const ORDERS_TABS = [
   { to: '/orders', label: 'Замовлення', roles: ['owner', 'admin', 'manager'], right: 'orders' as const },
   { to: '/inventory/picking', label: 'Збірка замовлень', roles: ['owner', 'admin', 'manager', 'cashier', 'storekeeper'] },

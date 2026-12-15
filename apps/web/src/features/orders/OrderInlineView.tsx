@@ -4,6 +4,8 @@ import { AlertCircle, Copy, ExternalLink, FilePen, MessageSquare } from 'lucide-
 import { useAuthStore } from '@/stores/authStore'
 import { Card, Badge, Button } from '@/components/ui'
 import { desktopBridge } from '@/lib/desktopBridge'
+import { SupplierArrivalToggle } from '@/features/inventory/SupplierArrivalToggle'
+import { hasArrivalSwitch, useOrderArrival } from './orderArrival'
 import { formatMoney, formatDate } from '@/lib/utils'
 import { canUseOrderCash } from './orderUx'
 import { OrderLanBadge } from './OrderLanNotice'
@@ -36,6 +38,7 @@ export function OrderInlineView({
   const conf = STATUS_CONFIG[order.status] ?? { label: order.status, color: 'gray' as BadgeColor }
   const srcConf = SOURCE_CONFIG[order.source] ?? { label: order.source, icon: <AlertCircle size={10} /> }
   const draft = isDraft(order)
+  const arrival = useOrderArrival()
   // 07.12.2026: зі знижкою, одне правило з касою (orderMoney.ts).
   const totalPaid = orderPaidAmount(order)
   const remaining = orderDue(order)
@@ -154,16 +157,21 @@ export function OrderInlineView({
           ) : (
             <div className="space-y-1.5">
               {order.items.map((item) => {
-                const actions = item.item_status === 'arrived' ? [] : (ITEM_STATUS_ACTIONS[item.item_status] ?? []).filter((action) => !(item.source_type === 'warehouse' && action.status === 'ordered'))
+                const toggleArrival = !!desktopBridge()?.orders?.get && hasArrivalSwitch(order,item)
+                const actions = draft || terminal || order.lan_sync || item.item_status === 'arrived' ? [] :
+                  (ITEM_STATUS_ACTIONS[item.item_status] ?? []).filter(action =>
+                    action.status==='canceled' || (!toggleArrival && item.source_type==='supplier' && item.item_type!=='service'))
                 const itemConf = ITEM_STATUS_CONFIG[item.item_status]
                 return (
                   <div key={item.id} className="flex flex-col sm:flex-row sm:items-center justify-between bg-gray-50 rounded-lg px-3 py-2 text-sm gap-1.5">
                     <div className="flex-1 min-w-0">
                       <span className="font-medium text-gray-800">{item.name}</span>
                       {item.sku && <span className="text-gray-400 text-xs ml-1.5 font-mono">{item.sku}</span>}
+                      {toggleArrival ? <SupplierArrivalToggle item={item} disabled={arrival.busy}
+                        onChange={status=>void arrival.change(order,item,status,onHandedOver)} /> :
                       <span className={`ml-2 text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${itemConf?.cls ?? 'bg-gray-100 text-gray-600'}`}>
                         {itemConf?.label ?? item.item_status}
-                      </span>
+                      </span>}
                     </div>
                     <div className="flex items-center gap-1.5 md:gap-2 shrink-0 ml-0 sm:ml-2 flex-wrap">
                       <span className="text-gray-600 text-xs whitespace-nowrap">

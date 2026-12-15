@@ -1,4 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { useWritesToMainPc } from '@/lib/mainPcData'
+import { SupplierArrivalToggle } from '@/features/inventory/SupplierArrivalToggle'
+import { arriveAll, hasArrivalSwitch, useOrderArrival } from './orderArrival'
+import { IssuedNotice, WorkPanel } from './useOrderWork'
+import { orderWorkState, type IssueResult } from './orderWorkState'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
 import { Phone, MessageSquare, FilePen, ChevronDown, Pencil, Copy } from 'lucide-react'
@@ -150,6 +155,16 @@ export default function OrderDetailPage() {
   const navigate = useNavigate()
   const { open, back } = useViewNavigation('/orders')
   const { id } = useParams<{ id: string }>()
+  const connected = useWritesToMainPc()
+  const arrival = useOrderArrival()
+  const [pickingId, setPickingId] = useState<string>()
+  const [workBusy, setWorkBusy] = useState(false)
+  const [receipt, setReceipt] = useState<IssueResult>()
+  const workArea = useRef<HTMLDivElement>(null)
+  useEffect(() => { setPickingId(undefined); setWorkBusy(false); setReceipt(undefined) }, [id])
+  useEffect(() => {
+    if (pickingId || receipt) workArea.current?.scrollIntoView({ block: 'start' })
+  }, [pickingId, receipt])
 
   const [order, setOrder]     = useState<CustomerOrder | null>(null)
   const [loading, setLoading] = useState(true)
@@ -242,7 +257,7 @@ export default function OrderDetailPage() {
       // 12.12.2026: «Замовлено» / «Прибуло» відмічають усі позиції разом (orderStatusItems.ts).
       const itemsResult = await applyStatusToItems(order, status, {
         updateItemStatus: (orderId, itemId, itemStatus) => orderApi.updateItemStatus(orderId, itemId, itemStatus, { silent: true }),
-        bulkArrival: itemIds => orderApi.bulkArrival(itemIds, { silent: true }),
+        bulkArrival: itemIds => arriveAll(order,itemIds),
       })
       if (itemsResult) {
         if (itemsResult.ok) toast.success(itemsResult.message)
@@ -359,7 +374,8 @@ export default function OrderDetailPage() {
   // Звичайне (не чернетка, не завершене/скасоване) замовлення можна редагувати
   // напряму — раніше кнопки редагування тут не було взагалі
   const canEdit     = !isDraft && !terminal && order.lan_sync?.state !== 'blocked'
-  const hasPendingWarehouseItems = order.items.some((i) => i.source_type === 'warehouse' && i.item_status === 'pending')
+  const workOpen = pickingId === order.id && !terminal && !isDraft && serverActionsReady
+  const hasPendingWarehouseItems = workOpen || (connected && !!desktopBridge()?.orders?.get && !!orderWorkState(order)?.pending)
 
   return (
     <Layout
@@ -393,9 +409,9 @@ export default function OrderDetailPage() {
             </Button>
           )}
           {serverActionsReady && hasPendingWarehouseItems && !terminal && !isDraft && (
-            // 29.11.2026: одна головна кнопка в шапці — «Видати клієнту» (зелена); «Зібрати» — звичайна, поруч.
-            <Button variant="secondary" onClick={() => navigate(`/inventory/picking?orderId=${id}`)} data-order-pick>
-              🧺<span>&nbsp;Зібрати</span>
+            <Button variant="secondary" disabled={workBusy} aria-expanded={workOpen} data-order-pick
+              onClick={() => setPickingId(workOpen ? undefined : order.id)}>
+              {workOpen ? 'Згорнути' : <>🧺<span>&nbsp;Зібрати</span></>}
             </Button>
           )}
 
@@ -512,6 +528,7 @@ export default function OrderDetailPage() {
                 {canCancel && !isDraft ? (
                   <select
                     value={order.status}
+                      disabled={arrival.busy || workBusy || loading}
                     onChange={(e) => handleOrderStatus(e.target.value as CustomerOrderStatus)}
                     className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm font-semibold text-gray-800 outline-none focus:ring-2 focus:ring-yellow-400"
                     aria-label="Загальний статус замовлення"
@@ -628,12 +645,26 @@ export default function OrderDetailPage() {
               )}
             </div>
           </div>
-          <ManagerOrderPayment order={order} onChanged={() => { void load() }}>
+          {!workOpen && <ManagerOrderPayment order={order} onChanged={() => { void load() }}>
             {serverActionsReady && !terminal && !isDraft && <HandOverOrderButton order={order} onDone={() => { void load() }} secondary={canUseCash && canComplete} />}
-          </ManagerOrderPayment>
+          </ManagerOrderPayment>}
         </Card>
 
         {/* Позиції */}
+        {(workOpen || receipt) && <div className="scroll-mt-3" ref={workArea}>
+          {receipt && <IssuedNotice result={receipt} close={() => setReceipt(undefined)} />}
+          {workOpen && <Suspense fallback={<p role="status">Відкриваємо збірку…</p>}>
+            <WorkPanel key={order.id} id={order.id} version={order.updated_at}
+              onBusy={setWorkBusy} onReload={() => void load()}
+              onIssued={result => {
+                setReceipt(result)
+                setPickingId(undefined)
+                setWorkBusy(false)
+                void load()
+              }} />
+          </Suspense>}
+        </div>}
+        {!workOpen && (
         <Card>
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-semibold text-gray-800">Позиції замовлення</h3>
@@ -653,7 +684,9 @@ export default function OrderDetailPage() {
                 </div>
               )}
               {group.items.map((item) => {
-                const actions = serverActionsReady && !isDraft ? (ITEM_STATUS_ACTIONS[item.item_status] ?? []).filter((action) => !(item.source_type === 'warehouse' && action.status === 'ordered')) : []
+                const toggleArrival = connected && hasArrivalSwitch(order,item)
+                const actions = !terminal && serverActionsReady && !isDraft ? (ITEM_STATUS_ACTIONS[item.item_status] ?? []).filter(action =>
+                  action.status==='canceled' || (!toggleArrival && item.source_type==='supplier' && item.item_type!=='service')) : []
                 return (
                   <div key={item.id} className="flex flex-col md:flex-row md:items-center justify-between bg-gray-50 rounded-xl p-3 md:p-4 text-sm gap-2 md:gap-3 shadow-sm border border-gray-100/50">
                     <div className="flex-1 min-w-0">
@@ -665,7 +698,10 @@ export default function OrderDetailPage() {
                         {item.sku && <span className="break-all text-gray-700 text-sm font-mono bg-white px-1.5 py-0.5 rounded border border-gray-100">{item.sku}</span>}
                       </div>
                       <div className="flex items-center gap-2 mt-1 md:mt-1.5 flex-wrap">
-                        <Badge color={!order.lan_sync && item.item_status === 'pending' && itemReadyToHandOver(item, order.status) ? 'green' : ITEM_STATUS_COLOR[item.item_status]}>{itemStatusLabel(item, order.lan_sync, order.status)}</Badge>
+                        {toggleArrival
+                          ? <SupplierArrivalToggle item={item} disabled={arrival.busy || loading}
+                            onChange={status=>void arrival.change(order,item,status,load)} />
+                          : <Badge color={!order.lan_sync && item.item_status === 'pending' && itemReadyToHandOver(item, order.status) ? 'green' : ITEM_STATUS_COLOR[item.item_status]}>{itemStatusLabel(item, order.lan_sync, order.status)}</Badge>}
                         {/* 29.11.2026 (пакет 4): постачальник рядка видно одразу. */}
                         {item.supplier_id && supplierNames.get(item.supplier_id) && <span className="text-sm text-gray-700" data-order-item-supplier>🚚 {supplierNames.get(item.supplier_id)}</span>}
                         {item.expected_date && (
@@ -696,6 +732,7 @@ export default function OrderDetailPage() {
           )}
         </Card>
 
+        )}
         {/* Платежі. 11.12.2026 (скарга власника «багато дрібних деталей», «Так, усі 9»): поки оплат немає, блок згорнутий —
             лише кнопка каси (сума й залишок — угорі картки). Жовте пояснення, «Ще не було оплат» і повтор сум зʼявляться разом
             із першою оплатою. */}

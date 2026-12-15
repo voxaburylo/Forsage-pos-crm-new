@@ -32,11 +32,18 @@ const entry = `
 import React from'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,useParams}from'react-router-dom';
 import {setRemoteBridgeSlot} from'/src/lib/remoteDesktop/slot.ts';
 import {OrderInlineView} from'/src/features/orders/OrderInlineView.tsx';
+import {InlineOrderIssue} from '/src/features/orders/InlineOrderIssue.tsx';
 import {CustomerActiveOrders} from'/src/features/customers/CustomerActiveOrders.tsx';
 if (fixture.web) setRemoteBridgeSlot(fixture.bridge)
 fixture.disconnect=()=>{fixture.bridge=null;setRemoteBridgeSlot(null)}
 function TestCard(){
   const [,reload] = React.useReducer(n=>n+1,0)
+  if(fixture.issue) {
+    fixture.reload=reload
+    return <div style={{padding:12,width:'100%',maxWidth:420}}><InlineOrderIssue order={structuredClone(fixture.order)} disabled={false}
+      onRefresh={async()=>{fixture.calls.refresh.push(fixture.order.id);if(!fixture.calls.issued.length)reload()}}
+      onBusy={busy=>fixture.calls.busy.push(busy)} onIssued={result=>fixture.calls.issued.push(result)}/></div>
+  }
   if(fixture.inline) return <OrderInlineView order={fixture.order} now={new Date()} onHandedOver={reload} onPay={()=>{throw Error('Unexpected POS navigation')}}/>
   if(fixture.compact) return <CustomerActiveOrders orders={[fixture.order]} payment={{customerId:fixture.order.customer_id,refresh:id=>{fixture.calls.refresh.push(id);reload()}}} open={()=>{}}/>
   return <Order/>
@@ -64,6 +71,7 @@ const BOUGHT=[{product_id:'p-maker',supplier_id:'s1',supplier_name:'Автоко
 fixture.bridge={purchases:{productSuppliers:async ids=>{fixture.calls.bought.push(ids);return BOUGHT.filter(row=>ids.includes(row.product_id))}},catalog:{}};
 fixture.web=MODE.has('web')
 fixture.inline=MODE.has('inline')
+fixture.issue=MODE.has('issue')
 fixture.compact=MODE.has('compact')
 if(MODE.has('manager') || MODE.has('role')){
   const role=MODE.get('role')||'manager'
@@ -78,6 +86,8 @@ if(MODE.has('manager') || MODE.has('role')){
     fixture.order.items=fixture.order.items.map(i=>({...i,product_id:i.product_id||'p-last',item_status:'arrived'}))
     fixture.order.items[3].name='Свічка запалювання'
     if (MODE.has('shelf')) fixture.order.items[0].item_status='pending'
+    if (MODE.has('oneLine')) fixture.order.items=[{...fixture.order.items[0],qty:4}]
+    if (MODE.has('none')) fixture.order.items=fixture.order.items.map(i=>({...i,item_status:'pending'}))
   }
   if (MODE.has('cached')) fixture.order.lan_sync={state:'cached',message:'Без зв’язку'}
   fixture.bridge.staff={myRights:async()=>role==='manager'?({order_payments:!MODE.has('noPay'),order_debt:!MODE.has('depositOnly'),order_issue:!MODE.has('depositOnly')}):{}}
@@ -99,15 +109,17 @@ if(MODE.has('manager') || MODE.has('role')){
   }
   fixture.bridge.orders={get:async id=>id===fixture.order.id?structuredClone(fixture.order):null,
     addPayment:async(id,body)=>{
+      if (MODE.has('repeat') && !body.confirm_repeat) throw Error('Такий самий платіж за це замовлення вже внесено щойно')
       fixture.calls.payments.push({id,...body})
       fixture.order={...fixture.order,updated_at:'v2',total_paid:fixture.order.total_paid+body.amount}
       return {order:fixture.order}
     },
-    complete:async(id,body)=>{fixture.calls.completed.push({id,...body});if(MODE.has("fail"))throw Error("Немає залишку");finish(0);return {data:{success:true}}},
+    complete:async(id,body)=>{fixture.calls.completed.push({id,...body});if(MODE.has("fail"))throw Error("Немає залишку");finish(0);return {data:{sale_id:'sale-1',success:true}}},
     handOver:async(id,lines,approval)=>{
+      if (MODE.has('failHandover') && !fixture.retried) {fixture.retried=true;throw Error('Затримка видачі')}
       fixture.calls.handOver.push({id,lines,approval})
       finish(approval.amount)
-      return {data:{success:true,debt_amount:approval.amount}}
+      return {data:{sale_id:'sale-1',success:true,debt_amount:approval.amount}}
     },
     partialIssue:async(id,body)=>{
       fixture.calls.partial.push({id,...body})
@@ -117,7 +129,7 @@ if(MODE.has('manager') || MODE.has('role')){
       finish(plan.due-body.amount)
       return {plan,receipt:{sale_id:'sale-1',rest_order_id:'rest-1',rest_order_number:252}}
     }}
-  Object.assign(fixture.calls,{payments:[],refresh:[],debt:[],completed:[],handOver:[],partial:[],shifts:[]})
+  Object.assign(fixture.calls,{payments:[],refresh:[],busy:[],issued:[],debt:[],completed:[],handOver:[],partial:[],shifts:[]})
   fixture.orders.listPayments=async()=>({data:fixture.calls.payments.map(p=>({...p,id:p.payment_id,created_at:'2026-12-14T09:00:00Z'}))})
 }
 `
@@ -149,7 +161,7 @@ let browser
 try {
   await server.listen(); browser = await chromium.launch({ headless: true })
   const base = server.resolvedUrls.local[0]
-  for (const item of CASES) {
+  for (const item of process.env.ISSUE_ONLY ? [] : CASES) {
     const context = await browser.newContext({ viewport: { width: item.width, height: item.height }, hasTouch: !!item.phone, isMobile: !!item.phone })
     const page = await context.newPage(); page.setDefaultTimeout(process.env.CI ? 30000 : 15000)
     const errors = []; page.on('pageerror', error => errors.push(error.message)); page.on('dialog', dialog => dialog.accept())
@@ -252,7 +264,7 @@ try {
     ['manager-web-offline','manager&web'],
     ['storekeeper','storekeeper'],
   ]
-  for (const [name, query] of actions) {
+  for (const [name, query] of process.env.ISSUE_ONLY ? [] : actions) {
     const mobile = query.includes('&web')
     const viewport = mobile ? { width: 375, height: 720 } : { width: 1280, height: 880 }
     const context = await browser.newContext({ viewport, hasTouch: mobile, isMobile: mobile })
@@ -502,6 +514,127 @@ try {
     assert.deepEqual(await page.evaluate(()=>fixture.errors),[],name)
     if(!['cashier-full','manager-issue-failed','manager-compact-payment','manager-compact-error'].includes(name)) assert.equal((await receipt()).payments.length,0)
     passed.push(name)
+    await context.close()
+  }
+  // Inline issue is intentionally tested apart from the picking table. No browser dialog is allowed.
+  for (const [name,options] of [
+    ['full','cashier'],['partial','manager&shelf&web'],['partial-qty','admin&oneLine'],
+    ['debt','owner'],['some-now','manager'],['paid','cashier&paid'],['recovery','manager&fail'],
+    ['shift','cashier&noShift'],['stale','manager'],['unpicked','manager&none'],
+    ['restricted','manager&depositOnly'],['repeat','cashier&repeat'],
+    ['recover-debt','manager&failHandover'],
+  ]) {
+    const context=await browser.newContext({viewport:{width:375,height:730}})
+    const page=await context.newPage()
+    page.setDefaultTimeout(10000)
+    const errors=[]
+    page.on('pageerror',e=>errors.push(e.message))
+    page.on('dialog',d=>{errors.push(d.message());return d.dismiss()})
+    await page.goto(base+'order-card-supply-test?issue&advance&ready&role='+options)
+    await page.waitForFunction(()=>!!fixture.reload)
+    const get=field=>page.locator('[data-inline-issue-'+field+']')
+    const confirm=get('confirm')
+    const calls=()=>page.evaluate(()=>fixture.calls)
+    const snap=async()=>{
+      if (shots) await page.screenshot({path:path.join(shots,'inline-'+name+'.png'),animations:'disabled'})
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    }
+    if (name==='unpicked') {
+      assert.equal(await confirm.count(),0)
+    } else {
+      if (name==='shift') {
+        await get('cash').fill('123,45')
+        await get('open-shift').click()
+        await confirm.waitFor()
+        assert.deepEqual((await calls()).shifts,[{cashier_id:'cashier-1',opening_cash:12345}])
+        assert.equal((await calls()).payments.length,0)
+      }
+      await confirm.waitFor()
+      if (name==='stale') {
+        await page.evaluate(()=>{fixture.order.items[0].item_status='pending'})
+      } else if (['restricted','debt','some-now','recover-debt'].includes(name)) {
+        if(name==='restricted') {
+          assert.ok(await confirm.isDisabled())
+          assert.equal(await get('method').count(),0)
+        }
+        await get('credit').check()
+        await get('limit').waitFor()
+        assert.ok(await confirm.isDisabled())
+        if(name==='some-now' || name==='recover-debt') {
+          await get('amount').fill('760')
+          await get('limit').waitFor({state:'detached'})
+        } else await get('limit').check()
+      } else if (name==='partial' || name==='partial-qty') {
+        if(name==='partial-qty') {
+          await get('lines').locator('summary').click()
+          await get('qty').fill('3')
+          await page.evaluate(()=>fixture.reload())
+          assert.equal(await get('qty').inputValue(),'3')
+        }
+        await page.getByText(/За вибране до сплати/).waitFor()
+        if (name==='partial') {
+          await get('credit').check()
+          await get('amount').fill('395')
+        }
+      } else if(name==='full') await get('method').selectOption('card')
+      await snap()
+      assert.equal(await page.getByRole('dialog').count(),0)
+      assert.equal((await calls()).payments.length,0)
+      assert.equal((await calls()).issued.length,0)
+      assert.ok(await confirm.isEnabled(),name)
+      await confirm.evaluate(el=>{el.click();el.click()})
+      if (name==='repeat') {
+        await get('repeat').waitFor()
+        assert.ok(await confirm.isDisabled())
+        await get('repeat').check()
+        await confirm.click()
+      } else if(name==='recover-debt') {
+        await get('error').filter({hasText:/Повторюйте лише видачу/}).waitFor()
+        await confirm.filter({hasText:'Видати в борг'}).click()
+      } else if(name==='recovery') {
+        await get('error').filter({hasText:/Повторюйте лише видачу/}).waitFor()
+        await confirm.filter({hasText:'Видати'}).click()
+      }
+      if(name==='stale') {
+        await get('error').filter({hasText:/змінилися/}).waitFor()
+        assert.equal((await calls()).payments.length,0)
+        assert.equal((await calls()).issued.length,0)
+      } else {
+        await get('success').waitFor().catch(async error=>{
+          console.error(name,await page.locator('body').innerText(),errors,await calls())
+          throw error
+        })
+        const c=await calls()
+        assert.equal(c.issued.length,1,name)
+        assert.equal(c.busy.at(-1),false,name)
+        if(name.startsWith('partial')) {
+          const issues=c.partial.filter(p=>p.action==='issue')
+          assert.equal(issues.length,1)
+          assert.equal(issues[0].expected_picked_at,'v1')
+          assert.deepEqual(issues[0].lines,name==='partial' ? ['i2','i3','i4'].map(id=>({id,qty:1})) : [{id:'i1',qty:3}])
+          assert.equal(issues[0].amount,name==='partial'?39500:89500)
+          assert.equal(issues[0].on_debt,name==='partial')
+          assert.deepEqual(c.issued[0].rest,{id:'rest-1',number:252})
+        } else if(['debt','restricted','some-now','recover-debt','paid'].includes(name)) {
+          assert.equal(c.handOver.length,1)
+          const a=c.handOver[0].approval
+          const mixed=['some-now','recover-debt'].includes(name)
+          assert.equal(a.amount,name==='paid'?0:mixed?50000:126000)
+          assert.equal(a.expected_picked_at,mixed?'v2':'v1')
+          if(a.amount>0) assert.equal(a.confirmed,!mixed)
+        } else {
+          assert.equal(c.completed.length,1)
+          assert.equal(c.completed[0].expected_picked_at,'v2')
+        }
+        assert.equal(c.payments.length,['debt','restricted','paid','partial','partial-qty'].includes(name)?0:1,name)
+        if(c.payments.length) assert.equal(c.payments[0].amount,['some-now','recover-debt'].includes(name)?76000:126000)
+        if(name==='full') assert.equal(c.payments[0].method,'card')
+        if(name==='repeat') assert.equal(c.payments[0].confirm_repeat,true)
+      }
+    }
+    assert.deepEqual(errors,[],name)
+    assert.equal(await page.getByRole('dialog').count(),0)
+    passed.push('inline-'+name)
     await context.close()
   }
   console.log(JSON.stringify({ passed: true, checked: passed.length, cases: passed }))

@@ -2270,6 +2270,7 @@ app.whenReady().then(async () => {
     const session = requireDesktopSession()
     const db = requireLocalDatabase()
     return { ...effectiveStaffRights(db, session.id, session.role), ...managerOrderAccess(db, session.id, session.role),
+      order_picking: isDesktopChannelAllowed('desktop:orders:set-pickup-cell', session.role),
       adjust_debt: isDesktopChannelAllowed('desktop:pos:adjust-debt', session.role) }
   })
   handleDesktopIpc('desktop:staff:employee-pricing', () => employeePricing(requireLocalDatabase()))
@@ -2446,8 +2447,11 @@ app.whenReady().then(async () => {
   handleDesktopIpc('desktop:orders:update-status', (_event, id: string, status: string, tenantId?: string) =>
     requireLocalOrders().updateOrderStatus(id, status, tenantId),
   )
-  handleDesktopIpc('desktop:orders:update-item-status', (_event, orderId: string, itemId: string, status: string, tenantId?: string) =>
-    requireLocalOrders().updateOrderItemStatus(orderId, itemId, status, tenantId),
+  handleDesktopIpc('desktop:orders:update-item-status', (_event, orderId: string, itemId: string, status: string, tenantId?: string, expectedUpdatedAt?: string) =>
+    requireLocalOrders().updateOrderItemStatus(orderId, itemId, status, tenantId, expectedUpdatedAt),
+  )
+  handleDesktopIpc('desktop:orders:set-pickup-cell', (_event, orderId: string, cell: string, expectedUpdatedAt: string) =>
+    requireLocalOrders().setPickupCell(orderId, cell, expectedUpdatedAt, requireDesktopSession().tenant_id),
   )
   handleDesktopIpc('desktop:orders:cancel', (_event, id: string, input) =>
     requireLocalOrders().cancelOrder(id, { ...(input ?? {}), user_id: requireDesktopSession().id }),
@@ -2459,8 +2463,8 @@ app.whenReady().then(async () => {
   handleDesktopIpc('desktop:orders:pending-items', (_event, supplierId: string, tenantId?: string) =>
     requireLocalOrders().listPendingItems(supplierId, tenantId),
   )
-  handleDesktopIpc('desktop:orders:bulk-arrival', (_event, itemIds: string[], tenantId?: string) =>
-    requireLocalOrders().bulkArrival(itemIds, tenantId),
+  handleDesktopIpc('desktop:orders:bulk-arrival', (_event, itemIds: string[], tenantId?: string, snapshot?: Parameters<ReturnType<typeof requireLocalOrders>['bulkArrival']>[2]) =>
+    requireLocalOrders().bulkArrival(itemIds, tenantId, snapshot),
   )
   // 23.11.2026 (план C3): «Замовити в постачальника».
   // 24.11.2026 (план C2): скасувати всю пачку одного завантаження блокнота.

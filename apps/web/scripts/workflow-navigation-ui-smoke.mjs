@@ -1,4 +1,6 @@
 // Real workflow pages, synthetic read APIs, isolated browser storage, blocked external traffic.
+/* global fixture */
+import process from 'node:process'
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -66,7 +68,7 @@ const server = await createServer({ cacheDir:createSmokeCache(),configFile:false
 let browser
 try {
   await server.listen();browser=await chromium.launch({headless:true});const base=server.resolvedUrls.local[0],errors=[],blocked=[]
-  async function setup(start){const page=await browser.newPage({viewport:{width:1440,height:1100}});page.setDefaultTimeout(process.env.CI ? 30000 : 10000);page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});page.on('dialog',d=>d.accept());await page.route('**/*',r=>new URL(r.request().url()).origin===new URL(base).origin?r.continue():(blocked.push(r.request().url()),r.abort()));await page.addInitScript(start=>{window.testStart=start},start);await page.goto(base+'navigation-test',{timeout:30000});return page}
+  const setup=async start=>{const page=await browser.newPage({viewport:{width:1440,height:1100}});page.setDefaultTimeout(process.env.CI ? 30000 : 10000);page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});page.on('dialog',d=>d.accept());await page.route('**/*',r=>new URL(r.request().url()).origin===new URL(base).origin?r.continue():(blocked.push(r.request().url()),r.abort()));await page.addInitScript(start=>{window.testStart=start},start);await page.goto(base+'navigation-test',{timeout:30000});return page}
   const route=(page,value)=>page.waitForFunction(value=>document.querySelector('[data-testid=route]')?.textContent===value,value)
   const back=page=>page.getByRole('button',{name:'Test back',exact:true}).click()
   const waitRead=(page,kind,field,value)=>page.waitForFunction(({kind,field,value})=>fixture.reads.some(row=>row.kind===kind&&row[field]===value),{kind,field,value})
@@ -95,15 +97,15 @@ try {
 
   const orders=await setup('/orders')
   // 05.12.2026: вкладки списку замовлень — випадний список.
-  await orders.locator('[data-order-status-tabs]').selectOption('completed');await orders.getByPlaceholder('Пошук: № замовлення, клієнт, телефон, авто…').fill('Target')
+  await orders.locator('[data-order-status-tabs]').selectOption('completed');await orders.locator('[data-order-list-search]').fill('Target')
   await waitRead(orders,'orders','search','Target');await orders.getByRole('button',{name:'Наступна сторінка',exact:true}).click();await waitRead(orders,'orders','offset',50)
   // 11.12.2026 («Так, усі 9»): кнопки «Відкрити» в рядку списку на ПК немає — замовлення відкривається кліком по рядку.
   await orders.locator('[data-order-card]').first().click();await orders.getByRole('button',{name:'Test back',exact:true}).waitFor();await back(orders)
   await orders.locator('[data-order-card]').first().waitFor()
-  assert.equal(await orders.getByPlaceholder('Пошук: № замовлення, клієнт, телефон, авто…').inputValue(),'Target')
-  assert.deepEqual(await orders.evaluate(()=>{const r=fixture.reads.filter(r=>r.kind==='orders').at(-1);return{offset:r.offset,status:r.status,search:r.search}}),{offset:50,status:'completed,archived',search:'Target'})
+  assert.equal(await orders.locator('[data-order-list-search]').inputValue(),'Target')
+  assert.deepEqual(await orders.evaluate(()=>{const r=fixture.reads.filter(r=>r.kind==='orders').at(-1);return{offset:r.offset,status:r.status,search:r.search}}),{offset:50,status:'new,in_progress,ordered,arrived,called,no_answer,ready,completed,archived,canceled',search:'Target'})
   await orders.evaluate(()=>fixture.go('/orders?tab=ready&search='));await waitRead(orders,'orders','status','ready,arrived,called,no_answer')
-  assert.equal(await orders.getByPlaceholder('Пошук: № замовлення, клієнт, телефон, авто…').inputValue(),'')
+  assert.equal(await orders.locator('[data-order-list-search]').inputValue(),'')
   assert.equal(await orders.evaluate(()=>fixture.writes.length),0);await orders.close()
 
   const sales=await setup('/sales');await sales.getByPlaceholder('Чек, клієнт, VIN або товар…').fill('S-77')

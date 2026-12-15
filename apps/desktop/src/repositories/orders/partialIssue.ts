@@ -4,6 +4,7 @@ import { assertOrderItemAmounts, assertOrderTotal } from '../orderValidation'
 import { subtractStockQuantity } from '../stockQuantity'
 import { readDebtTerms } from '../pos/debtGuard'
 import { itemReadyToHandOver } from './orderItemReadiness'
+import { assertPickedForIssue } from './orderPicking'
 import { assertHandOverNotBelowCost, handOverUnitCost } from './orderHandOverCost'
 import { assertBonusFitsGoods } from './orderBonusPayment'
 
@@ -18,6 +19,7 @@ type Order = {
 export type PartialRequest = {
   action: 'preview' | 'issue'
   updated_at: string
+  expected_picked_at?: string
   lines: { id: string; qty: number }[]
   shift_id: string
   operation_id?: string
@@ -45,6 +47,7 @@ export function partialPlan(db: LocalDatabase, tenant: string, user: string, ord
       throw Error('Перевірте позиції та кількість для видачі.')
     picks.set(line.id, line.qty)
   }
+  if (req.expected_picked_at !== undefined) assertPickedForIssue(order, req.expected_picked_at, new Set(picks.keys()))
   let goods = 0, deposit = 0, issuing = 0, security = 0, restCount = 0
   const costs = [[], []] as Array<Array<{name:string; qty:number; unitPrice:number; unitCost:number}>>
   const lookup = db.prepare('SELECT purchase_price, requires_core_return, core_deposit_amount FROM products WHERE id=? AND tenant_id=? AND deleted_at IS NULL')
