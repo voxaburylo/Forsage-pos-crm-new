@@ -245,4 +245,33 @@ describe('order hand-over with the unpaid rest on the customer debt', () => {
       expected_updated_at:first.updated_at,customerId,amount:3000,balance:5000,limit:0}})).toThrow(/змінилося/)
     expect(debt()).toBe(5000)
   })
+  it.each(['called','no_answer'])('clears %s when a new customer and a waiting item are saved together',status=>{
+    const {orderId}=order({paid:0})
+    const other=pos.saveCustomer({phone:'0670000001',full_name:'Другий клієнт'}).data.id
+    const notified=orders.updateOrderStatus(orderId,status)
+    const noted=orders.saveOrder({expected_updated_at:notified.updated_at,comment:'Pickup',items:notified.items},orderId)
+    expect(noted).toMatchObject({customer_id:customerId,status})
+    orders.saveOrder({expected_updated_at:noted.updated_at,customer_id:other,
+      items:[...noted.items,{name:'Лампа',qty:1,sell_price:2000,item_status:'pending',source_type:'supplier'}]},orderId)
+    expect(orders.getOrder(orderId)).toMatchObject({customer_id:other,status:'new'})
+  })
+
+  it('carries partial invoice receipts into the remainder order on hand-over',()=>{
+    const {orderId,firstItem,second}=twoLineOrder(0)
+    const original=orders.getOrder(orderId)
+    orders.saveOrder({expected_updated_at:original.updated_at,
+      items:[original.items[0],{...original.items[1],source_type:'supplier',qty:2}]},orderId)
+    const delivery=()=>{
+      const id=randomUUID(), now=new Date().toISOString()
+      db.prepare("INSERT INTO supply_invoices(id,tenant_id,status,created_at,updated_at) VALUES(?,?,'posted',?,?)").run(id,DEFAULT_TENANT_ID,now,now)
+      db.prepare('INSERT INTO supply_invoice_items(id,tenant_id,invoice_id,product_id,qty,created_at,updated_at) VALUES(?,?,?,?,1,?,?)')
+        .run(randomUUID(),DEFAULT_TENANT_ID,id,second,now,now)
+      return orders.applyInvoiceArrival(id)
+    }
+    expect(delivery().shortages[0].available).toBe(1)
+    const rest=orders.handOverItems(orderId,{user_id:managerId,item_ids:[firstItem]}).data.rest_order_id!
+    expect(delivery().orders[0]).toMatchObject({order_id:rest,complete:true})
+    expect(orders.getOrder(rest).status).toBe('ready')
+  })
+
 })

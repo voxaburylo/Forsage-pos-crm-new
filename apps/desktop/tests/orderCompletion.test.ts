@@ -342,4 +342,25 @@ describe('LocalOrderRepository.completeOrder', () => {
     })).toThrow(/Передоплата перевищує суму замовлення/)
     expect(db.prepare('SELECT COUNT(*) AS count FROM sales').get()).toEqual({ count: 0 })
   })
+  it('rejects stale paid issue after an equal-price replacement, then issues the reviewed part once', () => {
+    const a = insertProduct({qty:3,price:10000}), b = insertProduct({qty:3,price:10000})
+    const order = repository.saveOrder({initial_status:'new',manager_id:cashierId,
+      items:[{product_id:a,name:'A',qty:1,sell_price:10000,item_status:'pending',source_type:'warehouse'}]})
+    const payment = {payment_id:randomUUID(),user_id:cashierId,shift_id:shiftId,amount:10000,method:'cash' as const,issue_after_payment:true}
+    const paid = repository.addPayment(order.id,payment).order
+    expect(repository.addPayment(order.id,payment).order.updated_at).toBe(paid.updated_at)
+    const changed = repository.saveOrder({expected_updated_at:paid.updated_at,
+      items:[{...paid.items[0],name:'B',product_id:b}]},order.id)
+    expect(()=>repository.addPayment(order.id,payment)).toThrow(/Платіж уже збережено/)
+    expect(repository.listPayments(order.id)).toHaveLength(1)
+    const request = {user_id:cashierId,shift_id:shiftId,expected_updated_at:paid.updated_at}
+    const stock = () => [a,b].map(id=>db.prepare('SELECT qty_on_hand FROM products WHERE id=?').get(id)?.qty_on_hand)
+    expect(()=>repository.completeOrder(order.id,request)).toThrow(/змінилося/)
+    expect(stock()).toEqual([3,3])
+    expect(db.prepare('SELECT id FROM sales').all()).toHaveLength(0)
+    const result = repository.completeOrder(order.id,{...request,expected_updated_at:changed.updated_at})
+    expect(repository.completeOrder(order.id,request).data.sale_id).toBe(result.data.sale_id)
+    expect(stock()).toEqual([3,2])
+  })
+
 })

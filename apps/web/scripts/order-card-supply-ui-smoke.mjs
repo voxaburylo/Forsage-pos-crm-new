@@ -554,6 +554,7 @@ try {
         assert.equal(calls.payments[0].user_id,'cashier-1')
         assert.equal(calls.payments[0].issue_after_payment,true)
         assert.equal(calls.completed[0].shift_id,'cashier-shift')
+        assert.equal(calls.completed[0].expected_updated_at,'v2')
         assert.equal(calls.completed[0].user_id,'cashier-1')
       } else if (name==='manager-shift') {
         await action('Передоплата').click()

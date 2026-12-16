@@ -155,4 +155,38 @@ describe('posted invoice marks waiting order items as arrived', () => {
     expect(statuses(draft.id)).toEqual(['ordered'])
     expect(statuses(shelf.id)).toEqual(['pending'])
   })
+  it.each(['part',null])('retains a split delivery across comment and price edits for product %s',productId=>{
+    product('part','FLT-50','Фільтр',5)
+    const active=order(null,[{name:'Фільтр',sku:'FLT-50',product_id:productId,item_status:'ordered',qty:2}])
+    invoice('split-a','posted',[['part',1]])
+    orders.applyInvoiceArrival('split-a')
+    const noted=orders.saveOrder({expected_updated_at:active.updated_at,comment:'Після 17',items:active.items},active.id)
+    orders.saveOrder({expected_updated_at:noted.updated_at,items:[{...noted.items[0],sell_price:12000}]},active.id)
+    expect(statuses(active.id)).toEqual(['ordered'])
+    db.close()
+    db=new LocalDatabase(root)
+    orders=new LocalOrderRepository(db)
+    invoice('split-b','posted',[['part',1]])
+    expect(orders.applyInvoiceArrival('split-b').orders[0]?.complete).toBe(true)
+    expect(statuses(active.id)).toEqual(['arrived'])
+    expect(orders.applyInvoiceArrival('split-b').already_applied).toBe(true)
+  })
+
+  it.each([{supplier_id:'technics'}, {qty:3}, {sku:'FLT-51'}, {product_id:'other'}])(
+    'does not carry old quantities onto a changed supply line %j',change=>{
+      for(const id of ['omega','technics']) db.prepare('INSERT INTO suppliers(id,tenant_id,name,created_at,updated_at) VALUES(?,?,?,?,?)').run(id,DEFAULT_TENANT_ID,id,now(),now())
+      product('part','FLT-50','Фільтр',5)
+      product('other','FLT-51','Фільтр 2',5)
+      const active=order(null,[{name:'Фільтр',sku:'FLT-50',product_id:'part',supplier_id:'omega',item_status:'ordered',qty:2}])
+      invoice('first','posted',[['part',1]])
+      orders.applyInvoiceArrival('first')
+      const changed=orders.saveOrder({expected_updated_at:active.updated_at,items:[{...active.items[0],...change}]},active.id)
+      const item=changed.items[0]
+      invoice('second','posted',[[item.product_id,item.qty-1]])
+      expect(orders.applyInvoiceArrival('second').shortages[0].available).toBe(item.qty-1)
+      expect(statuses(active.id)).toEqual(['ordered'])
+      invoice('third','posted',[[item.product_id,1]])
+      expect(orders.applyInvoiceArrival('third').orders[0].complete).toBe(true)
+    })
+
 })

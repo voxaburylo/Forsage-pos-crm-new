@@ -133,13 +133,13 @@ it('does not refund a manual debt reduction as cash, bank money or deposit',()=>
     items:[{...request.items[0],quantity:1}]})).toThrow(/коригували/)
   expect(pos.getExpectedCash(user)?.expected_amount).toBe(50000)
 })
-function fixture() {
+function fixture(price=1000) {
   const shift=pos.openShift({cashier_id:user,opening_cash:50000})
   const product=new LocalCatalogRepository(db).upsertProduct({id:randomUUID(),sku:'B',name:'Фільтр',qty_on_hand:10,purchase_price:500,retail_price:1000}).id
   function issue(qty=1,cash=0) {
-    const payments = [{method:'debt' as const,amount:qty*1000-cash},...(cash?[{method:'cash' as const,amount:cash}]:[])]
+    const payments = [{method:'debt' as const,amount:qty*price-cash},...(cash?[{method:'cash' as const,amount:cash}]:[])]
     return pos.checkout({client_operation_id:randomUUID(),customer_id:customer,shift_id:shift,cashier_id:user,
-      items:[{product_id:product,qty,unit_price:1000}],payments}).sale_id
+      items:[{product_id:product,qty,unit_price:price}],payments}).sale_id
   }
   function refund(sale_id:string,refund_method:string) {
     const sale_item_id=pos.getSaleForReturn(sale_id).items[0].id
@@ -267,4 +267,79 @@ it('does not report a previous receipt as a new payment after the same balance r
   expect(pos.listDebtors()[0].debt_balance).toBe(2000)
   expect(pos.payDebt({...payment,operation_id:randomUUID()}).data.debt_balance).toBe(1000)
   expect(history().filter(r=>r.event==='payment')).toHaveLength(2)
+})
+
+it.each([[10000,5000],[5000,10000],[12500,2500]])('keeps manual debt separate from a receipt paid in two steps (%i + %i)',(first,last)=>{
+  const {issue,refund,shift}=fixture(10000)
+  pos.adjustDebt(input(0,5000))
+  const a=issue()
+  const pay={operation_id:randomUUID(),customer_id:customer,user_id:user,shift_id:shift,method:'cash' as const,amount:first,expected_debt:15000}
+  pos.payDebt(pay)
+  pos.payDebt(pay)
+  expect(pos.getSaleForReturn(a).sale.refund_debt.limit).toBe(Math.max(0,10000-first))
+  db.close();open()
+  pos.payDebt({...pay,operation_id:randomUUID(),amount:last,expected_debt:last})
+  expect(pos.listDebtors()).toEqual([])
+  const b=issue()
+  expect(pos.getSaleForReturn(a).sale.refund_debt.limit).toBe(0)
+  expect(()=>refund(a,'debt_reduction')).toThrow()
+  refund(a,'cash')
+  expect(pos.listDebtors()[0].debt_balance).toBe(10000)
+  expect(pos.getSaleForReturn(b).sale.refund_debt.limit).toBe(10000)
+  expect(pos.getExpectedCash(user)?.expected_amount).toBe(55000)
+})
+
+it('blocks a previously settled unallocated receipt from consuming fresh debt or authorizing unproven cash',()=>{
+  const {issue,refund,shift}=fixture(10000)
+  pos.adjustDebt(input(0,5000))
+  const a=issue()
+  for (const amount of [10000,5000]) pos.payDebt({customer_id:customer,user_id:user,shift_id:shift,method:'cash',amount})
+  db.exec("UPDATE audit_log SET after_json=json_remove(after_json,'$.allocations','$.sale_id') WHERE action='customer.debt_paid'")
+  db.prepare("UPDATE sales SET completed_at='2099-01-01T00:00:00.000Z' WHERE id=?").run(a)
+  const b=issue()
+  for (const method of ['cash','credit','debt_reduction']) expect(()=>refund(a,method)).toThrow()
+  expect(pos.getSaleForReturn(b).sale.refund_debt.limit).toBe(10000)
+  expect(pos.listDebtors()[0].debt_balance).toBe(10000)
+  pos.payDebt({customer_id:customer,user_id:user,shift_id:shift,method:'cash',amount:10000})
+  refund(b,'cash')
+  expect(pos.getExpectedCash(user)?.expected_amount).toBe(65000)
+})
+
+it('splits each payment only once across receipts and manual debt and preserves the actual bank method',()=>{
+  const {issue,refund,shift}=fixture(10000)
+  pos.adjustDebt(input(0,5000))
+  const a=issue(), b=issue()
+  const payer={customer_id:customer,user_id:user,shift_id:shift}
+  pos.payDebt({...payer,method:'card',amount:12500})
+  expect(pos.getSaleForReturn(a).sale.refund_debt).toMatchObject({limit:0,bank_limit:10000,bank_method:'card'})
+  expect(pos.getSaleForReturn(b).sale.refund_debt).toMatchObject({limit:7500,bank_limit:2500})
+  pos.payDebt({...payer,method:'cash',amount:10000})
+  expect(pos.listDebtors()[0].debt_balance).toBe(2500)
+  const c=issue()
+  pos.payDebt({...payer,method:'cash',amount:5000})
+  expect(pos.getSaleForReturn(c).sale.refund_debt.limit).toBe(5000)
+  expect(()=>refund(a,'cash')).toThrow()
+  expect(pos.listDebtors()[0].debt_balance).toBe(7500)
+  expect(pos.getExpectedCash(user)?.expected_amount).toBe(65000)
+})
+
+it('refunds the paid receipt at zero balance after restoring the split payment journal',()=>{
+  const {issue,refund,shift}=fixture(10000)
+  pos.adjustDebt(input(0,5000))
+  const a=issue()
+  for(const amount of [10000,5000]) pos.payDebt({customer_id:customer,user_id:user,shift_id:shift,method:'cash',amount})
+  const payments=new LocalSyncRepository(db).listPending(100).filter(o=>o.operation_type==='customer.debt_paid')
+  expect(payments).toHaveLength(2)
+  const snapshot={tenant_id:tenant,exported_at:new Date().toISOString(),customer_debt_payments:payments.map(o=>({
+    id:randomUUID(),tenant_id:tenant,user_id:user,entity_id:customer,created_at:o.created_at,
+    new_value:{...o.payload,operation_id:o.operation_id},
+  }))}
+  db.exec("DELETE FROM audit_log WHERE action='customer.debt_paid'")
+  const bootstrap=new LocalBootstrapRepository(db)
+  bootstrap.importSnapshot(snapshot)
+  bootstrap.importSnapshot(snapshot)
+  expect(history().filter(r=>r.event==='payment')).toHaveLength(2)
+  expect(pos.listDebtors()).toHaveLength(0)
+  refund(a,'cash')
+  expect(pos.getExpectedCash(user)?.expected_amount).toBe(55000)
 })

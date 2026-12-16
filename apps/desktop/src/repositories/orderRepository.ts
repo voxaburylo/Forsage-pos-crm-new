@@ -23,6 +23,24 @@ import { assertPaidFits } from './orders/paidOrderEdit'
 import { assertPickingVersion } from './orders/orderPicking'
 import { bindOrderProduct, protectReceivedLines, receivePackages, undoPackage, type LinkProduct } from './orders/orderPackages'
 
+const skuKey = (value: unknown) => String(value ?? '').normalize('NFKC').toUpperCase().replace(/[^\p{L}\p{N}]/gu, '')
+
+// Keep the original keys readable, including SKU-only lines whose product is known
+// only from an invoice. The indexed prefix is scoped to one tenant/order/line.
+function arrivalPrefix(tenant: string, order: string, line: string) {
+  return 'order-arrival-part:' + JSON.stringify([tenant, order, line]).slice(0, -1) + ','
+}
+
+function carryPartialArrival(db: LocalDatabase, tenant: string, order: string, line: string, at: string, nextOrder = order) {
+  const prefix = arrivalPrefix(tenant, order, line)
+  db.prepare(`
+    UPDATE app_meta SET key = ? || substr(key, length(?) + 1),
+      value_json = json_set(value_json, '$.version', ?), updated_at = ?
+    WHERE key >= ? AND key < ? AND json_extract(value_json, '$.version') = (
+      SELECT updated_at FROM customer_order_items WHERE tenant_id=? AND order_id=? AND id=? AND deleted_at IS NULL
+    )`).run(arrivalPrefix(tenant, nextOrder, line), prefix, at, at, prefix, prefix + '\uffff', tenant, order, line)
+}
+
 function nowIso(): string { return new Date().toISOString() }
 function dayStamp(date: Date): string {
   return `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}`
@@ -289,8 +307,9 @@ export class LocalOrderRepository {
     }
     const orderNumber = existing?.order_number ?? this.nextOrderNumber(tenantId, timestamp)
     if (existing && hasInitialStatus(input)) throw new Error('Початковий стан задається лише при створенні замовлення')
-    const reassigned = existing && (existing.customer_id ?? null) !== (input.customer_id ?? null)
-    const status = reassigned && ['called','no_answer'].includes(existing.status) ? 'new' : existing?.status ?? initialOrderStatus(input)
+    const customerId = input.customer_id !== undefined ? input.customer_id : existing?.customer_id ?? null
+    const resetNotice = existing && (existing.customer_id ?? null) !== customerId && ['called','no_answer'].includes(existing.status)
+    const status = existing?.status ?? initialOrderStatus(input)
     // Payment totals are a ledger projection and may only be changed by POS operations.
     const totalPaid = existing?.total_paid ?? 0
     const prepayment = existing?.prepayment ?? 0
@@ -324,7 +343,7 @@ export class LocalOrderRepository {
           deleted_at = NULL
       `).run(
         id, tenantId, orderNumber, existing?.kp_number ?? null,
-        input.customer_id !== undefined ? input.customer_id : existing?.customer_id ?? null,
+        customerId,
         input.chat_id !== undefined ? input.chat_id : existing?.chat_id ?? null,
         input.manager_id ?? existing?.manager_id ?? 'local',
         JSON.stringify(input.vehicle_info !== undefined ? input.vehicle_info : existing?.vehicle_info ?? null),
@@ -347,6 +366,14 @@ export class LocalOrderRepository {
         const ownedItem = this.db.prepare('SELECT order_id, tenant_id FROM customer_order_items WHERE id = ?').get(itemId) as { order_id: string; tenant_id: string } | undefined
         if (ownedItem && (ownedItem.order_id !== id || ownedItem.tenant_id !== tenantId)) throw new Error('Рядок належить іншому замовленню')
         incomingIds.add(itemId)
+        const prior = existing?.items.find((row:PickLine)=>row.id===itemId)
+        if (prior?.source_type === 'supplier' && item.source_type === 'supplier' &&
+            ['ordered','pending'].includes(prior.item_status) && prior.item_status === (item.item_status ?? 'pending') &&
+            prior.item_type === (item.item_type ?? 'product') && prior.qty === num(item.qty) &&
+            prior.product_id === (item.product_id ?? null) && prior.supplier_id === (item.supplier_id ?? null) &&
+            skuKey(prior.sku) === skuKey(item.sku)) {
+          carryPartialArrival(this.db, tenantId, id, itemId, timestamp)
+        }
         this.db.prepare(`
           INSERT INTO customer_order_items (
             id, tenant_id, order_id, name, sku, product_id, supplier_id,
@@ -371,7 +398,6 @@ export class LocalOrderRepository {
           item.core_deposit_amount, item.core_return_status, timestamp,
           item.created_at ?? timestamp, timestamp,
         )
-        const prior = existing?.items.find((row:PickLine)=>row.id===itemId)
         if (prior?.can_undo_arrival && item.item_status==='arrived' && item.product_id===prior.product_id &&
             item.qty===prior.qty && item.source_type===prior.source_type)
           recordArrivalSource(this.db,tenantId,id,{...prior,item_status:'ordered'},'arrived',timestamp,'manual')
@@ -404,7 +430,9 @@ export class LocalOrderRepository {
       if (existing || !isNotebookInitialStatus(input)) {
         const storedItems = this.db.prepare(`SELECT item_status, source_type FROM customer_order_items
           WHERE tenant_id = ? AND order_id = ? AND deleted_at IS NULL`).all(tenantId, id) as ReadinessItem[]
-        const derivedStatus = orderStatusAfterSave(status, storedItems, existing?.items ?? [])
+        const derivedStatus = resetNotice
+          ? orderStatusFromItems('new', storedItems)
+          : orderStatusAfterSave(status, storedItems, existing?.items ?? [])
         if (derivedStatus !== status) {
           this.db.prepare('UPDATE customer_orders SET status = ? WHERE id = ? AND tenant_id = ?').run(derivedStatus, id, tenantId)
         }
@@ -956,7 +984,6 @@ export class LocalOrderRepository {
       const invoice = this.db.prepare('SELECT status,supplier_id FROM supply_invoices WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL').get(invoiceId, tenantId) as { status: string; supplier_id: string | null } | undefined
       if (!invoice) throw new Error('Накладну не знайдено')
       if (invoice.status !== 'posted') throw new Error('Прибуття в замовленнях відмічається лише після проведення накладної')
-      const skuKey = (value: unknown) => String(value ?? '').normalize('NFKC').toUpperCase().replace(/[^\p{L}\p{N}]/gu, '')
       const received = this.db.prepare(`SELECT i.product_id, SUM(i.qty) AS qty, p.sku, p.name FROM supply_invoice_items i
         JOIN products p ON p.id = i.product_id AND p.tenant_id = i.tenant_id
         WHERE i.invoice_id = ? AND i.tenant_id = ? AND i.deleted_at IS NULL GROUP BY i.product_id`).all(invoiceId, tenantId) as Array<{ product_id: string; qty: number; sku: string; name: string }>
@@ -982,7 +1009,7 @@ export class LocalOrderRepository {
         if (!productId || !left.has(productId)) continue
         // Only quantities from previous posted invoices for this unchanged
         // line may be carried forward. Reserving the actual stock is atomic.
-        const partKey = 'order-arrival-part:' + JSON.stringify([tenantId,item.order_id,item.id,productId])
+        const partKey = arrivalPrefix(tenantId, item.order_id, item.id) + JSON.stringify(productId) + ']'
         const prior = this.db.prepare('SELECT value_json FROM app_meta WHERE key=?').get(partKey) as {value_json:string}|undefined
         const part = prior && JSON.parse(prior.value_json)
         const need = num(item.qty), receivedNow = left.get(productId) ?? 0
@@ -1173,6 +1200,9 @@ export class LocalOrderRepository {
         && existingPayment.notes === (input.notes ?? null)
         && !existingPayment.deleted_at
       if (!sameRequest) throw new Error('Цей ідентифікатор платежу вже використано для іншої оплати')
+      // A retry must not authorize issuing an edit made after the saved payment.
+      if (input.issue_after_payment && order.status !== 'completed' && order.updated_at !== existingPayment.created_at)
+        throw Error('Замовлення або оплата змінилися. Платіж уже збережено. Звірте товар і повторіть лише видачу.')
       return { data: existingPayment, order }
     }
     if (order.status === 'completed') throw new Error('Замовлення вже видане')
@@ -1314,6 +1344,7 @@ export class LocalOrderRepository {
     user_id?: string | null
     shift_id?: string | null
     expected_picked_at?: string
+    expected_updated_at?: string
     payment_method?: 'cash' | 'card' | 'mixed'
     is_fiscal?: boolean
     /**
@@ -1324,16 +1355,13 @@ export class LocalOrderRepository {
     on_debt?: boolean
     debt_approval?: DebtApproval
   } = {}): { data: { success: true; sale_id: string; sale_number: string; debt_amount?: number } } {
-    return this.db.transaction(() => {
-      this.verifyIssueVersion(orderId, input.tenant_id ?? DEFAULT_TENANT_ID, input.debt_approval)
-      return this.completeOrderInTransaction(orderId, input)
-    })
+    return this.db.transaction(() => this.completeOrderInTransaction(orderId, {
+      ...input, expected_updated_at: input.expected_updated_at ?? input.debt_approval?.expected_updated_at,
+    }))
   }
 
-  private verifyIssueVersion(id:string, tenant:string, approval?:DebtApproval) {
-    if (approval?.expected_updated_at === undefined) return
-    const current = this.getOrder(id,tenant)
-    if (current?.status !== 'completed' && current?.updated_at !== approval.expected_updated_at)
+  private verifyIssueVersion(order: {updated_at:string}, expected?:string) {
+    if (expected !== undefined && order.updated_at !== expected)
       throw Error('Замовлення змінилося. Звірте товар, кількість та клієнта перед видачею.')
   }
 
@@ -1372,7 +1400,7 @@ export class LocalOrderRepository {
       const tenantId = input.tenant_id ?? DEFAULT_TENANT_ID
       const order = this.getOrder(orderId, tenantId)
       if (!order) throw new Error('Замовлення не знайдено')
-      this.verifyIssueVersion(orderId,tenantId,input.debt_approval)
+      this.verifyIssueVersion(order, input.debt_approval?.expected_updated_at)
       if (TERMINAL_STATUSES.has(String(order.status)) || NON_ISSUEABLE.has(order.status)) throw new Error('Це замовлення вже закрите — видачу не проведено')
       const wanted = new Set((Array.isArray(input.item_ids) ? input.item_ids : []).map(String))
       if (input.debt_approval?.expected_picked_at !== undefined)
@@ -1425,6 +1453,8 @@ export class LocalOrderRepository {
       const moveItem = this.db.prepare(`UPDATE customer_order_items SET order_id = ?, dirty_at = ?, updated_at = ?
         WHERE id = ? AND order_id = ? AND tenant_id = ? AND deleted_at IS NULL`)
       for (const item of rest) {
+        if (item.source_type === 'supplier' && ['ordered','pending'].includes(item.item_status))
+          carryPartialArrival(this.db, tenantId, orderId, item.id, timestamp, restId)
         if (Number(moveItem.run(restId, timestamp, timestamp, item.id, orderId, tenantId).changes) !== 1) throw new Error('Позицію замовлення не перенесено — видачу скасовано')
         if (item.can_undo_arrival && item.item_status==='arrived') {
           recordArrivalSource(this.db,tenantId,restId,{...item,item_status:'ordered'},'arrived',timestamp,'manual')
@@ -1500,6 +1530,7 @@ export class LocalOrderRepository {
         },
       }
     }
+    this.verifyIssueVersion(order, input.expected_updated_at)
     if (NON_ISSUEABLE.has(order.status)) throw new Error('Це замовлення не можна видати через касу')
     if (input.expected_picked_at !== undefined) assertPickedForIssue(order, input.expected_picked_at)
     if (input.is_fiscal) throw new Error('Фіскалізація видачі замовлення ще не підтримується цим каналом. Фіскальний чек не створено; видачу не проведено.')

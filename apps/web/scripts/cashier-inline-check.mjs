@@ -34,7 +34,7 @@ export async function checkInlineCashier({ open, readyOrder, fx, shots }) {
     return { page, row, submit, amount, method, issue, shot }
   }
   {
-    const { page, submit, amount, issue, shot } = await enter({ delayPayment: true }, 'mobile')
+    const { page, submit, amount, issue, shot } = await enter({ delayPayment: true, afterPayment: '2026-12-10T12:00:01Z' }, 'mobile')
     assert.equal(await amount.inputValue(), '200')
     assert.equal(await issue.isChecked(), true)
     assert.equal(await submit.innerText(), 'Прийняти 200 ₴ і видати')
@@ -60,6 +60,7 @@ export async function checkInlineCashier({ open, readyOrder, fx, shots }) {
     assert.equal(state.orderPayments[0].expected_order.paid, 10000)
     assert.equal(state.orderPayments[0].issue_after_payment, true)
     assert.equal(state.completed[0].cash_amount, 0)
+    assert.equal(state.completed[0].expected_updated_at, '2026-12-10T12:00:01Z')
     await page.close()
   }
   {
@@ -102,6 +103,7 @@ export async function checkInlineCashier({ open, readyOrder, fx, shots }) {
     await row.getByText('Продовжити розрахунок').click()
     await row.getByRole('button', { name: 'Видати товар', exact: true }).click()
     await page.waitForFunction(() => fixture.completed.length === 1)
+    assert.equal((await fx(page)).completed[0].expected_updated_at, order.updated_at)
     assert.equal((await fx(page)).orderPayments.length, 1)
     await page.close()
   }

@@ -494,6 +494,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         if (scope?.canIssue === false || !canIssueOrder(payOrder) || (!shouldCompleteAfterPayment && !onDebt)) {
           throw Error('Оплату не записано. Перевірте прив’язку та готовність товарів.')
         }
+        if (!payOrder.updated_at) throw Error('Оновіть замовлення перед видачею.')
         await paymentIssueRights()
       }
       // Check the customer and agree the new debt BEFORE accepting money.
@@ -552,7 +553,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         }
       } else if (shouldCompleteAfterPayment) {
         const issued = await completeOrder(
-          { ...orderToComplete, total_paid: paid },
+          { ...orderToComplete, total_paid: paid, updated_at: saved?.id === orderToComplete.id ? saved.updated_at : undefined },
           { skipPaymentCheck: true, quietSuccess: true, method: payMethod === 'card' ? 'card' : 'cash' },
         )
         if (issued) toast.success(`Прийнято ${formatMoney(amountVal)}. Замовлення видано.`)
@@ -610,9 +611,11 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
 
     setCompleting(order.id)
     try {
+      if (!order.updated_at) throw Error('Оновіть замовлення перед видачею.')
       await posOrderApi.complete(
         order.id,
         {
+          expected_updated_at: order.updated_at,
           payment_method: options.method ?? 'cash',
           cash_amount: 0,
           card_amount: 0,
@@ -628,6 +631,10 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
       return true
     } catch (e) {
       const message = getErrorMessage(e, 'Помилка видачі замовлення')
+      if (!options.skipPaymentCheck) {
+        scope?.refreshOrder?.()
+        await load()
+      }
       if (scope) setOrderError(message)
       else toast.error(message)
       return false
