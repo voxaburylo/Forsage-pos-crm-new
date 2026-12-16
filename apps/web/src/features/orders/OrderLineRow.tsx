@@ -11,7 +11,7 @@ import { OrderLinePriceWarning } from './OrderLinePriceWarning'
 import { missingPurchase } from './orderPriceView'
 import { OrderLineSourcePicker } from './OrderLineSourcePicker'
 import { SupplierQuickPicker, type Supplier } from './SupplierQuickPicker'
-import { clearedLinePatch } from './orderLineRefill'
+import { clearedLinePatch, differentArticle } from './orderLineRefill'
 import { discountableLine, orderLinePrice, validDiscount } from './orderLineDiscount'
 import { orderNumber } from './orderUx'
 import type { ItemStatus } from './orderApi'
@@ -117,7 +117,8 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
   }, [row.name])
   const before = useRef<{ name?: string; sku?: string; buy?: string }>({})
   const committed = (key: 'name' | 'sku' | 'buy', value: string) => {
-    const changed = before.current[key] !== undefined && before.current[key] !== value
+    const previous = before.current[key]
+    const changed = previous !== undefined && (key === 'sku' ? differentArticle(previous, value) : previous !== value)
     before.current[key] = value
     return changed
   }

@@ -1,5 +1,7 @@
 import type { Product } from '@/types/product'
 import { mentionsArticle } from './orderArticleLookup'
+import { articleQuery } from './articleQuery'
+import { codeKey } from './orderAvailabilityModel'
 import { analogCardPatch, analogOfferPatch } from './orderLineAnalogs'
 import { cardLineSku } from './orderLineArticle'
 import type { SupplierOfferPick } from './SupplierOfferSuggestions'
@@ -11,7 +13,7 @@ import { applyCardToLine, orderNumber } from './orderUx'
  *
  * Було: пошук за номером діяв лише на новий порожній рядок. У заповненому рядку (є артикул, закупка чи картка) і після
  * хрестика новий номер лишався голим текстом, а ціни й постачальник — від попереднього товару.
- * Тепер: номер, який людина ВПИСАЛА чи вставила в назву або в «Артикул / OEM» рядка, шукається знову й замінює товар
+ * Інший номер, який людина вписала в назву або в «Артикул / OEM» рядка, шукається знову й замінює товар
  * рядка цілком — назву, артикул, картку, закупку, ціну, постачальника. Кількість лишається.
  * Рядок, по якому вже щось зроблено (замовлено в постачальника, прибуло, видано), і послугу не чіпаємо.
  */
@@ -23,12 +25,21 @@ export interface RefillRow {
   sku: string
   product_id?: string | null
   supplier_id?: string
+  supplier_hint?: string
+  source_manual?: boolean
+  sell_price?: string
   buy_price?: string
   item_status?: string
   item_type?: 'product' | 'service'
 }
 
-const filled = (row: RefillRow) => !!row.id || !!row.product_id || !!(row.supplier_id ?? '').trim() || orderNumber(row.buy_price ?? '0') > 0
+const filled = (row: RefillRow) => !!row.id || !!row.product_id || !!row.supplier_id?.trim() || !!row.supplier_hint ||
+  !!row.source_manual || orderNumber(row.buy_price ?? '0') > 0 || orderNumber(row.sell_price ?? '0') > 0
+
+// Зміна дефісів, пробілів чи регістру не є вибором іншої запчастини.
+export function differentArticle(previous: string, next: string) {
+  return codeKey(previous) !== codeKey(next)
+}
 
 /**
  * Номер, за яким шукати товар для рядка, або null. `changed` — людина змінила це поле (а не просто пройшла через нього
@@ -39,6 +50,8 @@ export function refillQuery(row: RefillRow, field: RefillField, changed: boolean
   const text = (field === 'name' ? row.name : row.sku).trim()
   if (!text || text.length > 60 || !mentionsArticle(text)) return null
   if (field === 'name') {
+    const sku = codeKey(row.sku)
+    if (sku && filled(row) && (sku === codeKey(text) || articleQuery(text).needles.includes(sku))) return null
     // Назва словами («Колодки передні Brembo P 85 020») — не номер: не шукаємо. Номер із груп цифр («0 250 212 009»
     // у Bosch) — номер, скільки б груп у ньому не було.
     const words = text.split(/\s+/)

@@ -82,7 +82,7 @@ export function OrderLineSourcePicker({ row, index, showPurchase, compact, clien
   function choose(value: string) {
     if (value === 'more') { setAll(true); return }
     if (value === 'ours') { if (ourCard) onPickOurCard(ourCard); return }
-    const name = withoutSupplierNote(row.name, options, supplierName)
+    const name = row.name_manual ? row.name : withoutSupplierNote(row.name, options, supplierName)
     manualChoice.current = true
     if (value === 'warehouse' || value === 'supplier') {
       onPatch({ name, source_manual: true, source_type: value, supplier_id: '', supplier_hint: '', expected_date: '' })
@@ -108,7 +108,7 @@ export function OrderLineSourcePicker({ row, index, showPurchase, compact, clien
         {ourCard && <option value="ours">Наш склад · {availableStock(ourCard)} шт · {(ourCard.retail_price / 100).toFixed(0)} грн</option>}
         {shown.map(option => <option key={option.key} value={option.key}>{sourceLabel(option, showPurchase, manyBrands)}{option.qty < need ? ' · лише ' + option.qty + ' шт' : ''}</option>)}
         {hidden > 0 && <option value="more">Показати ще {hidden}…</option>}
-        <option value="supplier">Під замовлення{options.length ? ' — постачальника вкажу сам' : ''}</option>
+        <option value="supplier">{current === 'supplier' && supplierName ? supplierName : options.length ? 'Під замовлення — постачальника вкажу сам' : 'Під замовлення'}</option>
       </select>
       </span>
       {selected && selected.sell > 0 && selected.sell !== Math.round(orderNumber(clientPrice) * 100) && (

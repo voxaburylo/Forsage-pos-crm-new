@@ -44,6 +44,7 @@ import type { OrderSearchRow } from './orderSearchRows'
 import { useOrderSearchRows } from './useOrderSearchRows'
 import { searchTableStatus } from './useSupplierAnswers'
 import { supplierOfferFields, type AvailabilityOurs } from './orderAvailabilityModel'
+import { savedOrderLine } from './savedOrderLine'
 import { useStaffRights } from '@/lib/staffRights'
 import { readOrderItemPhotos } from './orderItemPhotos'
 import { availableStock, combinedOrderQty, sameOrderTerms, orderNumber, validateOrderRows, replaceOrderProduct } from './orderUx'
@@ -499,22 +500,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         
         // Items
         if (o.items && o.items.length > 0) {
-          setRawItems(rowsWithCars(o.items.map(item => ({
-            id: item.id,
-            name: item.name,
-            sku: item.sku ?? '',
-            qty: item.qty.toString(),
-            sell_price: (item.sell_price / 100).toString(),
-            core_deposit_amount: item.core_deposit_amount,
-            sell_manual: item.sell_price > 0,
-            supplier_id: item.supplier_id ?? '',
-            expected_date: item.expected_date ? item.expected_date.split('T')[0] : '',
-            product_id: item.product_id ?? null,
-            item_type: item.item_type ?? 'product',
-            item_status: item.item_status,
-            buy_price: item.buy_price ? (item.buy_price / 100).toString() : '0',
-            source_type: item.source_type ?? (item.product_id ? 'warehouse' : 'supplier'),
-          })), carOf))
+          setRawItems(rowsWithCars(o.items.map(savedOrderLine), carOf))
           // 24.11.2026 (план C2): збережені мініатюри позицій — щоб їх було видно й можна було прибрати.
           void readOrderItemPhotos(o.id).then(photos => {
             if (Object.keys(photos).length) setItems(rows => rows.map(row => row.id && photos[row.id] && row.photo_data_url === undefined ? { ...row, photo_data_url: photos[row.id] } : row))
@@ -1222,7 +1208,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       comment: [isUrgent ? '[ТЕРМІНОВО]' : '', comment.trim()].filter(Boolean).join(' ') || null,
       items: validItems.map((row) => ({
         id: carRowId(row),
-        name: row.source_type === 'supplier' && !row.name_manual && !row.product_id
+        name: row.source_type === 'supplier' && !(row.name_manual ?? !!row.id) && !row.product_id
           ? withoutSupplierNote(row.name.trim(), [], row.supplier_hint || suppliers.find(s => s.id === row.supplier_id)?.name)
           : row.name.trim(),
         sku: row.sku.trim() || null,
