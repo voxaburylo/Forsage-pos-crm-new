@@ -753,6 +753,7 @@ async function main() {
     throw new Error('Completed order duplicated already-recorded payment operations');
   }
   const unlinkedOrder = orders.saveOrder({
+    initial_status: 'new',
     customer_id: 'smoke-customer-1',
     manager_id: 'smoke-cashier',
     source: 'walk_in',
@@ -786,9 +787,11 @@ async function main() {
     work_date: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()),
     user_id: 'smoke-cashier',
   });
-  if (dailyPayout.amount !== 7500) throw new Error('Local daily salary payout has incorrect amount');
+  // Personal sales include the order issued above, even when paid by card.
+  const expectedPayout = 5000 + 2500 + Math.round(orderSaleAmount * 10 / 100);
+  if (dailyPayout.amount !== expectedPayout) throw new Error('Local daily salary payout has incorrect amount');
   const expectedAfterSalary = pos.getExpectedCash('smoke-cashier');
-  if (expectedAfterSalary?.expected_amount !== 27500) throw new Error('Salary payout did not reduce expected cash');
+  if (expectedAfterSalary?.expected_amount !== 10000 + saleAmount - expectedPayout) throw new Error('Salary payout did not reduce expected cash');
   const ownerFundsWorkDate = '2099-01-01';
   staff.createSalary({
     employee_id: 'smoke-cashier',

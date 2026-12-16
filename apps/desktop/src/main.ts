@@ -2513,7 +2513,8 @@ app.whenReady().then(async () => {
   )
   handleDesktopIpc('desktop:orders:complete', (_event, orderId: string, input?: any) => {
     const actorId = requireDesktopSession().id
-    const securedInput = { ...(input ?? {}), user_id: actorId }
+    if (!input?.expected_updated_at && !input?.expected_picked_at) throw Error('Оновіть замовлення перед видачею.')
+    const securedInput = { ...input, user_id: actorId }
     return requireLocalOrders().completeOrder(orderId, securedInput)
   })
   // 25.11.2026: видача без прийому грошей — внесене зараховується, решта стає боргом клієнта.

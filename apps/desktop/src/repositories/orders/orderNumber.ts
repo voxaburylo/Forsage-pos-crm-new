@@ -8,8 +8,11 @@ import type { LocalDatabase } from '../../db/localDatabase'
  */
 export function nextOrderNumber(db: LocalDatabase, tenantId: string, timestamp: string): number {
   const scope = `${tenantId}:order`
+  // SQLite stores numeric strings in this INTEGER column as numbers. Imported
+  // text references sort above all numbers and must not become the counter.
   const top = db.prepare(`
-    SELECT COALESCE(MAX(order_number), 0) AS value FROM customer_orders WHERE tenant_id = ?
+    SELECT COALESCE(MAX(order_number), 0) AS value FROM customer_orders
+    WHERE tenant_id = ? AND typeof(order_number) = 'integer'
   `).get(tenantId) as { value: number } | undefined
   const maxUsed = Math.max(0, Math.floor(Number(top?.value ?? 0)))
   const row = db.prepare(`

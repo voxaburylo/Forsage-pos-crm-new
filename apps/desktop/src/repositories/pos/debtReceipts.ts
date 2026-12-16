@@ -45,6 +45,24 @@ function holds(db: LocalDatabase, tenant: string, customer: string) {
     if (!Number.isSafeInteger(row.amount) || row.amount <= 0) throw new Error('Звірте коригування боргу клієнта.')
     result.set(row.id,row.amount)
   }
+  // Legacy payments could close the account without recording any sale IDs.
+  // Block reuse of those old offsets, but never infer cash or a bank method.
+  // On the original till the journal sequence takes precedence over clocks.
+  const closed = db.prepare(`
+    WITH settlements AS (
+      SELECT sequence, device_id, created_at FROM audit_log
+      WHERE tenant_id=? AND entity_type='customer' AND entity_id=? AND action='customer.debt_paid'
+        AND json_extract(after_json,'$.debt_balance')=0 AND json_extract(after_json,'$.sale_id') IS NULL
+        AND json_extract(after_json,'$.allocations') IS NULL
+    )
+    SELECT s.id, s.debt_amount FROM sales s
+    LEFT JOIN audit_log a ON a.tenant_id=s.tenant_id AND a.entity_type='sale' AND a.entity_id=s.id AND a.action='sale.completed'
+    WHERE s.tenant_id=? AND s.customer_id=? AND s.debt_amount>0 AND s.status='completed' AND s.deleted_at IS NULL
+      AND EXISTS (SELECT 1 FROM settlements p WHERE CASE
+        WHEN a.device_id=p.device_id AND p.device_id<>'restored' THEN a.sequence<p.sequence
+        ELSE s.completed_at<p.created_at END)
+  `).all(tenant, customer, tenant, customer) as Array<{id:string;debt_amount:number}>
+  for (const row of closed) result.set(row.id,row.debt_amount)
   return result
 }
 
@@ -85,12 +103,37 @@ export function debtCorrectionHolds(db: LocalDatabase, tenant: string, customer:
   return Object.fromEntries(rows.map(row=>[row.id,Math.min(row.unpaid,unresolved)]))
 }
 
+// Reconcile the non-receipt portion from recorded corrections and payment
+// remainders. An opening balance alone is not evidence of a manual debt.
+function manualDebt(db: LocalDatabase, tenant: string, customer: string) {
+  const rows = db.prepare(`SELECT action, after_json FROM audit_log
+    WHERE tenant_id=? AND entity_type='customer' AND entity_id=?
+      AND action IN ('customer.debt_adjusted','customer.debt_paid')
+    ORDER BY created_at, sequence`).all(tenant, customer) as Array<{action:string;after_json:string}>
+  let manual = 0
+  for (const row of rows) {
+    const event = JSON.parse(row.after_json)
+    if (row.action === 'customer.debt_adjusted') {
+      manual = Math.min(event.balance_after, Math.max(0, cashSum(manual, event.amount)))
+    } else if (event.debt_balance === 0) {
+      manual = 0
+    } else if (!event.sale_id) {
+      const allocated = Object.values<number>(event.allocations ?? {}).reduce((n, share)=>cashSum(n,share),0)
+      manual = Math.max(0, cashSum(manual, allocated, -event.amount))
+    }
+  }
+  return manual
+}
+
 // One payment per shift. Record its per-receipt shares at payment time only.
 // Do not guess when imported balances and recorded sales disagree.
 export function allocateDebtPayment(db: LocalDatabase, tenant: string, customer: string, balance: number, amount: number) {
   const rows = outstanding(db, tenant, customer)
   const total = rows.reduce((n,row)=>cashSum(n,row.unpaid),0)
-  if (!rows.length || total > balance || (total !== balance && amount !== balance)) return {sale_id:null}
+  if (!rows.length || total > balance) return {sale_id:null}
+  // As with multiple receipts, settle the oldest receipts first. Only the
+  // remainder reduces manual debt, even when the customer pays in instalments.
+  if (total < balance && amount < balance && manualDebt(db,tenant,customer) !== balance-total) return {sale_id:null}
   if (rows.length === 1 && total === balance) return {sale_id:rows[0].id}
   const allocations: Record<string,number> = {}
   let left = amount

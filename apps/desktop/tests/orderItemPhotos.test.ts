@@ -35,11 +35,14 @@ describe('order item thumbnails', () => {
   it('the parts reference offers the last thumbnail of the same article, by exact article only', () => {
     order([{ name: 'Колодки', sku: 'GDB-1550', photo_data_url: JPEG }])
     order([{ name: 'Колодки нові', sku: 'gdb 1550', photo_data_url: PNG }])
+    // Two rapid saves can share a millisecond. The latest line and picture must agree.
+    db.exec("UPDATE app_meta SET updated_at='2026-12-01T00:00:00Z' WHERE key LIKE 'order-item-photo:%'")
+    db.exec("UPDATE customer_order_items SET updated_at='2026-12-01T00:00:00Z'")
     expect(orders.partPhoto('GDB1550')).toBe(PNG)
     expect(orders.partPhoto('GDB155')).toBeNull()
     expect(orders.partPhoto('ab')).toBeNull()
     const suggestion = orders.suggestOrderParts('GDB1550')
-    expect(suggestion[0]).toMatchObject({ sku: expect.stringMatching(/gdb ?-?1550/i), photo: PNG })
+    expect(suggestion[0]).toMatchObject({ name: 'Колодки нові', sku: 'gdb 1550', photo: PNG })
   })
 
   it('removing the thumbnail in the form deletes it; resaving without the field keeps it', () => {
