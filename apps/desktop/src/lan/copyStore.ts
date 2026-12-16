@@ -5,6 +5,8 @@ import { LocalCatalogRepository } from '../repositories/catalogRepository'
 import { LocalOrderRepository } from '../repositories/orderRepository'
 import { LocalPosRepository } from '../repositories/posRepository'
 import { COPY_GROUPS, COPY_TABLES, type CopyGroup, type CopyPage } from './copyTables'
+import { replaceOrderCopyNotes } from './orderCopyNotes'
+import { replaceCopyReceipts } from './copyReceipts'
 
 /**
  * 08.12.2026: копія даних головного ПК на ПК менеджера (див. copyTables.ts). Окремий файл `<дані>/lan-copy/data/forsage.db`
@@ -87,6 +89,10 @@ export class LanCopyStore {
             const insert = db.prepare(`INSERT INTO ${table} (${picked.map(entry => entry.column).join(',')}) VALUES (${picked.map(() => '?').join(',')})`)
             for (const row of page.rows) insert.run(...picked.map(entry => row[entry.index] as never))
           }
+        }
+        if (group==='orders') {
+          replaceOrderCopyNotes(db,pages,at)
+          replaceCopyReceipts(db,pages)
         }
         db.prepare('INSERT INTO app_meta(key,value_json,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at')
           .run(STAMP_KEY + group, JSON.stringify(at), new Date().toISOString())

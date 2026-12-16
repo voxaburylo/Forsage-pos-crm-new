@@ -168,7 +168,7 @@ export function useInlinePicking(props: InlinePickingProps) {
 
   function saveCell(cell: string) {
     run(async current => {
-      if (!pickingSummary(current).ready || current.updated_at !== order.updated_at) throw Error('Звірте збірку перед збереженням комірки.')
+      if (!pickingSummary(current).canStore || current.updated_at !== order.updated_at) throw Error('Звірте збірку перед збереженням комірки.')
       await commit(() => pickingApi.setVersionedCell(current, cell))
       return 'Комірку збережено'
     })

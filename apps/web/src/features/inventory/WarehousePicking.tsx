@@ -182,7 +182,7 @@ export default function WarehousePicking() {
 
       if (allWarehousePicked && isPicked) {
         if (pickingSummary(saved).ready) {
-          setCellModalOpen(true)
+          if (!saved.pickup_cell) setCellModalOpen(true)
         } else {
           playWarning()
           toast.warning('Складські товари зібрані. Завершити замовлення можна після надходження позицій постачальника.')
@@ -236,10 +236,10 @@ export default function WarehousePicking() {
       
       await loadOrderDetail(currentOrder.id)
       if (orderRef.current?.id === currentOrder.id && pickingSummary(orderRef.current).ready) {
-        setCellModalOpen(true)
+        if (!orderRef.current.pickup_cell) setCellModalOpen(true)
       } else {
         playWarning()
-        toast.warning('Очікуємо позиції постачальника. Комірку видачі можна буде вказати після їх надходження.')
+        toast.warning('Очікуємо позиції постачальника.')
       }
     } catch (err: any) {
       playErrorTone()
@@ -336,20 +336,21 @@ export default function WarehousePicking() {
       toast.error('Вкажіть комірку видачі')
       return
     }
-    if (!pickingSummary(currentOrder).ready || supplierLock.current) {
-      toast.error('Не всі позиції готові. Спочатку зберіть складські товари та дочекайтеся постачальника.')
+    if (!pickingSummary(currentOrder).canStore || supplierLock.current) {
+      toast.error('Звірте отримані деталі перед збереженням комірки.')
       return
     }
     setSavingCell(true)
     try {
       const cell = pickupCell.trim()
-      await pickingApi.setVersionedCell(currentOrder, cell)
-      setCounted(() => ({}))
+      const saved = await pickingApi.setVersionedCell(currentOrder, cell)
+      const ready = pickingSummary(saved).ready
+      setCurrentOrder(saved)
+      if (ready) setCounted(() => ({}))
       if (printAfterSave) await printPickupCellLabel(cell)
-      toast.success('Комірку видачі збережено, замовлення готове до видачі!')
+      toast.success('Комірку видачі збережено')
       setCellModalOpen(false)
-      // Повертаємось до списку збірки
-      setSearchParams({})
+      if (ready) setSearchParams({})
     } catch (err: any) {
       toast.error(err?.message || 'Не вдалося зберегти комірку')
     } finally {
@@ -410,7 +411,7 @@ export default function WarehousePicking() {
                 Друк комірки
               </Button>
             )}
-            {isFinished && (
+            {pickingSummary(currentOrder).canStore && !supplierBusy && (
               <Button onClick={() => setCellModalOpen(true)} className="bg-green-600 hover:bg-green-700 text-white font-medium">
                 Вказати комірку
               </Button>
@@ -521,7 +522,7 @@ export default function WarehousePicking() {
                         <div className="flex gap-4 mt-1.5 text-xs text-gray-400 flex-wrap">
                           {item.sku && <span>Арт: <strong className="font-mono">{item.sku}</strong></span>}
                           <span>Кількість: <strong>{item.qty} шт</strong></span>
-                          {item.expected_date && <span>Очікуємо: <strong>{formatDate(item.expected_date)}</strong></span>}
+                          {!arrived && item.expected_date && <span>Очікуємо: <strong>{formatDate(item.expected_date)}</strong></span>}
                           {!toggle && <span>Статус: <Badge color={arrived ? 'green' : canceled ? 'gray' : 'yellow'}>{getItemStatusLabel(item.item_status)}</Badge></span>}
                           {toggle && !item.product_id && <span className="text-sm text-amber-800">Для видачі потрібна картка товару</span>}
                         </div>
@@ -545,7 +546,7 @@ export default function WarehousePicking() {
         >
           <form onSubmit={handleSaveCell} className="space-y-4">
             <p className="text-sm text-gray-600">
-              Усі позиції готові. Покладіть замовлення в окрему комірку або на полицю видачі та вкажіть її номер — касир побачить це місце під час видачі.
+              Вкажіть, куди поклали отримані деталі.
             </p>
             <Input 
               label="Комірка видачі *" 

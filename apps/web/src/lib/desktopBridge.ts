@@ -963,7 +963,7 @@ export interface ForsageDesktopBridge {
     isFreeCard?: (code: string) => Promise<boolean>
     getCustomer?: (id: string, tenantId?: string) => Promise<any>
     getCustomerSales?: (id: string, tenantId?: string) => Promise<any[]>
-    customerHistory?: (id: string, kind: 'sales'|'deposit'|'debt', options: { offset?: number; limit?: number; from?: string; to?: string }) => Promise<{ data: any[]; has_more: boolean }>
+    customerHistory?: (id: string, kind: 'sales'|'deposit'|'debt'|'open-debt', options: { offset?: number; limit?: number; from?: string; to?: string }) => Promise<{ data: any[]; has_more: boolean; customer_id?: string; balance?: number }>
     saveCustomer?: (input: any, id?: string) => Promise<any>
     deleteCustomer?: (id: string, tenantId?: string) => Promise<{ ok: true }>
     listCustomerVehicles?: (customerId: string, tenantId?: string) => Promise<any[]>

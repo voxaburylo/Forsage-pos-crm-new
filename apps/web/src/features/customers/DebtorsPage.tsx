@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { MoreHorizontal, RefreshCw, Search, X } from 'lucide-react'
+import { ChevronDown, MoreHorizontal, RefreshCw, Search, X } from 'lucide-react'
 import { Layout } from '@/components/Layout'
 import { useListViewState, useViewNavigation } from '@/hooks/useViewNavigation'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { formatMoney } from '@/lib/utils'
 import { customerApi } from './customerApi'
 import { DebtEditor } from './DebtEditor'
+import { DebtStatement } from './DebtStatement'
 import { findDebtors, debtorPages, type Debtor, type DebtSelection } from './debtModel'
 import { useDebtAccess } from './useDebtAccess'
 
@@ -52,10 +53,12 @@ export function DebtorsPage() {
   const [search,setSearch] = useListViewState('debtors:search','')
   const [customers,setCustomers] = useState<Debtor[]>([])
   const [selection,setSelection] = useState<DebtSelection>()
+  const [expanded, setExpanded] = useState<string>()
   const [loading,setLoading] = useState(true)
   const [error,setError] = useState('')
   const ticket = useRef(0)
   const local = Boolean(desktopBridge()?.pos?.listCustomers)
+  const canRead = local && Boolean(desktopBridge()?.pos?.customerHistory)
   const load = useCallback(async () => {
     const token = ++ticket.current
     const current = () => token === ticket.current
@@ -142,12 +145,20 @@ export function DebtorsPage() {
               {match}{exact && ' · точний збіг'}
             </div>}
           </button>
-          <strong data-debt-balance className={'justify-self-end whitespace-nowrap text-right text-base font-semibold tabular-nums ' +
-            (pay && adjust ? 'col-span-2 @md:col-span-1' : '')}>{formatMoney(c.debt_balance)}</strong>
+          <button type="button" data-debt-balance disabled={!canRead}
+            className={'inline-flex min-h-11 items-center justify-self-end gap-1 whitespace-nowrap text-right text-base font-semibold tabular-nums enabled:hover:underline md:min-h-9 ' +
+              (pay && adjust ? 'col-span-2 @md:col-span-1' : '')}
+            aria-label={'Склад боргу · '+(c.full_name || c.phone || 'Без імені')+' · '+formatMoney(c.debt_balance)}
+            aria-expanded={canRead ? expanded === c.id : undefined}
+            onClick={()=>setExpanded(id=>id===c.id ? undefined : c.id)}>
+            {formatMoney(c.debt_balance)}
+            {canRead && <ChevronDown className={expanded===c.id?'rotate-180':''} size={15} aria-hidden/>}
+          </button>
           {pay && <button type="button" className={rowAction + ' justify-self-end'}
             onClick={()=>setSelection({customer:c,action:'pay',match})}>Погасити</button>}
           {adjust && <AdjustmentMenu name={c.full_name || c.phone || 'Без імені'}
             onAdjust={()=>setSelection({customer:c,action:'adjust',match})}/>}
+          {canRead && expanded===c.id && !loading && <DebtStatement key={c.debt_balance} id={c.id} balance={c.debt_balance}/>}
         </li>)}
       </ul>}
       {selection && <DebtEditor {...selection} onClose={close} onSaved={saved}/>}

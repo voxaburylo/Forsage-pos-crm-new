@@ -84,6 +84,17 @@ export function OrdersTable({ orders, loading, search, verifiedSearch, setSearch
     changingStage.current=true
     setMarking(true)
     try {
+      if (action==='partial_called' || action==='partial_no_answer') {
+        const save = desktopBridge()?.orders?.updateStatus
+        if (!connected || !save || !order.updated_at) throw Error('Оновіть з’єднання з головною касою.')
+        const outcome = action==='partial_called' ? 'called' : 'no_answer'
+        const saved = await save(order.id, action, undefined, order.updated_at)
+        if (saved?.id!==order.id || saved.partial_contact!==outcome || saved.status!==order.status)
+          throw Error('Каса не підтвердила дзвінок. Оновіть замовлення.')
+        toast.success(outcome==='called' ? 'Повідомлено про частину замовлення' : 'Недозвін')
+        await onReload()
+        return
+      }
       // Те саме, що й вибір стану в картці замовлення (orderStatusItems.ts).
       const result = await applyStatusToItems(order, action, {
         updateItemStatus: (orderId, itemId, itemStatus) => orderApi.updateItemStatus(orderId, itemId, itemStatus, { silent: true }),
@@ -163,7 +174,8 @@ export function OrdersTable({ orders, loading, search, verifiedSearch, setSearch
                   else pageTop.current?.querySelector<HTMLInputElement>('[data-picking-scan]')?.focus()
                 }}
                 data-order-list-search aria-label="Пошук замовлень за всі дні" disabled={work.busy}
-                placeholder="Клієнт, №, телефон, товар, авто…"
+                placeholder="№, клієнт, товар, комірка…"
+                title="Клієнт, номер замовлення, телефон, товар, авто, комірка"
                 className="h-11 w-full rounded-xl border border-slate-200 bg-slate-100 pl-10 pr-10 text-base text-slate-950 placeholder:text-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-400"
               />
               {search && (

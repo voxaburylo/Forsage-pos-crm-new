@@ -41,7 +41,7 @@ function stateText(item: Item) {
   if (item.item_type === 'service') return 'Послуга'
   if (item.source_type === 'supplier') {
     if (item.item_status === 'arrived') return 'Приїхало'
-    return item.item_status === 'ordered' ? 'Чекаємо' : 'Ще не замовлено'
+    return item.item_status === 'ordered' || item.partial_received_qty ? 'Чекаємо' : 'Ще не замовлено'
   }
   return item.item_status === 'arrived' ? 'Зібрано' : 'З полиці'
 }
@@ -53,7 +53,8 @@ export function InlinePickingItems(props: InlinePickingProps) {
 function OrderPicking(props: InlinePickingProps) {
   const { order, disabled } = props
   const { busy, counts, message, input, scan, toggle, saveCell } = useInlinePicking(props)
-  const { picked, total, ready, hasStock } = pickingSummary(order)
+  const { picked, total, ready, hasStock, canStore } = pickingSummary(order)
+  const splitReceipt = order.items.some(item => activePickItem(item) && (item.partial_received_qty ?? 0) > 0)
   const active = pickingOpen(order)
   const bins = useShelfBins(order.items)
   // On a PC the next scan should reach this order. Never open a phone keyboard on expansion.
@@ -70,7 +71,7 @@ function OrderPicking(props: InlinePickingProps) {
   return <section data-inline-picking={order.id} aria-label="Позиції замовлення" className="min-w-0 bg-white text-sm text-slate-800">
     <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pb-2 pt-1">
       {props.issueHeading ?? <h3 className="text-base font-semibold text-slate-900">
-        {total ? <>Готово <span className={ready ? 'text-emerald-700' : 'text-slate-600'}>{picked} з {total}</span></> : 'Позиції'}
+        {total ? <>{splitReceipt ? 'Готових позицій' : 'Готово'} <span className={ready ? 'text-emerald-700' : 'text-slate-600'}>{picked} з {total}</span></> : 'Позиції'}
       </h3>}
       {active && hasStock && <label className="flex min-h-10 min-w-0 flex-[1_1_15rem] items-center gap-2 rounded-lg border border-slate-300 px-2.5 focus-within:border-amber-500 focus-within:ring-1 focus-within:ring-amber-400 sm:max-w-xs">
         <Barcode size={19} aria-hidden="true" className="shrink-0 text-slate-500" />
@@ -118,6 +119,7 @@ function OrderPicking(props: InlinePickingProps) {
             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-slate-600">
               {item.sku && <span className="font-mono">{item.sku}</span>}
               {bin && <span data-picking-bin>Полиця {bin}</span>}
+              {!!item.partial_received_qty && <span>Прибуло {item.partial_received_qty} з {item.qty} шт.</span>}
               <span className="ml-auto max-w-full">{arrival
                 ? <SupplierArrivalToggle item={item} disabled={locked} onChange={status => toggle(item, status)} />
                 : <span className={done ? 'font-medium text-emerald-700' : ''}>{stateText(item)}</span>}</span>
@@ -134,7 +136,7 @@ function OrderPicking(props: InlinePickingProps) {
         </li>
       })}
     </ul>
-    {active && ready && <div className="flex flex-wrap items-center gap-2 pt-2.5">
+    {canStore && <div className="flex flex-wrap items-center gap-2 pt-2.5">
       <label className="flex min-w-0 flex-wrap items-center gap-2 font-medium">
         Комірка видачі
         <input type="text" data-picking-cell value={cell} disabled={locked} maxLength={50} onChange={event => setCell(event.target.value)}

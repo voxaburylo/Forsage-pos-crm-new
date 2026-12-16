@@ -25,6 +25,7 @@ export interface OrderListSearchRow {
   order_number?: number | null
   kp_number?: string | null
   comment?: string | null
+  pickup_cell?: string | null
   customer?: { full_name?: string | null; phone?: string | null; card_barcode?: string | null } | null
   vehicle_info?: unknown
   items: ReadonlyArray<{ name: string; sku?: string | null }>
@@ -82,6 +83,7 @@ function orderMatchesWord(order: OrderListSearchRow, sq: string): boolean {
     lines?.some(line=>line.toLowerCase().includes(sq) || (compact.length>=3 && compactSearchText(line).includes(compact))) ||
     (order.customer?.card_barcode?.toLowerCase().includes(sq) ?? false) ||
     (order.comment?.toLowerCase().includes(sq) ?? false) ||
+    (order.pickup_cell?.toLowerCase().includes(sq) ?? false) ||
     formatOrderNo(order).toLowerCase().includes(sq) ||
     (order.order_number != null && String(order.order_number).includes(sq)) ||
     (order.kp_number?.toLowerCase().includes(sq) ?? false) ||

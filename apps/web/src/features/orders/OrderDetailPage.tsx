@@ -2,6 +2,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useWritesToMainPc } from '@/lib/mainPcData'
 import { SupplierArrivalToggle } from '@/features/inventory/SupplierArrivalToggle'
 import { arriveAll, hasArrivalSwitch, useOrderArrival } from './orderArrival'
+import { OrderExpectedDate } from './OrderExpectedDate'
 import { IssuedNotice, WorkPanel } from './useOrderWork'
 import { orderWorkState, type IssueResult } from './orderWorkState'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -29,6 +30,7 @@ import type { Customer } from '@/types/customer'
 import type { Product } from '@/types/product'
 import { loadProductLabelSettings, printLabels, printLabelDocument } from '@/features/labels/LabelDesigner'
 import { arrivalLinks, orderArrivalNotice, buildOrderLabelDocument } from './orderArrivalNotice'
+import { OrderSplitLinks } from './OrderSplitLinks'
 import { itemPhotoThumbnails, useOrderItemPhotos } from './orderItemPhotos'
 import { loadSellerRequisites, loadOrderThumbnails, printOrderForm } from './orderDocuments'
 import { isTerminalOrderStatus } from './orderStatus'
@@ -152,8 +154,23 @@ const ITEM_STATUS_ACTIONS: Record<string, Array<{ status: ItemStatus; label: str
   // Issuing stock is intentionally absent here: it must create a receipt in POS.
 }
 
-function OrderCustomerMessages({ order }: { order: CustomerOrder }) {
+function OrderCustomerMessages({ order: initial }: { order: CustomerOrder }) {
   const [open, setOpen] = useState(false)
+  const [fresh,setFresh] = useState<CustomerOrder|null>()
+  // A cashier may have taken a payment while the manager was looking at this order.
+  // Recheck when opening the message. Copying remains a direct user gesture on mobile.
+  const verify = Boolean(orderArrivalNotice(initial))
+  useEffect(()=>{
+    if (!open || !verify) return
+    let active=true
+    setFresh(undefined)
+    void orderApi.get(initial.id,{silent:true}).then(({data})=>{
+      if (active) setFresh(data?.id===initial.id && data.customer_id===initial.customer_id &&
+        !data.lan_sync && orderContact(data).phone===orderContact(initial).phone ? data : null)
+    }).catch(()=>{if(active)setFresh(null)})
+    return ()=>{active=false}
+  },[initial,open,verify])
+  const order=verify && open && fresh ? fresh : initial
   const notice = orderArrivalNotice(order)
   const links = arrivalLinks(orderContact(order).phone, notice?.message ?? '')
   const hasPrices = order.items.some(item => !item.is_draft_note && !['canceled', 'returned'].includes(item.item_status) && item.name.trim())
@@ -169,20 +186,23 @@ function OrderCustomerMessages({ order }: { order: CustomerOrder }) {
   if (!hasPrices && !notice) return null
   return <>
     <Button variant="secondary" icon={<MessageSquare size={15} />} aria-haspopup="dialog"
-      className="min-h-11 md:min-h-9 md:py-1.5" onClick={() => setOpen(true)}>Клієнту</Button>
-    <Modal open={open} onClose={() => setOpen(false)} title={'Повідомлення · ' + formatOrderNo(order)} size="sm">
+      className="min-h-11 md:min-h-9 md:py-1.5" onClick={() => {setFresh(undefined);setOpen(true)}}>Клієнту</Button>
+    <Modal open={open} onClose={() => {setOpen(false);setFresh(undefined)}} title={'Повідомлення · ' + formatOrderNo(order)} size="sm">
+      {verify && !fresh ? <p className="text-sm text-slate-700" role="status">
+        {fresh===null ? 'Оновіть замовлення і звірте клієнта та суму.' : 'Звіряємо оплату…'}
+      </p> :
       <div data-order-arrival-actions className="divide-y divide-slate-100">
         {hasPrices && <button type="button" data-order-viber-copy className={itemClass}
           onClick={() => void copy(orderViberText(order))}>Скопіювати ціни та склад замовлення</button>}
         {notice && <div className="py-2">
-          <p className="px-2 pb-2 text-sm text-slate-600">{notice.message}</p>
+          <p className="whitespace-pre-line break-words px-2 pb-2 text-sm text-slate-600">{notice.message}</p>
           <button type="button" className={itemClass} onClick={() => void copy(notice.message)}>
             Скопіювати текст про {notice.complete ? 'прибуття' : 'часткове прибуття'}
           </button>
           {links && <a className={itemClass} href={links.sms}>Відкрити SMS із текстом про прибуття</a>}
         </div>}
         {links && <a className={itemClass} href={links.viber}>Відкрити чат у Viber</a>}
-      </div>
+      </div>}
     </Modal>
   </>
 }
@@ -663,6 +683,7 @@ export default function OrderDetailPage() {
                   </div>
                 )}
 
+                <OrderSplitLinks order={order} />
                 {order.comment ? (
                   <div className="break-words border-l-2 border-gray-200 pl-2 text-gray-700">{order.comment}</div>
                 ) : null}
@@ -758,11 +779,7 @@ export default function OrderDetailPage() {
                           disabled={!connected || arrival.busy || loading || workBusy} onBusy={setWorkBusy} onRefresh={load}/>}
                         {/* 29.11.2026 (пакет 4): постачальник рядка видно одразу. */}
                         {item.supplier_id && supplierNames.get(item.supplier_id) && <span className="text-sm text-gray-700" data-order-item-supplier>{supplierNames.get(item.supplier_id)}</span>}
-                        {item.expected_date && (
-                          <span className={`text-sm ${new Date(item.expected_date) < new Date() ? 'text-red-800 font-medium' : 'text-gray-600'}`}>
-                            Очікується: {formatDate(item.expected_date)}
-                          </span>
-                        )}
+                        <OrderExpectedDate item={item}/>
                       </div>
                       {item.product_id && <ProductSupplyNote supply={itemSupply.get(item.product_id)} showPurchase={showPurchase} className="mt-1" />}
                     </div>

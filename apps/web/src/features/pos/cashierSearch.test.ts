@@ -13,6 +13,11 @@ const order: SearchOrder = {
 const other = { ...order, customer: null, id: 'o2', order_number: 20000004 }
 
 describe('cashier order search', () => {
+  it('matches a pickup cell and keeps exact order number searches separate', () => {
+    const packed = {...order,pickup_cell:'К-17'}
+    expect(checkoutMatches([packed,other],[],'к-17').found.map(row=>row.order.id)).toEqual([packed.id])
+    expect(checkoutMatches([packed,other],[],'№17').found).toEqual([])
+  })
   it('keeps kopecks when present in the compact checkout summary', () => {
     expect(cashierMoney(20000)).toBe('200 ₴')
     expect(cashierMoney(20001)).toBe('200,01 ₴')

@@ -6,6 +6,8 @@ import { LocalDatabase } from '../src/db/localDatabase'
 import { DEFAULT_TENANT_ID } from '../src/db/localTypes'
 import { LocalCatalogRepository } from '../src/repositories/catalogRepository'
 import { LocalOrderRepository } from '../src/repositories/orderRepository'
+import { LanCopyStore } from '../src/lan/copyStore'
+import { COPY_TABLES, exportCopyPage } from '../src/lan/copyTables'
 
 /** Етап 10 плану (22.11.2026): проведена накладна відмічає «прибуло» в замовленнях і дає список «кому подзвонити». */
 describe('posted invoice marks waiting order items as arrived', () => {
@@ -140,6 +142,64 @@ describe('posted invoice marks waiting order items as arrived', () => {
     expect(statuses(waiting.id)).toEqual(['arrived', 'ordered'])
   })
 
+  it.each(['part',null])('a posted partial quantity allows storage but not readiness or a partial issue (%s)',productId=>{
+    product('part','FLT-50','Фільтр',5)
+    const active=order(null,[{name:'Фільтр',sku:'FLT-50',product_id:productId,item_status:'ordered',qty:2}])
+    invoice('first','posted',[['part',1]])
+    orders.applyInvoiceArrival('first')
+    expect(()=>orders.setPickupCell(active.id,'s-17',active.updated_at)).toThrow(/змінилося/)
+    const stored=orders.setPickupCell(active.id,'s-17',orders.getOrder(active.id).updated_at)
+    expect(stored).toMatchObject({status:'ordered',pickup_cell:'s-17',
+      items:[{item_status:'ordered',qty:2,partial_received_qty:1}]})
+    expect(orders.listOrders({search:'S-17'})).toMatchObject([{id:active.id,items:[{partial_received_qty:1}]}])
+    expect(db.prepare('SELECT 1 FROM stock_reserves WHERE order_id=?').all(active.id)).toEqual([])
+    db.prepare("UPDATE supply_invoices SET deleted_at=? WHERE id='first'").run(now())
+    expect(orders.getOrder(active.id).items[0].partial_received_qty).toBeUndefined()
+    expect(()=>orders.setPickupCell(active.id,'s-21',stored.updated_at)).toThrow(/Зберіть/)
+  })
+
+  it('keeps the partial quantity, cell and call date on the manager copy and requires a new call on further receipts',()=>{
+    product('part','FLT-50','Фільтр',5)
+    customer('c','Тест','0000000000')
+    const active=order('c',[{name:'Фільтр',sku:'FLT-50',item_status:'ordered',qty:4}])
+    const receive=(id:string,pieces:number)=>{
+      invoice(id,'posted',[['part',pieces]])
+      orders.applyInvoiceArrival(id)
+      return orders.getOrder(active.id)
+    }
+    const call=(at:string)=>orders.updateOrderStatus(active.id,'partial_called',DEFAULT_TENANT_ID,at)
+    const first=receive('first',2)
+    const called=call(first.updated_at)
+    const edited=orders.saveOrder({expected_updated_at:called.updated_at,comment:'Після 17',
+      items:[{...called.items[0],sell_price:12000}]},active.id)
+    expect(edited).toMatchObject({partial_contact:'called',partial_contact_at:called.updated_at})
+    const second=receive('second',1)
+    expect(second).toMatchObject({partial_contact:'changed',partial_contact_at:called.updated_at,items:[{partial_received_qty:3}]})
+    expect(()=>call(edited.updated_at)).toThrow(/змінилося/)
+    const next=call(second.updated_at)
+    const stored=orders.setPickupCell(active.id,'К-17',next.updated_at)
+    expect(stored).toMatchObject({status:'ordered',partial_contact:'called',partial_contact_at:next.updated_at})
+    const copy=new LanCopyStore(path.join(root,'replica'))
+    try {
+      const refresh=(withOrders=true)=>{
+        const pages=COPY_TABLES.filter(t=>t.group==='orders')
+          .map(spec=>exportCopyPage(db,DEFAULT_TENANT_ID,{table:spec.table},{withOrders}))
+        expect(JSON.stringify(pages)).not.toContain('order-arrival-part:')
+        copy.replaceGroup('orders',pages,now())
+        return copy.orders().getOrder(active.id)
+      }
+      const expected={pickup_cell:'К-17',partial_contact:'called',partial_contact_at:next.updated_at,
+        items:[{qty:4,item_status:'ordered',partial_received_qty:3}]}
+      expect(refresh()).toMatchObject(expected)
+      expect(copy.orders().listOrders({search:'к-17'})).toMatchObject([expected])
+      expect(receive('last',1)).toMatchObject({status:'ready',partial_contact:'changed'})
+      const ready=refresh()
+      expect(ready).toMatchObject({pickup_cell:'К-17',partial_contact:'changed',partial_contact_at:next.updated_at})
+      expect(ready.items[0].partial_received_qty).toBeUndefined()
+      expect(refresh(false)).toBeNull()
+    } finally {copy.close()}
+  })
+
   it('reserves two separate receipts for the placed order, skipping drafts and warehouse rows',()=>{
     product('part','FLT-50','Фільтр',5)
     const item={name:'Фільтр',sku:'FLT-50',product_id:'part',source_type:'supplier',item_status:'ordered',qty:1,sell_price:1000}
@@ -160,7 +220,7 @@ describe('posted invoice marks waiting order items as arrived', () => {
     const active=order(null,[{name:'Фільтр',sku:'FLT-50',product_id:productId,item_status:'ordered',qty:2}])
     invoice('split-a','posted',[['part',1]])
     orders.applyInvoiceArrival('split-a')
-    const noted=orders.saveOrder({expected_updated_at:active.updated_at,comment:'Після 17',items:active.items},active.id)
+    const noted=orders.saveOrder({expected_updated_at:orders.getOrder(active.id).updated_at,comment:'Після 17',items:active.items},active.id)
     orders.saveOrder({expected_updated_at:noted.updated_at,items:[{...noted.items[0],sell_price:12000}]},active.id)
     expect(statuses(active.id)).toEqual(['ordered'])
     db.close()
@@ -180,7 +240,7 @@ describe('posted invoice marks waiting order items as arrived', () => {
       const active=order(null,[{name:'Фільтр',sku:'FLT-50',product_id:'part',supplier_id:'omega',item_status:'ordered',qty:2}])
       invoice('first','posted',[['part',1]])
       orders.applyInvoiceArrival('first')
-      const changed=orders.saveOrder({expected_updated_at:active.updated_at,items:[{...active.items[0],...change}]},active.id)
+      const changed=orders.saveOrder({expected_updated_at:orders.getOrder(active.id).updated_at,items:[{...active.items[0],...change}]},active.id)
       const item=changed.items[0]
       invoice('second','posted',[[item.product_id,item.qty-1]])
       expect(orders.applyInvoiceArrival('second').shortages[0].available).toBe(item.qty-1)

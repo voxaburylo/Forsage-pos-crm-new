@@ -14,6 +14,7 @@ export type OrderSource = 'walk_in' | 'phone' | 'messenger' | 'telegram_bot' | '
 
 export interface CustomerOrderItem {
   can_undo_arrival?: boolean
+  partial_received_qty?: number
   returned_qty?: number
   refunded_amount?: number
   is_draft_note?: boolean
@@ -34,6 +35,8 @@ export interface CustomerOrderItem {
 }
 
 export interface CustomerOrder {
+  split_origin?: { id:string; order_number:number; status:CustomerOrderStatus }
+  split_rest?: { id:string; order_number:number; status:CustomerOrderStatus }
   /** 22.11.2026: перенесене з блокнота — його можна видалити, поки не було грошей і видачі. */
   from_notebook?: boolean
   lan_sync?: { state: 'pending' | 'blocked' | 'cached'; message: string; local_id?: string; cached_at?: string; history_incomplete?: boolean }

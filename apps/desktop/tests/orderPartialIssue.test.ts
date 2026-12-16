@@ -7,6 +7,8 @@ import { LocalDatabase } from '../src/db/localDatabase'
 import { DEFAULT_TENANT_ID } from '../src/db/localTypes'
 import { LocalOrderRepository } from '../src/repositories/orderRepository'
 import { LocalPosRepository } from '../src/repositories/posRepository'
+import { LanCopyStore } from '../src/lan/copyStore'
+import { COPY_TABLES, exportCopyPage } from '../src/lan/copyTables'
 import { isDesktopChannelAllowed, isManagerSaleChannel } from '../src/security/desktopAuthorization'
 import { isManagerDepositChannel } from '../src/security/desktopAuthorization'
 
@@ -116,6 +118,41 @@ describe('cashier partial issue', () => {
     orders = new LocalOrderRepository(db)
     pos = new LocalPosRepository(db)
   }
+  it('keeps both directions across multiple splits, restart and manager replica without trusting comments', () => {
+    const {id,ids}=scenario()
+    db.prepare('UPDATE customer_orders SET pickup_cell=? WHERE id=?').run('K-7',id)
+    const first=orders.partialIssue(id,cashierId,preview(id,ids.slice(0,1)).submit).receipt!
+    const middle=first.rest_order_id!
+    expect(orders.getOrder(middle).pickup_cell).toBe('K-7')
+    const second=orders.partialIssue(middle,cashierId,preview(middle,ids.slice(1,3)).submit).receipt!
+    const last=second.rest_order_id!
+    db.prepare('UPDATE customer_orders SET comment=? WHERE id IN (?,?)').run('Залишок замовлення №000',middle,last)
+    reopen()
+    expect(orders.getOrder(id).split_rest).toMatchObject({id:middle,order_number:first.rest_order_number,status:'completed'})
+    expect(orders.getOrder(middle)).toMatchObject({split_origin:{id},split_rest:{id:last,order_number:second.rest_order_number}})
+    expect(orders.getOrder(last)).toMatchObject({pickup_cell:null,split_origin:{id:middle}})
+    const copy=new LanCopyStore(path.join(root,'replica'))
+    try {
+      const copyGroup=(withOrders:boolean)=>COPY_TABLES.filter(t=>t.group==='orders')
+        .map(spec=>exportCopyPage(db,DEFAULT_TENANT_ID,{table:spec.table},{withOrders}))
+      const pages=copyGroup(true)
+      expect(JSON.stringify(pages)).not.toContain('fingerprint')
+      copy.replaceGroup('orders',pages,new Date().toISOString())
+      expect(copy.orders().getOrder(middle)).toMatchObject({split_origin:{id},split_rest:{id:last}})
+      copy.replaceGroup('orders',copyGroup(false),new Date().toISOString())
+      expect(copy.orders().getOrder(middle)).toBeNull()
+    } finally {copy.close()}
+    // Older cash registers only kept the successful receipt.
+    db.prepare("DELETE FROM app_meta WHERE key GLOB 'order-rest:*' OR key GLOB 'order-origin:*'").run()
+    reopen()
+    expect(orders.getOrder(middle)).toMatchObject({split_origin:{id},split_rest:{id:last}})
+    db.prepare('UPDATE customer_orders SET customer_id=NULL WHERE id=?').run(last)
+    expect(orders.getOrder(middle).split_rest).toBeUndefined()
+    expect(orders.getOrder(last).split_origin).toBeUndefined()
+    db.prepare('UPDATE customer_orders SET deleted_at=? WHERE id=?').run(new Date().toISOString(),id)
+    expect(orders.getOrder(middle).split_origin).toBeUndefined()
+  })
+
   function stock(ids: string[]) {
     const query = db.prepare(`SELECT p.qty_on_hand, COALESCE(SUM(r.qty),0) AS reserved
       FROM customer_order_items i JOIN products p ON p.id=i.product_id

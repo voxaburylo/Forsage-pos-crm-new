@@ -49,6 +49,16 @@ describe('inline picking in the order list', () => {
     expect(html).not.toContain('data-picking-cell')
     expect(html).not.toContain('Видати')
   })
+  it('shows the pickup cell on the first physical receipt without marking a partial order ready', () => {
+    const half = order([picked,supplier])
+    expect(pickingSummary(half)).toMatchObject({canStore:true,ready:false})
+    expect(render(half)).toContain('data-picking-cell')
+    const receipt = order([{...supplier,partial_received_qty:1}])
+    expect(pickingSummary(receipt)).toMatchObject({canStore:true,ready:false,picked:0})
+    expect(render(receipt)).toContain('Прибуло 1 з 4 шт.')
+    expect(render(receipt).replace(/<[^>]+>/g, '')).toContain('Готових позицій 0 з 1')
+    expect(render(receipt)).toContain('data-picking-cell')
+  })
   it.each([null, 'p2'])('allows a manual arrival and reversal with card %s, but requires a card for pickup', async product_id => {
     const waiting = { ...supplier, product_id }
     const arrived = item({ ...waiting, item_status: 'arrived', can_undo_arrival: true })

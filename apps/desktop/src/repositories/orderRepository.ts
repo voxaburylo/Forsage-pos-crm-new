@@ -9,12 +9,15 @@ import { syncOrderReserves } from './orders/orderReserves'
 import { listSupplierOrderLines, type SupplierOrderLine } from './orders/supplierOrderLines'
 import { hasInitialStatus, initialOrderStatus, isNotebookInitialStatus, REGISTERED_INITIAL_STATUS } from './orders/orderInitialStatus'
 import { itemReadyToHandOver, orderStatusAfterSave, orderStatusFromItems, type ReadinessItem } from './orders/orderItemReadiness'
-import { assertItemChange, assertPickedForIssue, manualArrivalColumn, pickupCellState, recordArrivalSource, type PickLine } from './orders/orderPicking'
+import { assertItemChange, assertPickedForIssue, hasPhysicalArrival, manualArrivalColumn, pickupCellState, recordArrivalSource, type PickLine } from './orders/orderPicking'
+import { arrivalPrefix, carryPartialArrival, partialReceiptColumn } from './orders/partialReceipt'
+import { clearPartialContact, partialContactColumn, readPartialContact, recipientChanged, recordPartialContact } from './orders/partialContact'
 import { orderPhoneNeedle } from './orders/orderListSearch'
 import { orderListQuery } from './orders/orderListQuery'
 import { issueItems, checkIssuePayment, planOrderIssue } from './orders/orderIssuePlan'
 import { checkOrderBonus, spendOrderBonus } from './orders/orderBonusPayment'
 import { runPartialIssue, splitQuantities, type PartialRequest, type PartialPlan } from './orders/partialIssue'
+import { readOrderSplit, rememberOrderSplit } from './orders/orderSplitLinks'
 import { nextOrderNumber } from './orders/orderNumber'
 import { checkedSupplierRows, rowsThatCanArrive, type ArrivalSnapshot, type BulkArrivalRow } from './orders/orderBulkArrival'
 import { LocalStaffRepository } from './staffRepository'
@@ -24,22 +27,6 @@ import { assertPickingVersion } from './orders/orderPicking'
 import { bindOrderProduct, protectReceivedLines, receivePackages, undoPackage, type LinkProduct } from './orders/orderPackages'
 
 const skuKey = (value: unknown) => String(value ?? '').normalize('NFKC').toUpperCase().replace(/[^\p{L}\p{N}]/gu, '')
-
-// Keep the original keys readable, including SKU-only lines whose product is known
-// only from an invoice. The indexed prefix is scoped to one tenant/order/line.
-function arrivalPrefix(tenant: string, order: string, line: string) {
-  return 'order-arrival-part:' + JSON.stringify([tenant, order, line]).slice(0, -1) + ','
-}
-
-function carryPartialArrival(db: LocalDatabase, tenant: string, order: string, line: string, at: string, nextOrder = order) {
-  const prefix = arrivalPrefix(tenant, order, line)
-  db.prepare(`
-    UPDATE app_meta SET key = ? || substr(key, length(?) + 1),
-      value_json = json_set(value_json, '$.version', ?), updated_at = ?
-    WHERE key >= ? AND key < ? AND json_extract(value_json, '$.version') = (
-      SELECT updated_at FROM customer_order_items WHERE tenant_id=? AND order_id=? AND id=? AND deleted_at IS NULL
-    )`).run(arrivalPrefix(tenant, nextOrder, line), prefix, at, at, prefix, prefix + '\uffff', tenant, order, line)
-}
 
 function nowIso(): string { return new Date().toISOString() }
 function dayStamp(date: Date): string {
@@ -308,6 +295,7 @@ export class LocalOrderRepository {
     const orderNumber = existing?.order_number ?? this.nextOrderNumber(tenantId, timestamp)
     if (existing && hasInitialStatus(input)) throw new Error('Початковий стан задається лише при створенні замовлення')
     const customerId = input.customer_id !== undefined ? input.customer_id : existing?.customer_id ?? null
+    const vehicleInfo = input.vehicle_info !== undefined ? input.vehicle_info : existing?.vehicle_info ?? null
     const resetNotice = existing && (existing.customer_id ?? null) !== customerId && ['called','no_answer'].includes(existing.status)
     const status = existing?.status ?? initialOrderStatus(input)
     // Payment totals are a ledger projection and may only be changed by POS operations.
@@ -317,6 +305,7 @@ export class LocalOrderRepository {
     if (existing && totalPaid > 0 && totalAmount > 0) checkOrderBonus(this.db, tenantId, existing, items)
 
     this.db.transaction(() => {
+      if (existing && recipientChanged(existing, customerId, vehicleInfo)) clearPartialContact(this.db, tenantId, id)
       this.db.prepare(`
         INSERT INTO customer_orders (
           id, tenant_id, order_number, kp_number, customer_id, chat_id, manager_id,
@@ -346,7 +335,7 @@ export class LocalOrderRepository {
         customerId,
         input.chat_id !== undefined ? input.chat_id : existing?.chat_id ?? null,
         input.manager_id ?? existing?.manager_id ?? 'local',
-        JSON.stringify(input.vehicle_info !== undefined ? input.vehicle_info : existing?.vehicle_info ?? null),
+        JSON.stringify(vehicleInfo),
         status, prepayment,
         input.prepayment_method !== undefined ? input.prepayment_method : existing?.prepayment_method ?? null,
         existing?.prepayment_is_fiscal ? 1 : 0,
@@ -553,8 +542,13 @@ export class LocalOrderRepository {
       throw new Error('Статус завершеного, скасованого або архівного замовлення змінювати не можна')
     }
     if (expected !== undefined && order.updated_at !== expected) throw Error('Замовлення змінилося. Перевірте клієнта й позиції.')
+    if (status === 'partial_called' || status === 'partial_no_answer') {
+      recordPartialContact(this.db, tenantId, order, status === 'partial_called' ? 'called' : 'no_answer', expected, timestamp)
+      return this.getOrder(orderId, tenantId)
+    }
     if (status === 'called' || status === 'no_answer') {
       if (orderStatusFromItems('new',order.items) !== 'ready') throw Error('Не всі позиції готові. Перевірте прибуття товару.')
+      clearPartialContact(this.db, tenantId, orderId)
     }
     if (!MANUAL_ORDER_STATUSES.has(status)) {
       throw new Error('Видача та скасування замовлення виконуються тільки окремою безпечною дією в касі')
@@ -1022,8 +1016,12 @@ export class LocalOrderRepository {
         const available = Math.round((receivedNow + carried)*1000)/1000
         if (available < need) {
           if (receivedNow > 0) {
+            // A partial delivery changes what a manager can tell the customer.
+            // Invalidate stale snapshots without touching line versions or readiness.
+            const at = this.nextTimestamp(tenantId, item.order_id)
             this.db.prepare('INSERT OR REPLACE INTO app_meta(key,value_json,updated_at) VALUES(?,?,?)')
-              .run(partKey,JSON.stringify({version:item.updated_at,receipts:{...receipts,[invoiceId]:receivedNow}}),nowIso())
+              .run(partKey,JSON.stringify({version:item.updated_at,receipts:{...receipts,[invoiceId]:receivedNow}}),at)
+            this.db.prepare('UPDATE customer_orders SET updated_at=? WHERE tenant_id=? AND id=?').run(at,tenantId,item.order_id)
             left.set(productId,0)
           }
           shortages.push({ order_number: item.order_number, name: item.name, needed: need, available })
@@ -1080,18 +1078,20 @@ export class LocalOrderRepository {
       where += ` AND (
         instr(CAST(o.order_number AS TEXT), ?) > 0
         OR instr(forsage_lower(o.kp_number), ?) > 0
+        OR instr(forsage_lower(o.pickup_cell), ?) > 0
         OR instr(COALESCE(c.phone, ''), ?) > 0
         ${phone ? 'OR instr(forsage_phone(c.phone), ?) > 0' : ''}
         OR instr(forsage_lower(c.full_name), ?) > 0
         OR instr(forsage_lower(c.card_barcode), ?) > 0
       )`
       const q = search
-      params.push(q, q, q, ...(phone ? [phone] : []), q, q)
+      params.push(q, q, q, q, ...(phone ? [phone] : []), q, q)
     }
     params.push(limit, pageInteger(input.offset, 0, 0, Number.MAX_SAFE_INTEGER))
 
     const rows = this.db.prepare(`
       SELECT o.*, EXISTS(SELECT 1 FROM app_meta m WHERE m.key = 'notebook-order:' || o.tenant_id || ':' || o.id) AS from_notebook,
+             ${partialContactColumn},
              c.id AS customer_id_join, c.phone AS customer_phone,
              c.full_name AS customer_full_name, c.card_barcode AS customer_card_barcode,
              COALESCE(c.bonus_balance, 0) AS customer_bonus_balance,
@@ -1109,6 +1109,7 @@ export class LocalOrderRepository {
   getOrder(id: string, tenantId = DEFAULT_TENANT_ID): any | null {
     const row = this.db.prepare(`
       SELECT o.*, EXISTS(SELECT 1 FROM app_meta m WHERE m.key = 'notebook-order:' || o.tenant_id || ':' || o.id) AS from_notebook,
+             ${partialContactColumn},
              c.id AS customer_id_join, c.phone AS customer_phone,
              c.full_name AS customer_full_name, c.card_barcode AS customer_card_barcode,
              COALESCE(c.bonus_balance, 0) AS customer_bonus_balance
@@ -1117,7 +1118,7 @@ export class LocalOrderRepository {
       WHERE o.id = ? AND o.tenant_id = ? AND o.deleted_at IS NULL
       LIMIT 1
     `).get(id, tenantId) as any | undefined
-    return row ? this.decorateOrder(row, tenantId) : null
+    return row ? { ...this.decorateOrder(row, tenantId), ...readOrderSplit(this.db,tenantId,row) } : null
   }
 
   listPayments(orderId: string, tenantId = DEFAULT_TENANT_ID): any[] {
@@ -1447,9 +1448,10 @@ export class LocalOrderRepository {
         SELECT ?, tenant_id, ?, NULL, customer_id, chat_id, manager_id,
           vehicle_info_json, ?, 0, NULL,
           0, ?, 0, ?,
-          pickup_deadline_at, pickup_cell, ?, source, ?, ?, ?
+          pickup_deadline_at, CASE WHEN ? THEN pickup_cell ELSE NULL END, ?, source, ?, ?, ?
         FROM customer_orders WHERE id = ? AND tenant_id = ?
-      `).run(restId, restNumber, restStatus, restTotal, plan?.restDiscount ?? 0, restComment, timestamp, timestamp, timestamp, orderId, tenantId)
+      `).run(restId, restNumber, restStatus, restTotal, plan?.restDiscount ?? 0, rest.some(hasPhysicalArrival) ? 1 : 0,
+        restComment, timestamp, timestamp, timestamp, orderId, tenantId)
       const moveItem = this.db.prepare(`UPDATE customer_order_items SET order_id = ?, dirty_at = ?, updated_at = ?
         WHERE id = ? AND order_id = ? AND tenant_id = ? AND deleted_at IS NULL`)
       for (const item of rest) {
@@ -1495,6 +1497,7 @@ export class LocalOrderRepository {
         }, timestamp)
       }
       const issued = this.completeOrderInTransaction(orderId, { tenant_id: tenantId, user_id: input.user_id, shift_id: shiftId, on_debt: true, debt_approval: input.debt_approval })
+      rememberOrderSplit(this.db, tenantId, orderId, restId, timestamp)
       return { data: { ...issued.data, moved_to_account: surplus, rest_order_id: restId, rest_order_number: restNumber } }
     })
   }
@@ -1760,7 +1763,7 @@ export class LocalOrderRepository {
   private decorateOrders(rows: any[], tenantId: string): any[] {
     if (!rows.length) return []
     const items = this.db.prepare(`
-      SELECT i.*, ${manualArrivalColumn} FROM customer_order_items i
+      SELECT i.*, ${manualArrivalColumn}, ${partialReceiptColumn} FROM customer_order_items i
       WHERE i.tenant_id = ? AND i.order_id IN (${rows.map(() => '?').join(',')}) AND i.deleted_at IS NULL
       ORDER BY i.created_at ASC, i.rowid ASC
     `).all(tenantId, ...rows.map((row) => row.id)) as any[]
@@ -1779,7 +1782,7 @@ export class LocalOrderRepository {
 
   private decorateOrder(row: any, tenantId: string, loadedItems?: any[]): any {
     const items = loadedItems ?? this.db.prepare(`
-      SELECT i.*, ${manualArrivalColumn} FROM customer_order_items i
+      SELECT i.*, ${manualArrivalColumn}, ${partialReceiptColumn} FROM customer_order_items i
       WHERE i.tenant_id = ? AND i.order_id = ? AND i.deleted_at IS NULL
       ORDER BY i.created_at ASC, i.rowid ASC
     `).all(tenantId, row.id) as any[]
@@ -1799,8 +1802,10 @@ export class LocalOrderRepository {
         }
       }
     }
+    const vehicle_info = parseJson(row.vehicle_info_json)
     return {
       id: row.id,
+      ...readPartialContact(row.partial_call_json, {status:row.status,customer_id:row.customer_id,customer:{phone:row.customer_phone},vehicle_info}, items),
       // Список бере позначку тим самим запитом (без окремого читання на кожне замовлення).
       from_notebook: row.from_notebook !== undefined ? Number(row.from_notebook) === 1 : this.isNotebookOrder(row.id, tenantId),
       order_number: row.order_number,
@@ -1808,7 +1813,7 @@ export class LocalOrderRepository {
       customer_id: row.customer_id,
       chat_id: row.chat_id,
       manager_id: row.manager_id,
-      vehicle_info: parseJson(row.vehicle_info_json),
+      vehicle_info,
       status: row.status,
       prepayment: num(row.prepayment),
       prepayment_method: row.prepayment_method,
@@ -1834,6 +1839,7 @@ export class LocalOrderRepository {
       } : null,
       items: items.map((item) => ({
         ...returned.get(item.id),
+        ...(item.partial_received_qty > 0 ? { partial_received_qty: item.partial_received_qty } : {}),
         id: item.id,
         order_id: item.order_id,
         name: item.name,

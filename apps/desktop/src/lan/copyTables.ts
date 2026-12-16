@@ -1,4 +1,6 @@
 import type { LocalDatabase } from '../db/localDatabase'
+import { orderCopyProjection } from './orderCopyNotes'
+import { copyReceiptProjection } from '../repositories/orders/partialReceipt'
 
 /**
  * 08.12.2026 (власник: «на другому і третьому ПК, якщо звʼязок із головним пропав, уся база замовлень має зберігатися теж;
@@ -53,7 +55,9 @@ export function exportCopyPage(db: LocalDatabase, tenantId: string, input: unkno
   const columns = (db.prepare(`PRAGMA table_info(${spec.table})`).all() as Array<{ name: string }>).map(column => column.name)
   if (!options.withOrders && ORDER_COPY_TABLES.has(spec.table)) return { table: spec.table, columns, rows: [], next: null, at }
   const cutoff = new Date((options.now ?? new Date()).getTime() - CLOSED_ORDERS_DAYS * 86_400_000).toISOString()
-  const statement = db.prepare(`SELECT * FROM ${spec.table} WHERE tenant_id = :tenant AND (${spec.where}) AND id > :after ORDER BY id LIMIT :limit`)
+  const items = spec.table === 'customer_order_items'
+  const projection = items ? copyReceiptProjection(columns) : spec.table === 'customer_orders' ? orderCopyProjection(columns) : '*'
+  const statement = db.prepare(`SELECT ${projection} FROM ${spec.table}${items?' AS i':''} WHERE tenant_id = :tenant AND (${spec.where}) AND id > :after ORDER BY id LIMIT :limit`)
   const params: Record<string, string | number> = { tenant: tenantId, after, limit: PAGE_ROWS + 1 }
   if (spec.where.includes(':cutoff')) params.cutoff = cutoff
   const found = statement.all(params) as Array<Record<string, unknown>>

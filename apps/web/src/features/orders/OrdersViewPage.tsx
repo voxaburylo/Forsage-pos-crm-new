@@ -11,6 +11,7 @@ import { formatOrderNo } from './orderActions'
 import { draftPreview, orderContact, quickDraftList } from './quickDraft'
 import { WaitingOrdersNote } from './WebOrderFormPage'
 import { OrderListExtraCars } from './OrderListCars'
+import { OrderSplitLinks } from './OrderSplitLinks'
 import {
   ITEM_STATUS_LABEL, ORDER_STATUS_LABEL, ORDER_VIEW_GROUPS, filterOrders, orderDebt, orderGroup, orderPaymentState, pickupOverdue,
   type OrderViewGroup,
@@ -165,6 +166,7 @@ function OrderView({ id, onBack }: { id: string; onBack: () => void }) {
             {(name || phone) && <p className="[overflow-wrap:anywhere]">{name!==phone && name} {phone && <a className="text-blue-600" href={`tel:${phone.replace(/[^+0-9]/g,'')}`}>{phone}</a>}</p>}
             {(car || vehicle?.vin) && <p>{[car, vehicle?.vin && 'VIN '+vehicle.vin].filter(Boolean).join(' · ')}</p>}
             <OrderListExtraCars info={order.vehicle_info} items={order.items} />
+            <OrderSplitLinks order={order} />
             <p><span className="text-gray-500">Створено:</span> {formatDateTime(order.created_at)}</p>
             {order.pickup_deadline_at && <p><span className="text-gray-500">Забрати до:</span> {formatDate(order.pickup_deadline_at)}</p>}
             {order.pickup_cell && <p><span className="text-gray-500">Комірка видачі:</span> {order.pickup_cell}</p>}

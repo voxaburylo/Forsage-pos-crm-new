@@ -57,7 +57,7 @@ export function checkoutMatches<T extends SearchOrder>(orders: T[], debtors: Pay
     const debt = c?.debt_balance || 0
     if (customerId ? c?.id !== customerId : code ? number !== code : text && !matches(c) &&
       !number.includes(text) && !normalized(order.kp_number || '').includes(text) && ![total, due].includes(cents) && !(debt > 0 && debt === cents) &&
-      !items.some(i => contains(i.name + ' ' + (i.sku || '')))) return []
+      !contains(order.pickup_cell || '') && !items.some(i => contains(i.name + ' ' + (i.sku || '')))) return []
     const rank = card(c) ? -2 : text && ([total, due].includes(cents) || items.some(i => normalized(i.sku || '') === text)) ? -1
       : quote(order.status) ? 3 : due ? (canIssueOrderFromPos(order) ? 0 : 1) : 2
     return [{ order, items, total, due, debt, rank }]

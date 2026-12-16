@@ -66,6 +66,19 @@ fixture.order={id:'order-a',order_number:251,status:MODE.get('closed')==='1'?'co
   items:[item('i1','Фільтр масляний MANN W79s','W79s','p-maker','pending','warehouse'),item('i2','Колодки GDB1330s','GDB1330s','p-arrived','arrived','supplier'),
     item('i3','Ніж пластик/гума','77801','p-internal','pending','warehouse'),item('i4','Деталь без картки','X100s',null,'pending','supplier')]};
 fixture.orders={get:async()=>({data:fixture.order}),listPayments:async()=>({data:[]}),list:async()=>({data:[],meta:{has_more:false}})};
+if(MODE.has('links')){
+  const source={...fixture.order,status:'completed',sale_id:'receipt-a',total_paid:109500,total_amount:109500,
+    items:fixture.order.items.slice(0,3).map(i=>({...i,item_status:'handed'})),
+    split_rest:{id:'order-b',order_number:252,status:'ordered'}}
+  const rest={...fixture.order,id:'order-b',order_number:252,total_amount:36500,status:'ordered',
+    items:[{...fixture.order.items[3],item_status:'ordered',name:'Свічка запалювання'}],
+    split_origin:{id:'order-a',order_number:251,status:'completed'}}
+  fixture.orders.get=async id=>({data:id==='order-b'?rest:source})
+}
+if(MODE.has('notice')){
+  fixture.order.items.slice(0,3).forEach(i=>i.item_status='arrived')
+  fixture.order.prepayment=fixture.order.total_paid=20000
+}
 fixture.api={get:async url=>{if(url.includes('/supplier-offers/search')){fixture.calls.search.push(decodeURIComponent(url.split('q=')[1]));return{data:${JSON.stringify(offers)}}}return{data:[]}},post:()=>{throw Error('Unexpected API write')},put:()=>{throw Error('Unexpected API write')},delete:()=>{throw Error('Unexpected API write')}};
 const BOUGHT=[{product_id:'p-maker',supplier_id:'s1',supplier_name:'Автокомфорт',purchase_price:27000,received_at:'2026-12-04T10:00:00Z'},{product_id:'p-arrived',supplier_id:'s2',supplier_name:'Технікс',purchase_price:90000,received_at:'2026-11-22T10:00:00Z'}];
 fixture.bridge={purchases:{productSuppliers:async ids=>{fixture.calls.bought.push(ids);return BOUGHT.filter(row=>ids.includes(row.product_id))}},catalog:{}};
@@ -163,6 +176,51 @@ let browser
 try {
   await server.listen(); browser = await chromium.launch({ headless: true })
   const base = server.resolvedUrls.local[0]
+  if(!process.env.ISSUE_ONLY)for(const width of [1366,390]){
+    const page=await browser.newPage({viewport:{width,height:width===390?844:900}})
+    const errors=[]
+    page.on('pageerror',e=>errors.push(e.message))
+    page.setDefaultTimeout(15000)
+    await page.route('**/*',route=>route.request().url().startsWith(base)?route.continue():route.abort())
+    await page.goto(base+'order-card-supply-test?links=1')
+    const link=page.locator('[data-split-links] a')
+    const child=page.getByRole('link',{name:'Залишок №252',exact:true})
+    await child.waitFor()
+    assert.equal(await link.count(),1)
+    if(shots)await page.screenshot({animations:'disabled',path:path.join(shots,'split-origin-'+width+'.png')})
+    await child.click()
+    const parent=page.getByRole('link',{name:'З замовлення №251',exact:true})
+    await parent.waitFor()
+    assert.equal(await link.getAttribute('href'),'/orders/order-a')
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    if(shots)await page.screenshot({animations:'disabled',path:path.join(shots,'split-rest-'+width+'.png')})
+    await parent.click()
+    await child.waitFor()
+    await page.goto(base+'order-card-supply-test?notice=1')
+    await page.getByRole('button',{name:'Клієнту',exact:true}).click()
+    const menu=page.locator('[data-order-arrival-actions]')
+    const text=await menu.locator('p').textContent()
+    assert.match(text,/Готово 3 з 4 поз\./)
+    assert.match(text,/За готові позиції — 1 095 грн/)
+    assert.match(text,/До сплати зараз — 895 грн/)
+    assert.ok(!text.includes('270'))
+    const sms=await menu.locator('a[href^="sms:"]').getAttribute('href')
+    assert.equal(decodeURIComponent(sms.split('?body=')[1]),text)
+    if(shots)await page.screenshot({animations:'disabled',path:path.join(shots,'notice-'+width+'.png')})
+    await page.keyboard.press('Escape')
+    await menu.waitFor({state:'detached'})
+    await page.evaluate(()=>{fixture.orders.get=async()=>({data:{...fixture.order,total_paid:60000}})})
+    await page.getByRole('button',{name:'Клієнту',exact:true}).click()
+    assert.match(await menu.locator('p').textContent(),/До сплати зараз — 495 грн/)
+    await page.keyboard.press('Escape')
+    await menu.waitFor({state:'detached'})
+    await page.evaluate(()=>{fixture.orders.get=async()=>({data:{...fixture.order,customer_id:'other'}})})
+    await page.getByRole('button',{name:'Клієнту',exact:true}).click()
+    await page.getByText('Оновіть замовлення і звірте клієнта та суму.').waitFor()
+    assert.equal(await menu.count(),0)
+    assert.deepEqual(errors,[])
+    await page.close()
+  }
   for (const item of process.env.ISSUE_ONLY ? [] : CASES) {
     const context = await browser.newContext({ viewport: { width: item.width, height: item.height }, hasTouch: !!item.phone, isMobile: !!item.phone })
     const page = await context.newPage(); page.setDefaultTimeout(process.env.CI ? 30000 : 15000)
@@ -412,7 +470,7 @@ try {
       }
       await page.setViewportSize(viewport)
       await button('Загальний борг').click()
-      await page.locator('input[type=number]').fill('500.01')
+      await page.getByLabel('Сума погашення, грн').fill('500.01')
       await page.getByRole('alert').filter({ hasText: 'Сума перевищує борг' }).waitFor()
       assert.equal(await button('Погасити борг').isDisabled(), true)
       await button('Це замовлення').click()
@@ -449,9 +507,14 @@ try {
         await page.getByRole('button',{name:/Борг клієнта.*500,00/}).click()
         assert.equal(await page.locator('[data-settlement-orders]').count(),0)
         await page.getByText('Загальний борг клієнта').waitFor()
-        await page.locator('input[type=number]').fill('200')
+        await page.getByLabel('Сума погашення, грн').fill('200,00')
         await page.getByText(/Після оплати залишиться 300,00/).waitFor()
+        await page.getByLabel('Отримано готівкою').fill('500')
+        assert.match(await page.locator('[data-order-change]').innerText(),/Решта\s*300,00/)
         await snapshot('admin-debt')
+        await page.getByRole('button',{name:'Переказ',exact:true}).click()
+        assert.equal(await page.getByLabel('Отримано готівкою').count(),0)
+        await snapshot('admin-debt-transfer')
         await page.getByRole('button',{name:/Погасити.*200,00/}).evaluate(el=>{el.click();el.click()})
         await page.getByRole('button',{name:/Борг клієнта.*300,00/}).waitFor()
         const calls=await receipt()
@@ -462,6 +525,7 @@ try {
         assert.equal(debt.shift_id,'admin-shift')
         assert.equal(debt.expected_debt,50000)
         assert.equal(debt.amount,20000)
+        assert.equal(debt.method,'transfer')
         assert.ok(debt.operation_id)
         assert.equal(await page.evaluate(()=>fixture.order.total_paid),20000)
         await page.getByText(/Залишок: 1\s?260,00/).first().waitFor()
@@ -543,6 +607,17 @@ try {
         assert.equal(calls.handOver.length,1)
         assert.deepEqual(calls.handOver[0].approval,{customerId:'customer-a',amount:126000,balance:50000,limit:150000,confirmed:true,expected_updated_at:'v1'})
         assert.equal(calls.payments.length,0)
+        await page.getByRole('button',{name:/Борг клієнта зараз.*1\s?760,00/}).click()
+        await page.getByLabel('Отримано готівкою').fill('1800')
+        assert.match(await page.locator('[data-order-change]').innerText(),/Решта\s*40,00/)
+        await page.locator('[data-confirm-debt]').click()
+        await page.getByText('Боргу немає',{exact:true}).waitFor()
+        const history=page.locator('[data-order-totals]').getByText(/Видано в борг.*1\s?260,00/)
+        await history.waitFor()
+        assert.doesNotMatch(await history.getAttribute('class'),/text-red/)
+        assert.deepEqual((await receipt()).debt.map(x=>[x.amount,x.method]),[[176000,'cash']])
+        if(shots)await page.locator('[data-order-totals]').locator('xpath=../..').screenshot({path:path.join(shots,'historical-total.png')})
+        await snapshot('debt-cleared')
       } else if (name==='cashier-full') {
         await snapshot('cashier-inline')
         await action('Повна оплата').click()

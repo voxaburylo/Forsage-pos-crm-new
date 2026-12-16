@@ -1,4 +1,5 @@
 import { orderListSearchSql } from './orderListSearch'
+import { partialContactColumn } from './partialContact'
 import { orderListDateSql, orderListOrderBy } from './orderListOrder'
 
 /**
@@ -38,7 +39,7 @@ export function orderListQuery(tenantId: string, input: OrderListQueryInput, lim
   params.push(limit, offset)
   const sql = `
       SELECT o.*, EXISTS(SELECT 1 FROM app_meta m WHERE m.key = 'notebook-order:' || o.tenant_id || ':' || o.id) AS from_notebook,
-             c.id AS customer_id_join, c.phone AS customer_phone,
+             ${partialContactColumn}, c.id AS customer_id_join, c.phone AS customer_phone,
              c.full_name AS customer_full_name, c.card_barcode AS customer_card_barcode,
              COALESCE(c.bonus_balance, 0) AS customer_bonus_balance
       FROM customer_orders o

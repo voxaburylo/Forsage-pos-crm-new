@@ -152,7 +152,7 @@ function PaymentButton({ order, onChanged, actor, role, compact, children }: Pro
   const cents = cash.trim() ? parseCustomerMoney(cash) : 0
   const paid = orderDue(order) === 0 && orderPaidAmount(order) > 0
   const arrived = order.items?.some(item => hasIssueProduct(item) && itemReadyToHandOver(item, order.status)) ?? false
-  const action = completed ? (debt ? `Борг клієнта · ${formatMoney(debt)}` : 'Перевірити борг')
+  const action = completed ? (debt ? `Борг клієнта зараз · ${formatMoney(debt)}` : 'Перевірити борг')
     : managerSettlementAction(access, paid, arrived)
   const disabled = busy || !!payment || !!opening
   function begin(shortcut?: CardAction) {
@@ -165,7 +165,7 @@ function PaymentButton({ order, onChanged, actor, role, compact, children }: Pro
       {access === 'sale' && (debt === 0
         ? <span className="text-sm font-medium text-emerald-800">Боргу немає</span>
         : <Button type="button" disabled={disabled} onClick={() => begin()} className="min-h-11 border border-slate-200 bg-white tabular-nums text-slate-800 hover:bg-slate-50 md:min-h-9 md:py-1.5">
-            {busy ? 'Перевіряємо…' : action}
+            {busy ? 'Перевіряємо…' : debt && debt > 0 ? <span className="text-red-800">{action}</span> : action}
           </Button>)}
     </div> : compact
       ? action && <Button type="button" size="sm" className="min-h-11 text-sm md:min-h-9" variant="secondary" disabled={disabled} onClick={() => begin()}>{busy ? 'Перевіряємо…' : action}</Button>
@@ -189,7 +189,7 @@ function PaymentButton({ order, onChanged, actor, role, compact, children }: Pro
       <Settlements open scope={payment.scope} initialCustomer={payment.customer}
         initialMode={payment.debtOnly ? 'debt' : 'orders'}
         onClose={() => setPayment(null)}
-        onPaid={() => { setPayment(null); setRevision(v => v + 1); onChanged() }} />
+        onPaid={() => { setPayment(null); setDebt(null); setRevision(v => v + 1); onChanged() }} />
     </Suspense>, document.body)}
   </>
 }

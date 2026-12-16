@@ -1,5 +1,7 @@
 import { PrintService } from '@/lib/printService'
-import { allItemsReadyToIssue } from './orderWorkflow'
+import { itemReadyToHandOver } from './orderReadiness'
+import { orderLineAmounts, orderPaidAmount, type MoneyOrder } from './orderMoney'
+import { orderContact } from './quickDraft'
 import { isTerminalOrderStatus } from './orderStatus'
 import { customerName } from './customerLabel'
 
@@ -27,19 +29,71 @@ export function arrivalMessage(input: { order_number: number | null; customer_na
     : `${greeting} Частина вашого замовлення${number} прибула в магазин «${shopName}». Решту чекаємо — повідомимо.`
 }
 
-/** Результат дзвінка не свідчить про прибуття товару. Беремо лише відкриті позиції. */
-export function orderArrivalNotice(order: {
+type NoticeItem = {
+  item_status: string; product_id?: string|null; source_type?: string | null; item_type?: string; is_draft_note?: boolean
+  sell_price?: number; qty?: number; core_deposit_amount?: number | null; partial_received_qty?: number | null
+}
+type NoticeOrder = Partial<MoneyOrder> & {
   status: string; order_number: number | null; lan_sync?: unknown
-  customer?: { full_name?: string | null } | null
-  items: Array<{ item_status: string; product_id?: string|null; source_type?: string | null; item_type?: string; is_draft_note?: boolean }>
-}) {
+  customer_id?:string|null; customer?: { full_name?: string | null } | null; vehicle_info?:unknown
+  items: NoticeItem[]
+}
+const ready = (i:NoticeItem,status:string) => Boolean(i.product_id?.trim()) &&
+  (i.item_status === 'arrived' || (i.item_type === 'service' && itemReadyToHandOver(i,status)))
+const hryvnias = (kop:number) => (kop/100).toLocaleString('uk-UA',{minimumFractionDigits:kop%100 ? 2 : 0})
+  .replace(/[\u00a0\u202f]/g,' ')+' грн'
+
+// Match partialPlan in the till: discount applies to goods, the core charge stays intact.
+// Never quote the full balance for just the ready part, or publish a sum from inconsistent lines.
+function arrivalAmounts(order:NoticeOrder,items:NoticeItem[],complete:boolean) {
+  let goods=0, deposits=0, selected=0, security=0
+  for (const item of items) {
+    const price=Number(item.sell_price), qty=Number(item.qty), core=Number(item.core_deposit_amount??0)
+    if (item.sell_price==null || !Number.isSafeInteger(price) || price<0 || !Number.isSafeInteger(core) || core<0 || !(qty>0)) return []
+    const row=orderLineAmounts(price,qty,core)
+    goods+=row.goods
+    deposits+=row.deposit
+    if (ready(item,order.status)) { selected+=row.goods; security+=row.deposit }
+  }
+  const discount=Number(order.discount_amount??0)
+  const total=Number(order.total_amount)
+  if (!Number.isSafeInteger(total) || total!==goods+deposits || !Number.isSafeInteger(discount) || discount<0 || discount>goods) return []
+  if (![order.total_paid??0,order.prepayment??0].every(n=>Number.isSafeInteger(Number(n)) && Number(n)>=0)) return []
+  const paid=orderPaidAmount({...order,total_amount:total})
+  if (paid>total-discount) return []
+  const share=goods ? Number((BigInt(discount)*BigInt(selected)+BigInt(Math.floor(goods/2)))/BigInt(goods)) : 0
+  const amount=selected+security-share
+  return [
+    (complete ? 'Сума' : 'За готові позиції')+' — '+hryvnias(amount),
+    ...(paid ? ['Внесено за замовлення — '+hryvnias(paid)] : []),
+    'До сплати зараз — '+hryvnias(Math.max(0,amount-paid)),
+  ]
+}
+
+/** A warehouse reservation alone does not mean the item is in the pickup bag. */
+export function orderArrivalNotice(order: NoticeOrder) {
   if (order.lan_sync || ['lead', 'quoted'].includes(order.status) || isTerminalOrderStatus(order.status)) return null
   const items = order.items.filter(item => !item.is_draft_note && !['canceled', 'returned', 'handed'].includes(item.item_status))
   const goods = items.filter(item => item.item_type !== 'service')
   if (!goods.length || goods.some(i => i.item_status==='arrived' && !i.product_id?.trim())) return null
-  const complete = allItemsReadyToIssue({ status: order.status, items })
-  if (!complete && !goods.some(item => item.item_status === 'arrived' && item.source_type !== 'warehouse')) return null
-  return { complete, message: arrivalMessage({ order_number: order.order_number, customer_name: customerName(order.customer, ''), complete }) }
+  const complete = items.every(i=>ready(i,order.status))
+  const name=customerName({full_name:orderContact(order).name},'')
+  if (!complete && !goods.some(item => ready(item,order.status))) {
+    // A posted invoice may cover only some units. Do not promise issue or quote the whole line.
+    const line=goods[0]
+    const received=Number(line.partial_received_qty), qty=Number(line.qty)
+    if (goods.length!==1 || line.source_type!=='supplier' || !['ordered','pending'].includes(line.item_status) ||
+      !Number.isFinite(qty) || !(received>0 && received<qty)) return null
+    const intro=arrivalMessage({order_number:order.order_number,customer_name:name,complete:false})
+    return {complete:false,message:intro+'\nОтримали '+received.toLocaleString('uk-UA')+' з '+qty.toLocaleString('uk-UA')+'.'}
+  }
+  const supplierArrived=goods.some(item=>item.item_status==='arrived' && item.source_type!=='warehouse')
+  const intro=supplierArrived ? arrivalMessage({order_number:order.order_number,customer_name:name,complete})
+    : 'Добрий день'+(name?', '+name:'')+'! '+(complete?'Ваше замовлення':'Частина вашого замовлення')+
+      (order.order_number==null?'':' № '+order.order_number)+(complete?' готове':' готова')+' в магазині «Форсаж».'
+  const count=goods.filter(i=>ready(i,order.status)).length
+  const message=[intro,'Готово '+count+' з '+goods.length+' поз.',...arrivalAmounts(order,items,complete)]
+  return { complete, message:message.join('\n') }
 }
 
 /** Посилання для Viber (відкриває чат із номером) і SMS (на телефоні — з готовим текстом). */

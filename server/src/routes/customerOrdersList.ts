@@ -83,7 +83,7 @@ export async function listCustomerOrders(req: Request, res: Response, next: Next
       const line = JSON.stringify(searchRaw).slice(1, -1)
       const orderFilters = [
         draftContactFilter(searchRaw),
-        contains(['kp_number', 'vehicle_info->>vin'], searchRaw),
+        contains(['kp_number', 'vehicle_info->>vin', 'pickup_cell'], searchRaw),
         `and(customer_id.is.null,or(${contact.join(',')}))`,
         `and(status.in.(lead,quoted),${list}.match.${textList},${contains([list], line)})`,
       ]

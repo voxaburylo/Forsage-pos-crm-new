@@ -12,6 +12,12 @@ const order = {
 }
 const found = (search: string) => orderMatchesListSearch(order, search.toLowerCase().trim())
 
+it('finds the pickup cell with a customer even when supplier lines are still waiting',()=>{
+  const packed={...order,pickup_cell:'К-17',status:'ordered'}
+  expect(orderMatchesListSearch(packed,'олег к-17')).toBe(true)
+  expect(orderMatchesListSearch(packed,'к-12')).toBe(false)
+})
+
 describe('order list search on the screen: the same rule as the till', () => {
   it('finds the note by any optional field or a handwritten position without a customer card',()=>{
     const draft={id:'d',status:'lead',items:[],vehicle_info:{vin:'TEST112',draft_contact:{name:'Андрій',phone:'000 123-45-67'},draft_list:['Шарова опора','Фільтр W75/3']}}

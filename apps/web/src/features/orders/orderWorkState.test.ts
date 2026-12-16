@@ -54,6 +54,32 @@ describe('order work in the list',()=>{
     expect(label([ready],'ready')).toBe('Зібрано')
     expect(label([ready],'completed')).toBe(fallback.label)
   })
+  it('records a partial call only for physically verified lines, and asks again for the next receipt',()=>{
+    const row={id:'o',status:'ordered',updated_at:'version',items:[{...ready,id:'i'},{...waiting,id:'j'}]}
+    const stage={label:'Чекаємо',color:'yellow'}
+    expect(stageActions(row).map(a=>a.action)).toEqual(['arrived','partial_called','partial_no_answer'])
+    expect(rowStage({...row,partial_contact:'called'},stage).label).toBe('Повідомлено · 1 з 2')
+    expect(rowStage({...row,partial_contact:'no_answer'},stage).label).toBe('Недозвін · 1 з 2')
+    expect(stageActions({...row,partial_contact:'called'}).map(a=>a.action)).toEqual(['arrived','partial_no_answer'])
+    const all={...row,status:'ready',items:[{...ready,id:'i'},{...ready,id:'j'}]}
+    expect(rowStage({...all,partial_contact:'changed'},stage).label).toBe('Подзвонити · 2 з 2')
+    expect(stageActions(all).map(a=>a.action)).toEqual(['called','no_answer'])
+    expect(stageActions({...row,lan_sync:{state:'cached'}})).toEqual([])
+  })
+
+  it('counts three of four pieces only in a single-line order, and keeps cached contacts read only',()=>{
+    const row={id:'o',status:'ordered',updated_at:'version',items:[{...waiting,id:'i',qty:4,partial_received_qty:3}]}
+    const stage={label:'Чекаємо',color:'yellow'}
+    expect(stageActions(row).map(a=>a.label)).toContain('Дозвін · 3 з 4 шт.')
+    expect(rowStage(row,stage).label).toBe('Приїхало 3 з 4 шт.')
+    expect(orderWorkState({...row,items:[{...row.items[0],item_status:'pending'}]})).toMatchObject({waiting:true,ready:0})
+    const cached={...row,lan_sync:{state:'cached'},partial_contact:'called' as const,partial_contact_at:'2026-12-13T14:35:00Z'}
+    expect(rowStage(cached,stage)).toMatchObject({label:'Повідомлено · 3 з 4 шт.',hint:expect.stringContaining('дзвінок')})
+    expect(stageActions(cached)).toEqual([])
+    expect(rowStage({...cached,lan_sync:{state:'pending'}},stage).label).not.toContain('Повідомлено')
+    expect(rowStage({...row,items:[...row.items,{...ready,id:'w'}]},stage).label).toBe('Приїхало частково')
+  })
+
   it('keeps the waiting menu distinct from the link action for an old package',()=>{
     const items=[{...waiting,id:'i'},{...waiting,id:'j',item_status:'arrived',product_id:null}]
     const current={id:'o',items,status:'ordered'}
