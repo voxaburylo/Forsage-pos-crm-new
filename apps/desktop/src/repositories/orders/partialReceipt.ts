@@ -16,8 +16,8 @@ export function carryPartialArrival(db: LocalDatabase, tenant: string, order: st
     )`).run(arrivalPrefix(tenant, nextOrder, line), prefix, at, at, prefix, prefix + '\uffff', tenant, order, line)
 }
 
-// A posted part of a line can be put in a cell. It does not reserve that line
-// or make it eligible for issue. Like automatic receipt, ignore old revisions
+// The recorded quantity alone never reserves the entire line. Only an explicit
+// verified pick can consume these units. Ignore superseded revisions
 // and canceled invoices. The key range uses the app_meta primary key.
 const prefix = "('order-arrival-part:[' || json_quote(i.tenant_id) || ',' || json_quote(i.order_id) || ',' || json_quote(i.id) || ',')"
 const liveQuantity = `CASE WHEN i.source_type='supplier' AND i.item_type<>'service'

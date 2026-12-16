@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { abandonedFormPayload, saveAbandonedForm } from './orderAutoDraft'
+import { itemsByCar } from './orderCars'
 
 const line = (name: string, extra: Record<string, string> = {}) => ({ name, sku: '', qty: '1', sell_price: '0', supplier_id: '', ...extra })
 
@@ -42,6 +43,29 @@ describe('abandoned new order form becomes a draft', () => {
 
   it('a form without positions is not kept as a draft', () => {
     expect(abandonedFormPayload({ items: [line('')], customerId: 'c1' })).toBeNull()
+  })
+
+  it('keeps independent IDs and two car groups across an interrupted write and a reorder',async()=>{
+    const form={items:[
+      line('Фільтр',{local_key:'a'}),line('',{local_key:'empty',car_key:'car2'}),
+      line('Наконечник',{local_key:'b',car_key:'car2'}),line('Колодки',{id:'old'}),
+      line('Фільтр',{local_key:'d',car_key:'car2'}),
+    ],selectedVehicle:{brand:'VW',model:'Caddy'},extraCars:[{key:'car2',car:'Trafic',vin:'VFS'}]}
+    const lost=vi.fn(async (_body:unknown)=>{throw Error('interrupted')})
+    await expect(saveAbandonedForm('first',form,lost)).rejects.toThrow('interrupted')
+    const retry=vi.fn(async (_body:unknown)=>({data:{id:'new'} as never}))
+    await saveAbandonedForm('first',form,retry)
+    expect(lost.mock.calls[0][0]).toEqual(retry.mock.calls[0][0])
+    const op=abandonedFormPayload(form)!
+    expect(op.initial_status).toBeUndefined()
+    expect(op.items).toHaveLength(4)
+    expect(new Set(op.items.map(i=>i.id)).size).toBe(4)
+    for (const item of op.items) expect(item.id).toMatch(/^[a-f\d-]{36}$/)
+    const rows=op.items.map(i=>({...i,id:i.id!})).reverse()
+    const groups=itemsByCar(rows,op.vehicle_info)
+    expect(groups.map(g=>g.title)).toEqual(['VW Caddy','Trafic · VFS'])
+    expect(groups.map(g=>g.items.map(i=>i.id))).toEqual([[rows[1].id,rows[3].id],[rows[0].id,rows[2].id]])
+    expect(abandonedFormPayload(form)?.items[1].id).not.toBe(rows[2].id)
   })
 
   it('writes once with a steady operation number and clears the copy on the device', async () => {

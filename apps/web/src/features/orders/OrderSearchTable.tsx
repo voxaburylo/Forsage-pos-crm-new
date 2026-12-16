@@ -11,7 +11,7 @@ import { purchaseText, rowPurchase } from './orderPriceView'
 import { bestWarehouse } from './orderSupplierRank'
 import { primaryPick, type OrderSearchRow } from './orderSearchRows'
 import { availableStock } from './orderUx'
-import { copyNote, copyTime } from './supplierOfferSearch'
+import { copyNote, copyTime, dispatchNote, quoteStamp } from './supplierOfferSearch'
 import { SupplierPhotoThumb } from './SupplierPhotoThumb'
 import { searchMoreButton, type SearchMore } from './searchMoreButton'
 
@@ -26,6 +26,8 @@ const CHIPS_PER_SUPPLIER = 3
 const qtyText = (qty: number) => Number.isInteger(qty) ? String(qty) : qty.toFixed(2)
 
 interface Props {
+  showAll?: boolean
+  onShowAll?: () => void
   query: string
   rows: OrderSearchRow[]
   columns: string[]
@@ -35,7 +37,7 @@ interface Props {
   replacing: boolean
   showPurchase: boolean
   /** copyAt (04.12.2026): немає інтернету — постачальники показані з копії прайсів головного ПК, звіреної в цей час. */
-  status: { loading: boolean; offline: boolean; pending: boolean; article: boolean; copyAt?: string | null }
+  status: { loading: boolean; offline: boolean; pending: boolean; article: boolean; copyAt?: string | null; crossesFailed?: boolean }
   onPickOurs: (ours: AvailabilityOurs) => void
   onPickProduct: (product: Product) => void
   onPickOffer: (pick: SupplierOfferPick) => void
@@ -110,7 +112,7 @@ function OurAnalogs({ product, detail, replacing, onPick }: { product: Product; 
   )
 }
 
-export function OrderSearchTable({ query, rows, columns, activeIndex, replacing, showPurchase, status, onPickOurs, onPickProduct, onPickOffer, onPickPlain, onSearch, focus, more }: Props) {
+export function OrderSearchTable({ query, rows, columns, activeIndex, replacing, showPurchase, status, onPickOurs, onPickProduct, onPickOffer, onPickPlain, onSearch, focus, more, showAll, onShowAll }: Props) {
   const needle = query.trim()
   const [all, setAll] = useState(false)
   const [open, setOpen] = useState<Set<string>>(new Set())
@@ -123,7 +125,14 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
     row?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [comparison])
   useEffect(() => {
-    if (activeIndex > 0) document.querySelectorAll('[data-search-active="true"]').forEach(node => { if ((node as HTMLElement).offsetParent !== null) node.scrollIntoView({ block: 'nearest' }) })
+    if (activeIndex > 0) document.querySelectorAll<HTMLElement>('[data-search-active="true"]').forEach(node => {
+      if (!node.offsetParent) return
+      const footer=document.querySelector<HTMLElement>('[data-order-form-actions],[data-order-product-footer]')
+      const before=node.style.scrollMarginBottom
+      node.style.scrollMarginBottom=((footer?.offsetHeight ?? 0)+12)+'px'
+      node.scrollIntoView({block:'nearest',behavior:'instant'})
+      node.style.scrollMarginBottom=before
+    })
   }, [activeIndex])
 
   const list = replacing ? rows.filter(row => row.kind === 'ours') : rows
@@ -131,16 +140,20 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
   if (!list.length && !focus?.waiting) {
     if (!status.article || replacing) return null
     if (status.loading) return <p className="mt-2 text-sm text-gray-400" data-search-status>Шукаю в постачальників і аналоги…</p>
-    if (typeof status.copyAt === 'string') return <p className="mt-2 text-sm text-amber-700" data-search-status data-search-copy>У локальній копії прайсів{copyTime(status.copyAt) ? ` від ${copyTime(status.copyAt)}` : ''} такого номера немає.</p>
+    if (typeof status.copyAt === 'string') return <>
+      <p className="mt-2 text-sm text-amber-700" data-search-status data-search-copy>У локальній копії прайсів{copyTime(status.copyAt) ? ` від ${copyTime(status.copyAt)}` : ''} такого номера немає.</p>
+      {status.crossesFailed && <p className="text-sm text-amber-800" role="status" data-cross-error>Аналоги не вдалося перевірити</p>}
+    </>
+    if (status.crossesFailed) return <p role="status" className="mt-2 text-sm text-amber-800" data-search-status data-cross-error>Аналоги не вдалося перевірити</p>
     if (status.offline) return <p className="mt-2 text-sm text-gray-400" data-search-status>Постачальників зараз не видно (немає інтернету чи звʼязку з сервером).</p>
     return status.pending ? <p className="mt-2 text-sm text-gray-400" data-search-status>Кроси для цього артикула ще завантажуються з Омеги — спробуйте за хвилину.</p> : null
   }
   // Вибраний стрілками рядок завжди на виду, навіть якщо він далі за перші десять.
-  const shown = all ? list.length : Math.min(list.length, Math.max(SHOWN_ROWS, activeIndex + 1))
+  const shown = all || showAll ? list.length : Math.min(list.length, Math.max(SHOWN_ROWS, activeIndex + 1))
   const visible = list.slice(0, shown)
   const hidden = list.length - shown
   const moreButton = searchMoreButton(hidden, more)
-  const showMore = () => { setAll(true); if (more?.can && !more.loading) more.load() }
+  const showMore = () => { setAll(true); onShowAll?.(); if (more?.can && !more.loading) more.load() }
   if (focus && (!comparing || focus.waiting)) {
     return <OrderSearchFocusList query={query} rows={visible} activeIndex={activeIndex} replacing={replacing} showPurchase={showPurchase} focus={focus} status={status}
       more={moreButton ? { ...moreButton, onClick: showMore } : undefined} compare={index => setComparison({ query: needle, index })}
@@ -181,6 +194,10 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
             {/* 05.12.2026 (пакет 169): у плашці — ціна продажу й закупка; без складу, кількості й строку. */}
             {offer.retail_price > 0 ? <span className="font-semibold" data-chip-price>{formatMoney(offer.retail_price)}</span> : 'ціну не вказано'}
             {purchaseText(offer.purchase_price, showPurchase) && <span className="block text-[13px] text-gray-600" data-chip-purchase>{purchaseText(offer.purchase_price, showPurchase)}</span>}
+            {offer.copy_at != null && <span className="block text-sm text-amber-800" data-quote-copy>{quoteStamp(offer.copy_at)}</span>}
+            {comparing && <span className="block text-sm text-slate-600">{qtyText(rest.qty)} шт
+              {dispatchNote(rest.days_to_ship, offer.copy_at) && <span className="block" data-quote-dispatch>{dispatchNote(rest.days_to_ship, offer.copy_at)}</span>}
+            </span>}
           </button>
         ))}
         {chips.length > CHIPS_PER_SUPPLIER && (
@@ -228,6 +245,7 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
           {!replacing && status.loading ? 'ще шукаю в постачальників… ' : ''}{!replacing && status.offline ? 'постачальників зараз не видно. ' : ''}{!replacing && status.pending ? 'частина кросів ще завантажується з Омеги. ' : ''}
           <span className="hidden md:inline">Enter — {replacing ? 'замінити' : 'додати'} вибраний рядок · ↓↑ — вибір</span>
         </p>
+        {!replacing && status.crossesFailed && <p role="status" className="text-sm text-amber-800" data-cross-error>Аналоги не вдалося перевірити</p>}
         {!replacing && typeof status.copyAt === 'string' && (
           <p className="w-full rounded-md bg-amber-50 px-2 py-1 text-[13px] font-medium text-amber-800" data-search-copy>{copyNote(status.copyAt)}</p>
         )}
@@ -246,7 +264,7 @@ export function OrderSearchTable({ query, rows, columns, activeIndex, replacing,
         </thead>
         <tbody className="block divide-y divide-gray-100 align-top md:table-row-group">
           {visible.map((row, index) => (
-            <tr key={row.key} className={'block py-2 md:table-row ' + rowClass(row, index)} data-search-row={row.kind} data-search-active={index === activeIndex ? 'true' : undefined}>
+            <tr key={row.key} className={'block py-2 md:table-row ' + rowClass(row, index)} data-order-result-key={row.key} data-search-row={row.kind} data-search-active={index === activeIndex ? 'true' : undefined}>
               <td className="block px-3 py-1.5 md:table-cell">{title(row)}</td>
               <td className={(row.ours ? 'flex' : 'hidden') + ' items-center justify-between gap-2 px-3 py-1.5 md:table-cell md:px-2'}>
                 <span className="text-sm md:hidden">Наш склад</span>{oursCell(row)}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { productApi } from '@/features/products/productApi'
 import type { Product } from '@/types/product'
-import { copyLabel, offersCopyAt, searchSupplierOffers } from './supplierOfferSearch'
+import { copyLabel, searchSupplierOffers } from './supplierOfferSearch'
 import {
   autoSourceOption, currentSourceKey, lineSourceOptions, loadLineSources, manyMakers, ourCardForLine, shownSources, sourceHint, sourceLabel, sourcePatch, withoutSupplierNote,
   type LineSourceData, type LineSourceDeps, type LineSourceRow,
@@ -67,7 +67,7 @@ export function OrderLineSourcePicker({ row, index, showPurchase, compact, clien
   useEffect(() => { onShortage?.(shortage) }, [shortage, onShortage])
   const shown = shownSources(options, current, all)
   const hidden = options.length - shown.length
-  const copyAt = offersCopyAt(data.offers)
+  const copyAt = selected?.copy_at ?? null
   const manyBrands = manyMakers(options)
   // 05.12.2026 (пакет 170): найдешевший постачальник — сам, один раз на номер; «вкажу сам» людини — не перебиваємо.
   useEffect(() => {
@@ -93,7 +93,7 @@ export function OrderLineSourcePicker({ row, index, showPurchase, compact, clien
   }
 
   return (
-    <span className="flex min-w-0 max-w-full flex-col" data-order-line-source>
+    <span className="flex min-w-0 max-w-full flex-col lg:max-w-[22rem]" data-order-line-source>
       <span className={compact ? 'relative flex min-h-11 items-center justify-between gap-2 rounded-lg focus-within:ring-2 focus-within:ring-gray-400' : 'contents'}>
       {compact && <>
         <span className="text-sm">{current === 'warehouse' ? 'Зі складу' : 'Постачальник'}</span>
@@ -103,10 +103,10 @@ export function OrderLineSourcePicker({ row, index, showPurchase, compact, clien
       </>}
       <select aria-label={`Джерело позиції ${index + 1}`} title="Де взяти товар: наш склад або постачальник (спочатку ті, у кого вистачає товару)"
         value={current} onChange={event => choose(event.target.value)}
-        className={compact ? 'absolute inset-0 h-full w-full cursor-pointer opacity-0' : 'min-h-11 max-w-full rounded-lg border border-gray-200 bg-white px-2 py-1 text-base lg:min-h-9 lg:max-w-[22rem] focus:outline-none focus:ring-1 focus:ring-gray-400'}>
+        className={compact ? 'absolute inset-0 h-full w-full cursor-pointer opacity-0' : 'min-h-11 max-w-full truncate rounded-lg border border-gray-200 bg-white pl-2 pr-6 py-1 text-base lg:min-h-9 lg:max-w-[22rem] focus:outline-none focus:ring-1 focus:ring-gray-400'}>
         {row.product_id && <option value="warehouse">Зі складу</option>}
         {ourCard && <option value="ours">Наш склад · {availableStock(ourCard)} шт · {(ourCard.retail_price / 100).toFixed(0)} грн</option>}
-        {shown.map(option => <option key={option.key} value={option.key}>{sourceLabel(option, showPurchase, manyBrands)}{option.qty < need ? ' · лише ' + option.qty + ' шт' : ''}</option>)}
+        {shown.map(option => <option key={option.key} value={option.key}>{sourceLabel(option, showPurchase, manyBrands, compact || option.key !== current)}{option.qty < need ? ' · лише ' + option.qty + ' шт' : ''}</option>)}
         {hidden > 0 && <option value="more">Показати ще {hidden}…</option>}
         <option value="supplier">{current === 'supplier' && supplierName ? supplierName : options.length ? 'Під замовлення — постачальника вкажу сам' : 'Під замовлення'}</option>
       </select>
@@ -117,8 +117,10 @@ export function OrderLineSourcePicker({ row, index, showPurchase, compact, clien
       {current === 'supplier' && shortage &&
         <span className="text-sm text-amber-800">{shortage}</span>}
       {hint && <span className={'mt-0.5 max-w-full break-words text-sm ' + (shortage ? 'text-amber-800' : 'text-gray-600')} title={hint} data-order-line-source-hint>{hint}</span>}
-      {copyAt !== null && options.length > 0 && (
-        <span className="mt-0.5 max-w-[19rem] truncate text-sm text-amber-700" title="Немає звʼязку з сервером: ціни й залишки постачальників — на час цієї копії" data-order-line-source-copy>{copyLabel(copyAt)}</span>
+      {copyAt !== null && (
+        <span className="mt-0.5 break-words text-sm text-amber-700" title="Звірте ціну й залишок вибраного постачальника">
+          {selected?.supplier} · <span data-order-line-source-copy>{copyLabel(copyAt)}</span>
+        </span>
       )}
     </span>
   )

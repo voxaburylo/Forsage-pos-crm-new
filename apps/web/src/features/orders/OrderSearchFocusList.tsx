@@ -4,7 +4,7 @@ import { OrderSearchCompact, plainLineName, type PlainLine } from './OrderSearch
 import { purchaseText } from './orderPriceView'
 import type { OrderSearchRow } from './orderSearchRows'
 import { resultSummary } from './orderSearchSummary'
-import { copyNote } from './supplierOfferSearch'
+import { copyNote, quoteStamp } from './supplierOfferSearch'
 import { SupplierPhotoThumb } from './SupplierPhotoThumb'
 
 export interface SearchFocusView { focused: boolean; hidden: number; waiting: boolean; exactCount?: number; onExpand: () => void }
@@ -16,7 +16,7 @@ interface Props {
   replacing: boolean
   showPurchase?: boolean
   focus: SearchFocusView
-  status: { loading: boolean; pending?: boolean; offline?: boolean; copyAt?: string | null }
+  status: { loading: boolean; pending?: boolean; offline?: boolean; copyAt?: string | null; crossesFailed?: boolean }
   onPick: (row: OrderSearchRow) => boolean
   onPickPlain: (line: PlainLine) => void
   compare: (index?: number) => void
@@ -40,13 +40,14 @@ export function OrderSearchFocusList({ query, rows, activeIndex, replacing, show
         </div>
         {!replacing && status.loading && <p className="text-sm text-gray-600">Шукаю пропозиції…</p>}
         {!replacing && status.offline && <p className="text-sm text-amber-800">Немає зв’язку з постачальниками</p>}
+        {!replacing && status.crossesFailed && <p role="status" className="text-sm text-amber-800" data-cross-error>Аналоги не вдалося перевірити</p>}
         {!replacing && status.pending && <p className="text-sm text-amber-800">Частина кросів ще завантажується</p>}
         {!replacing && typeof status.copyAt === 'string' && <p className="rounded-md bg-amber-50 px-2 py-1 text-sm text-amber-800" data-search-copy>{copyNote(status.copyAt)}</p>}
         <ul className="hidden md:block" data-search-rows>
           {rows.map((row, index) => {
             const item = resultSummary(row, query, replacing)
             const active = index === activeIndex
-            return <li key={row.key} data-search-row={row.kind} data-search-active={active}>
+            return <li key={row.key} data-order-result-key={row.key} data-search-row={row.kind} data-search-active={active}>
               {index > 0 && index === exact && <h3 className="mb-1 mt-5 text-[15px] font-semibold">Аналоги</h3>}
               <div className={'grid grid-cols-[minmax(0,2fr)_minmax(0,1.15fr)_minmax(0,1.1fr)_minmax(0,1fr)_auto] items-center gap-x-2 border-l-4 px-2 py-3.5 hover:bg-gray-50 ' +
                 (active ? 'rounded-lg border-slate-500 bg-slate-50' : 'border-transparent border-b border-b-gray-200')}>
@@ -60,11 +61,13 @@ export function OrderSearchFocusList({ query, rows, activeIndex, replacing, show
                 </div>
                 <span data-search-places className={'break-words text-sm ' + (item.available ? 'text-emerald-700' : row.inStock ? 'font-medium' : 'text-gray-600')}>
                   {item.store}{row.detail ? ' · ' + row.detail : ''}
+                  {item.copyAt != null && <span className="block text-amber-800" data-quote-copy>{quoteStamp(item.copyAt)}</span>}
                 </span>
                 <div>{item.other && <button type="button" onClick={() => compare(index)} data-search-supplier-from
                   aria-label={'Порівняти ціни для ' + item.head + ', ' + item.other.supplier}
                   className="inline-flex min-h-11 lg:min-h-9 flex-wrap items-center gap-1 text-left text-sm text-slate-700 hover:underline">
-                  {item.other.supplier} · {formatMoney(item.other.retail_price)} <ChevronDown size={14} />
+                  <span className="break-words">{item.other.supplier} · {formatMoney(item.other.retail_price)} <ChevronDown size={14} className="inline" /></span>
+                  {item.other.copy_at != null && <span className="w-full text-amber-800" data-quote-copy>{quoteStamp(item.other.copy_at)}</span>}
                 </button>}</div>
                 <span className="text-right text-sm text-gray-600 xl:pr-8" data-search-purchase>
                   {item.lastPrice && <span className="block">Остання ціна</span>}

@@ -31,6 +31,7 @@ import type { Product } from '@/types/product'
 import { loadProductLabelSettings, printLabels, printLabelDocument } from '@/features/labels/LabelDesigner'
 import { arrivalLinks, orderArrivalNotice, buildOrderLabelDocument } from './orderArrivalNotice'
 import { OrderSplitLinks } from './OrderSplitLinks'
+import { IssuedReceipt } from './IssuedReceipt'
 import { itemPhotoThumbnails, useOrderItemPhotos } from './orderItemPhotos'
 import { loadSellerRequisites, loadOrderThumbnails, printOrderForm } from './orderDocuments'
 import { isTerminalOrderStatus } from './orderStatus'
@@ -55,6 +56,7 @@ import { itemPurchaseText } from './orderPriceView'
 import { orderDiscount, orderDue, orderPaidAmount, orderPayable } from './orderMoney'
 import { orderBalanceLabel } from './orderListDebt'
 import { cancellationText } from './orderSettlementText'
+import { useLineCancellation } from './OrderLineCancellation'
 
 interface Payment {
   id: string
@@ -308,8 +310,10 @@ export default function OrderDetailPage() {
     return () => { active = false }
   }, [id, order?.updated_at, order?.total_paid, order?.prepayment])
 
+  const cancellation=useLineCancellation(order,()=>void load())
   async function handleItemStatus(itemId: string, status: ItemStatus) {
     if (!id) return
+    if (status==='canceled') return cancellation.ask(itemId)
     try {
       await orderApi.updateItemStatus(id, itemId, status, { silent: true })
       toast.success('Статус позиції оновлено')
@@ -684,6 +688,8 @@ export default function OrderDetailPage() {
                 )}
 
                 <OrderSplitLinks order={order} />
+                {!order.lan_sync && order.status==='completed' && order.sale_id &&
+                  <IssuedReceipt key={order.sale_id} saleId={order.sale_id} customerId={order.customer_id ?? order.customer?.id ?? null} />}
                 {order.comment ? (
                   <div className="break-words border-l-2 border-gray-200 pl-2 text-gray-700">{order.comment}</div>
                 ) : null}
@@ -757,9 +763,9 @@ export default function OrderDetailPage() {
                 </div>
               )}
               {group.items.map((item) => {
-                const toggleArrival = connected && hasArrivalSwitch(order,item)
+                const toggleArrival = connected && !item.partial_received_qty && hasArrivalSwitch(order,item)
                 const actions = !terminal && serverActionsReady && !isDraft ? (ITEM_STATUS_ACTIONS[item.item_status] ?? []).filter(action =>
-                  action.status==='canceled' || (!toggleArrival && item.source_type==='supplier' && item.item_type!=='service')) : []
+                  action.status==='canceled' || (!item.partial_received_qty && !toggleArrival && item.source_type==='supplier' && item.item_type!=='service')) : []
                 return (
                   <div key={item.id} className="flex flex-col gap-2 py-3 text-sm lg:flex-row lg:items-center lg:gap-4" data-order-line>
                     <div className="flex-1 min-w-0">
@@ -771,7 +777,7 @@ export default function OrderDetailPage() {
                         {item.sku && !item.name.includes(item.sku) && <span className="break-all text-gray-700 text-sm font-mono bg-white px-1.5 py-0.5 rounded border border-gray-100">{item.sku}</span>}
                       </div>
                       <div className="flex items-center gap-2 mt-1 md:mt-1.5 flex-wrap">
-                        {toggleArrival
+                        {item.partial_received_qty ? <Badge color="blue">Прибуло {item.partial_received_qty} з {item.qty} шт.</Badge> : toggleArrival
                           ? <SupplierArrivalToggle item={item} disabled={arrival.busy || loading}
                             onChange={status=>void arrival.change(order,item,status,load)} />
                           : <Badge color={!order.lan_sync && item.item_status === 'pending' && itemReadyToHandOver(item, order.status) ? 'green' : ITEM_STATUS_COLOR[item.item_status]}>{itemStatusLabel(item, order.lan_sync, order.status)}</Badge>}
@@ -907,6 +913,7 @@ export default function OrderDetailPage() {
       </div>
 
       {/* Модал скасування */}
+      {cancellation.dialog}
       <Modal open={cancelModal} onClose={() => { if (!canceling) setCancelModal(false) }} title="Скасувати замовлення" size="sm">
         {order && (
           <div className="space-y-4">

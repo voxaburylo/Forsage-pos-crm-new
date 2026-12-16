@@ -24,6 +24,20 @@ const now = new Date(2026, 11, 4)
 describe('«Де взяти» in an order line', () => {
   const omega = offer('Омега', 'o1', 45000, [['Київ 1', 80, 3], ['Харків', 5, 1], ['Порожній s', 0, 1]])
   const gpl = offer('GPL', 'g1', 41000, [['ПЛТВ', 6, 5]])
+  it('offers a same-brand alternative with the whole quantity on one warehouse without changing manual fields', () => {
+    const line = { ...row, qty: '4', sell_manual: true, sell_price: '399.00', source_manual: true }
+    const enough = offer('GPL', 'g3', 41000, [['А', 4, 1]], { copy_at: '' })
+    const short = offer('Омега', 'o1', 36500, [['А', 2, 1], ['Б', 2, 3]])
+    const options = lineSourceOptions(line, [short,enough])
+    const key = currentSourceKey(line, options)
+    expect(options[0].supplier).toBe('GPL')
+    expect(key).toBe(options[1].key)
+    expect(autoSourceOption(line,options,key)).toBeNull()
+    expect(sourceHint(key, options, 0, 4)).toBe('Доступно 2 з 4 шт · GPL має 4 шт по 410 грн · Копія')
+    expect(sourcePatch(line,options[0],options)).not.toHaveProperty('sell_price')
+    expect(sourceHint(key, options, 0, 5)).toBe('Доступно 2 з 5 шт')
+    expect(sourceHint(key, [{...options[0],brand:'WIX'}, options[1]], 0, 4)).not.toContain('GPL')
+  })
   const options = lineSourceOptions(row, [omega, gpl, offer('GPL', 'g2', 39000, [['ПЛТВ', 9, 1]], { number: 'OC 90' }), offer('Омега', 'o3', 30000, [], { total_qty: 0 })])
 
   it('uses the offer already seen on an out-of-stock card before the second request, including an offline price copy', () => {

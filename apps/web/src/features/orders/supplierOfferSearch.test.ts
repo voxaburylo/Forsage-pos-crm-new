@@ -4,7 +4,7 @@ import type { Product } from '@/types/product'
 import { clearLineSourceCache, loadLineSources } from './orderLineSources'
 import { searchTableStatus } from './useSupplierAnswers'
 import type { SupplierOffer } from './SupplierOfferSuggestions'
-import { copyLabel, copyNote, copySuffix, copyTime, offersCopyAt, readSupplierSearch } from './supplierOfferSearch'
+import { copyLabel, copyNote, copySuffix, copyTime, dispatchNote, offersCopyAt, quoteStamp, readSupplierSearch } from './supplierOfferSearch'
 
 const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 const offer = (over: Partial<SupplierOffer> = {}): SupplierOffer => ({ supplier: 'Автотехнікс', supplier_id: 'sup-auto', external_id: 'a1', number: 'W 79s', brand: 'MANN-FILTER',
@@ -30,10 +30,21 @@ describe('supplier goods from the price copy of the main PC', () => {
   // 07.12.2026 (пакет 181): головний ПК сам спитав Автотехнікс — такий товар свіжий, позначки копії на ньому немає.
   it('a good the main PC just asked the supplier for carries no copy mark', () => {
     const mixed = readSupplierSearch({ data: [offer({ external_id: 'o1', supplier: 'Омега' }), offer({ live: true })], copy: { at } })
+    expect(mixed.copyAt).toBeNull()
+    expect(offersCopyAt(mixed.offers)).toBeNull()
     expect(mixed.offers.map(item => item.copy_at)).toEqual([at, undefined])
     expect(copySuffix(mixed.offers[1])).toBe('')
     const other = new Date(Date.parse(at) - 86400_000).toISOString()
     expect(readSupplierSearch({ data: [offer({ updated_at: other })], copy: { at } }).offers[0].copy_at).toBe(other)
+    const distinct = readSupplierSearch({ data:[offer({ updated_at: other }),offer({ updated_at: at })], copy:{ at } })
+    expect(distinct.copyAt).toBeNull()
+    expect(distinct.offers.map(item => quoteStamp(item.copy_at))).toEqual(['Копія 03.12 10:05','Копія 04.12 10:05'])
+    expect(quoteStamp('1970-01-01T00:00:00.000Z')).toBe('Копія')
+    expect(quoteStamp('not a time s')).toBe('Копія')
+    expect(dispatchNote(1,at)).toBe('')
+    expect(dispatchNote(0)).toBe('Відправка сьогодні')
+    expect(dispatchNote(2)).toBe('До відправки 2 дн.')
+    for(const value of [-1,100,NaN,0.5,null]) expect(dispatchNote(value)).toBe('')
   })
 
   it('says plainly that it is a copy and of what time', () => {
@@ -51,6 +62,8 @@ describe('supplier goods from the price copy of the main PC', () => {
     const answers = { direct: [], crosses: null, loading: false, offline: false, pending: false, copyAt: at }
     expect(searchTableStatus(answers, true)).toEqual({ loading: false, offline: false, pending: false, article: true, copyAt: at })
     expect(searchTableStatus({ ...answers, copyAt: null, offline: true }, false)).toEqual({ loading: false, offline: true, pending: false, article: false, copyAt: null })
+    expect(searchTableStatus({ ...answers, crossesFailed: true }, true).crossesFailed).toBe(true)
+    expect(searchTableStatus({ ...answers, offline: true, crossesFailed: true }, true).crossesFailed).toBeUndefined()
   })
 
   it('the «Where to get» list does not keep an answer from the copy: when the connection is back the list is fresh', async () => {

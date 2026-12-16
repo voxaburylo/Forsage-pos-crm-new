@@ -176,7 +176,7 @@ try {
   assert.equal(await page.evaluate(() => window.fixture.customerWrites), 0)
 
   await page.setViewportSize({ width: 1366, height: 880 })
-  await card.getByRole('button', { name: 'Дозамовлення' }).click()
+  await card.getByRole('button', { name: 'До замовлення' }).click()
   const toggle=page.locator('[data-draft-collapse]')
   await toggle.waitFor()
   assert.equal(await toggle.getAttribute('aria-expanded'),'false')

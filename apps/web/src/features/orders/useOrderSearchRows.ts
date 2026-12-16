@@ -12,7 +12,7 @@ import { useSupplierAnswers } from './useSupplierAnswers'
  * показуємо сам товар» (orderSearchFocus.ts). Enter і стрілки в полі пошуку ходять по тих самих рядках, які видно.
  * Під час заміни товару в рядку — лише наші картки, постачальників не питаємо.
  */
-export function useOrderSearchRows(input: { search: string; searchResults: Product[]; replacing: boolean }) {
+export function useOrderSearchRows(input: { search: string; searchResults: Product[]; replacing: boolean; expanded?:boolean }) {
   const { search, searchResults, replacing } = input
   const supplierAnswers = useSupplierAnswers(search, !replacing)
   const allRows = useMemo(() => {
@@ -32,8 +32,8 @@ export function useOrderSearchRows(input: { search: string; searchResults: Produ
   }, [needle])
 
   const focus = useMemo(
-    () => focusSearchRows({ query: search, rows: allRows, expanded: expandedFor === needle, waiting: supplierAnswers.directLoading && patient }),
-    [search, allRows, expandedFor, needle, supplierAnswers.directLoading, patient],
+    () => focusSearchRows({ query: search, rows: allRows, expanded: input.expanded || expandedFor === needle, waiting: supplierAnswers.directLoading && patient }),
+    [search, allRows, expandedFor, needle, input.expanded, supplierAnswers.directLoading, patient],
   )
   // Спочатку точні збіги, далі підтверджені аналоги. Не підставляємо схожий номер замість точного.
   const searchRows = useMemo(() => {

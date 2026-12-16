@@ -112,6 +112,108 @@ describe('cashier partial issue', () => {
     return {plan, submit: { ...input, token:plan.token, operation_id:randomUUID(), action:'issue' as const, method:'cash' as const, amount:plan.due }}
   }
   const balance = () => db.prepare('SELECT debt_balance, deposit_balance FROM customers WHERE id=?').get(customerId)
+  function receivedPart(received=3,linked=true) {
+    const productId=product(received), line=randomUUID(),invoice=randomUUID(), stamp=new Date().toISOString()
+    const sku=(db.prepare('SELECT sku FROM products WHERE id=?').get(productId) as {sku:string}).sku
+    const {id}=orders.saveOrder({manager_id:managerId,customer_id:customerId,initial_status:'ordered',
+      vehicle_info:{cars:[{key:'van',car:'Trafic',item_ids:[line]}]},
+      items:[{id:line,product_id:linked?productId:null,sku,name:'Свічка',source_type:'supplier',
+        qty:4,item_status:'ordered',sell_price:36500,buy_price:200}]})
+    db.prepare("INSERT INTO supply_invoices(id,tenant_id,status,created_at,updated_at) VALUES(?,?,'posted',?,?)")
+      .run(invoice,DEFAULT_TENANT_ID,stamp,stamp)
+    db.prepare('INSERT INTO supply_invoice_items(id,tenant_id,invoice_id,product_id,qty,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')
+      .run(randomUUID(),DEFAULT_TENANT_ID,invoice,productId,received,stamp,stamp)
+    orders.applyInvoiceArrival(invoice)
+    const request=(order=id,item=line,qty=received,confirmed=received)=>{
+      const updated_at=orders.getOrder(order).updated_at
+      return {updated_at,expected_picked_at:updated_at,shift_id:shiftId,action:'preview' as const,
+        lines:[{id:item,qty,verified_received:confirmed}]}
+    }
+    const payment=(input:ReturnType<typeof request>)=>{
+      const {plan}=orders.partialIssue(id,cashierId,input)
+      return {...input,action:'issue' as const,token:plan.token,method:'cash' as const,amount:plan.due,operation_id:randomUUID()}
+    }
+    return {id,line,invoice,productId,request,payment}
+  }
+
+  it('issues precisely three received units, applies one advance and replays the same receipt after restart',()=>{
+    const {id,invoice,productId,request,payment}=receivedPart()
+    orders.addPayment(id,{user_id:cashierId,amount:20000,shift_id:shiftId,method:'cash'})
+    orders.setPickupCell(id,'Б-32',orders.getOrder(id).updated_at)
+    const pay=payment(request())
+    expect(pay.amount).toBe(89500)
+    const saved=orders.partialIssue(id,cashierId,pay)
+    expect(saved.plan).toMatchObject({total:109500,rest:36500,due:89500,surplus:0})
+    reopen()
+    expect(orders.partialIssue(id,cashierId,pay)).toEqual(saved)
+    const rest=orders.getOrder(saved.receipt!.rest_order_id!)
+    expect(rest).toMatchObject({pickup_cell:null,total_paid:0,items:[{qty:1,item_status:'ordered',product_id:productId}]})
+    expect(rest.vehicle_info.cars[0].item_ids).toContain(rest.items[0].id)
+    expect(rest.items[0].partial_received_qty).toBeUndefined()
+    expect(orders.applyInvoiceArrival(invoice).already_applied).toBe(true)
+    expect(orders.getOrder(rest.id).items[0].item_status).toBe('ordered')
+    expect(orders.listPayments(id)).toHaveLength(2)
+    expect(db.prepare('SELECT qty_on_hand AS qty FROM products WHERE id=?').get(productId)).toEqual({qty:0})
+    expect(db.prepare('SELECT qty FROM sale_items WHERE product_id=?').all(productId)).toEqual([{qty:3}])
+    expect(db.prepare("SELECT source_type,qty_delta FROM inventory_movements WHERE product_id=?").all(productId)).toHaveLength(1)
+    expect(()=>orders.partialIssue(rest.id,cashierId,request(rest.id,rest.items[0].id,1,1))).toThrow()
+  })
+
+  it('carries unissued units from the same posted receipt through a second split and apportions discounts',()=>{
+    const {id,request,payment}=receivedPart()
+    db.prepare('UPDATE customer_orders SET discount_amount=1001 WHERE id=?').run(id)
+    orders.setPickupCell(id,'А-11',orders.getOrder(id).updated_at)
+    const first=orders.partialIssue(id,cashierId,payment(request(id,undefined,1)))
+    expect(first.plan).toMatchObject({discount:250,restDiscount:751})
+    const rest=orders.getOrder(first.receipt!.rest_order_id!)
+    expect(rest).toMatchObject({pickup_cell:'А-11',items:[{qty:3,partial_received_qty:2}]})
+    const req=request(rest.id,rest.items[0].id,2,2)
+    const {plan}=orders.partialIssue(rest.id,cashierId,req)
+    expect(plan).toMatchObject({discount:501,restDiscount:250})
+    const second=orders.partialIssue(rest.id,cashierId,{...req,action:'issue',operation_id:randomUUID(),
+      amount:0,on_debt:true,token:plan.token,method:'cash'})
+    expect(second.receipt?.debt_amount).toBe(72499)
+    expect(orders.getOrder(second.receipt!.rest_order_id!).items[0].partial_received_qty).toBeUndefined()
+  })
+
+  it('blocks unverified, excessive, stale or canceled receipts without taking money',()=>{
+    const {id,line,invoice,request,payment}=receivedPart()
+    const pay=payment(request())
+    expect(()=>preview(id,[line],3)).toThrow()
+    expect(()=>orders.partialIssue(id,cashierId,request(id,line,4))).toThrow()
+    expect(()=>orders.partialIssue(id,cashierId,request(id,line,1,1))).toThrow()
+    expect(()=>orders.updateOrderItemStatus(id,line,'arrived',DEFAULT_TENANT_ID,pay.updated_at,true)).toThrow(/частина/)
+    db.prepare("UPDATE supply_invoices SET status='cancelled' WHERE id=?").run(invoice)
+    expect(()=>orders.partialIssue(id,cashierId,pay)).toThrow()
+    expect(orders.listPayments(id)).toHaveLength(0)
+    expect(orders.getOrder(id).items).toMatchObject([{item_status:'ordered',qty:4}])
+  })
+
+  it('checks available stock even with negative sales enabled and rolls back a failed sale',()=>{
+    const {id,productId,request,payment}=receivedPart()
+    const pay=payment(request())
+    db.prepare("INSERT OR REPLACE INTO app_meta(key,value_json,updated_at) VALUES('shop_settings',?,?)")
+      .run(JSON.stringify({allow_negative_qty:true}),new Date().toISOString())
+    db.prepare('UPDATE products SET qty_on_hand=1 WHERE id=?').run(productId)
+    expect(()=>orders.partialIssue(id,cashierId,pay)).toThrow()
+    db.prepare('UPDATE products SET qty_on_hand=3 WHERE id=?').run(productId)
+    db.prepare("CREATE TRIGGER test_reject_sale BEFORE INSERT ON sales BEGIN SELECT RAISE(ABORT,'reject sale'); END").run()
+    expect(()=>orders.partialIssue(id,cashierId,pay)).toThrow(/reject sale/)
+    expect(orders.listPayments(id)).toHaveLength(0)
+    expect(orders.getOrder(id).items).toMatchObject([{qty:4,partial_received_qty:3}])
+    expect(orders.listReadyOrders({customer_id:customerId})).toHaveLength(1)
+  })
+
+  it('requires the linked card on a SKU-only receipt, preserves quantity after linking',()=>{
+    const {id,line,productId,request,payment}=receivedPart(3,false)
+    expect(()=>payment(request())).toThrow()
+    const link=(item:string)=>orders.linkProduct(id,line,{expected_updated_at:orders.getOrder(id).updated_at,product_id:item,
+      expected_product_updated_at:(db.prepare('SELECT updated_at FROM products WHERE id=?').get(item) as {updated_at:string}).updated_at})
+    expect(()=>link(product())).toThrow(/не збігається/)
+    link(productId)
+    expect(orders.getOrder(id).items[0].partial_received_qty).toBe(3)
+    expect(payment(request()).amount).toBe(109500)
+  })
   function reopen() {
     db.close()
     db = new LocalDatabase(root)

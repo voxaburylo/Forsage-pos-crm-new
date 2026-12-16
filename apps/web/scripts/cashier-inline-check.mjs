@@ -176,6 +176,7 @@ export async function checkInlineCashier({ open, readyOrder, fx, shots }) {
       window.dispatchEvent(new Event('forsage:desktop-sync-completed'))
     })
     await row.getByText(/Дані змінилися/).waitFor()
+    assert.match(await row.locator('[data-cashier-difference]').innerText(), /прийняла ще 60.*було 200.*зараз 140/s)
     assert.equal(await submit.count(), 0)
     await row.getByText('Продовжити розрахунок').click()
     assert.equal(await amount.inputValue(), '44')

@@ -1,4 +1,5 @@
 import { ChevronUp } from 'lucide-react'
+import { receivedUnits } from './receivedUnits'
 import { OrderStageMenu, partialProgress, type OrderStageAction, type StageOrder } from './OrderStageMenu'
 import type { WorkControl } from './orderWorkState'
 
@@ -60,7 +61,7 @@ export function rowStage(order:StageOrder, stage:Stage):Stage {
 export function OrderRowActions({order,stage,work,onAction,disabled}:Props) {
   if (work?.expanded) return <OrderWorkToggle work={work}/>
   const current=rowStage(order,stage)
-  const showDetails=work && !work.state.ready && !work.state.pending && !work.state.missing
+  const showDetails=work && !work.state.ready && !work.state.pending && !work.state.missing && !order.items?.some(receivedUnits)
   const verifyOnly=work?.state.missing && !work.state.ready && !work.state.pending
   return <div className="flex min-w-0 flex-col items-end gap-1 text-right">
     {(!verifyOnly || work?.state.waiting || work?.state.toOrder) &&

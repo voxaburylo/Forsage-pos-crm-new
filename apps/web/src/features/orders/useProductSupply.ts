@@ -4,7 +4,7 @@ import { productApi } from '@/features/products/productApi'
 import type { Product } from '@/types/product'
 import type { LineSourceOption } from './orderLineSources'
 import { BOUGHT_MAX_PRODUCTS, SUPPLY_MAX_PRODUCTS, availableNow, boughtByProduct, supplyItems, supplyNumber, type BoughtRow, type SupplyItem } from './productSupply'
-import { offersCopyAt, searchSupplierOffers } from './supplierOfferSearch'
+import { searchSupplierOffers } from './supplierOfferSearch'
 
 /** Що відомо про товар позиції. Поля з'являються в міру відповідей; чого не вдалося прочитати — просто немає. */
 export interface ProductSupply {
@@ -59,7 +59,7 @@ export function useProductSupply(items: ReadonlyArray<{ product_id?: string | nu
       if (!withAvailable || !supplyNumber(item.sku)) return
       try {
         const answer = await searchSupplierOffers(supplyNumber(item.sku))
-        patch(item.product_id, { available: availableNow(item, answer.offers), copyAt: offersCopyAt(answer.offers) })
+        patch(item.product_id, { available: availableNow(item, answer.offers), copyAt: answer.copyAt })
       } catch { patch(item.product_id, { offline: true }) }
     }
 

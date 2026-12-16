@@ -45,6 +45,7 @@ export function crossRows(data: unknown): OfferCross[] {
 export async function omegaCrosses(key: string, productId: string, deps: OmegaDeps = {}): Promise<OfferCross[]> {
   if (!/^-?\d{1,15}$/.test(productId)) return [] // номери Омеги бувають відʼємні (-87748)
   const answer = await omegaCall<{ Data?: unknown }>('/product/getAllCrosses', key, { ProductId: Number(productId) }, deps, 30_000)
+  if (!Array.isArray(answer.Data)) throw Error('Омега не повернула список аналогів.')
   return crossRows(answer.Data)
 }
 
@@ -103,6 +104,7 @@ export async function searchCrosses(tenantId: string, query: string, withPurchas
        FROM supplier_offers o JOIN supplier_api_connections c ON c.id = o.connection_id AND c.enabled
       WHERE o.tenant_id = $1 AND o.number_code = $2 ORDER BY o.total_qty DESC LIMIT 3`, [tenantId, needle])).rows
   let pending = false
+  let incomplete = false
   for (const offer of offers) {
     if (offer.crosses_checked_at) continue
     // У GPL методу кросів немає; 04.12.2026 — в Автотехнікса кроси з його пошуку (supplierAutotechnicsCrosses.ts).
@@ -116,7 +118,7 @@ export async function searchCrosses(tenantId: string, query: string, withPurchas
         done = await fetchAutotechnicsCrosses(connection, String(offer.external_id), (tenant, connectionId, rows) => writeOffers(tenant, connectionId, rows, retail), deps)
       } else done = await fetchOfferCrosses(connection, String(offer.external_id), deps)
       if (!done) pending = true
-    } catch { pending = true }
+    } catch { pending = true; incomplete = true }
   }
   const { rows: crossList } = await pool.query(
     `SELECT DISTINCT x.code, x.code_key, x.brand, x.replacement_type, o.name AS src_name, NULL AS own_name
@@ -142,7 +144,7 @@ export async function searchCrosses(tenantId: string, query: string, withPurchas
         AND regexp_replace(upper(COALESCE(sku, '')), '[^A-ZА-ЯІЇЄҐ0-9]', '', 'g') = $2 LIMIT 5`, [tenantId, needle])).rows.map((row: any) => String(row.name ?? ''))
   const rows = pickCrossRows(crossList.filter((row: any) => String(row.code_key) !== needle), reference).slice(0, 300)
   const keys = [...new Set(rows.map((row: any) => String(row.code_key)))]
-  if (!keys.length) return { query: needle, crosses: [], pending }
+  if (!keys.length) return { query: needle, crosses: [], pending, ...(incomplete ? { incomplete } : {}) }
   // Не затримуємо видачу з бази через помилку Еліта. Продажні ціни рахуємо так само, як у пошуку товару.
   try {
     const [{ liveElitCrosses }, { writeOffers, retailFor }] = await Promise.all([import('./supplierElit.js'), import('./supplierApiService.js')])
@@ -172,7 +174,7 @@ export async function searchCrosses(tenantId: string, query: string, withPurchas
         supplier: o.supplier_name ?? null, supplier_id: o.supplier_id ?? null,
         stock: stockLines(o.stock, warehouses.get(String(o.connection_id))).map(line => ({ warehouse: line.warehouse, city: null, qty: line.qty, days_to_ship: line.days })) })),
   }))
-  return { query: needle, crosses: sortCrosses(crosses), pending }
+  return { query: needle, crosses: sortCrosses(crosses), pending, ...(incomplete ? { incomplete } : {}) }
 }
 
 /** Спершу те, що є в нас, потім те, що є в постачальника, потім решта кодів. */

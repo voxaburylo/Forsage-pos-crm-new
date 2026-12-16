@@ -209,7 +209,7 @@ export function loadLineAnalogs(row: { sku: string; product_id?: string | null }
     ? deps.cardAnalogs(productId).catch(() => { localFailed = true; return [] as Product[] })
     : deps.searchOurs(sku).then(found => found.filter(product => !carriesNumber(product, sku)), () => [] as Product[])
   const crosses = hasNumber
-    ? deps.crosses(sku).then(answer => ({ answer, failed: false }), () => ({ answer: null as SupplierCrossAnswer | null, failed: true }))
+    ? deps.crosses(sku).then(answer => Array.isArray(answer?.crosses) ? { answer, failed: !!answer.incomplete } : { answer: null, failed: true }, () => ({ answer: null, failed: true }))
     : Promise.resolve({ answer: null as SupplierCrossAnswer | null, failed: false })
   const data: Promise<LineAnalogData> = Promise.all([ours, crosses, numbers]).then(([local, cross, saved]) => {
     // Невдалу чи неповну відповідь не тримаємо: наступне відкриття списку спитає ще раз.

@@ -35,6 +35,10 @@ export function assertItemChange(order: PickOrder, itemId: string, status: strin
       throw Error('Щоб скасувати ручну відмітку, оновіть замовлення та виберіть «Чекаємо».')
   }
   if (expected !== undefined) {
+    if (status==='canceled') {
+      if (!['pending','ordered'].includes(item.item_status)) throw Error('Стан позиції змінився. Звірте отриманий товар.')
+      return item
+    }
     if (item.item_type === 'service' || !['pending', 'ordered', 'arrived'].includes(status))
       throw Error('Під час збірки можна змінювати лише стан товару.')
     if (supplier && status === 'arrived' && item.item_status === 'pending')

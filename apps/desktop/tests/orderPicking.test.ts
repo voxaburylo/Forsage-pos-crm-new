@@ -42,6 +42,29 @@ const save = (...items: unknown[]) => orders.saveOrder({
 const reserves = (id: string) => db.prepare(`SELECT id,product_id,qty FROM stock_reserves WHERE order_id=?
   AND released_at IS NULL AND deleted_at IS NULL ORDER BY product_id`).all(id)
 const outbox = () => db.prepare('SELECT * FROM sync_outbox ORDER BY rowid').all()
+it('cancels only the reviewed line, preserves the advance and leaves the other reservation intact',()=>{
+  const first=line(), second=line()
+  const order=save(first,second)
+  orders.addPayment(order.id,{amount:600,method:'cash',shift_id:shift,user_id:cashier})
+  const paid=orders.getOrder(order.id)
+  const cancel=(version:string)=>orders.updateOrderItemStatus(order.id,first.id,'canceled',tenant,version,true)
+  expect(()=>cancel(order.updated_at)).toThrow()
+  expect(reserves(order.id)).toHaveLength(2)
+  const next=cancel(paid.updated_at)
+  expect(next).toMatchObject({total_amount:1000,total_paid:600})
+  expect(reserves(order.id)).toMatchObject([{product_id:second.product_id,qty:1}])
+  expect(()=>cancel(paid.updated_at)).toThrow()
+  expect(orders.listPayments(order.id)).toHaveLength(1)
+})
+it('rolls back the cancellation if the advance exceeds the remaining amount',()=>{
+  const first=line(), second=line()
+  const order=save(first,second)
+  orders.addPayment(order.id,{amount:1500,method:'cash',shift_id:shift,user_id:cashier})
+  const paid=orders.getOrder(order.id)
+  expect(()=>orders.updateOrderItemStatus(order.id,first.id,'canceled',tenant,paid.updated_at,true)).toThrow(/менша/)
+  expect(orders.getOrder(order.id)).toMatchObject({total_amount:2000,total_paid:1500})
+  expect(reserves(order.id)).toHaveLength(2)
+})
 function approval(expected_picked_at: string, amount = 1000) {
   const terms = readDebtTerms(db,tenant,customerId)
   return { customerId, amount, expected_picked_at, balance:terms.balance, limit:terms.limit ?? undefined }

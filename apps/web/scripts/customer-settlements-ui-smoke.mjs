@@ -247,6 +247,22 @@ try {
       assert.equal(await received.count(),0)
     }
     if (method !== 'transfer') await page.setViewportSize({width:320,height:670})
+    if (method==='cash'){
+      await received.focus()
+      await page.evaluate(()=>{
+        Object.defineProperty(visualViewport,'height',{configurable:true,value:370})
+        visualViewport.dispatchEvent(new Event('resize'))
+      })
+      await page.waitForFunction(()=>{
+        const footer=document.querySelector('[data-debt-footer]').getBoundingClientRect()
+        const field=document.querySelector('[aria-label="Отримано готівкою"]').getBoundingClientRect()
+        return footer.bottom<=370 && field.top>0 && field.bottom< footer.top
+      })
+      assert(await pay.evaluate(el=>el.contains(document.elementFromPoint(el.getBoundingClientRect().x+8,el.getBoundingClientRect().bottom-10))))
+      if(process.env.SETTLEMENTS_SHOTS)await page.screenshot({clip:{x:0,y:0,width:320,height:370},path:path.join(process.env.SETTLEMENTS_SHOTS,'keyboard-cash.png')})
+      await page.evaluate(()=>{delete visualViewport.height;visualViewport.dispatchEvent(new Event('resize'))})
+      await page.waitForFunction(()=>!document.querySelector('[data-settlement-window]').style.height)
+    }
     if (process.env.SETTLEMENTS_SHOTS) await page.screenshot({path:path.join(process.env.SETTLEMENTS_SHOTS,'pos-debt-'+method+'.png')})
     assert(await page.locator('[role=dialog]').evaluate(e=>e.scrollWidth<=e.clientWidth+1))
     assert(await pay.evaluate(e=>{const r=e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x+8,r.bottom-8))}), 'confirm payment must be fully visible')

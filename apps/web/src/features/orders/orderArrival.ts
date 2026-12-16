@@ -13,7 +13,7 @@ function canWork(order: CustomerOrder) {
 }
 
 export function hasArrivalSwitch(order: CustomerOrder, item: CustomerOrderItem) {
-  return canWork(order) && item.source_type==='supplier' && item.item_type!=='service'
+  return canWork(order) && !item.partial_received_qty && item.source_type==='supplier' && item.item_type!=='service'
     && (item.item_status==='ordered' || item.item_status==='arrived')
 }
 

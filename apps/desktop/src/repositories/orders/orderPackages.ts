@@ -4,6 +4,7 @@ import { LocalCatalogRepository } from '../catalogRepository'
 import { queueProductCatalogSnapshot } from '../productCatalogSnapshot'
 import { addStockQuantity, stockQuantity, subtractStockQuantity } from '../stockQuantity'
 import { assertPickingVersion, recordArrivalSource, type PickLine, type PickOrder } from './orderPicking'
+import { arrivalPrefix, carryPartialArrival } from './partialReceipt'
 
 type Line = PickLine & {
   name:string; sku?:string|null; supplier_id?:string|null; qty:number; buy_price:number; sell_price:number; core_deposit_amount?:number
@@ -106,6 +107,13 @@ export function bindOrderProduct(db:LocalDatabase,tenant:string,order:Order,item
   const enough=free(db,tenant,card)>=line.qty
   const waiting=line.item_status==='arrived' && !enough
   if (waiting && input.allow_waiting!==true) throw Error('Недостатньо вільного залишку. Підтвердьте очікування накладної.')
+  if (line.partial_received_qty) {
+    const key=arrivalPrefix(tenant,order.id,line.id)+JSON.stringify(card.id)+']'
+    if (create || !db.prepare(`SELECT 1 FROM app_meta WHERE key=? AND json_extract(value_json,'$.version')=(
+      SELECT updated_at FROM customer_order_items WHERE tenant_id=? AND order_id=? AND id=?)`).get(key,tenant,order.id,line.id))
+      throw Error('Картка не збігається з частковим приходом. Звірте накладну.')
+    carryPartialArrival(db,tenant,order.id,line.id,at)
+  }
   bind(db,tenant,order,line,card.id,at,waiting)
   // Вибрано вже наявний товар або явно погоджено очікування накладної.
   // Повторна відмітка в замовленні не повинна створити ще один прихід.
@@ -143,6 +151,8 @@ export function receivePackages(db:LocalDatabase,tenant:string,order:Order,ids:S
   const existing=new Set<string>()
   for(const line of order.items) {
     if (!ids.has(line.id)) continue
+    if (line.partial_received_qty && line.partial_received_qty<line.qty)
+      throw Error('За накладною надійшла лише частина. Звірте кількість для часткової видачі.')
     if (!direct(line) || !['ordered','pending','arrived'].includes(line.item_status) || !(stockQuantity(line.qty)>0))
       throw Error('Звірте вибрані позиції перед прийманням.')
     const card=line.product_id ? product(db,tenant,line.product_id,line) : (find??=lookup(db,tenant))(line)

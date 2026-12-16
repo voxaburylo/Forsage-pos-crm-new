@@ -8,6 +8,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { posCustomerMoneyApi } from './posCustomerMoneyApi'
 import { parseCustomerMoney } from '@/features/customers/customerUi'
 import { DebtPaymentMethods, type DebtMethod } from '@/features/customers/DebtPaymentMethods'
+import { DebtPayFooter, DebtPayLabel } from '@/features/customers/DebtPayFooter'
 import { useOrderCashChange } from '@/features/orders/useOrderCashChange'
 import { customerApi } from '@/features/customers/customerApi'
 import { desktopBridge } from '@/lib/desktopBridge'
@@ -273,7 +274,7 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
   if (scope?.takeShortcut && orderPanel) return orderPanel
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center text-left" role="dialog" aria-modal="true" aria-label="Розрахунки клієнта">
+    <div data-settlement-window className="fixed inset-0 z-50 flex items-center justify-center text-left" role="dialog" aria-modal="true" aria-label="Розрахунки клієнта">
       <div className="absolute inset-0 bg-black/70" onClick={safeClose} />
       <div className={`relative rounded-2xl border border-gray-700 w-full min-w-0 ${compact
         ? 'mx-2 flex max-h-[96dvh] max-w-xl flex-col overflow-hidden bg-gray-900 p-3 sm:p-4'
@@ -354,7 +355,7 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
             <div className={`rounded-xl border p-3 ${isDebt ? 'bg-red-900/20 border-red-500/30' : isOrders ? 'bg-blue-900/20 border-blue-500/30' : isPayout ? 'bg-yellow-900/20 border-yellow-500/30' : 'bg-emerald-900/20 border-emerald-500/30'}`}>
               <div className="flex justify-between items-start">
                 <div className="min-w-0 [overflow-wrap:anywhere]">
-                  <p className="text-white font-medium text-sm">{selected.full_name || '—'}</p>
+                  <p data-paying-client className="text-white font-medium text-sm">{selected.full_name || '—'}</p>
                   <p className="text-gray-400 text-xs">{selected.phone}</p>
                 </div>
                 <div className="flex flex-wrap items-start justify-end gap-x-3 text-right">
@@ -445,6 +446,7 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
                   {isDebt ? 'Сума погашення, грн' : isPayout ? (payoutReason === 'reversal' ? 'Сума помилкового поповнення (₴)' : 'Сума видачі клієнту (₴)') : 'Сума поповнення (₴)'}
                 </label>
                 <input id="customer-settlement-amount" type={isDebt ? 'text' : 'number'} inputMode="decimal" min="0.01" step="0.01" autoFocus value={amount}
+                  onFocus={e=>{if(isDebt)e.currentTarget.select()}}
                   onChange={(e) => { setAmount(e.target.value); setSubmitError('') }}
                   aria-invalid={!!debtError}
                   onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) void handleSubmit() }}
@@ -458,10 +460,6 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
               {isDebt ? <>
                 <DebtPaymentMethods dark method={debtMethod} onChange={setDebtMethod}/>
                 {change.field}
-                {!debtError && parsedDebt != null && parsedDebt > 0 &&
-                  <p role="status" data-debt-remainder className="flex flex-wrap justify-between gap-x-2 text-sm text-gray-100">
-                    Після оплати залишиться <strong className="tabular-nums">{formatMoney(selected.debt_balance - parsedDebt)}</strong>
-                  </p>}
               </> : <div className="grid grid-cols-2 gap-2">
                 <button onClick={() => setMethod('cash')}
                   className={`py-3 rounded-xl font-semibold text-sm transition-colors ${
@@ -479,18 +477,21 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
                 </button>
               </div>}
 
+              <DebtPayFooter active={isDebt} dark customer={selected.full_name || selected.phone || 'Без імені'}
+                remaining={!debtError && parsedDebt != null && parsedDebt > 0 ? selected.debt_balance - parsedDebt : undefined}>
               <div className="flex gap-3">
                 <button onClick={safeClose}
-                  className="flex-1 py-3 rounded-xl bg-[#2C2C2C] text-gray-300 font-semibold hover:bg-gray-700">
+                  className={(isDebt ? 'min-w-0 px-3' : 'flex-1')+' py-3 rounded-xl bg-[#2C2C2C] text-gray-300 font-semibold hover:bg-gray-700'}>
                   Скасувати
                 </button>
                 <button onClick={event => { if (event.detail < 2) void handleSubmit() }} disabled={saving || !amount || !!debtError || change.blocked} data-confirm-debt={isDebt ? true : undefined}
                   className={`min-w-0 flex-1 py-3 rounded-xl font-bold disabled:opacity-40 ${
-                    isDebt ? 'bg-accent hover:bg-accent-dark text-black' : isPayout ? 'bg-yellow-500 hover:bg-yellow-400 text-black' : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                    isDebt ? 'px-2 bg-accent hover:bg-accent-dark text-black' : isPayout ? 'bg-yellow-500 hover:bg-yellow-400 text-black' : 'bg-emerald-600 hover:bg-emerald-500 text-white'
                   }`}>
-                  {saving ? 'Обробка...' : isDebt ? !debtError && parsedDebt ? <>Погасити <span className="inline-block">{formatMoney(parsedDebt)}</span></> : 'Погасити борг' : isPayout ? (payoutReason === 'reversal' ? 'СКАСУВАТИ ПОПОВНЕННЯ' : 'ВИДАТИ КЛІЄНТУ') : 'ПОПОВНИТИ РАХУНОК'}
+                  {saving ? 'Обробка...' : isDebt ? <DebtPayLabel amount={debtError?null:parsedDebt}/> : isPayout ? (payoutReason === 'reversal' ? 'СКАСУВАТИ ПОПОВНЕННЯ' : 'ВИДАТИ КЛІЄНТУ') : 'ПОПОВНИТИ РАХУНОК'}
                 </button>
               </div>
+              </DebtPayFooter>
             </>
           )}
         </div>

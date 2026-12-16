@@ -88,7 +88,7 @@ type Product = {
 }
 
 /** Власну бронь не віднімаємо двічі, а кількість у кількох рядках одного товару підсумовуємо. */
-export function orderIssueStock(db: LocalDatabase, tenantId: string, orderId: string) {
+export function orderIssueStock(db: LocalDatabase, tenantId: string, orderId: string, requireOnHand = false) {
   const settingsRow = db.prepare(
     "SELECT value_json FROM app_meta WHERE key = 'shop_settings' LIMIT 1",
   ).get() as { value_json: string } | undefined
@@ -110,7 +110,7 @@ export function orderIssueStock(db: LocalDatabase, tenantId: string, orderId: st
     const combinedQty = addStockQuantity(requested.get(product.id) ?? 0, qty)
     requested.set(product.id, combinedQty)
     const problem = reservedStockProblem({
-      name: product.name, qtyOnHand: Number(product.qty_on_hand), requested: combinedQty, allowNegative: allowNegativeQty,
+      name: product.name, qtyOnHand: Number(product.qty_on_hand), requested: combinedQty, allowNegative: allowNegativeQty && !requireOnHand,
       holders: reserveHolders(db, tenantId, product.id, orderId),
     })
     if (problem) throw problem

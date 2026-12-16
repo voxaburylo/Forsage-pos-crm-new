@@ -96,7 +96,7 @@ function OrderPicking(props: InlinePickingProps) {
       {order.items.map(item => {
         const stock = isPickLine(item)
         const clickable = active && activePickItem(item) && item.item_type !== 'service' && Boolean(item.product_id)
-        const arrival = active && item.source_type === 'supplier' && item.item_type !== 'service' && ['ordered', 'arrived'].includes(item.item_status)
+        const arrival = active && !item.partial_received_qty && item.source_type === 'supplier' && item.item_type !== 'service' && ['ordered', 'arrived'].includes(item.item_status)
         const done = item.item_status === 'arrived' && item.item_type !== 'service' && Boolean(item.product_id)
         const progress = countLabel(item, counts)
         const bin = stock && activePickItem(item) && (item.storage_bin || (item.product_id && bins[item.product_id]))
@@ -120,9 +120,9 @@ function OrderPicking(props: InlinePickingProps) {
               {item.sku && <span className="font-mono">{item.sku}</span>}
               {bin && <span data-picking-bin>Полиця {bin}</span>}
               {!!item.partial_received_qty && <span>Прибуло {item.partial_received_qty} з {item.qty} шт.</span>}
-              <span className="ml-auto max-w-full">{arrival
+              {!item.partial_received_qty && <span className="ml-auto max-w-full">{arrival
                 ? <SupplierArrivalToggle item={item} disabled={locked} onChange={status => toggle(item, status)} />
-                : <span className={done ? 'font-medium text-emerald-700' : ''}>{stateText(item)}</span>}</span>
+                : <span className={done ? 'font-medium text-emerald-700' : ''}>{stateText(item)}</span>}</span>}
               {needed && (active && item.source_type==='supplier' && item.item_type!=='service'
                 ? <OrderProductLink order={order} item={item} disabled={locked} onBusy={props.onBusy} onRefresh={props.onRefresh}/>
                 : <span className="font-medium text-amber-800">Без картки товару</span>)}

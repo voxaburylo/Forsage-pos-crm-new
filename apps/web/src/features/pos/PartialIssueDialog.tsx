@@ -4,15 +4,18 @@ import { desktopBridge } from '@/lib/desktopBridge'
 import { partialIssueRequest as issue, confirmPartialIssue } from './partialIssueApi'
 import { formatMoney } from '@/lib/utils'
 import { useOrderCashChange } from '@/features/orders/useOrderCashChange'
+import { readOrderResult } from '@/features/orders/orderWriteResult'
+import { settlementRevision } from '@/features/orders/settlementRevision'
 import { parseCustomerMoney } from '@/features/customers/customerUi'
 import { itemReadyToHandOver } from '@/features/orders/orderReadiness'
 import { hasIssueProduct } from '@/features/orders/orderWorkflow'
+import { receivedUnits, receiptLine } from '@/features/orders/receivedUnits'
 import { requestDesktopSync } from '@/features/products/productApi'
 import { useDialogEscape } from '@/hooks/useDialogEscape'
 
 type Line = {
   id:string; name:string; sku:string | null; product_id:string | null; source_type:string
-  item_status:string; qty:number; sell_price:number; core_deposit_amount?:number
+  item_status:string; qty:number; sell_price:number; core_deposit_amount?:number; item_type?:string; partial_received_qty?:number
 }
 type Order = {
   id:string; order_number?:number | null; status:string; updated_at?:string
@@ -24,7 +27,7 @@ export function canIssuePart(order:Order) {
   if (!desktopBridge()?.orders?.partialIssue || !order.customer?.id || !order.updated_at ||
       !['new','ordered','in_progress','arrived','called','no_answer','ready'].includes(order.status)) return false
   const items = openLines(order)
-  return items.some(i => hasIssueProduct(i) && itemReadyToHandOver(i, order.status) && (items.length > 1 || divisible(i)))
+  return items.some(i => receivedUnits(i) || (hasIssueProduct(i) && itemReadyToHandOver(i, order.status) && (items.length > 1 || divisible(i))))
 }
 const methods = { cash:'Готівка', card:'Термінал', transfer:'Переказ', account:'З рахунку клієнта' }
 type Method = keyof typeof methods
@@ -34,14 +37,16 @@ type Props = {
 }
 export function PartialIssueDialog({order,shiftId,close,done}:Props) {
   const items = useMemo(() => openLines(order),[order])
-  const available = (i:Line) => hasIssueProduct(i) && itemReadyToHandOver(i,order.status)
+  const available = (i:Line) => !!receivedUnits(i) || (hasIssueProduct(i) && itemReadyToHandOver(i,order.status))
   const [quantities,setQuantities] = useState<Record<string,string>>(() =>
-    Object.fromEntries(items.filter(available).map(i => [i.id,String(i.qty)])))
+    Object.fromEntries(items.filter(i=>available(i) && !receivedUnits(i)).map(i => [i.id,String(i.qty)])))
   const [method,setMethod] = useState<Method>('cash')
   const [credit,setCredit] = useState(false)
   const [received,setReceived] = useState('0')
   const [quote,setQuote] = useState<{key:string;plan?:Plan;error?:string}>()
   const [error,setError] = useState('')
+  const [recheck,setRecheck] = useState(false)
+  const [stale,setStale] = useState(false)
   const [saving,setSaving] = useState(false)
   const busy = useRef(false)
   const cancel = () => { if (!busy.current) close() }
@@ -54,12 +59,12 @@ export function PartialIssueDialog({order,shiftId,close,done}:Props) {
     return () => window.removeEventListener('forsage:pos-scanner-stage',block,true)
   },[])
   const lines = useMemo(() => items.filter(i => quantities[i.id] !== undefined)
-    .map(i => ({id:i.id,qty:Number(quantities[i.id])})),[items,quantities])
+    .map(i => receiptLine(i,Number(quantities[i.id]))),[items,quantities])
   const request = useMemo(() => ({updated_at:order.updated_at,shift_id:shiftId,lines}),[order.updated_at,shiftId,lines])
   const key = JSON.stringify(request)
   const invalid = !shiftId ? 'Спочатку відкрийте касову зміну.'
     : !lines.length ? 'Виберіть, що забирає клієнт.'
-    : items.some(i => quantities[i.id] !== undefined && !(Number(quantities[i.id]) > 0 && Number(quantities[i.id]) <= i.qty))
+    : items.some(i => quantities[i.id] !== undefined && !(Number(quantities[i.id]) > 0 && Number(quantities[i.id]) <= (receivedUnits(i)||i.qty)))
       ? 'Перевірте кількість вибраних товарів.'
       : items.every(i => Number(quantities[i.id]) === i.qty) ? 'Зніміть позначку або зменште кількість для часткової видачі.' : ''
   useEffect(() => {
@@ -90,7 +95,7 @@ export function PartialIssueDialog({order,shiftId,close,done}:Props) {
     setReceived('0')
   }
   async function submit() {
-    if (!valid || !plan || amount == null || changeDue.blocked || busy.current) return
+    if (!valid || !plan || amount == null || changeDue.blocked || busy.current || recheck || stale) return
     const shelf = items.some(i => quantities[i.id] !== undefined && i.source_type === 'warehouse' && i.item_status === 'pending')
     const confirmation = [shelf ? 'Взяли вибрані товари з полиці та звірили кількість?' : '',
       debt ? 'Видати в борг клієнту ' + (order.customer?.full_name || order.customer?.phone) + ' на ' + formatMoney(debt) + '?' : '',
@@ -113,11 +118,35 @@ export function PartialIssueDialog({order,shiftId,close,done}:Props) {
         receipt.rest_order_id ? { id:receipt.rest_order_id, number:receipt.rest_order_number } : undefined)
       requestDesktopSync()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Перевірте стан замовлення та оплати на касі.')
+      await checkResult(e instanceof Error ? e.message : 'Перевірте стан замовлення та оплати на касі.')
     } finally {
       busy.current = false
       setSaving(false)
     }
+  }
+  async function checkResult(message='Видачу не підтверджено. Звірте дані перед повтором.') {
+    const live=await readOrderResult(order)
+    if (live?.issued) {
+      setStale(true)
+      requestDesktopSync()
+      const rest=live.order.split_rest
+      done(live.message,rest?.id && Number.isSafeInteger(rest.order_number)?{id:rest.id,number:rest.order_number}:undefined)
+      return
+    }
+    setRecheck(!live)
+    if (!live) {
+      setError('Немає відповіді каси. Спочатку звірте попередню видачу.')
+      return
+    }
+    if (live.order.updated_at!==order.updated_at && plan) {
+      setStale(true)
+      let reason=''
+      try {
+        const fresh=await issue(order.id,{...request,action:'preview',updated_at:live.order.updated_at})
+        reason=settlementRevision({...order,total_amount:plan.total,total_paid:plan.paid},live.order,plan.due,fresh.plan.due)
+      } catch { /* The selected lines may no longer be available. */ }
+      setError((reason || 'Замовлення змінилося.')+' Заново відкрийте видачу та перевірте суму.')
+    } else setError(message)
   }
   return createPortal(<div className="fixed inset-0 z-[180] flex items-center justify-center bg-black/80 p-2">
     <section role="dialog" aria-modal="true" aria-label="Часткова видача" data-partial-issue
@@ -127,15 +156,17 @@ export function PartialIssueDialog({order,shiftId,close,done}:Props) {
         <div className="break-words text-sm text-gray-300">{order.customer?.full_name} · {order.customer?.phone}</div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4">
-        <fieldset disabled={saving} className="min-w-0 divide-y divide-gray-700">
+        <fieldset disabled={saving || stale || recheck} className="min-w-0 divide-y divide-gray-700">
           {items.map(i => {
             const checked = quantities[i.id] !== undefined
-            const label = !itemReadyToHandOver(i,order.status) ? 'Ще не надійшло' : !hasIssueProduct(i) ? 'Немає картки товару'
+            const count=receivedUnits(i)
+            const label = count ? (checked?'Звірено ':'Звірте ')+count+' з '+i.qty+' шт.' :
+              !itemReadyToHandOver(i,order.status) ? 'Ще не надійшло' : !hasIssueProduct(i) ? 'Немає картки товару'
               : i.item_status === 'pending' ? 'Взяти зі складу' : 'Надійшло'
             return <div key={i.id} className="flex items-center gap-2 py-3">
               <label className="flex min-w-0 flex-1 items-center gap-3">
                 <input type="checkbox" checked={checked} disabled={!available(i)} aria-label={i.name}
-                  className="size-5 shrink-0 accent-emerald-500" onChange={e=>change(i.id,e.target.checked ? String(i.qty) : undefined)}/>
+                  className="size-5 shrink-0 accent-emerald-500" onChange={e=>change(i.id,e.target.checked ? String(count||i.qty) : undefined)}/>
                 <span className="min-w-0 break-words">
                   <span className="block font-medium">{i.name}</span>
                   <span className="block text-sm text-gray-300">{i.sku} · {i.qty} × {formatMoney(i.sell_price)}</span>
@@ -143,7 +174,7 @@ export function PartialIssueDialog({order,shiftId,close,done}:Props) {
                 </span>
               </label>
               {checked && divisible(i) && <label className="shrink-0 text-sm">Видати
-                <input type="number" min={1} max={i.qty} step={1} inputMode="numeric" aria-label={'Кількість ' + i.name}
+                <input type="number" min={1} max={count||i.qty} step={1} inputMode="numeric" aria-label={'Кількість ' + i.name}
                   value={quantities[i.id]} onChange={e=>change(i.id,e.target.value)}
                   className="mt-1 block w-20 rounded border border-gray-500 !bg-gray-900 px-2 py-2 text-base !text-white"/>
               </label>}
@@ -158,7 +189,7 @@ export function PartialIssueDialog({order,shiftId,close,done}:Props) {
             {plan.paid > 0 && <div className="text-base text-emerald-200">Вже внесено {formatMoney(plan.paid)}{plan.bonus > 0 && ' · бонусами ' + formatMoney(plan.bonus)}</div>}
             {plan.surplus > 0 && <div className="text-amber-300">На рахунок клієнта +{formatMoney(plan.surplus)}</div>}
             <div className="text-sky-200">У нове замовлення · {plan.restCount} поз. на {formatMoney(plan.rest)}</div>
-            {plan.due > 0 && <fieldset disabled={saving} className="space-y-2">
+            {plan.due > 0 && <fieldset disabled={saving || stale || recheck} className="space-y-2">
               <label className="flex items-center justify-between gap-2">Спосіб оплати
                 <select value={method} onChange={e=>setMethod(e.target.value as Method)} disabled={amount === 0}
                   className="max-w-[63%] rounded border border-gray-600 !bg-gray-900 p-2 text-base !text-white">
@@ -186,10 +217,12 @@ export function PartialIssueDialog({order,shiftId,close,done}:Props) {
             : credit && plan.debtLimit === null ? 'Не вдалося звірити борг або ліміт.' : 'Для видачі в борг вкажіть від 0 до суми меншої за ' + formatMoney(plan.due)}</div>}
         <div className="flex gap-2">
           <button type="button" disabled={saving} onClick={cancel} className="rounded-lg border border-gray-500 px-3 py-3 text-sm">Скасувати</button>
-          <button type="button" data-issue-part-confirm disabled={!valid || saving || changeDue.blocked} onClick={submit}
+          {recheck ? <button type="button" className="flex-1 rounded-lg bg-accent px-2 py-3 font-semibold text-black"
+            disabled={saving} onClick={async()=>{setSaving(true);try {await checkResult()}finally{setSaving(false)}}}>Звірити з касою</button>
+          : <button type="button" data-issue-part-confirm disabled={!valid || saving || changeDue.blocked || stale} onClick={submit}
             className="flex-1 rounded-lg bg-accent px-2 py-3 font-semibold text-black hover:bg-accent-dark disabled:opacity-40">
             {saving ? 'Видаємо…' : debt > 0 ? 'Видати з боргом' : amount ? 'Оплатити й видати' : 'Видати вибране'}
-          </button>
+          </button>}
         </div>
       </footer>
     </section>

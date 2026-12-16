@@ -9,6 +9,7 @@ import { usePOSStore } from '@/stores/posStore'
 import { posCustomerMoneyApi } from '@/features/pos/posCustomerMoneyApi'
 import { useOrderCashChange } from '@/features/orders/useOrderCashChange'
 import { DebtPaymentMethods, type DebtMethod } from './DebtPaymentMethods'
+import { DebtPayFooter, DebtPayLabel } from './DebtPayFooter'
 import { changedDebt, debtEntry, maxDebt, type DebtSelection } from './debtModel'
 
 type Props = DebtSelection & { onClose: () => void; onSaved: (id: string, balance: number) => void }
@@ -104,7 +105,7 @@ export function DebtEditor({ customer: c, action, match, onSaved, onClose }: Pro
   return <Modal open onClose={close} title={adding?'Додати борг':editing?'Коригування боргу':'Погашення боргу'}>
     <div className="space-y-4 text-sm text-slate-900" data-debt-dialog={action}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0 break-words"><strong className="text-base font-semibold">{c.full_name || 'Без імені'}</strong><div className="text-sm text-slate-600">{c.phone}</div>
+        <div className="min-w-0 [overflow-wrap:anywhere]"><strong data-paying-client className="text-base font-semibold">{c.full_name || 'Без імені'}</strong><div className="text-sm text-slate-600">{c.phone}</div>
           {match && <div className="text-sm text-slate-600">{match}</div>}
         </div>
         <div className="text-base font-semibold tabular-nums text-red-900">Борг {formatMoney(original)}</div>
@@ -130,20 +131,23 @@ export function DebtEditor({ customer: c, action, match, onSaved, onClose }: Pro
           {change.field}
         </>}
         {entry.error && (!adding || amount || reason) && (!editing || amount !== originalText || reason) && <p role="alert" className="text-sm text-red-700">{entry.error}</p>}
-        {entry.balance != null && <div className="flex flex-wrap items-center justify-between gap-2">
-          <span>{adding?'Новий борг':editing?'Після коригування':'Після оплати'}</span>
+        {editing && entry.balance != null && <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>{adding?'Новий борг':'Після коригування'}</span>
           <strong className={'text-base font-semibold tabular-nums '+(entry.balance?'text-slate-900':'text-emerald-700')}>{formatMoney(entry.balance)}</strong>
         </div>}
       </fieldset>}
+      <DebtPayFooter active={!editing && ready && !needsShift} customer={c.full_name || c.phone || 'Без імені'} remaining={entry.balance}>
       <div className="flex flex-wrap justify-end gap-2">
         <Button className={buttonClass} variant="secondary" disabled={busy} onClick={()=>review?setReview(false):close()}>{review?'Назад':'Скасувати'}</Button>
         {!ready && error && <Button className={confirmClass} onClick={()=>{setError('');setAttempt(n=>n+1)}}>Звірити з касою</Button>}
-        {ready && <Button className={editing ? confirmClass : buttonClass} loading={busy} disabled={needsShift ? openingCash==null || openingCash>maxDebt : !valid}
+        {ready && <Button className={editing ? confirmClass : buttonClass + ' min-w-0 !whitespace-normal'} loading={busy} disabled={needsShift ? openingCash==null || openingCash>maxDebt : !valid}
+          data-confirm-debt={!editing && !needsShift ? true : undefined}
           onClick={event=>{ if (event.detail < 2) void apply() }}>
           {needsShift?'Відкрити зміну':editing ? (review?(adding?'Підтвердити борг':'Підтвердити коригування'):'Перевірити зміни') :
-            entry.cents ? 'Прийняти '+formatMoney(entry.cents) : 'Прийняти оплату'}
+            <DebtPayLabel amount={entry.cents}/>}
         </Button>}
       </div>
+      </DebtPayFooter>
     </div>
   </Modal>
 }

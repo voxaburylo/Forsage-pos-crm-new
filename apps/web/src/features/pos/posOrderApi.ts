@@ -1,6 +1,8 @@
 import { api } from '@/lib/api'
 import { desktopBridge } from '@/lib/desktopBridge'
-import { durableLocalRequest } from '@/lib/durableLocalRequest'
+import { durableLocalRequest, pendingLocalRequests } from '@/lib/durableLocalRequest'
+import { orderDue, orderPaidAmount } from '@/features/orders/orderMoney'
+import { payer } from '@/features/orders/settlementRevision'
 import { requestDesktopSync } from '@/features/products/productApi'
 import { useAuthStore } from '@/stores/authStore'
 import { moneyOnlyAtTill } from '@/lib/moneyOnlyAtTill'
@@ -50,8 +52,21 @@ export const posOrderApi = {
     const local = localOrders()
     if (local?.addPayment) {
       const { payment_id: _transientId, ...details } = body
-      const payload = { ...details, user_id: userId() }
-      const result = await durableLocalRequest(`order-payment:${orderId}:${userId()}`, payload,
+      const actor=userId()
+      const scope=`order-payment:${orderId}:${actor}`
+      // A reload drops component state. If the previous IPC never replied, require a live
+      // version check even when the operator changes method, amount or shift.
+      if (pendingLocalRequests(scope).length) {
+        const expected=details.expected_order
+        const current=await local.get?.(orderId)
+        if (!expected || !current || current.id!==orderId || current.lan_sync || current.sale_id ||
+          ['completed','canceled','archived'].includes(current.status) || !Number.isSafeInteger(current.total_paid) ||
+          actor!==userId() || !current.updated_at || current.updated_at!==expected.updated_at ||
+          payer(current)!==expected.customer_id || orderDue(current)!==expected.due || orderPaidAmount(current)!==expected.paid)
+          throw Error('Замовлення або оплата змінилися. Звірте попередній платіж на касі.')
+      }
+      const payload = { ...details, user_id: actor }
+      const result = await durableLocalRequest(scope, payload,
         payment_id => local.addPayment!(orderId, { ...payload, payment_id }))
       void _transientId
       requestDesktopSync()

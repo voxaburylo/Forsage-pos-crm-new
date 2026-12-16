@@ -1,5 +1,5 @@
 import { markedUpPrice } from './orderManualPrice'
-import { useEffect, useLayoutEffect, useState, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useState, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams, useParams } from 'react-router-dom'
 import { customerPhoneFromSearch, exactPhoneMatches } from '@/features/customers/customerCreateModel'
 import { CustomerPhoneNotice } from '@/features/customers/CustomerPhoneNotice'
@@ -42,14 +42,14 @@ import { looksLikeArticle, type SupplierOfferPick } from './SupplierOfferSuggest
 import { OrderSearchTable, pickSearchRow } from './OrderSearchTable'
 import { cardLineSku } from './orderLineArticle'
 import type { OrderSearchRow } from './orderSearchRows'
-import { useOrderSearchRows } from './useOrderSearchRows'
+import { useOrderWorkspace } from './useOrderWorkspace'
+import type { OrderSearchMemory } from './orderSearchMemory'
 import { searchTableStatus } from './useSupplierAnswers'
 import { supplierOfferFields, type AvailabilityOurs } from './orderAvailabilityModel'
 import { savedOrderLine } from './savedOrderLine'
 import { useStaffRights } from '@/lib/staffRights'
 import { readOrderItemPhotos } from './orderItemPhotos'
 import { availableStock, combinedOrderQty, sameOrderTerms, orderNumber, validateOrderRows, replaceOrderProduct } from './orderUx'
-import { useOrderProductSearch } from './useOrderProductSearch'
 import { OrderProductSearch } from './OrderProductSearch'
 import { focusSearchAfterPick, showReplaceSearch } from './orderReplaceSearch'
 import { useCustomerCardScan } from './useCustomerCardScan'
@@ -75,7 +75,9 @@ import type { OrderLine } from './OrderLineRow'
 import { useLineAutoPrice } from './useLineAutoPrice'
 import { useLineSupplierHints } from './useLineSupplierHints'
 import { customerDiscountPct } from '../customers/customerDiscount'
-import { discountableLine, orderLinePrice, validDiscount } from './orderLineDiscount'
+import { discountableLine, validDiscount } from './orderLineDiscount'
+import { dueChange, useOrderLineReview } from './useOrderLineReview'
+import { OrderLineChange } from './OrderLineChange'
 import { OrderLines } from './OrderLines'
 import { focusLastLineName, looksLikeProductBarcode, pickSearchFallback } from './orderFormKeys'
 import { articleLines, isArticleQuery } from './orderArticleLookup'
@@ -108,7 +110,7 @@ function getRecentItems(key: string): string[] {
 
 import { formatMoney } from '@/lib/utils'
 import type { Customer, CustomerVehicle } from '@/types/customer'
-import { orderDiscount, orderPaidAmount, orderLineAmounts } from './orderMoney'
+import { orderDiscount, orderPaidAmount } from './orderMoney'
 
 // ─── Helpers ───
 // Марка за VIN — vinDecode.ts (12.12.2026: разом із моделлю й роком).
@@ -164,6 +166,7 @@ interface FormBackup {
   manualContact?: ReturnType<typeof orderContact>
   orderDiscountKop?: number
   extraCars?: OrderExtraCar[]; activeCar?: string | null
+  lookup?: OrderSearchMemory
 }
 
 export default function OrderFormPage() {
@@ -275,15 +278,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   useLayoutEffect(() => { articleRows.current = items }, [items])
   // 10.12.2026: кілька авто в одному замовленні (useOrderCars.ts) — нові рядки йдуть до вибраного авто.
   const cars = useOrderCars(setRawItems)
-  const setItems = cars.setItems
   const cardPct = totalPaid || orderDiscountKop ? undefined : customerDiscountPct(selectedCustomer ?? {})
-  const pricedItems = useMemo(() => items.map(row => orderLinePrice(row, cardPct)), [items, cardPct])
-  const totalKop = useMemo(() => pricedItems.reduce((sum, row) => {
-    if (!row.name.trim() || row.item_status === 'canceled' || row.item_status === 'returned') return sum
-    const price = orderNumber(row.sell_price) || 0
-    const qty = orderNumber(row.qty) || 0
-    return sum + orderLineAmounts(Math.round(price * 100), qty, row.core_deposit_amount).total
-  }, 0), [pricedItems])
+  const { setItems, pricedItems, totalKop } = useOrderLineReview(items, cars.setItems, cardPct)
   const activeLines = items.filter(row => row.name.trim() && row.item_status !== 'canceled' && row.item_status !== 'returned')
   const orderQuantity = activeLines.reduce((sum, row) => sum + (orderNumber(row.qty) || 0), 0)
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
@@ -554,9 +550,13 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     setFormReady(true)
   }, [backup])
 
+  const workspace=useOrderWorkspace({id,backupKey,customerId,version:loadedOrderVersion,desktop:isDesktop,
+    ready:formReady && !loading && !pendingSave,backup:initialBackup.backup,items,extraCars:cars.extraCars,chooseCar:cars.chooseCar})
+  const {search,setSearch,searchResults,setSearchResults,searchLoading,searchError,settledQuery,loadingMore,canLoadMore,loadMore,
+    replaceIndex,setReplaceIndex,pickRequestRef,replacingRef,searchInputRef,supplierAnswers,searchRows,searchColumns,searchFocus}=workspace
   const snapshot: FormBackup = { items, customerId, selectedCustomer, selectedVehicle, vehicles, loadedVehicleInfo, loadedOrderVersion, comment, isUrgent, step, manualContact, sourceLines,
     newCustName, newCustPhone, newVehBrand, newVehModel, newVehYear, newVehVin, showAddCustomer, showAddVehicle, draftHint, draftChecks, totalPaid, loadedStatus, orderDiscountKop,
-    extraCars: cars.extraCars, activeCar: cars.activeCar }
+    extraCars: cars.extraCars, activeCar: cars.activeCar,lookup:workspace.lookup }
   const snapshotRef = useRef(snapshot)
   const readyRef = useRef(formReady)
   useLayoutEffect(() => { snapshotRef.current = snapshot; readyRef.current = formReady })
@@ -879,15 +879,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     }
   }
 
-  // Єдине поле пошуку товару в замовленні: шукаємо ЛИШЕ у власній базі.
-  const { search, setSearch, searchResults, setSearchResults, searchLoading, searchError, settledQuery, loadingMore, canLoadMore, loadMore } = useOrderProductSearch()
-  const [replaceIndex, setReplaceIndex] = useState<number | null>(null)
-  const pickRequest = useRef(0)
-  const replacingRef = useRef(false)
-  useEffect(() => { replacingRef.current = replaceIndex !== null }, [replaceIndex])
-  const searchInputRef = useRef<HTMLInputElement>(null)
   // 05.12.2026 (власник: «щоб можна було знайти клієнта по штрихкоду картки»): картка клієнта, відсканована в пошук товару.
-  useCustomerCardScan({ query: search, settledQuery, loading: searchLoading, productCount: searchResults.length, onCustomer: customer => {
+  useCustomerCardScan({ query: workspace.restored ? '' : search, settledQuery, loading: searchLoading, productCount: searchResults.length, onCustomer: customer => {
     setSearch('')
     if (!selectedCustomer) { handleCustomerSelect(customer); toast.success('Клієнт за карткою: ' + (customer.full_name || customer.phone)); return }
     if (selectedCustomer.id === customer.id) { toast.success('Цей клієнт уже вибраний'); return }
@@ -898,7 +891,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
   // 09.12.2026: на телефоні — пошук угорі екрана без клавіатури, список заміни видно одразу (orderReplaceSearch.ts).
   function startReplacement(index: number) {
-    pickRequest.current++
+    pickRequestRef.current++
     setReplaceIndex(index)
     setSearch(items[index].sku || items[index].name)
     showReplaceSearch(searchInputRef.current)
@@ -954,9 +947,9 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   // 30.11.2026 (пакет Б, п. 8): одна таблиця результатів — наші картки, товари постачальників і аналоги (orderSearchRows.ts).
   // Під час заміни товару в рядку — лише наші картки, постачальників не питаємо.
   // 05.12.2026: за номером показуємо сам товар, решта — за кнопкою (useOrderSearchRows.ts, orderSearchFocus.ts).
-  const { supplierAnswers, searchRows, searchColumns, searchFocus } = useOrderSearchRows({ search, searchResults, replacing: replaceIndex !== null })
   // Enter, натиснутий, поки постачальники ще відповідають, чекає сам товар, а не бере схожий.
   const keyboardPick = useKeyboardPick({ query: search, settledQuery, loading: searchLoading || searchFocus.waiting, items: searchRows,
+    selection:workspace.selection,
     onPick: (row: OrderSearchRow) => { pickSearchRow(row, replaceIndex !== null, ours => { void addAvailableOurs(ours) }, addSupplierOffer) } })
 
   // 23.11.2026 (план B1b): «У замовлення» з аналогів у «Товарах» відкриває нове замовлення з ?product=<товар>.
@@ -988,7 +981,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   function printDoc(kind: 'invoice' | 'delivery' | 'form') { printOrderFormDocument(kind, items, buildOrderForDocs) }
 
   // Items manipulation
-  function removeItem(i: number) { pickRequest.current++; setItems((p) => p.filter((_, idx) => idx !== i)); setReplaceIndex(null) }
+  function removeItem(i: number) { pickRequestRef.current++; setItems((p) => p.filter((_, idx) => idx !== i)); setReplaceIndex(null) }
 
   // 22.11.2026 (етап 2 плану): скриншот кошика постачальника → позиції замовлення.
   // Вставка Ctrl+V будь-де на бланку, перетягування файла або невелика кнопка біля списку позицій.
@@ -1114,12 +1107,12 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   // 30.11.2026 («Де є»): наш товар з таблиці — картка з каси (точний залишок); аналог, знайдений лише в хмарній копії,
   // беремо з каси за id; не вдалося — шукаємо його номер, щоб менеджер вибрав зі списку.
   async function addAvailableOurs(ours: AvailabilityOurs) {
-    const request = replaceIndex === null ? null : ++pickRequest.current
+    const request = replaceIndex === null ? null : ++pickRequestRef.current
     if (ours.product) { addProductAsItem(ours.product); return }
     try {
       const result = (await productApi.get(ours.id)).data
-      if ((request === null || request === pickRequest.current) && result?.id === ours.id) addProductAsItem(result)
-    } catch { if (request === null || request === pickRequest.current) setSearch(ours.sku || ours.name) }
+      if ((request === null || request === pickRequestRef.current) && result?.id === ours.id) addProductAsItem(result)
+    } catch { if (request === null || request === pickRequestRef.current) setSearch(ours.sku || ours.name) }
   }
 
   // 30.11.2026 (пакет А): після «Новий рядок» курсор — у назві нового рядка, а не на кнопці.
@@ -1554,7 +1547,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   </div>
                   <div className="flex justify-end gap-2">
                     <Button type="button" variant="secondary" className="min-h-11 !py-1 lg:min-h-9" onClick={() => setShowAddCustomer(false)}>Скасувати</Button>
-                    <Button type="submit" className="min-h-11 bg-slate-800 !py-1 text-white hover:bg-slate-900 lg:min-h-9" disabled={addingCustomer || customerListLoading || Boolean(customerListError)}>Зберегти клієнта</Button>
+                    <Button type="submit" className="min-h-11 !py-1 lg:min-h-9" disabled={addingCustomer || customerListLoading || Boolean(customerListError)}>Зберегти клієнта</Button>
                   </div>
                 </form>
               )}
@@ -1702,7 +1695,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   </div>
                   <div className="flex justify-end gap-2">
                     <Button type="button" variant="secondary" className="min-h-11 !py-1 lg:min-h-9" onClick={() => { invalidateVehicleRead(); setShowAddVehicle(false) }}>Скасувати</Button>
-                    <Button type="submit" className="min-h-11 bg-slate-800 !py-1 text-white hover:bg-slate-900 lg:min-h-9" disabled={addingVehicle || customerVehiclesLoading}>Додати автомобіль</Button>
+                    <Button type="submit" className="min-h-11 !py-1 lg:min-h-9" disabled={addingVehicle || customerVehiclesLoading}>Додати автомобіль</Button>
                   </div>
                 </form>
               )}
@@ -1718,21 +1711,25 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
             {/* ─── Єдине поле пошуку товару ─── */}
             {/* 06.12.2026: поле й підписи — OrderProductSearch.tsx (піднімається вгору, щойно почали шукати). */}
-            <OrderProductSearch search={search} onSearch={setSearch} inputRef={searchInputRef}
+            <OrderProductSearch search={search} onSearch={setSearch} inputRef={searchInputRef} autoFocus={isDesktop}
               manual={search.trim() && !items.length && !cars.extraCars.length ? () => { setSearch(''); addManualItemRow() } : undefined}
               tools={<OrderItemsHeader cartBusy={cartBusy} onCartFiles={files => { void addCartScreenshot(files) }} onPaste={() => { void pasteFromClipboard() }} />}
               onKeyDown={(e) => {
                 // 30.11.2026 (пакет А): на складі порожньо — Enter бере «Раніше замовляли» або перший рядок «Де є», ↓ веде туди.
                 if (!keyboardPick.onKeyDown(e) && searchRows.length === 0 && !searchLoading && pickSearchFallback(e.key, searchExtrasRef.current)) e.preventDefault()
               }}
-              replaceIndex={replaceIndex} onCancelReplace={() => { pickRequest.current++; setReplaceIndex(null); setSearch('') }}
+              replaceIndex={replaceIndex} onCancelReplace={() => { pickRequestRef.current++; setReplaceIndex(null); setSearch('') }}
               loading={searchLoading && !loadingMore} error={!searchLoading ? searchError : null}>
+              {keyboardPick.active<0 && !searchLoading && !supplierAnswers.loading && !searchError && (
+                <p role="status" className="mt-2 text-sm text-amber-800">Попередньої позиції немає. Виберіть товар ще раз.</p>
+              )}
 
               {/* 30.11.2026 (пакет Б): одна таблиця — наші картки, товари постачальників і аналоги (OrderSearchTable.tsx). */}
               {/* 27.11.2026: пошук віддавав рівно 50 товарів і мовчав, що їх більше. 05.12.2026: одна кнопка «Показати ще»
                   у таблиці (розгортає й дочитує базу); таблиця не зникає, поки дочитується (useOrderProductSearch.loadingMore). */}
               {(!searchLoading || loadingMore) && (
                 <OrderSearchTable query={search} rows={searchRows} columns={searchColumns} activeIndex={keyboardPick.active} replacing={replaceIndex !== null}
+                  showAll={workspace.showAll} onShowAll={workspace.onShowAll}
                   showPurchase={canSeeSupplierPurchase} status={searchTableStatus(supplierAnswers, isArticleQuery(search, looksLikeArticle))} focus={searchFocus}
                   more={{ can: canLoadMore, loading: loadingMore, load: loadMore }}
                   onPickOurs={ours => { void addAvailableOurs(ours) }} onPickProduct={addProductAsItem} onPickOffer={addSupplierOffer} onPickPlain={addPlainLine} onSearch={setSearch} />
@@ -1838,6 +1835,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                   )}
                 </div>
 
+                {pricedItems.map((row, index) => <OrderLineChange key={row.id ?? row.local_key ?? index} row={row} showPurchase={canSeeSupplierPurchase} summary />)}
                 {(totalPaid > 0 || discountKop > 0) && breakdown}
               </Card>}
               <OrderFormComment comment={comment} onChange={setComment} urgent={isUrgent} onUrgent={setIsUrgent} />
@@ -1850,6 +1848,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
             а не розділу «Завершення оформлення»: так вона закріплена внизу від початку бланка, а не лише в його кінці. */}
         {(isDesktop || step === 4) && (
           <OrderFormActions hasValidItems={hasValidItems} saving={saving} isDesktop={isDesktop} totalKop={totalKop} toPayKop={toPayKop} lineCount={activeLines.length}
+            dueChange={dueChange(pricedItems, canSeeSupplierPurchase, totalKop, orderDiscountKop, totalPaid)}
             editing={Boolean(id)} draft={!id || ['lead', 'quoted'].includes(loadedStatus)}
             onPrint={printDoc} viberText={formViberText} onSave={action => { void handleSave(action) }} />
         )}

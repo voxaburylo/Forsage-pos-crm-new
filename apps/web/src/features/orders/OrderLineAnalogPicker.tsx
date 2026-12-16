@@ -7,6 +7,7 @@ import type { SupplierCrossAnswer } from '@/features/products/SupplierCrossAnalo
 import type { Product } from '@/types/product'
 import { codeKey } from './orderAvailabilityModel'
 import { supplierNumberOfLine } from './orderLineArticle'
+import { quoteStamp } from './supplierOfferSearch'
 import {
   analogOfferPatch, analogPick, analogPlaces, analogPlainPatch, loadLineAnalogs,
   type LineAnalog, type LineAnalogData, type LineAnalogDeps,
@@ -125,7 +126,9 @@ export function OrderLineAnalogPicker({ row, index, onPatch, onPickCard, phoneHe
                   {places.suppliers && <span className="block text-gray-500">{places.suppliers}</span>}
                   {!analog.inStock && !places.ours && <span className="block text-gray-400">немає в наявності</span>}
                 </span>
-                <span className="shrink-0 whitespace-nowrap text-right text-sm font-semibold tabular-nums">{insufficient ? 'Бракує' : price ? formatMoney(price) : '—'}</span>
+                <span className="shrink-0 text-right text-sm font-semibold tabular-nums">{insufficient ? 'Бракує' : price ? formatMoney(price) : '—'}
+                  {choice.kind === 'offer' && choice.pick.offer.copy_at != null && <span className="block font-normal text-amber-800" data-quote-copy>{quoteStamp(choice.pick.offer.copy_at)}</span>}
+                </span>
               </button>
             )
           })}
@@ -134,7 +137,7 @@ export function OrderLineAnalogPicker({ row, index, onPatch, onPickCard, phoneHe
           )}
           {data && analogs.length > 0 && (data.offline || data.pending) && (
             <p className="border-t border-gray-100 px-3 py-1.5 text-[11px] text-amber-700">
-              {data.offline ? 'Постачальників зараз не видно — показано аналоги з нашої бази.' : 'Частина кросів ще завантажується з Омеги.'}
+              {data.offline ? 'Частину аналогів не вдалося перевірити.' : 'Частина кросів ще завантажується з Омеги.'}
             </p>
           )}
           {note && <p role="alert" className="border-t border-gray-100 px-3 py-1.5 text-xs font-medium text-red-700">{note}</p>}

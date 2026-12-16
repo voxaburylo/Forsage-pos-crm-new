@@ -8,6 +8,8 @@ import { formatMoney } from '@/lib/utils'
 import { OrderLineAnalogPicker } from './OrderLineAnalogPicker'
 import { OrderLineCarSelect } from './OrderLineCarChoice'
 import { OrderLinePriceWarning } from './OrderLinePriceWarning'
+import { OrderLineChange } from './OrderLineChange'
+import type { LineBeforeChange } from './useOrderLineReview'
 import { missingPurchase } from './orderPriceView'
 import { OrderLineSourcePicker } from './OrderLineSourcePicker'
 import { SupplierQuickPicker, type Supplier } from './SupplierQuickPicker'
@@ -26,6 +28,7 @@ import type { ItemStatus } from './orderApi'
  * ціна = сума»; решта полів під «ще».
  */
 export interface OrderLine {
+  before_change?: LineBeforeChange
   local_key?: string
   /** Local link for the source note checklist, never sent as an order line id. */
   draft_item_key?: string
@@ -150,7 +153,7 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
   const car = <OrderLineCarSelect value={row.car_key} index={index} onChange={key => onPatch({ car_key: key })} />
 
   return (
-    <div className={compact ? 'bg-white pb-5' : (outOfTotal ? 'bg-gray-50 opacity-60 ' : '') + 'py-2 sm:px-3'} data-order-line={backorder ? 'supplier' : 'warehouse'}>
+    <div className={compact ? 'bg-white pb-5' : (outOfTotal ? 'bg-gray-50 opacity-60 ' : '') + 'py-2 sm:px-3'} data-order-line={backorder ? 'supplier' : 'warehouse'} data-order-line-key={row.id || row.local_key}>
       {/* Рядок 1: номер, назва на всю ширину, джерело й дії. */}
       <div className={compact ? 'flex min-h-12 items-center justify-between gap-2 border-b border-gray-200' : 'flex items-center gap-2'}>
         {compact ? <h3 className="text-base font-semibold">{index ? 'Позиція ' + (index + 1) : 'Запчастини'}</h3> :
@@ -228,11 +231,11 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
         </div>
         <label className={compact ? '-order-1' : 'lg:order-2 lg:w-20'}>
           <span className={caption}>Кількість</span>
-          <input type="number" min="0" step="1" value={row.qty} onChange={(event) => onPatch({ qty: event.target.value })} className={numeric} aria-invalid={shortage} />
+          <input data-order-line-qty type="number" min="0" step="1" value={row.qty} onChange={(event) => onPatch({ qty: event.target.value })} className={numeric} aria-invalid={shortage} />
         </label>
         <div className="relative lg:order-4 lg:w-36"><label>
           <span className={caption + ' lg:whitespace-nowrap'}>Продаж, грн{row.sell_auto && !compact ? <span className="text-xs text-gray-500" data-sell-auto> · за сіткою</span> : null}</span>
-          <input inputMode="decimal" value={row.sell_price} onChange={(event) => onPatch(manualOrderPrice(event.target.value))}
+          <input data-order-line-sell inputMode="decimal" value={row.sell_price} onChange={(event) => onPatch(manualOrderPrice(event.target.value))}
             onFocus={(event) => event.target.select()} className={numeric + (compact ? ' font-semibold' + (showPurchase ? ' pr-7' : '') : ' font-semibold text-gray-950')} />
         </label>
         {compact && showPurchase && <span className="absolute bottom-0 right-0 flex h-11 w-7 items-center justify-center rounded-lg focus-within:ring-2 focus-within:ring-gray-400">
@@ -283,7 +286,8 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
       {!compact && !more && backorder && (offerSupplier || supplierName) && (
         <p className="mt-1 break-words text-sm font-medium text-gray-700 lg:hidden">Постачальник · {offerSupplier || supplierName}</p>
       )}
-      {!more && backorder && supplyWarning && <p className="text-sm text-amber-800 lg:hidden">{supplyWarning}</p>}
+      {!compact && !more && backorder && supplyWarning && <p className="text-sm text-amber-800 lg:hidden">{supplyWarning}</p>}
+      <OrderLineChange row={priced} showPurchase={showPurchase} />
       {row.article_warning && <p role="status" className="mt-1 text-sm text-amber-800 lg:ml-7">{row.article_warning}</p>}
       {showPurchase && !outOfTotal && (needPurchase || orderNumber(row.buy_price ?? '0')>0) &&
         <div className="lg:ml-7"><OrderLinePriceWarning name={row.name} itemType={row.item_type} buy={row.buy_price} sell={priced.sell_price} /></div>}

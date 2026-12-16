@@ -42,5 +42,6 @@ export function resultSummary(row: OrderSearchRow, query: string, replacing: boo
   const purchase = chosen?.purchase_price ?? product?.purchase_price
   const store = row.service ? 'Послуга' : available ? row.oursQty + ' ' + (product?.unit ?? 'шт')
     : chosen?.supplier || (row.ours ? 'Немає' : 'Наявність невідома')
-  return { ...heading, sale, purchase, other, available, store, lastPrice: !!row.ours && !available && !chosen }
+  return { ...heading, sale, purchase, other, available, store, lastPrice: !!row.ours && !available && !chosen,
+    ...(!chosen?.live && chosen?.copy_at != null ? { copyAt: chosen.copy_at } : {}) }
 }

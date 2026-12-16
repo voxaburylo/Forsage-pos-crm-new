@@ -17,13 +17,16 @@ export function orderSearchOrder<T extends Pick<Product, 'qty_available' | 'qty_
 }
 
 export function useOrderProductSearch() {
-  const [search, setSearch] = useState('')
+  const [search, setQuery] = useState('')
   const [searchResults, setSearchResults] = useState<Product[]>([])
   const [searchLimit, setSearchLimit] = useState(ORDER_SEARCH_PAGE)
   const [searchLoading, setSearchLoading] = useState(false)
   const [searchError, setSearchError] = useState('')
   const [settledQuery, setSettledQuery] = useState('')
-  useEffect(() => { setSearchLimit(ORDER_SEARCH_PAGE) }, [search])
+  function setSearch(value:string, limit=ORDER_SEARCH_PAGE) {
+    setQuery(value)
+    setSearchLimit(Math.min(Math.max(limit,ORDER_SEARCH_PAGE),ORDER_SEARCH_MAX))
+  }
 
   useEffect(() => {
     const q = search.trim()

@@ -16,7 +16,7 @@ const { createServer, transformWithEsbuild } = await import(pathToFileURL(requir
 const { default: tailwindcss } = await import(pathToFileURL(require.resolve('@tailwindcss/vite')).href)
 const mocks = {
   '@/features/orders/orderApi': 'export const orderApi=window.fixture.orders',
-  '@/features/products/productApi': 'export const productApi={search:async()=>({data:[]})}',
+  '@/features/products/productApi': 'export const productApi={search:async(q,limit)=>{fixture.queries.push([q,limit]);return{data:structuredClone(fixture.parts.slice(0,limit))}},getAnalogs:async()=>({analogs:[]})}',
   '@/features/customers/customerApi': 'export const customerApi=window.fixture.customers',
   '@/features/customers/customerVehiclesApi': 'export const customerVehiclesApi={list:async()=>({data:[]})}',
   '@/features/suppliers/supplierApi': 'export const supplierApi={list:async()=>({data:[]})}',
@@ -24,13 +24,14 @@ const mocks = {
   '@/features/admin/pricingApi': 'export const pricingApi={autoRetail:async()=>({data:null})}',
   '@/lib/api': 'export const api={get:p=>String(p).includes("/supplier-offers/crosses")?Promise.resolve({data:{query:"",pending:false,crosses:[]}}):Promise.resolve({data:[]})}',
   '@/lib/vehicleOcr': 'export const recognizeVehicleImage=()=>{throw Error("Unexpected paid OCR")}',
-  '@/stores/authStore': 'export const useAuthStore=select=>select({session:{user:{id:"staff",app_metadata:{tenant_id:"test"}}}})',
+  '@/stores/authStore': 'export const useAuthStore=select=>select({session:{user:{id:fixture.staff,app_metadata:{tenant_id:"test"}}}})',
   '@/components/ui/Toast': 'export const toast={error:m=>fixture.errors.push(m),warning:m=>fixture.warnings.push(m),success:m=>fixture.messages.push(m)};export function ToastContainer(){return null}',
   '@/components/Layout': 'export function Layout({children,title}){return <main id="app-main-scroll" style={{height:"100vh",overflowY:"auto"}}><h1>{title}</h1>{children}</main>}',
 }
-const entry = `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,useLocation}from'react-router-dom';import Form from '/src/features/orders/OrderFormPage.tsx';import '/src/index.css';function Location(){return <div data-testid="location">{useLocation().pathname}</div>}createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/orders/order/edit']}><Location/><Routes><Route path='/orders/:id/edit' element={<Form/>}/><Route path='*' element={<p>Saved destination</p>}/></Routes></MemoryRouter>);`
+const entry = `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,useLocation,useNavigate}from'react-router-dom';import Form from '/src/features/orders/OrderFormPage.tsx';import '/src/index.css';function Location(){fixture.go=useNavigate();return <div hidden data-testid="location">{useLocation().pathname}</div>}createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/orders/order/edit']}><Location/><Routes><Route path='/orders/:id/edit' element={<Form/>}/><Route path='/orders/new' element={<Form/>}/><Route path='*' element={<p>Saved destination</p>}/></Routes></MemoryRouter>);`
 const bootstrap = `
 window.forsageDesktop={};window.fixture={errors:[],warnings:[],messages:[],writes:[],copied:[],mode:window.testMode??'one'};
+fixture.staff='staff';fixture.queries=[];fixture.parts=[];
 Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{fixture.copied.push(text)}}});
 const a={id:'a',full_name:'Клієнт на два авто',phone:'0671234567',debt_balance:0};
 const filter={id:'line1',name:'Фільтр оливи s W79',sku:'W79',qty:1,sell_price:36500,buy_price:25000,source_type:'supplier',item_status:'pending',item_type:'product'};
@@ -184,6 +185,120 @@ try {
   assert.equal(await two.locator('[data-order-cars]').count(), 0)
   assert.equal(await two.getByLabel('Кількість', { exact: true }).count(), 2, 'the lines of the removed car stay in the order')
   await two.close()
+
+  const back=async(page,target,staff='staff')=>{
+    await page.evaluate(({target,staff})=>{fixture.staff=staff;fixture.go(target)},{target,staff})
+    await page.waitForFunction(t=>document.querySelector('[data-testid=location]').textContent===t,target)
+  }
+  const query=page=>page.getByLabel('Пошук товару',{exact:true})
+  const generate=page=>page.evaluate(()=>{
+    fixture.parts=Array.from({length:65},(_,i)=>({id:'part'+i,sku:'W'+(70+i),name:'Фільтр MANN W'+(70+i),
+      qty_on_hand:3,qty_available:3,purchase_price:25000,retail_price:36500,unit:'шт',is_active:true}))
+  })
+  const resumed=await setup('two')
+  await generate(resumed)
+  await car(resumed,2).locator('[data-order-car-choose]').click()
+  await car(resumed,2).locator('[data-order-line-sell]').fill('350')
+  await back(resumed,'/orders/other/edit')
+  await car(resumed,2).waitFor()
+  await back(resumed,'/orders/order/edit')
+  const manual=car(resumed,2).locator('[data-order-line-sell]')
+  await manual.waitFor()
+  assert.equal(await manual.evaluate(el=>document.activeElement===el),true,'restore field in correct car')
+  await query(resumed).fill('Фільтр')
+  const more=resumed.locator('[data-search-more]')
+  await more.waitFor()
+  await more.scrollIntoViewIfNeeded()
+  await more.click()
+  await resumed.waitForFunction(()=>fixture.queries.at(-1)?.[1]===100,null,{timeout:5000}).catch(async error=>{
+    console.error(await resumed.evaluate(()=>({queries:fixture.queries,errors:fixture.errors,more:document.querySelector('[data-search-more]')?.textContent})))
+    throw error
+  })
+  const anchor=resumed.locator('[data-order-result-key="p:part34"]:visible')
+  await anchor.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+  await resumed.waitForTimeout(220)
+  await back(resumed,'/orders')
+  await back(resumed,'/orders/order/edit')
+  await anchor.waitFor()
+  await resumed.waitForFunction(()=>{
+    const row=Array.from(document.querySelectorAll('[data-order-result-key="p:part34"]')).find(el=>el.offsetParent)
+    const rect=row?.getBoundingClientRect()
+    return rect && rect.top<innerHeight/2 && rect.bottom>innerHeight/2
+  },null,{timeout:4000})
+  const choice=resumed.locator('[data-order-result-key="p:part13"]:visible')
+  await choice.waitFor()
+  for(let i=0;i<13;i++)await query(resumed).press('ArrowDown')
+  assert.equal(await choice.getAttribute('data-search-active'),'true')
+  // Let the debounced scroll observer run. A visible neighbour must never replace an explicit choice.
+  await resumed.waitForTimeout(180)
+  await back(resumed,'/orders/other/edit')
+  assert.equal(await query(resumed).inputValue(),'')
+  await resumed.evaluate(()=>{fixture.parts[13].retail_price=38800;fixture.parts.reverse()})
+  await back(resumed,'/orders/order/edit','other-manager')
+  assert.equal(await query(resumed).inputValue(),'','another employee starts without search')
+  await back(resumed,'/orders')
+  await back(resumed,'/orders/order/edit')
+  await choice.waitFor()
+  assert.equal(await choice.getAttribute('data-search-active'),'true','position follows product id')
+  assert.equal(await resumed.evaluate(()=>fixture.queries.at(-1)[1]),100)
+  assert.equal(await query(resumed).inputValue(),'Фільтр')
+  assert.match(await choice.innerText(),/388/)
+  assert.equal(Number(await manual.inputValue()),350)
+  assert.equal(await car(resumed,2).locator('[data-order-car-active]').count(),1)
+  await resumed.waitForFunction(()=>{const rect=document.querySelector('[data-search-active=true][data-search-row]')?.getBoundingClientRect()
+    return rect?.top>0 && rect.bottom<=document.querySelector('[data-order-form-actions]').getBoundingClientRect().top})
+  const primaryColor=button=>button.evaluate(el=>getComputedStyle(el).backgroundColor)
+  assert.equal(await primaryColor(resumed.getByRole('button',{name:'Зберегти зміни',exact:true})),'rgb(255, 208, 0)')
+  if(shots)await resumed.screenshot({path:path.join(shots,'resume-search-pc.png')})
+  await back(resumed,'/orders')
+  await resumed.evaluate(()=>{fixture.parts=fixture.parts.filter(item=>item.id!=='part13')})
+  await back(resumed,'/orders/order/edit')
+  await resumed.getByText(/Попередньої позиції немає/).waitFor()
+  await query(resumed).press('Enter')
+  assert.equal(await resumed.locator('[data-order-line]').count(),2,'never pick another item')
+  await query(resumed).press('ArrowDown')
+  await query(resumed).press('Enter')
+  assert.equal(await car(resumed,2).locator('[data-order-line]').count(),2)
+  await resumed.close()
+
+  const autosave=await setup('two',390)
+  await generate(autosave)
+  await autosave.evaluate(()=>{
+    fixture.orders.create=async body=>{
+      fixture.writes.push({body})
+      fixture.base={...fixture.base,...body,id:'draft',status:'lead',updated_at:'d1',items:body.items.map(i=>({...i,item_status:'pending'})).reverse()}
+      return {data:structuredClone(fixture.base)}
+    }
+    sessionStorage.setItem('duplicate_order_payload',JSON.stringify({
+      customer_id:'a',vehicle_info:fixture.base.vehicle_info,
+      items:['Фільтр оливи','Наконечник тяги','Колодки','Втулка'].map((name,i)=>({
+        name,sku:'',buy_price:'150',sell_price:'350',qty:'1',supplier_id:'',source_type:'supplier',
+        local_key:'old'+i,car_key:i%2?'car-2':undefined
+      }))
+    }))
+  })
+  await back(autosave,'/orders/new')
+  await car(autosave,2).locator('[data-order-car-choose]').click()
+  await query(autosave).fill('Фільтр')
+  await autosave.locator('[data-search-compact]').waitFor()
+  await back(autosave,'/orders')
+  await autosave.waitForFunction(()=>fixture.writes.length===1)
+  await back(autosave,'/orders/draft/edit')
+  await autosave.locator('[data-search-compact]').waitFor()
+  assert.equal(await autosave.evaluate(()=>document.activeElement instanceof HTMLInputElement),false,'no phone keyboard')
+  assert.equal(await query(autosave).inputValue(),'Фільтр')
+  assert.equal(await car(autosave,2).locator('[data-order-car-active]').count(),1)
+  await query(autosave).fill('')
+  assert.deepEqual(await names(car(autosave,1)),['Колодки','Фільтр оливи'])
+  assert.deepEqual(await names(car(autosave,2)),['Втулка','Наконечник тяги'])
+  assert.ok(await autosave.evaluate(()=>fixture.writes.length===1 && fixture.writes[0].body.initial_status===undefined &&
+    fixture.base.items.every(i=>!i.id.startsWith('old'))))
+  assert.equal(await primaryColor(autosave.locator('[data-order-product-footer] button').last()),'rgb(255, 208, 0)')
+  await autosave.setViewportSize({width:390,height:1460})
+  if(shots)await autosave.screenshot({path:path.join(shots,'resume-two-cars-phone.png')})
+  await autosave.setViewportSize({width:1366,height:900})
+  if(shots)await autosave.screenshot({path:path.join(shots,'resume-two-cars-pc.png')})
+  await autosave.close()
 
   assert.deepEqual(errors, [])
   assert.deepEqual(blocked, [])
