@@ -70,7 +70,8 @@ export function useArticleNames<T extends OrderLine>(input: {
     const edits = (item: T) => ({
       ...(item.sell_manual && (!row.sell_manual || item.sell_price !== row.sell_price)
         ? { sell_price: item.sell_price, sell_manual: true, sell_auto: false } : {}),
-      ...(item.buy_price !== row.buy_price ? { buy_price: item.buy_price } : {}),
+      ...(item.buy_price !== row.buy_price || (item.buy_manual && !row.buy_manual)
+        ? { buy_price: item.buy_price, buy_manual: item.buy_manual } : {}),
     }) as Partial<T>
     const leaveNumber = (warning = '') => {
       if (!bare) return

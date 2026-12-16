@@ -132,14 +132,14 @@ export function sourceLabel(option: LineSourceOption, showPurchase = false, many
 }
 
 /** Який пункт списку зараз вибрано в рядку: наш склад, склад постачальника чи «під замовлення» без складу. */
-export function currentSourceKey(row: Pick<LineSourceRow, 'source_type' | 'supplier_id' | 'expected_date'> & { name?: string }, options: readonly LineSourceOption[], now = new Date(), supplierName = ''): string {
+export function currentSourceKey(row: Pick<LineSourceRow, 'source_type' | 'supplier_id' | 'expected_date' | 'source_manual' | 'name_manual'> & { name?: string }, options: readonly LineSourceOption[], now = new Date(), supplierName = ''): string {
   if (row.source_type !== 'supplier') return 'warehouse'
   // 05.12.2026 (пакет 167): склад, який програма дописала до назви («… (Омега, Київ 3)»), — це і є вибраний пункт.
   // Раніше вибір не тримався: підключення постачальників не прив'язані до карток постачальників програми, і список
   // одразу повертався на «постачальника вкажу сам».
   // 05.12.2026 (пакет 169): пункт — постачальник, тож і хвіст назви — лише постачальник («… (Омега)»). Старі рядки
   // з містом («… (Омега, Київ 3)») теж упізнаємо.
-  const noted = !row.supplier_id && !supplierName && notedSupplier(row.name ?? '', options.map(option => option.supplier))
+  const noted = !row.source_manual && !row.name_manual && !row.supplier_id && !supplierName && notedSupplier(row.name ?? '', options.map(option => option.supplier))
   if (noted) return options.find(option => option.supplier === noted)?.key ?? 'supplier'
   if (!row.supplier_id && !supplierName) return 'supplier'
   const mine = options.find(option => !!row.supplier_id && option.supplier_id === row.supplier_id)
@@ -177,7 +177,8 @@ function withSupplierNote(name: string, option: LineSourceOption, suppliers: rea
  */
 export function sourcePatch(row: LineSourceRow, option: LineSourceOption, options: readonly LineSourceOption[], now = new Date()) {
   const suppliers = [...new Set(options.map(item => item.supplier))]
-  const buyKop = option.buy ?? Math.round((orderNumber(row.buy_price ?? '0') || 0) * 100)
+  const quoteBuy = row.buy_manual ? null : option.buy
+  const buyKop = quoteBuy ?? Math.round((orderNumber(row.buy_price ?? '0') || 0) * 100)
   const currentSell = Math.round((orderNumber(row.sell_price) || 0) * 100)
   // Зміна джерела сама не здешевлює рядок і не переписує погоджену ціну.
   const sell = Math.max(currentSell, option.sell, buyKop)
@@ -188,11 +189,14 @@ export function sourcePatch(row: LineSourceRow, option: LineSourceOption, option
     // Картки постачальника в програмі ще немає — бланк знайде або створить її за назвою (useLineSupplierHints.ts).
     supplier_hint: option.supplier_id ? '' : option.supplier,
     expected_date: expectedDate(option.days, now),
-    ...(option.buy ? { buy_price: kopecksToHryvnia(option.buy) } : {}),
-    ...(option.buy && row.buy_manual ? { buy_manual: false } : {}),
+    ...(quoteBuy ? { buy_price: kopecksToHryvnia(quoteBuy) } : {}),
     // Ціна від постачальника — це ціна за сіткою: зміна закупки її перерахує (orderLineAutoPrice.ts).
     ...(keepPrice || !(sell > 0) ? {} : { sell_price: kopecksToHryvnia(sell), sell_auto: !row.product_id }),
-    ...(row.name_manual || row.product_id || !row.name.trim() ? {} : { name: withSupplierNote(row.name, option, suppliers) }),
+    ...(row.name_manual || row.product_id || !row.name.trim() ? {} : {
+      name: withSupplierNote(row.name, option, suppliers),
+      // Позначку для незв'язаного постачальника додав бланк, тож після прив'язки її можна зняти.
+      ...(!option.supplier_id ? { name_manual: false } : {}),
+    }),
   }
 }
 
@@ -244,13 +248,13 @@ export function shownSources(options: readonly LineSourceOption[], currentKey: s
 }
 
 /** Рядок із нашої картки, вибраної в списку «Де взяти»: зі складу, ціни картки; кількість лишається. */
-export function warehouseCardPatch(row: Pick<LineSourceRow, 'name' | 'name_manual' | 'sell_manual'>, product: Product) {
+export function warehouseCardPatch(row: Pick<LineSourceRow, 'name' | 'name_manual' | 'sell_manual' | 'buy_manual'> & { id?: string }, product: Product) {
   return {
     product_id: product.id, core_deposit_amount: product.requires_core_return ? product.core_deposit_amount : undefined, stock: availableStock(product), article_warning: '', photo_data_url: '', supplier_hint: '', source_type: 'warehouse' as const, supplier_id: '', expected_date: '',
     item_type: 'product' as const, item_status: 'pending' as const,
     ...(row.sell_manual ? {} : { sell_price: kopecksToHryvnia(product.retail_price), sell_auto: false }),
-    buy_price: product.purchase_price ? kopecksToHryvnia(product.purchase_price) : '0',
-    ...(row.name_manual && row.name.trim() ? {} : { name: product.name }),
+    ...(row.buy_manual ? {} : { buy_price: product.purchase_price ? kopecksToHryvnia(product.purchase_price) : '0' }),
+    ...((row.name_manual ?? !!row.id) && row.name.trim() ? {} : { name: product.name }),
   }
 }
 
