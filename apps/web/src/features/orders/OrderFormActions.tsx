@@ -86,7 +86,7 @@ export function OrderFormActions(props: {
             <span className="sm:hidden">{saving ? saveLabel : editing ? 'Зберегти' : 'Чернетка'}</span>
             <span className="hidden sm:inline">{saveLabel}</span>
           </Button>
-          {(!editing || draft) && <Button className={control + ' flex-1 sm:flex-none ' + primary}
+          {(!editing || draft) && <Button className={control + ' flex-1 sm:flex-none'}
             disabled={!hasValidItems || saving} onClick={() => onSave('order')} aria-label="Оформити замовлення" title={'Ctrl+Enter. ' + hint} data-order-form-submit>
             <span className="sm:hidden">Оформити</span>
             <span className="hidden sm:inline">Оформити замовлення</span>

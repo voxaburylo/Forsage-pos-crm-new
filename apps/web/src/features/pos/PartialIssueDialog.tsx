@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { partialIssueRequest as issue, confirmPartialIssue } from './partialIssueApi'
 import { formatMoney } from '@/lib/utils'
+import { useOrderCashChange } from '@/features/orders/useOrderCashChange'
 import { parseCustomerMoney } from '@/features/customers/customerUi'
 import { itemReadyToHandOver } from '@/features/orders/orderReadiness'
 import { hasIssueProduct } from '@/features/orders/orderWorkflow'
@@ -77,6 +78,7 @@ export function PartialIssueDialog({order,shiftId,close,done}:Props) {
   const after = (plan?.currentDebt ?? 0) + debt
   const overLimit = !!(credit && plan?.debtLimit && after > plan.debtLimit)
   const valid = plan && (!credit || plan.debtLimit !== null) && amount != null && amount >= 0 && (!credit || debt > 0)
+  const changeDue = useOrderCashChange(method === 'cash' && valid ? order.id + key : null, amount ?? 0)
   function change(id:string,value?:string) {
     const next = {...quantities}
     if (value === undefined) delete next[id]
@@ -88,7 +90,7 @@ export function PartialIssueDialog({order,shiftId,close,done}:Props) {
     setReceived('0')
   }
   async function submit() {
-    if (!valid || !plan || amount == null || busy.current) return
+    if (!valid || !plan || amount == null || changeDue.blocked || busy.current) return
     const shelf = items.some(i => quantities[i.id] !== undefined && i.source_type === 'warehouse' && i.item_status === 'pending')
     const confirmation = [shelf ? 'Взяли вибрані товари з полиці та звірили кількість?' : '',
       debt ? 'Видати в борг клієнту ' + (order.customer?.full_name || order.customer?.phone) + ' на ' + formatMoney(debt) + '?' : '',
@@ -169,6 +171,7 @@ export function PartialIssueDialog({order,shiftId,close,done}:Props) {
                 <input inputMode="decimal" value={received} onChange={e=>setReceived(e.target.value)}
                   className="w-32 rounded border border-gray-600 !bg-gray-900 p-2 text-base !text-white"/>
               </label>}
+              {changeDue.field}
               {credit && valid && <p className={overLimit ? 'font-semibold text-amber-300' : 'text-gray-200'}>
                 Загальний борг стане {formatMoney(after)}{overLimit && ' · понад ліміт ' + formatMoney(plan.debtLimit!)}
               </p>}
@@ -183,7 +186,7 @@ export function PartialIssueDialog({order,shiftId,close,done}:Props) {
             : credit && plan.debtLimit === null ? 'Не вдалося звірити борг або ліміт.' : 'Для видачі в борг вкажіть від 0 до суми меншої за ' + formatMoney(plan.due)}</div>}
         <div className="flex gap-2">
           <button type="button" disabled={saving} onClick={cancel} className="rounded-lg border border-gray-500 px-3 py-3 text-sm">Скасувати</button>
-          <button type="button" data-issue-part-confirm disabled={!valid || saving} onClick={submit}
+          <button type="button" data-issue-part-confirm disabled={!valid || saving || changeDue.blocked} onClick={submit}
             className="flex-1 rounded-lg bg-accent px-2 py-3 font-semibold text-black hover:bg-accent-dark disabled:opacity-40">
             {saving ? 'Видаємо…' : debt > 0 ? 'Видати з боргом' : amount ? 'Оплатити й видати' : 'Видати вибране'}
           </button>

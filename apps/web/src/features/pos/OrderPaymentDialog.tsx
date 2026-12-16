@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react'
 import { formatMoney } from '@/lib/utils'
+import { useOrderCashChange } from '@/features/orders/useOrderCashChange'
 
 export const orderPaymentMethods = { cash: 'Готівка', card: 'Термінал', transfer: 'Переказ', account: 'З рахунку', bonus: 'Бонуси' }
 type Method = keyof typeof orderPaymentMethods
@@ -17,6 +18,7 @@ export function OrderPaymentDialog(p: Props) {
   const issue = p.full && p.canIssue && p.issue
   const title = !p.full ? 'Передоплата' : issue ? 'Оплата й видача' : 'Лише оплата'
   const validAmount = !p.invalid && p.amountCents > 0 && (!p.issue || issue)
+  const change = useOrderCashChange(p.method === 'cash' && validAmount ? JSON.stringify([p.number, p.full, p.due, p.paid]) : null, p.amountCents)
   const accept = !p.full ? 'Внести передоплату' : issue ? 'Оплатити і видати товар' : p.missingProducts ? 'Прийняти без видачі' : 'Прийняти оплату'
   const available = (Object.keys(orderPaymentMethods) as Method[]).filter(key =>
     key === 'account' ? p.account > 0 : key === 'bonus' ? p.bonus > 0 : true)
@@ -53,6 +55,7 @@ export function OrderPaymentDialog(p: Props) {
               {orderPaymentMethods[key]}{key === 'account' ? ' · ' + formatMoney(p.account) : key === 'bonus' ? ' · ' + formatMoney(p.bonus) : ''}
             </button>)}
           </div>
+          {change.field}
           {p.fiscalAvailable
             ? <label className="flex items-center gap-2"><input type="checkbox" checked={p.fiscal} onChange={e => p.setFiscal(e.target.checked)} />Фіскальний чек (ПРРО)</label>
             : <p className="text-sm text-amber-200">Локальна каса · без фіскального чека</p>}
@@ -70,7 +73,7 @@ export function OrderPaymentDialog(p: Props) {
           : <p className="text-sm text-gray-200" data-without-issue>Без видачі товару · замовлення залишиться відкритим</p>)}
         <div className="flex gap-2">
           <button type="button" disabled={p.saving} onClick={p.cancel} className="rounded-lg bg-gray-700 px-3 py-3 text-sm">Скасувати</button>
-          <button type="button" data-confirm-order-payment disabled={p.saving || !validAmount} onClick={p.submit}
+          <button type="button" data-confirm-order-payment disabled={p.saving || !validAmount || change.blocked} onClick={p.submit}
             className="min-h-12 min-w-0 flex-1 rounded-lg bg-accent px-2 py-2 font-semibold text-black hover:bg-accent-dark disabled:opacity-50">
             {p.saving ? 'Обробка…' : <>{accept}{validAmount && <> · <span className="inline-block">{formatMoney(p.amountCents)}</span></>}</>}
           </button>

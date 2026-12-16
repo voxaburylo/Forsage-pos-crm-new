@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { isUnpricedOrder, canIssueOrderFromPos, missingIssueProducts } from '@/features/orders/orderWorkflow'
 import { useStaffRights } from '@/lib/staffRights'
 import { parseMoneyInput } from '@/lib/parseMoneyInput'
+import { useOrderCashChange } from '@/features/orders/useOrderCashChange'
 import { cashierAmounts, cashierMoney as money } from './cashierSearch'
 import { orderPaymentMethods } from './OrderPaymentDialog'
 import { posCustomerMoneyApi } from './posCustomerMoneyApi'
@@ -109,6 +110,7 @@ export function CashierOrderSettlement(p: Props) {
     : onDebt && !allowDebt ? 'Видача в борг доступна лише для клієнта на касі.'
     : !amount && !issue ? (ready && allowDebt ? 'Для видачі без оплати позначте видачу в борг.' : 'Вкажіть додатну суму.')
     : ''
+  const change = useOrderCashChange(method === 'cash' && !invalid && !stale && !p.reconciling && canCharge ? key : null, amount, true, locked)
   const action = method === 'account' ? 'Списати з рахунку' : method === 'bonus' ? 'Списати бонуси' :
     !issue && (remainder || unpriced) ? 'Прийняти аванс' : 'Прийняти'
   const caption = !amount ? (issue ? (onDebt ? 'Видати в борг на ' + money(remainder) : 'Видати товар') : 'Вкажіть суму')
@@ -152,6 +154,7 @@ export function CashierOrderSettlement(p: Props) {
           ₴
         </label>
       </div>}
+      {change.field}
       {(canCharge || ready) && <div className="flex flex-wrap items-center justify-between gap-2">
         {ready && due > 0 && (!remainder || allowDebt) && <label className={'flex min-h-9 items-center gap-2 font-medium ' + (remainder ? 'text-amber-200' : '')}>
           <input className="h-5 w-5 shrink-0 accent-yellow-400" type="checkbox" disabled={locked || parsed == null || amount > due}
@@ -171,7 +174,7 @@ export function CashierOrderSettlement(p: Props) {
       {invalid && (canCharge || ready) && <p role="alert" className="text-amber-200">{invalid}</p>}
       {!invalid && remainder > 0 && !onDebt && <p className="text-gray-200">Залишиться до сплати {money(remainder)}</p>}
       {(canCharge || ready) && <button type="button" data-cashier-submit className={submitClass}
-        disabled={locked || loading || !!invalid || (issue && !ready) || (confirmOnly && !payOnly)}
+        disabled={locked || loading || !!invalid || change.blocked || (issue && !ready) || (confirmOnly && !payOnly)}
         onClick={() => void p.submit({ order, amount, method, issue, onDebt, onSend: () => { entry.current = 'sent' } })}>{caption}</button>}
     </>}
   </div>
