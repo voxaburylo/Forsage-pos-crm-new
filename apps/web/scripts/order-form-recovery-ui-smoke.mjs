@@ -85,6 +85,23 @@ try{
     return page
   }
   const save=p=>p.getByRole('button',{name:/^(Зберегти чернетку|Зберегти зміни)$/})
+  const checkRegister = async (page, screen) => {
+    const button = page.locator('[data-order-form-submit]')
+    await button.waitFor()
+    assert.ok(await button.isEnabled())
+    await page.mouse.move(1, 1)
+    await page.waitForFunction(() => {
+      const control = document.querySelector('[data-order-form-submit]')
+      return control && getComputedStyle(control).backgroundColor === 'rgb(255, 208, 0)' && getComputedStyle(control).color === 'rgb(0, 0, 0)'
+    }, null, { timeout: 4000 })
+    assert.ok(await button.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+    if (shots) await page.screenshot({path:path.join(shots,'register-'+screen+'.png'),animations:'disabled'})
+  }
+  const phoneForm=await setup()
+  await phoneForm.setViewportSize({width:375,height:812})
+  await phoneForm.getByRole('button',{name:'Далі',exact:true}).last().click()
+  await checkRegister(phoneForm,'phone')
+  await phoneForm.close()
   const waitSaved=p=>p.waitForFunction(()=>document.querySelector('[data-testid=location]').textContent==='/orders/created'||document.querySelector('[data-testid=location]').textContent==='/orders/order')
   const changed=await setup('supplier','/orders/order/edit')
   const choice=changed.getByLabel('Джерело позиції 1')
@@ -375,6 +392,7 @@ try{
   // від найменшої ціни й підказка про швидший склад; вибір Омеги міняє ціну, дату й хвіст назви; хрестик стирає назву.
   const first=keys.locator('[data-order-line]').nth(0), src=first.locator('[data-order-line-source] select').first(), hint=first.locator('[data-order-line-source-hint]').first()
   assert.equal(await first.getByLabel(/^Продаж, грн/).inputValue(),'410.00')
+  await checkRegister(keys,'pc')
   await keys.waitForFunction(()=>document.querySelectorAll('[data-order-line-source] select option').length>=3)
   const labels=await src.locator('option').allInnerTexts()
   // 05.12.2026 (власник: «склад, на якому є запчастина, без строків поставки — ми їх і так знаємо»): строків немає ні в списку, ні в підказці.
