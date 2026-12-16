@@ -1,6 +1,8 @@
 // 10.12.2026: одне замовлення на кілька авто — справжній бланк, вигадані служби, без мережі й без бази.
 // Власник: «внизу, де додати товар, кнопка «ще додати авто»; замовлення ділиться на половини; для Вайбера зверху загальне
 // (VIN, модель, запчастини, наступна машина — VIN, модель, запчастини) і під кожним авто окреме копіювання».
+/* global fixture */
+import process from 'node:process'
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -55,7 +57,7 @@ try {
   await server.listen()
   browser = await chromium.launch({ headless: true })
   const base = server.resolvedUrls.local[0], errors = [], blocked = []
-  async function setup(mode, width = 1400) {
+  const setup = async (mode, width = 1400) => {
     const page = await browser.newPage({ viewport: { width, height: 1000 } })
     page.setDefaultTimeout(process.env.CI ? 30000 : 10000)
     page.on('pageerror', error => { errors.push(error.message); console.error(error.message) })
@@ -75,12 +77,15 @@ try {
   await one.locator('[data-order-add-car]').click()
   await one.getByRole('button', { name: 'Додати авто', exact: true }).click()
   assert.deepEqual(await one.evaluate(() => fixture.errors), ['Вкажіть VIN або марку й модель авто'], 'an empty car is not added')
-  await one.getByLabel('VIN', { exact: true }).fill('wvwzzz1kzsw000123')
+  await one.getByLabel('VIN', { exact: true }).fill('wvwzzz1kz8p000123')
   // 12.12.2026: з VIN — марка, модель (код платформи VW) і рік; підказки марки й моделі під час введення.
   const carField = one.getByLabel('Марка, модель, рік', { exact: true })
   // Поле заповнюється після введення VIN (ефект) — чекаємо, а не читаємо одразу (на раннері GitHub повільніше).
-  await one.waitForFunction(() => document.querySelector('[data-order-car-form] input[role=combobox]')?.value === 'Volkswagen Golf V 2025', null, { timeout: 5000 }).catch(() => {})
-  assert.equal(await carField.inputValue(), 'Volkswagen Golf V 2025', 'VIN fills brand, model and year')
+  await one.waitForFunction(() => document.querySelector('[data-order-car-form] input[role=combobox]')?.value === 'Volkswagen Golf 2008')
+  assert.equal(await carField.inputValue(), 'Volkswagen Golf 2008', 'VIN fills brand, model and year')
+  await one.getByLabel('VIN', { exact: true }).fill('wvwzzz1kzsw000123')
+  await one.waitForFunction(() => document.querySelector('[data-order-car-form] input[role=combobox]')?.value === 'Volkswagen 2025')
+  assert.equal(await carField.inputValue(), 'Volkswagen 2025', 'an ambiguous series clears the previous model')
   await carField.fill('')
   await carField.pressSequentially('volksw')
   await one.waitForFunction(() => document.querySelectorAll('[data-car-suggest-item]').length === 1, null, { timeout: 5000 }).catch(() => {})

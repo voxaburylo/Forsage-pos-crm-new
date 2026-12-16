@@ -175,7 +175,7 @@ try{
   }
   const parts=['Фільтр оливи','Фільтр повітряний','Свічки запалювання · 4 шт.','Уточнити розмір ременя']
   const steering=['Шарова опора','Рульовий наконечник','Згін рульової тяги']
-  const vin='TEST0000000000001'
+  const vin='WDF63960513000001'
   const free={name:'Андрій',phone:'0000000000'}
   const checkContact=async (selector,name=free.name)=>{
     const container=page.locator(selector)
@@ -325,6 +325,8 @@ try{
       assert.deepEqual(order.vehicle_info.draft_contact,free)
       assert.deepEqual(order.vehicle_info.draft_list,steering)
       assert.equal(order.vehicle_info.vin,vin)
+      assert.equal(order.vehicle_info.make,'Mercedes-Benz')
+      assert.equal(order.vehicle_info.model,'Vito')
       assert.deepEqual(await page.evaluate(()=>fixture.customersCreated),[])
       assert.deepEqual(await page.evaluate(()=>fixture.errors),[])
       await page.close()
@@ -460,7 +462,9 @@ try{
     assert.equal(await collapse.getAttribute('aria-expanded'),'false')
     assert.ok(!await list.isVisible())
     assert.deepEqual(await names(),[])
-    await checkContact(mobile?'[data-order-phone-header]':'[data-order-form-header]',mobile?'СТО «Приклад»':free.name)
+    const heading=mobile?'[data-order-phone-header]':'[data-order-form-header]'
+    await checkContact(heading,mobile?'СТО «Приклад»':free.name)
+    assert.match(await page.locator(heading).innerText(),/Mercedes-Benz Vito/)
     await snap(label+'-collapsed')
     await collapse.click()
     await list.waitFor()

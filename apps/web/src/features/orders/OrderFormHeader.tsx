@@ -43,7 +43,7 @@ export function OrderFormHeader({ customerName, customerPhone, debtKop, vehicle,
         {vehicle && (
           <p className="flex min-w-0 items-center gap-1.5" data-order-form-vehicle>
             <Car size={15} className="shrink-0 text-gray-400" />
-            {!onChangeVehicle ? <span className="break-all font-mono text-gray-700">{vehicle.vin}</span>
+            {!onChangeVehicle ? <span className="flex flex-wrap gap-x-2 text-gray-700">{vehicle.text}<span className="break-all font-mono">{vehicle.vin}</span></span>
             : vehicleChoosing ? <span className="text-gray-500">виберіть нижче</span> : <>
               <button type="button" aria-label="Змінити авто" onClick={onChangeVehicle} className={change}>
               {vehicle.text && <span className="max-w-52 truncate text-gray-900" title={vehicle.text}>{vehicle.text}</span>}
@@ -79,7 +79,7 @@ export function OrderPhoneHeader({ customerName, customerPhone, vehicle, debtKop
           </span>
           <ChevronRight size={17} className="shrink-0" />
         </button>
-      ) : <div className="break-all font-mono text-[15px] text-gray-600">VIN {vehicle.vin}</div>)}
+      ) : <div className="flex flex-wrap gap-x-2 text-[15px] text-gray-600">{vehicle.text}<span className="break-all font-mono">VIN {vehicle.vin}</span></div>)}
       {debtKop > 0 && <span className="text-sm font-medium tabular-nums text-red-800">Борг {formatMoney(debtKop)}</span>}
     </div>
   )

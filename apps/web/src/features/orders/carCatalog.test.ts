@@ -55,16 +55,18 @@ describe('підказки марки й моделі (12.12.2026)', () => {
 describe('VIN без інтернету (12.12.2026)', () => {
   it('марка, модель VW-групи й рік', () => {
     const now = new Date('2026-12-12')
-    expect(decodeVinLocal('WVWZZZ1KZ8W000123', now)).toEqual({ make: 'Volkswagen', model: 'Golf V', year: 2008 })
-    expect(decodeVinLocal('TMBJJ7NE5L0012345', now)).toEqual({ make: 'Skoda', year: 2020 })
+    // 1K is shared by Golf, Golf Plus and Jetta. Do not promise a specific generation.
+    expect(decodeVinLocal('WVWZZZ1KZ8W000123', now)).toEqual({ make: 'Volkswagen', year: 2008 })
+    expect(decodeVinLocal('WVWZZZ1KZ8P000123', now)).toEqual({ make: 'Volkswagen', model: 'Golf', year: 2008 })
+    expect(decodeVinLocal('TMBJJ7NE5L0012345', now)).toEqual({ make: 'Skoda', model: 'Octavia', year: 2020 })
     expect(decodeVinLocal('TMBZZZ1Z5A2012345', now)).toEqual({ make: 'Skoda', model: 'Octavia', year: 2010 })
-    expect(decodeVinLocal('KNADE241260000300', now)).toEqual({ make: 'Kia', year: 2006 })
-    expect(decodeVinLocal('wvw zzz 1k', now)).toEqual({ make: 'Volkswagen', model: 'Golf V' })
+    expect(decodeVinLocal('KNADE241260000300', now)).toEqual({ make: 'Kia', model: 'Rio', year: 2006 })
+    expect(decodeVinLocal('wvw zzz 1k', now)).toEqual({ make: 'Volkswagen' })
   })
 
   it('рік не вгадуємо для марок без року на 10-му місці й для неповного VIN', () => {
-    expect(decodeVinLocal('WDD2040081A123456')).toEqual({ make: 'Mercedes-Benz' })
-    expect(decodeVinLocal('VF1BM0C0H34567890')).toEqual({ make: 'Renault' })
+    expect(decodeVinLocal('WDD2040081A123456')).toEqual({ make: 'Mercedes-Benz', model: 'C-Class' })
+    expect(decodeVinLocal('VF1BM0C0H34567890')).toEqual({ make: 'Renault', model: 'Megane' })
     expect(vinYear('WVWZZZ1KZ8W00012')).toBeUndefined()
     expect(vinYear('WVWZZZ1KZUW000123')).toBeUndefined()
     expect(decodeVinLocal('ZZZ')).toEqual({})

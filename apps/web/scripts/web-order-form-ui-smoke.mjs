@@ -1,4 +1,7 @@
 // Real web order form (phone), isolated fake API. No live documents, accounts or network.
+/* global fixture */
+import process from 'node:process'
+import { Buffer } from 'node:buffer'
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -71,6 +74,25 @@ try {
   await send.waitFor({ timeout: 15000 }).catch(async error => { console.error('PAGE ERRORS', errors, (await page.content()).slice(0, 600)); throw error })
 
   // 1. Порожній бланк не відправляється і каже чому.
+  const vinInput = page.getByLabel('VIN', {exact:true})
+  const make = page.getByLabel('Марка авто', {exact:true})
+  const model = page.getByLabel('Модель', {exact:true})
+  await page.context().setOffline(true)
+  for (const [vin,brand,series] of [
+    ['WDF63960513000001','Mercedes-Benz','Vito'],
+    ['W0L0AHL35A2000001','Opel','Astra'],
+    ['Y6DTF69Y083000001','ZAZ','Lanos'],
+  ]) {
+    await vinInput.fill(vin)
+    await vinInput.blur()
+    assert.equal(await make.inputValue(),brand)
+    assert.equal(await model.inputValue(),series)
+    if(shots)await page.locator('div.grid').filter({has:vinInput}).last().screenshot({path:path.join(shots,'vin-'+series+'.png')})
+  }
+  await vinInput.fill('ZZZ00000000000000')
+  for(const input of [make,model,page.getByLabel('Рік',{exact:true})])assert.equal(await input.inputValue(),'')
+  await vinInput.fill('')
+  await page.context().setOffline(false)
   await send.click()
   await page.getByRole('alert').filter({ hasText: 'Додайте хоча б одну позицію' }).waitFor()
   assert.equal(await page.evaluate(() => fixture.posts.length), 0)

@@ -19,7 +19,8 @@ import { customerApi } from '@/features/customers/customerApi'
 import { supplierApi } from '@/features/suppliers/supplierApi'
 import { adminApi } from '@/features/admin/adminApi'
 import { customerVehiclesApi } from '@/features/customers/customerVehiclesApi'
-import { api } from '@/lib/api'
+import { completeDraftCar, lookupVehicle } from './vinLookup'
+import { cleanVin } from './vinDecode'
 import { recognizeVehicleImage } from '@/lib/vehicleOcr'
 import { Layout } from '@/components/Layout'
 import { Button, Input, Card } from '@/components/ui'
@@ -793,21 +794,23 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
   async function handleDecodeVin() {
     if (savingRef.current || vehicleCreateBusy.current) return
-    const vin = newVehVin.trim()
+    const vin = cleanVin(newVehVin)
     if (vin.length < 11) { toast.error('Введіть VIN (мінімум 11 символів)'); return }
     const isCurrent = beginVehicleRead()
     setOcrLoading(false)
     setDecodingVin(true)
     try {
-      const { data } = await api.get<{ data: { make: string; model: string; year: string } }>(
-        `/api/v1/vin/decode?vin=${encodeURIComponent(vin)}`,
-      )
+      const data = await lookupVehicle(vin)
       if (!isCurrent()) return
-      if (data.make) setNewVehBrand(data.make)
-      if (data.model) setNewVehModel(data.model)
-      if (data.year) setNewVehYear(String(data.year))
-      if (data.make || data.model) toast.success('VIN декодовано')
-      else toast.warning('Сервіс не повернув марку/модель за цим VIN')
+      if (newVehBrand.trim() && data.make && data.make.toUpperCase() !== newVehBrand.trim().toUpperCase()) {
+        toast.warning('Марка за VIN відрізняється. Перевірте введені дані.')
+        return
+      }
+      if (data.make && !newVehBrand.trim()) setNewVehBrand(data.make)
+      if (data.model && !newVehModel.trim()) setNewVehModel(data.model)
+      if (data.year && !newVehYear.trim()) setNewVehYear(String(data.year))
+      if (data.model) toast.success([data.make,data.model].filter(Boolean).join(' '))
+      else toast.warning(data.make ? 'Модель не визначено' : 'Авто за VIN не знайдено')
     } catch (e) {
       if (isCurrent()) toast.error(e instanceof Error ? e.message : 'Помилка декодування VIN')
     } finally {
@@ -1196,7 +1199,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     if (error) { toast.error(error); setStep(3); if (action==='order') focusOrderPurchase(); return }
     let vehicleInfo = selectedVehicle
       ? { make: selectedVehicle.brand, model: selectedVehicle.model, year: selectedVehicle.year ?? undefined, vin: selectedVehicle.vin ?? undefined }
-      : loadedVehicleInfo
+      : draftHint || (!id && searchParams.get('vin')) ? completeDraftCar(loadedVehicleInfo) : loadedVehicleInfo
     if (showAddVehicle && selectedCustomer) {
       try { vehicleInfo = orderVehicleFromDraft({ brand: newVehBrand, model: newVehModel, year: newVehYear, vin: newVehVin }) ?? vehicleInfo }
       catch (error) { toast.error(error instanceof Error ? error.message : 'Перевірте дані автомобіля'); setStep(2); return }
@@ -1356,12 +1359,13 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
 
   const contact = customerId ? orderContact({customer: selectedCustomer}) : manualContact
   const vin = selectedVehicle ? selectedVehicle.vin : loadedVehicleInfo?.vin
-  const vinOnly = vin && !selectedVehicle && !loadedVehicleInfo?.make && !loadedVehicleInfo?.model
+  const displayCar = draftHint || (!id && searchParams.get('vin')) ? completeDraftCar(loadedVehicleInfo) : loadedVehicleInfo
+  const vinOnly = vin && !selectedVehicle && !displayCar?.make && !displayCar?.model
   const header = {
     customerName: contact.name, customerPhone: contact.phone,
     debtKop: Number(selectedCustomer?.debt_balance ?? 0),
     vehicle: selectedCustomer || vin ? {
-      text: !isDesktop && cars.extraCars.length ? 'Змінити перше авто' : vinOnly ? '' : orderVehicleText(selectedVehicle, loadedVehicleInfo),
+      text: !isDesktop && cars.extraCars.length ? 'Змінити перше авто' : vinOnly ? '' : orderVehicleText(selectedVehicle, displayCar),
       vin: vin || null,
     } : null,
     vehicleChoosing: step === 2,
@@ -1814,14 +1818,14 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                       <span className="break-all text-right font-semibold text-gray-800">{contact.phone}</span>
                     </div>
                   )}
-                  {selectedCustomer && (
+                  {(selectedCustomer || displayCar?.model) && (
                       <div className="flex justify-between gap-2">
                         <span className="text-gray-500">Автомобіль:</span>
                         <span className="min-w-0 break-words text-right font-semibold text-gray-800">
                           {selectedVehicle
                             ? `${selectedVehicle.brand} ${selectedVehicle.model}`
-                            : loadedVehicleInfo
-                              ? `${loadedVehicleInfo.make ?? ''} ${loadedVehicleInfo.model ?? ''}`.trim() || 'З замовлення'
+                            : displayCar
+                              ? `${displayCar.make ?? ''} ${displayCar.model ?? ''}`.trim() || 'З замовлення'
                               : 'Не прив\'язано'}
                         </span>
                       </div>
