@@ -857,7 +857,7 @@ export class LocalOrderRepository {
     const key = photoSkuKey(sku)
     if (key.length < 4) return null
     const row = this.db.prepare(`SELECT value_json FROM app_meta WHERE key LIKE ? AND json_extract(value_json, '$.sku_key') = ?
-      ORDER BY updated_at DESC LIMIT 1`).get(`order-item-photo:${tenantId}:%`, key) as { value_json: string } | undefined
+      ORDER BY updated_at DESC, rowid DESC LIMIT 1`).get(`order-item-photo:${tenantId}:%`, key) as { value_json: string } | undefined
     try { const value = row ? JSON.parse(row.value_json) as { data_url?: unknown } : null; return typeof value?.data_url === 'string' && ITEM_PHOTO_PATTERN.test(value.data_url) ? value.data_url : null } catch { return null }
   }
 
@@ -952,7 +952,7 @@ export class LocalOrderRepository {
       LEFT JOIN suppliers s ON s.id = i.supplier_id AND s.tenant_id = i.tenant_id
       WHERE i.tenant_id = ? AND i.deleted_at IS NULL AND o.deleted_at IS NULL AND i.product_id IS NULL
         AND i.item_type <> 'service' AND i.item_status <> 'canceled' AND trim(i.name) <> ''
-      ORDER BY i.updated_at DESC LIMIT 5000`).all(tenantId) as Array<{ name: string; sku: string | null; buy_price: number; sell_price: number; supplier_id: string | null; supplier_name: string | null; updated_at: string }>)
+      ORDER BY i.updated_at DESC, i.rowid DESC LIMIT 5000`).all(tenantId) as Array<{ name: string; sku: string | null; buy_price: number; sell_price: number; supplier_id: string | null; supplier_name: string | null; updated_at: string }>)
       .filter(row => {
         const name = row.name.normalize('NFKC').toLowerCase(), sku = String(row.sku ?? '').normalize('NFKC').toLowerCase()
         return name.includes(needle) || sku.includes(needle) || (compact.length >= 2 && sku.replace(/[^\p{L}\p{N}]/gu, '').includes(compact))

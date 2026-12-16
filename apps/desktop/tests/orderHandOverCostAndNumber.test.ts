@@ -131,4 +131,16 @@ describe('order hand-over not below purchase price, order numbers without repeat
     db.prepare("UPDATE customer_orders SET order_number = 90, deleted_at = ? WHERE id = ?").run(new Date().toISOString(), later.id)
     expect(orders.saveOrder({ tenant_id: DEFAULT_TENANT_ID, manager_id: managerId, items: [] }).order_number).toBe(91)
   })
+  it('keeps imported text references out of the numeric sequence after a restore', () => {
+    const create = () => orders.saveOrder({ tenant_id: DEFAULT_TENANT_ID, manager_id: managerId, items: [] })
+    const imported = create()
+    db.prepare("UPDATE customer_orders SET order_number='REMOTE-ORDER-COST-1' WHERE id=?").run(imported.id)
+    db.prepare('DELETE FROM local_sequences WHERE scope=?').run(DEFAULT_TENANT_ID+':order')
+    const local = create()
+    expect(local.order_number).toBe(1)
+    db.prepare("UPDATE customer_orders SET order_number='105' WHERE id=?").run(local.id)
+    expect(create().order_number).toBe(106)
+    expect(orders.getOrder(imported.id).order_number).toBe('REMOTE-ORDER-COST-1')
+  })
+
 })
