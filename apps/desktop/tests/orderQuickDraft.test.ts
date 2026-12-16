@@ -122,6 +122,24 @@ it('preserves 200 rows and their ticks in RPC, LAN copy and an edit made before 
   assertNoGoodsOrMoney()
 })
 
+it('finds the same registered order after restart by manual name, phone and VIN without linking a card', () => {
+  const contact = { name: 'Сергій Тест', phone: '+38 (050) 456-78-90' }
+  const vehicle_info = { vin, draft_contact: contact, draft_list: hints.draft_list }
+  const note = orders.saveOrder({ ...draft(), vehicle_info, manager_id: manager.id })
+  orders.saveOrder({ operation_id: randomUUID(), expected_updated_at: note.updated_at, customer_id: null,
+    items: parts(), vehicle_info, manager_id: manager.id }, note.id)
+  orders.updateOrderStatus(note.id, 'new')
+  db.close()
+  db = new LocalDatabase(path.join(root, 'till'))
+  orders = new LocalOrderRepository(db)
+  const saved = orders.getOrder(note.id)
+  expect(saved).toMatchObject({ id: note.id, status: 'ready', customer: null, customer_id: null, vehicle_info })
+  for (const search of ['сергій', '0504567890', vin]) {
+    expect(orders.listOrders({ search })).toMatchObject([{ id: note.id, vehicle_info }])
+  }
+  expect(orders.listOrders()).toHaveLength(1)
+})
+
 it('keeps the deposit and VIN on the same order, clears the hints and reserves only on registration', () => {
   const shift = randomUUID()
   db.prepare("INSERT INTO shifts(id,tenant_id,cashier_id,status,opening_cash,opened_at,created_at,updated_at) VALUES(?,?,?,'open',0,?,?,?)")

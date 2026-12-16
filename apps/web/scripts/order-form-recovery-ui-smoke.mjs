@@ -183,7 +183,12 @@ try{
   await sourceButton.click()
   assert.equal(await checklist.getByText('Микола · 0970000000').count(),1)
   assert.equal(await checklist.getByText('Самовивіз').count(),0)
-  await checklist.getByText(/Щоб зберегти контакт/).waitFor()
+  const header=note.locator('[data-order-form-header]')
+  const verifyContact=async container=>{
+    const text=await container.innerText()
+    for(const value of ['Микола','0970000000','WVWZZZ1JZXW000001'])assert.ok(text.includes(value),value+' absent from visible order')
+  }
+  await verifyContact(header)
   await checklist.getByRole('checkbox',{name:'Лампа'}).check()
   assert.equal(await note.locator('[data-order-line]').count(),0)
   await checklist.getByRole('button',{name:'Додати до замовлення: Фільтр'}).click()
@@ -191,12 +196,19 @@ try{
   assert.equal(await note.locator('[data-order-line]').count(),1)
   const sourceKey=await note.evaluate(()=>fixture.key+'draftId=order')
   await note.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.data.items.length===1,sourceKey)
+  await note.evaluate(key=>{
+    const cached=JSON.parse(localStorage.getItem(key))
+    cached.data.manualContact={name:'',phone:''}
+    localStorage.setItem(key,JSON.stringify(cached))
+  },sourceKey)
   await note.reload()
   await checklist.getByText('2/2').waitFor()
+  await verifyContact(header)
   assert.equal(await sourceButton.getAttribute('aria-expanded'),'false')
   await sourceButton.click()
   await note.setViewportSize({width:360,height:780})
   await note.locator('[data-order-phone-header]').waitFor()
+  await verifyContact(note.locator('[data-order-phone-header]'))
   await checklist.getByText('Самовивіз').waitFor()
   assert.ok(await checklist.evaluate(panel=>panel.getBoundingClientRect().bottom<=document.querySelector('[data-order-phone-header]').getBoundingClientRect().top))
   assert.ok(await note.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
@@ -209,7 +221,7 @@ try{
   if(shots)await note.screenshot({path:path.join(shots,'order-note-desktop.png')})
   await save(note).click();await waitSaved(note)
   assert.deepEqual(await note.evaluate(()=>fixture.writes.map(({id,body})=>[id??null,body.customer_id,body.parent_draft_id,body.vehicle_info,body.items.map(row=>row.name)])),
-    [[null,null,'order',{vin:'WVWZZZ1JZXW000001'},['Фільтр']]])
+    [[null,null,'order',{vin:'WVWZZZ1JZXW000001',draft_contact:{name:'Микола',phone:'0970000000'}},['Фільтр']]])
   await note.close()
   console.log('PASS: draft checklist survives reload, stays above the phone editor, and saves only added lines')
   const durable=await setup()

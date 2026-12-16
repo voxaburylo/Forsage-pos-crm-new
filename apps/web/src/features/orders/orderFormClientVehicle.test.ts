@@ -21,7 +21,8 @@ describe('order form: change the customer and the car on a phone', () => {
   it('the phone summary has «змінити» for the customer and the steps are clickable', () => {
     const page = read('OrderFormPage.tsx')
     expect(page).toContain('<OrderStepChips step={step} hasCustomer={Boolean(selectedCustomer)} customerLocked={customerLocked} onStep={setStep} />')
-    expect(page).toMatch(/onClick=\{\(\) => setStep\(1\)\}[^>]*data-order-change-customer/)
+    expect(page).toContain('onChangeCustomer: customerLocked ? undefined : () => setStep(1)')
+    expect(read('OrderFormHeader.tsx')).toMatch(/onClick=\{onChangeCustomer\}[^>]*data-order-change-customer/)
   })
 })
 

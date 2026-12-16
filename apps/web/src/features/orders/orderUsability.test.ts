@@ -23,7 +23,7 @@ describe('order and picking usability review', () => {
 
   it('a customer without cars takes one line in the order form on a PC; the phone does not scold an empty form', () => {
     const form = read('./OrderFormPage.tsx')
-    expect(form).toContain('<OrderNoVehicleRow onAdd={() => setShowAddVehicle(true)} onSkip={() => handleVehicleSelect(null)} />')
+    expect(form).toContain('<OrderNoVehicleRow onAdd={openVehicleForm} onSkip={() => handleVehicleSelect(null)} />')
     expect(form).toContain('{!isDesktop && !hasValidItems && items.length > 0 && (')
   })
 

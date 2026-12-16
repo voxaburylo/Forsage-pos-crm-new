@@ -7,9 +7,9 @@ import { canReplaceLine, orderEditSurplus, savedVehicleByVin } from './orderEdit
 import { readOrderList } from './orderConvenience'
 import { OrderReadError } from './OrderReadError'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
-import { Plus, Car, ChevronRight, Search, MoreHorizontal, Pencil } from 'lucide-react'
+import { Plus, Car, ChevronRight, Search, MoreHorizontal } from 'lucide-react'
 import { DraftChecklist } from './DraftChecklist'
-import { draftCar, orderContact, originalRequest, quickDraftList, quickDraftVin, viewedQuickDraft, withDraftList } from './quickDraft'
+import { draftCar, draftFormContact, orderContact, originalRequest, quickDraftList, quickDraftVin, viewedQuickDraft, withDraftList } from './quickDraft'
 import { orderApi, type CreateOrderPayload, type CustomerOrder } from './orderApi'
 import { productApi } from '@/features/products/productApi'
 import { productIdFromParam } from '@/features/products/analogModel'
@@ -66,7 +66,7 @@ import { normalizeSupplierName, type Supplier } from './SupplierQuickPicker'
 import { OrderFormActions } from './OrderFormActions'
 import { OrderStepChips } from './OrderStepChips'
 import { useVehicleRefresh, vinFromText } from './orderVehicleRefresh'
-import { OrderFormHeader, orderVehicleText } from './OrderFormHeader'
+import { OrderFormHeader, OrderPhoneHeader, orderVehicleText } from './OrderFormHeader'
 import { OrderDraftChecklist, draftVehicle } from './OrderDraftChecklist'
 import { OrderFormComment } from './OrderFormComment'
 import { CustomerOpenOrders } from './CustomerOpenOrders'
@@ -389,6 +389,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         }
         const request = ++customerVehicleRequest.current
         setDraftHint(draft)
+        setManualContact(draftFormContact(draft))
         setIsUrgent(Boolean(draft.comment?.includes('[ТЕРМІНОВО]')))
         setComment((draft.comment ?? '').replace('[ТЕРМІНОВО]', '').trim())
         const linkedId = draft.customer_id === undefined ? draft.customer?.id : draft.customer_id
@@ -433,7 +434,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         const note=quickDraftList(saved)
         setSourceLines(originalRequest(saved))
         if (note!==null) setDraftHint(viewed && viewed.updated_at===saved.updated_at ? viewed : saved)
-        if (!saved.customer_id && !saved.customer) setManualContact(orderContact(saved))
+        setManualContact(draftFormContact(saved))
         const o = !saved.vehicle_info?.draft_list && !saved.vehicle_info?.draft_contact ? saved : {...saved,vehicle_info:draftCar(saved.vehicle_info)}
         if (!o?.updated_at) throw new Error('Не отримано актуальну версію замовлення')
         const request = ++customerVehicleRequest.current
@@ -548,7 +549,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     setNewVehBrand(backup.newVehBrand ?? ''); setNewVehModel(backup.newVehModel ?? ''); setNewVehYear(backup.newVehYear ?? ''); setNewVehVin(backup.newVehVin ?? '')
     setShowAddCustomer(backup.showAddCustomer ?? false); setShowAddVehicle(backup.showAddVehicle ?? false)
     setDraftHint(backup.draftHint ?? null); setTotalPaid(backup.totalPaid ?? 0); setOrderDiscountKop(backup.orderDiscountKop ?? 0); setLoadedStatus(backup.loadedStatus ?? 'lead')
-    setManualContact(backup.manualContact ?? orderContact({vehicle_info:backup.draftHint?.vehicle_info}))
+    setManualContact(draftFormContact(backup.draftHint, backup.manualContact))
     setFormReady(true)
   }, [backup])
 
@@ -709,6 +710,12 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         if (request !== customerVehicleRequest.current || savingRef.current) return
         setCustomerVehiclesLoading(false)
       })
+  }
+
+  function openVehicleForm() {
+    const vin = quickDraftVin(draftHint, loadedVehicleInfo?.vin, customerId, customerId)
+    if (vin && !selectedVehicle && !savedVehicleByVin(vehicles, vin)) setNewVehVin(current => current || vin)
+    setShowAddVehicle(true)
   }
 
   function handleVehicleSelect(v: CustomerVehicle | null) {
@@ -1347,6 +1354,21 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
       searchInputRef.current?.focus()
     } })
 
+  const contact = customerId ? orderContact({customer: selectedCustomer}) : manualContact
+  const vin = selectedVehicle ? selectedVehicle.vin : loadedVehicleInfo?.vin
+  const vinOnly = vin && !selectedVehicle && !loadedVehicleInfo?.make && !loadedVehicleInfo?.model
+  const header = {
+    customerName: contact.name, customerPhone: contact.phone,
+    debtKop: Number(selectedCustomer?.debt_balance ?? 0),
+    vehicle: selectedCustomer || vin ? {
+      text: !isDesktop && cars.extraCars.length ? 'Змінити перше авто' : vinOnly ? '' : orderVehicleText(selectedVehicle, loadedVehicleInfo),
+      vin: vin || null,
+    } : null,
+    vehicleChoosing: step === 2,
+    onChangeCustomer: customerLocked ? undefined : () => setStep(1),
+    onChangeVehicle: selectedCustomer ? () => setStep(2) : undefined,
+  }
+
   const breakdown = (
     <div className="flex flex-wrap items-baseline justify-end gap-x-5 gap-y-1 border-t border-gray-100 py-2 text-sm tabular-nums text-gray-700" data-order-items-total>
       <span>Разом: <b>{formatMoney(totalKop)}</b></span>
@@ -1370,13 +1392,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   return (
     <Layout title={id && draftHint ? (isDesktop ? 'Дозамовлення' : draftHint.order_number ? '№'+draftHint.order_number : 'Підбір') : id ? "Редагування замовлення" : "Нове замовлення"} onBack={back} contentClassName="bg-white"
       actions={<fieldset disabled={saving || checkingSave || !!pendingSave} className="flex min-w-0 flex-wrap items-center justify-end gap-x-2">
-        {isDesktop && step > 1 && (
-          <OrderFormHeader customerName={customerId ? selectedCustomer?.full_name ?? null : manualContact.name}
-            customerPhone={customerId ? selectedCustomer?.phone ?? null : manualContact.phone}
-            debtKop={Number(selectedCustomer?.debt_balance ?? 0)}
-            vehicle={selectedCustomer ? { text: orderVehicleText(selectedVehicle, loadedVehicleInfo), vin: selectedVehicle?.vin ?? loadedVehicleInfo?.vin ?? null } : null}
-            vehicleChoosing={step === 2} onChangeCustomer={customerLocked ? undefined : () => setStep(1)} onChangeVehicle={() => setStep(2)} />
-        )}
+        {isDesktop && step > 1 && <OrderFormHeader {...header} />}
         {id && draftHint && <DraftChecklist key={draftHint.id} draft={draftHint} onChange={setDraftHint} onAdd={item=>addDraftHintItemToOrder(item,item.id)}/>}
         {(discardPrompt || orderFormHasInput(snapshot)) && <details className="relative" onKeyDown={event => { if (event.key === 'Escape') event.currentTarget.open = false }}
           onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false }}>
@@ -1546,7 +1562,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         {(isDesktop ? step <= 2 : step === 2) && selectedCustomer && (
           <div className="space-y-6 max-w-2xl mx-auto lg:max-w-none">
             {isDesktop && !customerVehiclesLoading && !customerVehiclesError && vehicles.length === 0 && !showAddVehicle ? (
-              <OrderNoVehicleRow onAdd={() => setShowAddVehicle(true)} onSkip={() => handleVehicleSelect(null)} />
+              <OrderNoVehicleRow onAdd={openVehicleForm} onSkip={() => handleVehicleSelect(null)} />
             ) : (
             <Card>
               <div className="flex items-center gap-3 border-b border-gray-100 pb-4 mb-4">
@@ -1595,7 +1611,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                 <div className="flex flex-col gap-2">
                   <button
                     disabled={customerVehiclesLoading}
-                    onClick={() => setShowAddVehicle(true)}
+                    onClick={openVehicleForm}
                     className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-gray-200 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 lg:min-h-9"
                   >
                     <Plus size={16} /> Додати новий автомобіль
@@ -1694,21 +1710,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
         {/* ─────────────── STEP 3: PARTS SPECIFICATION ─────────────── */}
         {(isDesktop || step === 3) && (
           <div className="flex min-h-[calc(100dvh-6rem)] flex-col gap-4 lg:min-h-0" data-order-parts>
-            {!isDesktop && (
-              <div className="border-b border-gray-200 pb-2" data-order-phone-header>
-                <button type="button" disabled={customerLocked} onClick={() => setStep(1)} aria-label="Змінити клієнта" data-order-change-customer
-                  className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-base font-semibold">
-                  <span className="break-words">{selectedCustomer?.full_name || selectedCustomer?.phone ||
-                    (!customerId && (manualContact.name || manualContact.phone)) || 'Обрати клієнта'}</span>
-                  {!customerLocked && <Pencil size={17} className="shrink-0" />}
-                </button>
-                {selectedCustomer && <button type="button" onClick={() => setStep(2)} aria-label="Змінити авто"
-                  className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-[15px] text-gray-600">
-                  {cars.extraCars.length ? 'Змінити перше авто' : (!selectedVehicle && !loadedVehicleInfo?.make && !loadedVehicleInfo?.model && loadedVehicleInfo?.vin) || orderVehicleText(selectedVehicle, loadedVehicleInfo)}<ChevronRight size={17} />
-                </button>}
-                {!!selectedCustomer?.debt_balance && selectedCustomer.debt_balance > 0 && <span className="text-sm font-medium tabular-nums text-red-800">Борг {formatMoney(selectedCustomer.debt_balance)}</span>}
-              </div>
-            )}
+            {!isDesktop && <OrderPhoneHeader {...header} />}
 
             {/* ─── Єдине поле пошуку товару ─── */}
             {/* 06.12.2026: поле й підписи — OrderProductSearch.tsx (піднімається вгору, щойно почали шукати). */}
@@ -1801,19 +1803,18 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
               {/* Order Info Summary — лише на телефоні (там шапки бланка немає) */}
               {!isDesktop && <Card className="space-y-4">
                 <h4 className="font-bold text-gray-800 text-sm border-b border-gray-100 pb-2">Клієнт і авто</h4>
-                <div className="space-y-3 text-sm">
+                <div className="space-y-3 text-sm" data-order-contact-summary>
                   <div className="flex justify-between gap-2">
                     <span className="text-gray-500">Клієнт:</span>
-                    <span className="min-w-0 break-words text-right font-semibold text-gray-800">{selectedCustomer ? (selectedCustomer.full_name || selectedCustomer.phone || 'Без імені') : 'Гість'}</span>
+                    <span className="min-w-0 break-words text-right font-semibold text-gray-800">{contact.name || contact.phone || (customerId ? 'Без імені' : 'Гість')}</span>
                   </div>
+                  {contact.name && contact.phone && contact.phone !== contact.name && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-gray-500">Телефон:</span>
+                      <span className="break-all text-right font-semibold text-gray-800">{contact.phone}</span>
+                    </div>
+                  )}
                   {selectedCustomer && (
-                    <>
-                      {selectedCustomer.full_name && selectedCustomer.phone && selectedCustomer.phone !== selectedCustomer.full_name && (
-                        <div className="flex justify-between gap-2">
-                          <span className="text-gray-500">Телефон:</span>
-                          <span className="font-semibold text-gray-800">{selectedCustomer.phone}</span>
-                        </div>
-                      )}
                       <div className="flex justify-between gap-2">
                         <span className="text-gray-500">Автомобіль:</span>
                         <span className="min-w-0 break-words text-right font-semibold text-gray-800">
@@ -1824,12 +1825,11 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                               : 'Не прив\'язано'}
                         </span>
                       </div>
-                    </>
                   )}
-                  {(selectedVehicle?.vin || loadedVehicleInfo?.vin) && (
-                    <div className="flex justify-between">
+                  {vin && (
+                    <div className="flex justify-between gap-2">
                       <span className="text-gray-500">VIN-код:</span>
-                      <span className="font-mono text-sm text-gray-800">{selectedVehicle?.vin ?? loadedVehicleInfo?.vin}</span>
+                      <span className="break-all font-mono text-sm text-gray-800">{vin}</span>
                     </div>
                   )}
                 </div>
