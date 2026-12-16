@@ -7,6 +7,7 @@ import { parseCustomerMoney } from '@/features/customers/customerUi'
 import { toast } from '@/components/ui/Toast'
 import { settlementAccess } from './orderSettlementText'
 import { orderPaidAmount } from './orderMoney'
+import { useOrderCashChange } from './useOrderCashChange'
 import { issueContents, issueSelection, issueAmounts, issueRemainders, issueCount, changeIssueLine, allowIssueChoice, type IssueSelection } from './inlineIssueModel'
 import { inlineAccess, openIssueShift, PaymentRecorded, PaymentUnverified, quoteIssue, submitIssue,
   type DisplayRights, type InlineMethod, type IssueAccess, type IssueActor, type IssueResult } from './inlineIssueApi'
@@ -119,7 +120,8 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
   const frozen = busy || disabled || !!success
   const missingPayment = recorded > orderPaidAmount(order)
   const retry = !!rights.error || !!current?.error || blocked === version || missingPayment
-  const canSubmit = plan && access && !frozen && !retry && !invalid && !limited && !unsupported && !lostSaleRight &&
+  const change = useOrderCashChange(method==='cash' && access?.sale && !needsShift && !retry && !invalid ? key : null, amount, false)
+  const canSubmit = plan && access && !frozen && !retry && !invalid && !change.blocked && !limited && !unsupported && !lostSaleRight &&
     (!needsReview || reviewed===signature) && !choice.error && !needsShift && !missingApproval && (!repeatWarning || repeat)
 
   function resetConfirmations() {
@@ -244,18 +246,19 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
           {(access.account>0 || method==='account') && <option value="account">З рахунку · {formatMoney(access.account)}</option>}
           {((!partial && access.bonus>0) || method==='bonus') && <option value="bonus" disabled={partial}>Бонуси · {partial ? 'лише повна видача' : formatMoney(access.bonus)}</option>}
         </select>}
-        {useDebt && <label className="flex min-h-11 min-w-44 flex-1 items-center justify-between gap-2 whitespace-nowrap rounded-lg border border-slate-300 pl-3 text-slate-600 focus-within:border-amber-500">Зараз, ₴ <input aria-label="Отримано, грн" inputMode="decimal" data-inline-issue-amount data-scanner-ignore="true"
+        {useDebt && <label className="flex min-h-11 min-w-44 flex-1 items-center justify-between gap-2 whitespace-nowrap rounded-lg border border-slate-300 pl-3 text-slate-600 focus-within:border-amber-500">Зараз, ₴ <input aria-label="Сума зараз" inputMode="decimal" data-inline-issue-amount data-scanner-ignore="true"
           className="min-h-10 w-20 min-w-0 flex-1 rounded-lg bg-white px-2 text-right text-base font-semibold text-slate-900 outline-none" value={paidChanged ? '0' : received} onChange={e=>{
             resetConfirmations()
             if (paidChanged && uncertain) setUncertain({...uncertain,paid:orderPaidAmount(order)})
             setReceived(e.target.value)
           }}/></label>}
       </div>}
+      {change.field}
       {!retry && !choice.error && plan && due>0 && customerId && <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <label className="inline-flex min-h-10 items-center gap-2 font-medium">
           <input type="checkbox" data-inline-issue-credit className="size-5 accent-slate-700" checked={credit}
             onChange={e=>{resetConfirmations();setReceived('0');setCreditFor(e.target.checked ? draftKey : '')}}/>
-          Решта в борг
+          Залишок у борг
         </label>
         {debt>0 && !invalid && <span data-inline-issue-debt className="font-semibold text-red-800">{formatMoney(debt)}{after!==debt && <> · загалом {formatMoney(after)}</>}</span>}
         {over && <label className="inline-flex items-center gap-2 font-medium text-red-800">
