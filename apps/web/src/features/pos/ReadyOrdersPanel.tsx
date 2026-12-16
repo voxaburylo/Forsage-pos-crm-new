@@ -16,6 +16,8 @@ import { toast } from '@/components/ui/Toast'
 import { posCustomerMoneyApi } from './posCustomerMoneyApi'
 import { allItemsReadyToIssue, canIssueOrderFromPos, isUnpricedOrder, missingIssueProducts } from '@/features/orders/orderWorkflow'
 import { issuePaymentRefusal, paymentIssueRights } from '@/features/orders/orderPaymentPreflight'
+import { settlementRevision } from '@/features/orders/settlementRevision'
+import { readOrderResult } from '@/features/orders/orderWriteResult'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { customerOrdersSummary } from './customerOrdersSummary'
 import { createReadPoller } from '@/lib/readPoller'
@@ -378,8 +380,10 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
       && missingIssueProducts(updated) === missingIssueProducts(payOrder)
       && (!closeAfterPayment || canIssueOrder(updated))) return
     closePaymentModal()
-    if (scope) setOrderError('Замовлення змінилося. Перевірте залишок перед оплатою.')
-    else toast.warning('Замовлення змінилося. Перевірте залишок перед оплатою.')
+    const change = updated && settlementRevision(payOrder,updated)
+    const message = change || 'Замовлення змінилося. Перевірте залишок перед оплатою.'
+    if (scope) setOrderError(message)
+    else toast.warning(message)
   }, [orders, payOrder, paying, closeAfterPayment, scope])
 
   const openPayment = useCallback((order: ReadyOrder, action: PaymentAction, issueAfterPayment = false) => {
@@ -489,6 +493,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
 
     paymentInFlight.current = true
     setPaying(true)
+    let awaitingReply = false
     try {
       if (closeAfterPayment) {
         if (scope?.canIssue === false || !canIssueOrder(payOrder) || (!shouldCompleteAfterPayment && !onDebt)) {
@@ -525,6 +530,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
       let result: unknown
       try {
         onSend?.()
+        awaitingReply = true
         result = await posOrderApi.addPayment(payOrder.id, payment, paymentOptions)
       } catch (error) {
         // 22.11.2026 (етап 6): такий самий платіж щойно внесли (можливо, на іншому ПК) — питаємо, а не записуємо вдруге.
@@ -533,6 +539,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         result = await posOrderApi.addPayment(payOrder.id, { ...payment, confirm_repeat: true }, paymentOptions)
       }
 
+      awaitingReply = false
       const saved = (result as { order?: ReadyOrder } | null)?.order
       const paid = saved?.id === payOrder.id && Number.isSafeInteger(saved.total_paid)
         ? saved.total_paid : Math.max(payOrder.total_paid || 0, payOrder.prepayment || 0) + amountVal
@@ -577,8 +584,20 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     } catch (e) {
       const raw = getErrorMessage(e, 'Помилка внесення оплати')
       const refusal = issuePaymentRefusal(raw)
-      const message = refusal ?? raw
-      if (message.includes('Замовлення або оплата змінилися') || refusal) {
+      const check = awaitingReply && !refusal && !isPaymentRepeatWarning(raw) && !!desktopBridge()?.orders?.get
+      const current = check ? await readOrderResult(payOrder) : null
+      if (current?.issued) {
+        window.dispatchEvent(new CustomEvent(ORDER_ISSUED, { detail: { id: payOrder.id } }))
+        paymentInFlight.current = false
+        closePaymentModal()
+        toast.success(current.message)
+        await load()
+        onChanged?.()
+        return
+      }
+      const message = current ? current.message || settlementRevision(payOrder,current.order) || raw
+        : check ? 'Немає підтвердження від каси. Звірте попередній платіж перед повтором.' : refusal ?? raw
+      if (check || message.includes('Замовлення або оплата змінилися') || refusal) {
         if (scope) { setOrderError(message); scope.refreshOrder?.() }
         else toast.error(message)
         paymentInFlight.current = false
@@ -630,6 +649,14 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
       onChanged?.()
       return true
     } catch (e) {
+      const current=await readOrderResult(order)
+      if (current?.issued) {
+        window.dispatchEvent(new CustomEvent(ORDER_ISSUED, { detail: { id: order.id } }))
+        if (!options.quietSuccess) toast.success(current.message)
+        await load()
+        onChanged?.()
+        return true
+      }
       const message = getErrorMessage(e, 'Помилка видачі замовлення')
       if (!options.skipPaymentCheck) {
         scope?.refreshOrder?.()

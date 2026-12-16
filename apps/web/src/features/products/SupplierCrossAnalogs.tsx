@@ -11,11 +11,11 @@ import { formatMoney } from '@/lib/utils'
 export interface SupplierCross {
   code: string; brand: string; replacement_type: string | null
   ours: Array<{ id: string; name: string; sku: string | null; qty_on_hand: number; retail_price: number }>
-  supplier: Array<{ external_id: string; number: string; brand: string | null; name: string; image_url: string | null; retail_price: number; purchase_price?: number; total_qty: number
+  supplier: Array<{ external_id: string; number: string; brand: string | null; name: string; image_url: string | null; retail_price: number; purchase_price?: number; total_qty: number; copy_at?: string
     /** 30.11.2026: чий товар (Омега, GPL) і склади — для таблиці «Де є» в бланку замовлення. */
     supplier?: string | null; supplier_id?: string | null; stock?: Array<{ warehouse: string; city: string | null; qty: number; days_to_ship: number | null }> }>
 }
-export interface SupplierCrossAnswer { query: string; crosses: SupplierCross[]; pending: boolean }
+export interface SupplierCrossAnswer { query: string; crosses: SupplierCross[]; pending: boolean; incomplete?: boolean }
 
 export function crossSummary(answer: SupplierCrossAnswer): string {
   const ours = answer.crosses.filter(cross => cross.ours.some(p => p.qty_on_hand > 0)).length
@@ -46,7 +46,8 @@ export function SupplierCrossAnalogs({ sku, onLeave }: { sku: string | null | un
       </div>
       {error && <p role="status" className="text-sm text-amber-700">Не вдалося отримати кроси постачальників. <button type="button" className="font-semibold underline" onClick={() => setAttempt(value => value + 1)}>Повторити</button></p>}
       {!error && !answer && <p role="status" className="text-sm text-gray-500">Шукаємо аналоги…</p>}
-      {answer && answer.crosses.length === 0 && (
+      {answer?.incomplete && <p role="status" className="text-sm text-amber-800">Аналоги не вдалося перевірити</p>}
+      {answer && !answer.incomplete && answer.crosses.length === 0 && (
         <p className="text-sm text-gray-500">{answer.pending
           ? 'Кроси ще не завантажено. Перевірте підключення або відкрийте пізніше.'
           : 'Для цього артикула немає збережених аналогів.'}</p>

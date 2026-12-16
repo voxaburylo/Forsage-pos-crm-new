@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { vehicleInfoWithCars } from './orderCars'
-import { draftCar, draftPreview, orderContact, originalRequest, quickDraftChecked, quickDraftList, quickDraftVehicle, quickDraftVin, unlinkedContact, viewedQuickDraft, withDraftList } from './quickDraft'
+import { draftCar, draftFormContact, draftPreview, orderContact, originalRequest, quickDraftChecked, quickDraftList, quickDraftVehicle, quickDraftVin, unlinkedContact, viewedQuickDraft, withDraftList } from './quickDraft'
 import { orderFormHasInput, readOrderFormDraft, writeOrderFormDraft } from './orderFormDraft'
 
 const note = {status:'lead',vehicle_info:quickDraftVehicle(' test123 ',[' Шарова ', '', 'Наконечник','Шарова'])}
@@ -17,6 +17,17 @@ describe('the handwritten checklist belongs to one draft only',()=>{
     expect(withDraftList(null,draft,false,'chosen')).toBeNull()
     expect(orderContact({...draft,customer_id:'chosen'})).toEqual({name:'',phone:''})
     expect(orderContact({...draft,customer:{phone:'123'}})).toEqual({name:'',phone:'123'})
+  })
+  it('transfers a legacy note and repairs an empty cached contact without copying a linked card',()=>{
+    const contact={name:'Сергій',phone:'0000000001'}
+    const legacy={status:'lead',vehicle_info:{vin:'VIN1',draft_note:contact}}
+    expect(draftFormContact(legacy,orderContact())).toEqual(contact)
+    expect(withDraftList({vin:'VIN1'},legacy,false)).toEqual({vin:'VIN1',draft_contact:contact})
+    expect(quickDraftVin(legacy,'vin1','','card')).toBe('VIN1')
+    expect(quickDraftVin(legacy,'vin1','card','other')).toBe('')
+    expect(draftFormContact({...legacy,customer_id:'card',customer:{phone:'123'}})).toEqual(orderContact())
+    expect(draftFormContact({...legacy,status:'new'})).toEqual(orderContact())
+    expect(withDraftList(null,legacy,false,'card')).toBeNull()
   })
   it('keeps each field independent and rejects malformed saved values',()=>{
     expect(unlinkedContact(null,'Оля',' ')).toEqual({draft_contact:{name:'Оля'}})

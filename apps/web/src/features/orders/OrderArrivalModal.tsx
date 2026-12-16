@@ -3,7 +3,8 @@ import { OrderContactAction, contactOutcomeLabel, type ContactOutcome } from './
 import { Button, Modal } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { desktopBridge } from '@/lib/desktopBridge'
-import { arrivalLinks, arrivalMessage, buildOrderLabelDocument } from './orderArrivalNotice'
+import { buildOrderLabelDocument } from './orderArrivalNotice'
+import { InvoiceArrivalText } from './InvoiceArrivalText'
 
 type Arrival = NonNullable<Awaited<ReturnType<NonNullable<NonNullable<ReturnType<typeof desktopBridge>>['orders']>['arrivalFromInvoice'] & object>>>
 const EVENT = 'forsage:order-arrival'
@@ -82,8 +83,6 @@ export function OrderArrivalModal() {
       <div className="space-y-3 text-sm">
         <ul className="divide-y divide-slate-200">
           {arrival.orders.map(order => {
-            const message = arrivalMessage(order)
-            const links = arrivalLinks(order.customer_phone, message)
             const expanded = messageFor === order.order_id
             const action = 'inline-flex min-h-11 items-center rounded-lg border border-slate-200 px-2 font-medium text-slate-700 hover:bg-slate-50 md:min-h-9'
             return (
@@ -105,10 +104,7 @@ export function OrderArrivalModal() {
                     onClick={() => setMessageFor(expanded ? '' : order.order_id)}>{expanded ? 'Сховати' : 'Текст'}</button>
                 </div>
                 {expanded && <div className="mt-2 flex flex-wrap gap-2" data-arrival-message={order.order_id}>
-                  <p className="w-full text-slate-600">{message}</p>
-                  <button type="button" className={action} onClick={() => void copyMessage(message)}>Скопіювати</button>
-                  {links && <a href={links.viber} className={action}>Viber</a>}
-                  {links && <a href={links.sms} className={action}>SMS</a>}
+                  <InvoiceArrivalText key={order.updated_at} target={order} action={action} onCopy={copyMessage} />
                 </div>}
               </li>
             )

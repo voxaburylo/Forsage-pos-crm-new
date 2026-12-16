@@ -200,7 +200,7 @@ export function DraftsGrid({ orders, loading, search, setSearch, onLoad, offset,
           <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-3">
             {drafts.map(order => {
               const lines=quickDraftList(order)
-              if (lines!==null) return <QuickDraftCard key={order.id} draft={order} lines={lines} busy={loading || deletion.busy} canDelete={canDeleteDraftOrder(order)}
+              if (lines!==null) return <QuickDraftCard key={order.id} draft={order} lines={lines} search={search} busy={loading || deletion.busy} canDelete={canDeleteDraftOrder(order)}
                 onOpen={()=>open("/orders/"+order.id+"/edit")} onEdit={()=>open("/quotes/"+order.id)}
                 onDelete={()=>void handleDelete(order, formatOrderNo(order))}/>
               return <DraftCard key={order.id} order={order} search={search} disabled={loading || deletion.busy} onOpen={open}

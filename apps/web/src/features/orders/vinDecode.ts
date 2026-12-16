@@ -1,7 +1,6 @@
 // 12.12.2026 (слово власника: «все, що безкоштовно можна витягнути з VIN, хай підтягує марку, модель, рік»).
-// Розбір VIN без інтернету: марка — за кодом виробника (перші 3 знаки), модель — лише для VW, Audi, Skoda, Seat
-// (код платформи на 7–8 місці), рік — за 10-м знаком, і лише для марок, що ставлять там рік.
-// Незнайоме не вгадуємо — повертаємо порожнє поле.
+// Спершу звіряємо серію з українським довідником. Рік із довідника не виводимо.
+import { registryMake, registryVehicle } from './vinRegistry'
 
 export interface VinDecoded { make?: string; model?: string; year?: number }
 
@@ -55,13 +54,17 @@ const YEAR_BRANDS = new Set(['Volkswagen', 'Audi', 'Skoda', 'Seat', 'Porsche', '
 
 const YEAR_CODES = 'ABCDEFGHJKLMNPRSTVWXY123456789'
 
+const LOOKALIKES: Record<string, string> = {
+  А:'A', В:'B', Е:'E', К:'K', М:'M', Н:'H', Р:'P', С:'C', Т:'T', У:'Y', Х:'X',
+}
 export function cleanVin(vin: string): string {
-  return vin.toUpperCase().split('').filter(char => (char >= 'A' && char <= 'Z') || (char >= '0' && char <= '9')).join('')
+  return vin.toUpperCase().replace(/[АВЕКМНРСТУХ]/g, c => LOOKALIKES[c]).replace(/[^A-Z0-9]/g, '')
 }
 
 export function vinBrand(vin: string): string | undefined {
   const clean = cleanVin(vin)
-  return clean.length >= 3 ? WMI[clean.slice(0, 3)] : undefined
+  const code = clean.slice(0, 3)
+  return registryVehicle(clean)?.make ?? WMI[code] ?? registryMake(code)
 }
 
 /** Рік за 10-м знаком: із двох можливих (цикл 30 років) — найпізніший, що не пізніше наступного року. */
@@ -77,9 +80,11 @@ export function vinYear(vin: string, now = new Date()): number | undefined {
 
 export function decodeVinLocal(vin: string, now = new Date()): VinDecoded {
   const clean = cleanVin(vin)
-  const make = vinBrand(clean)
+  const match = registryVehicle(clean)
+  const make = match?.make ?? vinBrand(clean)
   if (!make) return {}
-  const model = clean.length >= 8 ? VAG_MODELS[make]?.[clean.slice(6, 8)] : undefined
+  const platform = clean.length >= 8 && clean.length <= 17 ? VAG_MODELS[make]?.[clean.slice(6, 8)] : undefined
+  const model = match === null ? undefined : match?.model ?? platform
   const year = YEAR_BRANDS.has(make) ? vinYear(clean, now) : undefined
   return { make, ...(model ? { model } : {}), ...(year ? { year } : {}) }
 }

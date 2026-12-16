@@ -32,6 +32,10 @@ async function searchFor(search: string) {
 describe('draft contacts in customer orders', () => {
   beforeEach(() => { requests.length = 0 })
 
+  it('looks up the pickup cell in the tenant-scoped paginated order query',async()=>{
+    expect(await searchFor('К-17')).toContain('pickup_cell.ilike."%К-17%"')
+  })
+
   it('keeps the note and VIN including a linked customer with no extra contact', () => {
     for (const draft_note of [{}, { name: 'Гнатюк Ірина', phone: '+38 (093) 123-77-66' }]) {
       const info = { vin: 'VF1BR2', draft_note }

@@ -172,7 +172,7 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
               <div className={AT.sum}>
                 {!expanded && (note===null || order.total_amount>0 || paid>0) && <div className="tabular-nums" title={'Сума '+formatMoney(orderPayable(order))}>
                   {hasDebt && <div className="text-sm text-slate-600">{orderBalanceLabel(order.status)}</div>}
-                  <b className={'text-base '+(hasDebt && ['completed','archived'].includes(order.status)?'text-red-800':'text-slate-950')}>
+                  <b className="text-base text-slate-950">
                     {formatMoney(hasDebt?orderDue(order):orderPayable(order))}
                   </b>
                   {hasDebt && paid>0 && <div className="text-sm text-slate-600">Внесено {formatMoney(paid)}</div>}

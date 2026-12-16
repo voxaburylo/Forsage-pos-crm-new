@@ -7,6 +7,7 @@ import { codeKey, makerKey } from './orderAvailabilityModel'
 import { makerWords } from './orderSearchRows'
 import { availableStock, applyCardToLine, orderNumber } from './orderUx'
 import { sameSupplierName, supplierRank } from './orderSupplierRank'
+import { quoteStamp } from './supplierOfferSearch'
 
 /**
  * Список «Де взяти» в рядку замовлення (04.12.2026, слово власника: «вибір постачальника з випадаючого списку, ціна в
@@ -28,6 +29,7 @@ export interface LineSourceOption {
   /** Закупка в копійках; null — працівнику закупку не показують. */
   buy: number | null
   brand: string
+  copy_at?: string
 }
 
 export interface LineSourceRow {
@@ -79,7 +81,8 @@ export function lineSourceOptions(row: Pick<LineSourceRow, 'name' | 'sku' | 'qty
       if (!(rest.qty > 0)) continue
       const key = 'offer:' + offer.supplier + '|' + offer.external_id + '|' + rest.warehouse
       if (options.some(option => option.key === key)) continue
-      options.push({ key, supplier: offer.supplier, supplier_id: offer.supplier_id, warehouse: rest.warehouse, qty: rest.qty, days: rest.days_to_ship, sell, buy, brand: offer.brand ?? '' })
+      options.push({ key, supplier: offer.supplier, supplier_id: offer.supplier_id, warehouse: rest.warehouse, qty: rest.qty, days: rest.days_to_ship, sell, buy, brand: offer.brand ?? '',
+        ...(!offer.live && typeof offer.copy_at === 'string' ? { copy_at: offer.copy_at } : {}) })
     }
   }
   // 05.12.2026 (пакет 167): строк більше не вирішує — він стоїть на всіх складах Автотехнікса й лише на одному складі
@@ -123,11 +126,12 @@ const qtyText = (qty: number) => Number.isInteger(qty) ? String(qty) : qty.toFix
  * 05.12.2026 (власник: «без строків поставки»; пакет 169: «Київ, Дніпро не треба… просто ціну»): ні складу, ні кількості,
  * ні строку — лише постачальник і ціни.
  */
-export function sourceLabel(option: LineSourceOption, showPurchase = false, manyBrands = false): string {
+export function sourceLabel(option: LineSourceOption, showPurchase = false, manyBrands = false, includeCopy = true): string {
   return [
     option.supplier + (manyBrands && option.brand ? ' ' + option.brand : ''),
     option.sell > 0 ? money(option.sell) : 'ціну не вказано',
     showPurchase && option.buy ? 'закупка ' + money(option.buy) : '',
+    includeCopy ? quoteStamp(option.copy_at) : '',
   ].filter(Boolean).join(' · ')
 }
 
@@ -229,11 +233,18 @@ export function cardWithSource<T extends LineSourceRow>(row:T, offers:readonly S
  */
 export function sourceHint(currentKey: string, options: readonly LineSourceOption[], ourStock = 0, need = 1): string {
   const current = options.find(option => option.key === currentKey)
-  if (current && current.qty < need) return 'Доступно ' + qtyText(current.qty) + ' з ' + qtyText(need) + ' шт'
+  if (current && current.qty < need) {
+    const stock = 'Доступно ' + qtyText(current.qty) + ' з ' + qtyText(need) + ' шт'
+    // One matching make and one warehouse with all units. Never join unrelated parts or locations.
+    const other = options.find(option => option.qty >= need && option.sell > 0 &&
+      makerKey(option.brand) === makerKey(current.brand))
+    if (!other) return stock
+    return [stock, other.supplier + ' має ' + qtyText(other.qty) + ' шт по ' + money(other.sell), quoteStamp(other.copy_at)].filter(Boolean).join(' · ')
+  }
   if (currentKey !== 'warehouse' && ourStock > 0) return 'Є на нашому складі: ' + qtyText(ourStock) + ' шт'
   if (!current || !(current.sell > 0)) return ''
   const cheapest = options.find(option => option.qty >= need && option.sell > 0 && option.sell < current.sell)
-  return cheapest ? 'Є дешевше на ' + money(current.sell - cheapest.sell) + ': ' + cheapest.supplier : ''
+  return cheapest ? ['Є дешевше на ' + money(current.sell - cheapest.sell) + ': ' + cheapest.supplier, quoteStamp(cheapest.copy_at)].filter(Boolean).join(' · ') : ''
 }
 
 /**

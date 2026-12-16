@@ -3,6 +3,7 @@ import type { OrderSearchRow } from './orderSearchRows'
 import { searchMoreButton, type SearchMore } from './searchMoreButton'
 import { resultSummary } from './orderSearchSummary'
 import { formatMoney } from '@/lib/utils'
+import { quoteStamp } from './supplierOfferSearch'
 
 /**
  * Телефон: короткий перелік під полем пошуку (30.11.2026, слово власника: «коли пишу артикул на телефоні, внизу
@@ -47,7 +48,7 @@ export function OrderSearchCompact({ rows, all, onAll, more, onPickRow, onPickPl
           const inStock = Boolean(row.ours) && (row.oursQty > 0 || row.service)
           const head = plainLineName(row).slice(row.name.trim().length).trim()
           return (
-            <li key={row.key} data-search-active={activeIndex === undefined ? undefined : index === activeIndex}>
+            <li key={row.key} data-order-result-key={row.key} data-search-active={activeIndex === undefined ? undefined : index === activeIndex}>
               {index > 0 && index === exactCount && <h3 className="py-2 text-[15px] font-semibold">Аналоги</h3>}
               <button type="button" data-compact-pick={ours ? 'ours' : row.inStock ? 'offer' : 'plain'}
                 onClick={() => {
@@ -59,6 +60,7 @@ export function OrderSearchCompact({ rows, all, onAll, more, onPickRow, onPickPl
                     <strong className="block font-semibold">{item.head}</strong>
                     <span className="block text-sm text-gray-600">{item.detail}</span>
                     <span className={'text-sm ' + (item.available ? 'text-emerald-700' : 'text-gray-700')}>{item.store}{row.detail && ' · ' + row.detail}</span>
+                    {item.copyAt != null && <span className="block text-sm text-amber-800" data-quote-copy>{quoteStamp(item.copyAt)}</span>}
                   </span>
                   <span className="text-right font-semibold tabular-nums">{item.lastPrice && <small className="block font-normal text-gray-600">Остання ціна</small>}{item.sale ? formatMoney(item.sale) : '—'}</span>
                 </> : <>

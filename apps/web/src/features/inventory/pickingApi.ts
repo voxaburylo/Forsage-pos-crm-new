@@ -21,6 +21,7 @@ export interface EnrichedOrderItem {
   qty: number
   expected_date: string | null
   storage_bin: string | null
+  partial_received_qty?: number
 }
 
 export interface EnrichedCustomerOrder extends Omit<CustomerOrder, 'items'> {

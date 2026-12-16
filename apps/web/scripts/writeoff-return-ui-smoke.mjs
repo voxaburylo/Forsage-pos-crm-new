@@ -1,4 +1,6 @@
 // Real React forms and durable return API. All documents, accounts and transports are synthetic.
+/* global fixture */
+import process from 'node:process'
 import { createSmokeCache } from './ui-smoke-cache.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -8,6 +10,7 @@ import { chromium } from 'playwright'
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../..')
 const require=createRequire(path.join(root,'apps/web/package.json'))
 const {createServer,transformWithEsbuild}=await import(pathToFileURL(require.resolve('vite')).href)
+const {default:tailwindcss}=await import(pathToFileURL(require.resolve('@tailwindcss/vite')).href)
 const mocks={
   '@/lib/desktopBridge':'export const desktopBridge=()=>fixture.bridge;export const isDesktopRuntime=()=>true',
   '@/lib/api':'export const api={get:async()=>{throw Error("Live API forbidden")},post:async()=>{throw Error("Live API forbidden")}}',
@@ -22,6 +25,7 @@ const mocks={
 }
 const entry=`import React from 'react';import {createRoot} from 'react-dom/client';import {MemoryRouter,useLocation} from 'react-router-dom';
 import ReturnForm from '/src/features/pos/ReturnForm.tsx';import WriteoffFormPage from '/src/features/inventory/WriteoffFormPage.tsx';
+import '/src/index.css';
 function App(){const location=useLocation();return <><p data-testid="location">{location.pathname}</p>{window.location.search.includes('writeoff')?<WriteoffFormPage/>:<ReturnForm/>}</>}
 createRoot(document.getElementById('root')).render(<MemoryRouter><App/></MemoryRouter>);`
 const bootstrap=`window.fixture={errors:[],warnings:[],messages:[],writeoffs:[],returns:[],searches:{},lookupFails:false,savedReturn:null,savedWriteoff:null};
@@ -29,7 +33,7 @@ fixture.sale=id=>({id,sale_number:id,total:2500,status:'completed'});
 fixture.bridge={pos:{getOpenShift:async()=>({id:'shift'}),getSaleForReturn:async id=>({sale:{id,fiscal_number:null},items:[{id:'line-'+id,product_id:'p-'+id,product_name:'Олива '+id,sku:id,unit:'л',qty:2.5,unit_price:1000,available_qty:2.5,available_refund:2500,refundable_total:2500,already_returned_qty:0}]}),
 createReturn:body=>{fixture.returns.push(body);return new Promise((resolve,reject)=>{fixture.finishReturn=()=>resolve({id:'r',sale_id:body.sale_id,refund_kopecks:1500,refund_method:'cash',stock_action:'return_to_stock',return_items:body.items});fixture.failReturn=reject})},
 getReturnByOperation:async()=>{if(fixture.lookupFails)throw Error('No reply');return fixture.savedReturn}},fiscal:{listUnresolvedReturns:async()=>{if(fixture.fiscalFails)throw Error('Fiscal journal unavailable');return []}}};fixture.fiscalFails=location.search.includes('startup-error');`
-const server=await createServer({cacheDir:createSmokeCache(),configFile:false,root:path.join(root,'apps/web'),logLevel:'error',esbuild:{jsx:'automatic'},resolve:{alias:{'@':path.join(root,'apps/web/src')}},server:{host:'127.0.0.1',port:0},plugins:[{
+const server=await createServer({cacheDir:createSmokeCache(),configFile:false,root:path.join(root,'apps/web'),logLevel:'error',esbuild:{jsx:'automatic'},resolve:{alias:{'@':path.join(root,'apps/web/src')}},server:{host:'127.0.0.1',port:0},plugins:[tailwindcss(),{
   name:'stock-form-fixture',enforce:'pre',resolveId(id){if(id==='virtual:stock-form.tsx'||Object.hasOwn(mocks,id))return '\0'+id},
   async load(id){if(id==='\0virtual:stock-form.tsx')return transformWithEsbuild(entry,'fixture.tsx',{loader:'tsx',jsx:'automatic'});let source=id.startsWith('\0')?mocks[id.slice(1)]:undefined;for(const [name,mock]of Object.entries(mocks))if(id.replaceAll('\\','/').replace(/\.tsx?$/,'').endsWith('/src/'+name.slice(2)))source=mock;if(source)return transformWithEsbuild(source,'mock.tsx',{loader:'tsx',jsx:'automatic'})},
   configureServer(server){server.middlewares.use('/stock-form-test',async(_req,res)=>{res.setHeader('content-type','text/html; charset=utf-8');res.end(await server.transformIndexHtml('/stock-form-test','<html><body><div id="root"></div><script>'+bootstrap+'</script><script type="module" src="/@id/__x00__virtual:stock-form.tsx"></script></body></html>'))})},
@@ -42,6 +46,31 @@ try{
   const reset=async kind=>{await page.goto(base+'stock-form-test?'+kind);await page.evaluate(()=>localStorage.clear());await page.reload()}
   await reset('return')
   const search=page.getByPlaceholder("Номер чека, телефон, ім'я або штрихкод товару")
+  await page.evaluate(()=>{
+    fixture.bridge.pos.getSaleForReturn=async id=>({sale:{id,total:109500,sale_number:'317'},items:[{
+      id:'discount',product_id:'spark',product_name:'Свічка запалювання',sku:'K20TT',unit:'шт.',qty:3,
+      unit_price:40000,available_qty:2,already_returned_qty:1,available_refund:73000,refundable_total:109500}]})
+  })
+  await search.fill('317')
+  await search.evaluate(e=>e.form.requestSubmit())
+  await page.waitForFunction(()=>fixture.searches['317'])
+  await page.evaluate(()=>fixture.searches['317']({data:[{...fixture.sale('317'),total:109500}]}))
+  const countToReturn=page.getByLabel('Кількість повернення: Свічка запалювання',{exact:true})
+  await countToReturn.fill('2')
+  const price=page.locator('[data-refund-price]')
+  assert.match(await price.innerText(),/Зі знижкою 365,00/)
+  assert.match(await price.innerText(),/За вибране 730,00/)
+  for(const width of [390,1280]){
+    await page.setViewportSize({width,height:844})
+    await countToReturn.scrollIntoViewIfNeeded()
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    if(process.env.RETURN_SHOTS)await page.screenshot({animations:'disabled',path:path.join(process.env.RETURN_SHOTS,'return-'+width+'.png')})
+  }
+  await countToReturn.fill('3')
+  assert.ok(await page.getByRole('button',{name:/Далі: Причина і оплата/}).isDisabled())
+  assert.doesNotMatch(await price.innerText(),/За вибране/)
+  assert.equal(await page.evaluate(()=>fixture.returns.length),0)
+  await reset('return')
   await search.fill('A');await page.getByRole('button',{name:'Знайти',exact:true}).click()
   await search.fill('B');await search.evaluate(e=>e.form.requestSubmit())
   await page.waitForFunction(()=>fixture.searches.B)

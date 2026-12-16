@@ -91,6 +91,7 @@ export function orderListSearchSql(raw: string): { sql: string; params: string[]
         instr(CAST(o.order_number AS TEXT), ?) > 0
         OR instr(forsage_lower(o.kp_number), forsage_lower(?)) > 0
         OR instr(forsage_lower(o.comment), forsage_lower(?)) > 0
+        OR instr(forsage_lower(o.pickup_cell), forsage_lower(?)) > 0
         OR instr(COALESCE(c.phone, ''), ?) > 0
         ${phone ? 'OR instr(forsage_phone(c.phone), ?) > 0' : ''}
         OR instr(forsage_lower(c.full_name), forsage_lower(?)) > 0
@@ -109,7 +110,7 @@ export function orderListSearchSql(raw: string): { sql: string; params: string[]
           ${phone ? "OR instr(forsage_phone(json_extract(o.vehicle_info_json, '$.draft_note.phone')), ?) > 0" : ''}
         ELSE 0 END)
       )`
-    params.push(q, q, q, q, ...(phone ? [phone] : []), q, q, q, q, ...(byCompact ? [compact, compact] : []), q)
+    params.push(q, q, q, q, q, ...(phone ? [phone] : []), q, q, q, q, ...(byCompact ? [compact, compact] : []), q)
     params.push(q, q, ...(phone ? [phone] : []), q, ...(byCompact ? [compact] : []))
     params.push(q, q, ...(phone ? [phone] : []))
   }
@@ -127,7 +128,7 @@ export function orderRowMatchesSearch(row: any, raw: string): boolean {
   const hints: string[] = ['lead', 'quoted'].includes(row?.status) && Array.isArray(lines)
     && lines.every(line => typeof line === 'string') ? lines : []
   const items: any[] = Array.isArray(row?.items) ? row.items : []
-  const text = lower([row?.order_number, row?.kp_number, row?.comment, row?.customer?.phone, row?.customer?.full_name, row?.customer?.card_barcode,
+  const text = lower([row?.order_number, row?.kp_number, row?.comment, row?.pickup_cell, row?.customer?.phone, row?.customer?.full_name, row?.customer?.card_barcode,
     row?.vehicle_info?.vin, row?.vehicle_info?.make, row?.vehicle_info?.model, ...cars, name, number, ...hints,
     ...items.flatMap(item => [item?.name, item?.sku])].join(' '))
   const compactItems = items.flatMap(item => [compactSearchText(item?.name), compactSearchText(item?.sku)])

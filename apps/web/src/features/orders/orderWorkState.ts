@@ -1,7 +1,7 @@
 import { ACTIVE_ORDER_STATUSES } from './orderStatus'
 
 const active = new Set(ACTIVE_ORDER_STATUSES.split(','))
-type Line = { source_type?: string; product_id?: string | null; item_status: string; item_type?: string; is_draft_note?: boolean }
+type Line = { source_type?: string; product_id?: string | null; item_status: string; item_type?: string; is_draft_note?: boolean; partial_received_qty?:number }
 type Candidate = { status: string; items: readonly Line[]; lan_sync?: unknown; sale_id?: string | null }
 
 export type WorkState = { ready: number; pending: number; waiting: boolean; missing: boolean; toOrder: boolean }
@@ -11,7 +11,8 @@ export function orderWorkState(order: Candidate): WorkState | null {
   const goods = order.items.filter(i=>i.item_type !== 'service' && i.item_status !== 'canceled')
   const pending = goods.filter(i => i.source_type === 'warehouse' && i.item_status === 'pending' && i.product_id).length
   const ready = goods.filter(i => i.item_status === 'arrived' && i.product_id).length
-  const incoming=goods.some(i=>i.source_type==='supplier' && i.item_status==='ordered')
+  const incoming=goods.some(i=>i.source_type==='supplier' &&
+    (i.item_status==='ordered' || (i.item_status==='pending' && (i.partial_received_qty ?? 0)>0)))
   const needsCard=goods.some(i=>i.source_type==='supplier' && i.item_status==='arrived' && !i.product_id)
   if (!pending && !ready && !incoming && !needsCard) return null
   const toOrder=goods.some(i=>i.source_type==='supplier' && i.item_status==='pending')

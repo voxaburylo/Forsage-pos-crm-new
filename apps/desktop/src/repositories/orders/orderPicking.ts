@@ -1,9 +1,10 @@
 import type { LocalDatabase } from '../../db/localDatabase'
-import { itemReadyToHandOver, orderStatusFromItems } from './orderItemReadiness'
+import { itemReadyToHandOver } from './orderItemReadiness'
 
 export type PickLine = {
   id: string; item_status: string; item_type?: string; product_id: string | null; source_type: string
   can_undo_arrival?: boolean
+  partial_received_qty?: number
 }
 export type PickOrder = {
   status: string; updated_at: string; items: PickLine[]; sale_id?: string | null
@@ -34,6 +35,10 @@ export function assertItemChange(order: PickOrder, itemId: string, status: strin
       throw Error('Щоб скасувати ручну відмітку, оновіть замовлення та виберіть «Чекаємо».')
   }
   if (expected !== undefined) {
+    if (status==='canceled') {
+      if (!['pending','ordered'].includes(item.item_status)) throw Error('Стан позиції змінився. Звірте отриманий товар.')
+      return item
+    }
     if (item.item_type === 'service' || !['pending', 'ordered', 'arrived'].includes(status))
       throw Error('Під час збірки можна змінювати лише стан товару.')
     if (supplier && status === 'arrived' && item.item_status === 'pending')
@@ -70,15 +75,19 @@ function assertPicked(lines: PickLine[]) {
     throw Error('Зберіть товари та прив’яжіть їх до карток. Самої броні для збірки недостатньо.')
 }
 
+export function hasPhysicalArrival(item: {item_status?: string; item_type?: string; product_id?: string | null; partial_received_qty?: number}) {
+  if (item.item_type === 'service') return false
+  if (item.item_status === 'arrived') return Boolean(item.product_id)
+  return (item.item_status === 'ordered' || item.item_status === 'pending') && (item.partial_received_qty ?? 0) > 0
+}
+
 export function pickupCellState(order: PickOrder, cell: string, expected: string) {
   assertPickingVersion(order, expected)
   const value = typeof cell === 'string' ? cell.trim() : ''
   if (!value || value.length > 50 || /[\x00-\x1f\x7f]/.test(value))
     throw Error('Вкажіть комірку видачі до 50 символів в один рядок.')
-  assertPicked(order.items.filter(item => item.item_type !== 'service' && item.item_status !== 'canceled'))
-  // Не стираємо «Повідомлено» й не оголошуємо готовою ще не виконану послугу.
-  const status = orderStatusFromItems(order.status, order.items)
-  return { cell: value, status: status === 'ready' ? status : order.status }
+  if (!order.items.some(hasPhysicalArrival)) throw Error('Зберіть товари та прив’яжіть їх до карток. Потрібна хоча б одна отримана деталь.')
+  return { cell: value, status: order.status }
 }
 
 // У касі лишається звичайна видача з броні. При видачі зі збірки потрібна фізична відмітка товару.

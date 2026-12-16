@@ -127,7 +127,7 @@ export function OrderCarSections({ rows, cars, activeCar, mainCar, renderLines, 
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" className="min-h-11 !py-1 lg:min-h-9" onClick={() => setForm(null)}>Скасувати</Button>
-            <Button className="min-h-11 bg-slate-800 !py-1 text-white hover:bg-slate-900 lg:min-h-9" onClick={save} data-order-car-save>{form.key ? 'Зберегти' : 'Додати авто'}</Button>
+            <Button className="min-h-11 !py-1 lg:min-h-9" onClick={save} data-order-car-save>{form.key ? 'Зберегти' : 'Додати авто'}</Button>
           </div>
         </div>
       )}

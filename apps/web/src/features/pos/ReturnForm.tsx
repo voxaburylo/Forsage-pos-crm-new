@@ -14,6 +14,7 @@ import type {
 } from '@/types/return'
 import { fiscalRefundPayment, initialRefundMethod, type ReturnDebt } from './returnPayment'
 import { parseReturnQuantity } from './returnQuantity'
+import { RefundLinePrice, selectedRefund } from './RefundLinePrice'
 import { writeoffQuantityStep } from '@/features/inventory/writeoffQuantity'
 import {
   RETURN_REASON_LABELS,
@@ -208,15 +209,6 @@ export default function ReturnForm() {
 
   const activeItems = selected.map(item => ({ ...item, qty: parseReturnQuantity(item.qty) ?? 0 })).filter(item => item.qty > 0)
   const invalidQuantity = selected.some(item => parseReturnQuantity(item.qty) === null || (parseReturnQuantity(item.qty) ?? 0) > item.available_qty)
-  const selectedRefund = (item: SelectedItem) => {
-    const quantity = parseReturnQuantity(item.qty) ?? 0
-    if (quantity <= 0 || item.original_qty <= 0) return 0
-    if (quantity >= item.available_qty - Number.EPSILON) return item.available_refund
-    return Math.min(
-      item.available_refund,
-      Math.round(item.refundable_total * quantity / item.original_qty),
-    )
-  }
   const totalRefund = activeItems.reduce((sum, item) => sum + selectedRefund(item), 0)
   const offset = Math.min(debt.limit, totalRefund)
   const remainder = offset > 0 ? totalRefund - offset : 0
@@ -902,7 +894,7 @@ export default function ReturnForm() {
                     <div
                       key={item.id}
                       className={
-                        'flex items-center gap-3 p-3 rounded-xl border ' +
+                        'flex flex-wrap items-center gap-3 p-3 rounded-xl border ' +
                         ((parseReturnQuantity(item.qty) ?? 0) > 0
                           ? 'bg-yellow-50 border-yellow-300'
                           : isFullyReturned
@@ -910,22 +902,17 @@ export default function ReturnForm() {
                             : 'border-gray-200 hover:border-gray-300')
                       }
                     >
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-gray-900 truncate">{item.product_name}</p>
-                        <p className="text-xs text-gray-400">
-                          {item.sku + ' | ' + formatMoney(item.unit_price) + ' / ' + item.unit}
-                        </p>
-                        {item.refundable_total < Math.round(item.unit_price * item.original_qty) && (
-                          <p className="text-xs text-emerald-700">Зі знижкою за рядок {formatMoney(item.refundable_total)} · до повернення за вибране {formatMoney(selectedRefund(item))}</p>
-                        )}
+                      <div className="min-w-0 flex-[1_1_13rem] [overflow-wrap:anywhere]">
+                        <p className="text-base font-medium text-gray-900">{item.product_name}</p>
+                        <RefundLinePrice item={item}/>
                         {alreadyReturned > 0 && (
-                          <p className="text-xs text-orange-500">
+                          <p className="text-sm text-orange-800">
                             {'Вже повернуто: ' + alreadyReturned + ' ' + item.unit}
                           </p>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         {!isFullyReturned && (
                           <>
                             <input
@@ -936,9 +923,9 @@ export default function ReturnForm() {
                               max={item.available_qty}
                               value={item.qty}
                               onChange={(e) => updateQty(item.id, e.target.value)}
-                              className="w-16 px-2 py-1 text-sm text-center border border-gray-200 rounded-lg"
+                              className="min-h-11 w-20 px-2 py-1 text-base text-center border border-gray-300 rounded-lg"
                             />
-                            <span className="text-xs text-gray-400">{'/' + item.available_qty}</span>
+                            <span className="text-sm text-slate-600">{'з ' + item.available_qty+' '+item.unit}</span>
                             {(parseReturnQuantity(item.qty) === null || (parseReturnQuantity(item.qty) ?? 0) > item.available_qty) && <span className="text-xs text-red-600">Від 0 до {item.available_qty}; до 3 знаків після коми</span>}
                           </>
                         )}
@@ -953,7 +940,7 @@ export default function ReturnForm() {
             )}
 
             {hasSelection && (
-              <div className="mt-3 flex items-center gap-3">
+              <div className="mt-3 flex flex-wrap items-center gap-3">
                 {/* 08.12.2026, скарга власника «повернення не виходить провести — немає кнопки»: кнопка «Далі» була без рамки й
                     фону (ghost) і виглядала як підпис. Тепер це помітна основна кнопка. */}
                 <Button variant="primary" disabled={invalidQuantity} onClick={() => setStep(3)}>

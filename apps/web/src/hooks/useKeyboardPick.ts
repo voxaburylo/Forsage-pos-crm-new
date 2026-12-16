@@ -24,9 +24,12 @@ export function keyboardPickAction(key: string, state: { query: string; settledQ
   return count > 0 ? { kind: 'pick', index: Math.min(active, count - 1) } : { kind: 'none' }
 }
 
-export function useKeyboardPick<T>(options: { query: string; settledQuery: string; loading: boolean; items: readonly T[]; onPick: (item: T) => void }) {
+export function useKeyboardPick<T>(options: { query: string; settledQuery: string; loading: boolean; items: readonly T[]; onPick: (item: T) => void
+  selection?:{ index:number; move:(index:number)=>void } }) {
   const { query, settledQuery, loading, items, onPick } = options
-  const [active, setActive] = useState(0)
+  const [localIndex, setActive] = useState(0)
+  const active = options.selection?.index ?? localIndex
+  const move = options.selection?.move ?? setActive
   const pending = useRef<string | null>(null)
   const pickRef = useRef(onPick)
   useEffect(() => { pickRef.current = onPick })
@@ -40,14 +43,16 @@ export function useKeyboardPick<T>(options: { query: string; settledQuery: strin
   }, [items, loading, settledQuery, query])
 
   const onKeyDown = useCallback((event: KeyboardEvent<HTMLInputElement>): boolean => {
+    // A saved part may still be loading or have disappeared. Never substitute row zero.
+    if(event.key==='Enter' && active<0){event.preventDefault();return true}
     const action = keyboardPickAction(event.key, { query, settledQuery, loading, count: items.length, active })
     if (action.kind === 'none') return false
     event.preventDefault()
-    if (action.kind === 'move') setActive(action.active)
+    if (action.kind === 'move') {pending.current=null;move(action.active)}
     else if (action.kind === 'wait') pending.current = query
     else { const item = items[action.index]; if (item) pickRef.current(item) }
     return true
-  }, [query, settledQuery, loading, items, active])
+  }, [query, settledQuery, loading, items, active,move])
 
   /** 05.12.2026: додати перший рядок, щойно прийдуть результати саме цього запиту (як Enter, натиснутий завчасно). */
   const pickWhenReady = useCallback((value: string) => { pending.current = value }, [])

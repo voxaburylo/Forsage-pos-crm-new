@@ -3,6 +3,7 @@ import type { SupplierOffer } from './SupplierOfferSuggestions'
 import { lineSourceOptions, type LineSourceOption } from './orderLineSources'
 import { codeKey } from './orderAvailabilityModel'
 import { isInternalSku } from './orderSearchRows'
+import { quoteStamp } from './supplierOfferSearch'
 
 /**
  * Звідки товар (11.12.2026, слово власника: «якщо замовлення прийшло із сайту, я маю бачити, якого постачальника це
@@ -65,5 +66,6 @@ export function availableText(options: readonly LineSourceOption[], showPurchase
   return options.map(option => [
     option.supplier + ' ' + qtyText(option.qty) + ' шт',
     showPurchase && option.buy ? 'закупка ' + formatMoney(option.buy) : '',
+    quoteStamp(option.copy_at),
   ].filter(Boolean).join(' · ')).join('; ')
 }

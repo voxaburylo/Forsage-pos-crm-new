@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { MoreHorizontal, RefreshCw, Search, X } from 'lucide-react'
+import { ChevronDown, MoreHorizontal, RefreshCw, Search, X } from 'lucide-react'
 import { Layout } from '@/components/Layout'
 import { useListViewState, useViewNavigation } from '@/hooks/useViewNavigation'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { formatMoney } from '@/lib/utils'
 import { customerApi } from './customerApi'
 import { DebtEditor } from './DebtEditor'
+import { DebtStatement } from './DebtStatement'
 import { findDebtors, debtorPages, type Debtor, type DebtSelection } from './debtModel'
 import { useDebtAccess } from './useDebtAccess'
+import { useDebtorPosition } from './useDebtorPosition'
 
 const rowAction = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-slate-500 md:min-h-9'
 
@@ -52,10 +54,13 @@ export function DebtorsPage() {
   const [search,setSearch] = useListViewState('debtors:search','')
   const [customers,setCustomers] = useState<Debtor[]>([])
   const [selection,setSelection] = useState<DebtSelection>()
+  const [expanded, setExpanded] = useState<string>()
   const [loading,setLoading] = useState(true)
   const [error,setError] = useState('')
+  const remember=useDebtorPosition(!!selection || loading || !!error)
   const ticket = useRef(0)
   const local = Boolean(desktopBridge()?.pos?.listCustomers)
+  const canRead = local && Boolean(desktopBridge()?.pos?.customerHistory)
   const load = useCallback(async () => {
     const token = ++ticket.current
     const current = () => token === ticket.current
@@ -131,10 +136,10 @@ export function DebtorsPage() {
       {!error && visible.length>1 && visible[0].exact &&
         <p role="status" className="mb-2 rounded-lg bg-amber-50 p-2 text-sm font-medium text-amber-950">Кілька точних збігів. Звірте ім’я й телефон перед оплатою.</p>}
       {!error && <ul className="divide-y divide-gray-200" aria-label="Клієнти з боргом">
-        {visible.map(({customer:c,match,exact}) => <li key={c.id} data-debtor
+        {visible.map(({customer:c,match,exact}) => <li key={c.id} data-debtor={c.id}
           className={'grid items-center gap-x-1 gap-y-0.5 py-2 [content-visibility:auto] [contain-intrinsic-size:auto_76px] @md:gap-x-3 ' + grid}>
           <button type="button" className={'min-h-11 min-w-0 pr-1 text-left [overflow-wrap:anywhere] hover:text-blue-800 ' + (hasActions ? 'row-span-2 @md:row-span-1' : '')} title="Картка клієнта"
-            onClick={()=>open('/customers/'+encodeURIComponent(c.id)+'?history=debt')}>
+            onClick={event=>{remember(event.currentTarget,c.id);open('/customers/'+encodeURIComponent(c.id)+'?history=debt')}}>
             <strong className="break-words text-base font-semibold">{c.full_name || c.phone || 'Без імені'}</strong>
             {c.client_status==='sto' && !/^сто\s/i.test(c.full_name || '') && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-bold text-slate-700">СТО</span>}
             {c.full_name && c.phone && <div className="text-sm tabular-nums text-slate-600">{c.phone}</div>}
@@ -142,12 +147,20 @@ export function DebtorsPage() {
               {match}{exact && ' · точний збіг'}
             </div>}
           </button>
-          <strong data-debt-balance className={'justify-self-end whitespace-nowrap text-right text-base font-semibold tabular-nums ' +
-            (pay && adjust ? 'col-span-2 @md:col-span-1' : '')}>{formatMoney(c.debt_balance)}</strong>
-          {pay && <button type="button" className={rowAction + ' justify-self-end'}
-            onClick={()=>setSelection({customer:c,action:'pay',match})}>Погасити</button>}
+          <button type="button" data-debt-balance disabled={!canRead}
+            className={'inline-flex min-h-11 items-center justify-self-end gap-1 whitespace-nowrap text-right text-base font-semibold tabular-nums enabled:hover:underline md:min-h-9 ' +
+              (pay && adjust ? 'col-span-2 @md:col-span-1' : '')}
+            aria-label={'Склад боргу · '+(c.full_name || c.phone || 'Без імені')+' · '+formatMoney(c.debt_balance)}
+            aria-expanded={canRead ? expanded === c.id : undefined}
+            onClick={()=>setExpanded(id=>id===c.id ? undefined : c.id)}>
+            {formatMoney(c.debt_balance)}
+            {canRead && <ChevronDown className={expanded===c.id?'rotate-180':''} size={15} aria-hidden/>}
+          </button>
+          {pay && <button type="button" data-open-repayment className={rowAction + ' justify-self-end'}
+            onClick={event=>{remember(event.currentTarget,c.id,true);setSelection({customer:c,action:'pay',match})}}>Погасити</button>}
           {adjust && <AdjustmentMenu name={c.full_name || c.phone || 'Без імені'}
             onAdjust={()=>setSelection({customer:c,action:'adjust',match})}/>}
+          {canRead && expanded===c.id && !loading && <DebtStatement key={c.debt_balance} id={c.id} balance={c.debt_balance}/>}
         </li>)}
       </ul>}
       {selection && <DebtEditor {...selection} onClose={close} onSaved={saved}/>}

@@ -86,7 +86,7 @@ function receipt(db: LocalDatabase, tenant: string, sale: Pick<DebtSale, 'id' | 
   return { unpaid: Math.max(0, unpaid), paid, credited }
 }
 
-function outstanding(db: LocalDatabase, tenant: string, customer: string) {
+export function outstanding(db: LocalDatabase, tenant: string, customer: string) {
   const prior = holds(db, tenant, customer)
   const rows = db.prepare(`SELECT id,debt_amount FROM sales WHERE tenant_id=? AND customer_id=?
     AND status='completed' AND deleted_at IS NULL AND debt_amount>0 ORDER BY completed_at, rowid`).all(tenant, customer) as DebtSale[]
@@ -105,7 +105,7 @@ export function debtCorrectionHolds(db: LocalDatabase, tenant: string, customer:
 
 // Reconcile the non-receipt portion from recorded corrections and payment
 // remainders. An opening balance alone is not evidence of a manual debt.
-function manualDebt(db: LocalDatabase, tenant: string, customer: string) {
+export function manualDebt(db: LocalDatabase, tenant: string, customer: string) {
   const rows = db.prepare(`SELECT action, after_json FROM audit_log
     WHERE tenant_id=? AND entity_type='customer' AND entity_id=?
       AND action IN ('customer.debt_adjusted','customer.debt_paid')

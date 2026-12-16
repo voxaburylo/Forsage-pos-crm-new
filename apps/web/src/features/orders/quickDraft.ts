@@ -26,6 +26,12 @@ export function unlinkedContact(customerId:string|null|undefined,name:string,pho
   return {draft_contact:{...(name.trim()?{name:name.trim()}:{}),...(phone.trim()?{phone:phone.trim()}:{})}}
 }
 
+// Older form backups can contain an empty manualContact alongside a filled draft_note.
+export function draftFormContact(hint?:ContactSource|null, saved?:ReturnType<typeof orderContact>) {
+  if (saved?.name || saved?.phone) return saved
+  return hint?.customer_id || hint?.customer ? orderContact() : orderContact(hint)
+}
+
 // Ручний список зберігається з чернеткою в наявному JSON разом з VIN.
 // Кожна позиція для ціни, броні та видачі з'являється тільки після вибору товару.
 export function quickDraftVehicle(vin:string, lines:string[]) {
@@ -61,7 +67,7 @@ export function draftCar<T extends DraftCar>(info:T|null|undefined) {
 }
 
 export function withDraftList<T extends DraftCar>(info:T|null, hint:NoteSource|null, keep:boolean, customerId?:string|null,
-  savedContact=orderContact({vehicle_info:hint?.vehicle_info ?? info}), sourceLines?:string[]|null) {
+  savedContact=draftFormContact(hint ?? {vehicle_info:info}), sourceLines?:string[]|null) {
   const vehicle=draftCar(info)
   const contact=unlinkedContact(customerId,savedContact.name,savedContact.phone)
   const car=contact.draft_contact ? {...vehicle,...contact} : vehicle
@@ -79,7 +85,8 @@ export function draftPreview(order:NoteSource) {
 
 // VIN, занотований до вибору клієнта, має перевагу над єдиним авто в гаражі.
 export function quickDraftVin(hint:NoteSource|null,current:string|null|undefined,oldClient:string,nextClient:string) {
-  if (!hint || quickDraftList(hint)===null || (oldClient && oldClient!==nextClient)) return ''
+  if (!hint || (oldClient && oldClient!==nextClient)) return ''
+  if (quickDraftList(hint)===null && !(isDraftOrder(hint) && readDraftContact(hint.vehicle_info))) return ''
   return current?.trim().toUpperCase() ?? ''
 }
 

@@ -140,6 +140,7 @@ it('asks ELIT for a known Omega analogue on the first lookup and keeps it offlin
   const find = (c: DirectCatalog) => c.crosses('ASCD-ESC', 'cashier', (q, role) => c.local(q, role, []))
   const answer = await find(catalog)
   expect(answer?.crosses[0].supplier).toMatchObject([{ supplier: 'Еліт', number: 'W79', total_qty: 7 }])
+  expect(answer?.crosses[0].supplier[0]).toHaveProperty('copy_at',expect.any(String))
   expect(JSON.stringify(answer)).not.toContain('purchase_price')
   await find(catalog)
   expect(state.elitCalls).toBe(1)
@@ -149,6 +150,18 @@ it('asks ELIT for a known Omega analogue on the first lookup and keeps it offlin
   expect((await find(offline))?.crosses).toEqual(answer?.crosses)
   expect(offline.status().elit.message).toContain('не відповів')
   expect(offline.status().elit.message).not.toContain('гривнях')
+})
+
+it('reports a failed Omega cross query without hiding the local original', async () => {
+  const { open, state } = setup()
+  const catalog = open()
+  await catalog.step('omega')
+  state.offline = true
+  const read = (q: string, role: string) => catalog.local(q, role, [])
+  const check = () => catalog.crosses('ASCD-ESC', 'cashier', read)
+  expect(await check()).toMatchObject({ incomplete: true, crosses: [] })
+  expect(read('ASCD-ESC', 'cashier')).toMatchObject([{ total_qty: 2 }])
+  expect(await check()).toMatchObject({ pending: true })
 })
 
 it('uses getItem for an empty single lookup and retries the returned internal number', async () => {

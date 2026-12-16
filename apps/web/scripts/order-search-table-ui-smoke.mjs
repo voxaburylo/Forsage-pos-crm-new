@@ -50,20 +50,48 @@ const modules = {
   '@/lib/api': `const DIRECT=${JSON.stringify(DIRECT)};const CROSSES=${JSON.stringify(CROSSES)};
     const COPIED=${JSON.stringify(COPIED)};const COPY_AT=${JSON.stringify(COPY_AT)};
     export const api={get:async p=>{window.reads.push(p);
+        if(p.includes('W79s')){
+          if(p.includes('/supplier-offers/search'))return{copy:{at:COPY_AT},data:[
+            {...COPIED[0],number:'W79s',name:'Фільтр оливний',supplier_id:'ome',supplier:'Омега',retail_price:36500,total_qty:2,updated_at:new Date(2026,11,16,14,20).toISOString(),stock:[{warehouse:'A',qty:2,days_to_ship:2}]},
+            {...COPIED[0],number:'W79s',name:'Фільтр оливний',supplier_id:'auto',external_id:'online',retail_price:38000,total_qty:4,live:true,stock:[{warehouse:'B',qty:4,days_to_ship:1}]}]}
+          if(p.includes('W79sOK'))return {data:{query:'W79sOK',pending:false,crosses:[]}}
+          throw Error('test timeout')
+        }
         // 04.12.2026: немає інтернету — головний ПК відповідає з копії прайсів (позначка copy.at), кроси недоступні.
         if(p.includes('W79COPY')||p.includes('NONE404')){if(p.includes('/supplier-offers/search'))return{data:p.includes('W79COPY')?COPIED:[],copy:{at:COPY_AT}};throw Error('offline')}
         if(p.includes('/supplier-offers/search'))return{data:DIRECT};if(p.includes('/supplier-offers/crosses'))return{data:CROSSES};throw Error('Unexpected read '+p)},
       post:()=>{throw Error('Unexpected write')},patch:()=>{throw Error('Unexpected write')},put:()=>{throw Error('Unexpected write')},delete:()=>{throw Error('Unexpected write')}};`,
   // Аналоги у власній базі є лише в першої картки.
-  '@/features/products/productApi': `export const productApi={getAnalogs:async id=>({analogs:id==='p1'?[${JSON.stringify(ANALOG)}]:[]})};`,
+  '@/features/products/productApi': `export const productApi={search:async()=>({data:[]}),getAnalogs:async id=>({analogs:id==='p1'?[${JSON.stringify(ANALOG)}]:[]})};`,
 }
 const entry = `
 import React,{useMemo,useState} from 'react';import{createRoot}from'react-dom/client';import'/src/index.css';
 import{OrderSearchTable}from'/src/features/orders/OrderSearchTable.tsx';
+import{OrderLineSourcePicker}from'/src/features/orders/OrderLineSourcePicker.tsx';
 import{buildOrderSearchRows,searchSupplierColumns}from'/src/features/orders/orderSearchRows.ts';
 import{searchTableStatus,useSupplierAnswers}from'/src/features/orders/useSupplierAnswers.ts';
 window.reads=[];window.picks=[];window.searches=[];window.plains=[];
 const LOCAL=${JSON.stringify(LOCAL)};
+function Quote(){
+ const [row,setRow]=useState({sku:'W79s',name:'Фільтр оливний MANN W79s',sell_price:'395',sell_manual:true,buy_price:'270',buy_manual:true,qty:'1',supplier_id:'ome',source_type:'supplier',source_manual:true})
+ const [q,setQ]=useState('W79s')
+ const a=useSupplierAnswers(q)
+ const rows=buildOrderSearchRows({query:q,local:[],direct:a.direct,crosses:a.crosses})
+ return <main className="mx-auto max-w-4xl p-4 text-gray-900">
+   <h1 className="text-xl font-semibold">Нове замовлення</h1>
+   <input className="mt-5 min-h-11 w-full rounded-lg border border-gray-300 px-3" aria-label="Артикул" value={q} onChange={e=>setQ(e.target.value)} />
+   <OrderSearchTable query={q} rows={rows} columns={searchSupplierColumns(rows)} replacing={false} activeIndex={0}
+     status={searchTableStatus(a,true)} focus={{focused:true,hidden:0,waiting:false,onExpand:()=>{}}}
+     onPickOffer={p=>window.picks.push(p.offer.supplier)} />
+   <h2 className="mb-3 mt-8 font-semibold">Позиції замовлення</h2>
+   <div className="border-t border-gray-200 pt-3 lg:flex lg:justify-between">
+     <div className="mb-2"><b>{row.name}</b><div className="mt-2 text-sm">Кількість
+       <input className="mx-3 min-h-11 w-16 rounded-lg border text-center" aria-label="Кількість" type="number" value={row.qty} onChange={e=>setRow({...row,qty:e.target.value})}/>
+       <span data-manual>Продаж {row.sell_price} грн</span></div></div>
+     <OrderLineSourcePicker row={row} index={0} compact={innerWidth<900} showPurchase={false} onPatch={patch=>setRow({...row,...patch})}/>
+   </div>
+ </main>
+}
 function App(){const[q,setQ]=useState('W712/95');const answers=useSupplierAnswers(q);
   const rows=useMemo(()=>buildOrderSearchRows({query:q,local:q==='W712/95'?LOCAL:[],direct:answers.direct,crosses:answers.crosses}),[q,answers.direct,answers.crosses]);
   return <div className="p-4"><input aria-label="Пошук" value={q} onChange={e=>setQ(e.target.value)} className="border"/>
@@ -74,13 +102,13 @@ function App(){const[q,setQ]=useState('W712/95');const answers=useSupplierAnswer
       onPickProduct={product=>window.picks.push({kind:'analog',id:product.id})}
       onPickPlain={line=>window.plains.push(line)}
       onSearch={code=>{window.searches.push(code);setQ(code)}}/></div>}
-createRoot(document.getElementById('root')).render(<App/>);
+createRoot(document.getElementById('root')).render(location.search==='?quote'?<Quote/>:<App/>);
 `
 const server = await createServer({
   cacheDir: createSmokeCache(), configFile: false, root: path.join(root, 'apps/web'), logLevel: 'error',
   esbuild: { jsx: 'automatic' }, resolve: { alias: { '@': path.join(root, 'apps/web/src') } },
   optimizeDeps: { include: ['react', 'react-dom', 'react-dom/client'] },
-  server: { host: '127.0.0.1', port: 0 }, plugins: [tailwindcss(), {
+  server: { host: '127.0.0.1', port: 0, watch: null, hmr: false }, plugins: [tailwindcss(), {
     name: 'order-search-table-fixture', enforce: 'pre',
     resolveId(id) { if (id === 'virtual:order-search-table.tsx' || id in modules) return '\0' + id },
     async load(id) {
@@ -112,6 +140,34 @@ try {
       await page.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : (blocked.push(route.request().url()), route.abort()))
       // Місток до головного ПК уміє лише одне — віддати фото з диска.
       await page.addInitScript(photo => { window.photoAsks = []; window.forsageDesktop = { supplierOffers: { photo: async input => { window.photoAsks.push(input.url); return { data_url: photo } } } } }, PHOTO_DATA)
+      await page.goto(base + 'search-table-test?quote')
+      const source = page.locator('[data-order-line-source] select')
+      await page.locator('[data-cross-error]').waitFor()
+      await page.locator('[data-order-line-source-copy]').waitFor()
+      assert.equal(await page.locator('[data-search-copy]').count(),0)
+      assert.equal(await page.locator('[data-quote-copy]:visible').innerText(),'Копія 16.12 14:20')
+      await page.getByLabel('Кількість').fill('4')
+      assert.match(await page.locator('[data-order-line-source-hint]').innerText(),/Доступно 2 з 4 шт · Автотехнікс має 4 шт по 380 грн/)
+      assert.match(await source.inputValue(),/Омега/)
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),view.width)
+      if (shots) await page.screenshot({path:path.join(shots,'quantity-'+view.name+'.png'),fullPage:true})
+      await page.locator('[data-search-compare]').click()
+      assert.equal(await page.locator('[data-quote-dispatch]:visible').innerText(),'До відправки 1 дн.')
+      assert.equal(await page.locator('[data-quote-copy]:visible').innerText(),'Копія 16.12 14:20')
+      assert.equal(await page.locator('[data-cross-error]').count(),1)
+      await source.selectOption({index:0})
+      assert.match(await source.inputValue(),/Автотехнікс/)
+      assert.equal(await page.locator('[data-order-line-source-copy]').count(),0)
+      assert.match(await page.locator('[data-manual]').innerText(),/395 грн/)
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),view.width)
+      if (shots) await page.screenshot({path:path.join(shots,'quotes-'+view.name+'.png'),fullPage:true})
+      await page.locator('[data-search-close-comparison]').click()
+      await page.locator('[data-search-add]:visible,[data-compact-pick]:visible').first().click()
+      assert.deepEqual(await page.evaluate(()=>window.picks),['Омега'])
+      await page.getByLabel('Артикул').fill('W79sOK')
+      await page.waitForFunction(()=>window.reads.some(path=>path.endsWith('crosses?q=W79sOK'))&&!document.querySelector('[data-cross-error]'))
+      assert.equal(await page.locator('[data-order-line-source-copy]').count(),0)
+      assert.match(await source.inputValue(),/Автотехнікс/)
       await page.goto(base + 'search-table-test')
       const box = page.locator('[data-order-search-table]')
       await box.waitFor({ timeout: 30000 })

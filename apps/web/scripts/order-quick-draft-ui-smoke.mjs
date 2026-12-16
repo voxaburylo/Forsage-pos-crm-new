@@ -54,7 +54,7 @@ createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries=
   </Routes>
 </MemoryRouter>)
 `
-function installFixture({remote,start}) {
+function installFixture({remote,start,reopened}) {
   const customer={id:'client',full_name:'СТО «Приклад»',phone:'0000000000',debt_balance:0}
   const products=[
     {id:'oil',name:'Фільтр оливи KNECHT OC90',sku:'OC90',retail_price:32000,purchase_price:21000},
@@ -65,6 +65,7 @@ function installFixture({remote,start}) {
     updated_at:today,created_at:today,total_amount:28000,total_paid:0,prepayment:0,discount_amount:0,
     items:[{id:'b',name:'Свічка запалювання',qty:2,sell_price:14000,buy_price:9000,sku:'K20TT',product_id:'plug',
       source_type:'supplier',item_type:'product',item_status:'ordered'}]}]
+  if(reopened)rows.unshift(reopened)
   const writes=[],attempts=[],reads=[],customersCreated=[],activations=[]
   const answers=new Map()
   const pc={
@@ -149,14 +150,14 @@ try{
   await server.listen()
   const base=server.resolvedUrls.local[0]
   browser=await chromium.launch({headless:true})
-  const setup=async(width,start='/orders')=>{
+  const setup=async(width,start='/orders',reopened)=>{
     const mobile=width<600
     const tab=await browser.newPage({viewport:{width,height:mobile?844:880},isMobile:mobile,hasTouch:mobile})
     tab.setDefaultTimeout(process.env.CI?30000:10000)
     tab.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
     tab.on('dialog',d=>{errors.push(d.message());return d.dismiss()})
     await tab.route('**/*',r=>r.request().url().startsWith(base)?r.continue():(blocked.push(r.request().url()),r.abort()))
-    await tab.addInitScript(installFixture,{remote:mobile,start})
+    await tab.addInitScript(installFixture,{remote:mobile,start,reopened})
     await tab.goto(base+'quick-draft-test',{timeout:45000})
     return tab
   }
@@ -174,8 +175,15 @@ try{
   }
   const parts=['Фільтр оливи','Фільтр повітряний','Свічки запалювання · 4 шт.','Уточнити розмір ременя']
   const steering=['Шарова опора','Рульовий наконечник','Згін рульової тяги']
-  const vin='TEST0000000000001'
+  const vin='WDF63960513000001'
   const free={name:'Андрій',phone:'0000000000'}
+  const checkContact=async (selector,name=free.name)=>{
+    const container=page.locator(selector)
+    await container.waitFor()
+    const text=await container.innerText()
+    for(const value of [name,free.phone,vin])assert.ok(text.includes(value),selector+' missing '+value)
+    assert.ok(!text.includes('Гість'))
+  }
   const field=key=>page.locator('[data-quick-draft-'+key+']')
   const simpleForm=async()=>{
     await field('lines').waitFor()
@@ -228,7 +236,7 @@ try{
   const resume=async(writes=1)=>{
     const button=page.locator('[data-draft-continue]')
     assert.equal(await button.count(),1)
-    assert.match(await button.innerText(),/Дозамовлення/)
+    assert.match(await button.innerText(),/До замовлення/)
     await button.click()
     await page.getByLabel('Пошук товару',{exact:true}).waitFor()
     assert.equal(await page.locator('[data-route]').getAttribute('data-route'),'/orders/draft-1/edit')
@@ -295,6 +303,8 @@ try{
       assert.deepEqual(await page.evaluate(()=>fixture.customersCreated),[])
       await snap('phone-free-card')
       await resume(2)
+      await checkContact('[data-order-phone-header]')
+      await snap('phone-free-closed')
       await page.locator('[data-draft-collapse]').tap()
       const list=page.locator('[data-draft-checklist]')
       await list.waitFor()
@@ -304,6 +314,8 @@ try{
       await page.locator('[data-draft-collapse]').tap()
       await addStock('JBJ123',true)
       await page.getByRole('button',{name:'Далі',exact:true}).tap()
+      await checkContact('[data-order-contact-summary]')
+      await snap('phone-free-summary')
       await page.locator('[data-order-form-submit]').tap()
       await page.locator('[data-saved-order]').waitFor()
       const order=await page.evaluate(()=>fixture.rows.find(o=>o.id==='draft-1'))
@@ -313,7 +325,21 @@ try{
       assert.deepEqual(order.vehicle_info.draft_contact,free)
       assert.deepEqual(order.vehicle_info.draft_list,steering)
       assert.equal(order.vehicle_info.vin,vin)
+      assert.equal(order.vehicle_info.make,'Mercedes-Benz')
+      assert.equal(order.vehicle_info.model,'Vito')
       assert.deepEqual(await page.evaluate(()=>fixture.customersCreated),[])
+      assert.deepEqual(await page.evaluate(()=>fixture.errors),[])
+      await page.close()
+      page=await setup(1366,'/orders/draft-1/edit',order)
+      await checkContact('[data-order-form-header]')
+      assert.equal(await page.locator('[data-draft-collapse]').count(),0)
+      await snap('pc-reopened')
+      await page.locator('[data-order-form-customer] button').click()
+      await page.getByRole('button',{name:'Створити нового клієнта'}).click()
+      assert.equal(await page.getByPlaceholder('Вардан...').inputValue(),free.name)
+      assert.equal(await page.getByPlaceholder('0973829369').inputValue(),free.phone)
+      assert.deepEqual(await page.evaluate(()=>fixture.customersCreated),[])
+      assert.equal(await page.evaluate(()=>fixture.writes.length),0)
     }
     assert.deepEqual(await page.evaluate(()=>fixture.errors),[])
     await page.close()
@@ -334,6 +360,7 @@ try{
   await lines.waitFor()
   assert.equal(await lines.inputValue(),parts[0]+'\nOC90')
   const many=Array.from({length:22},(_,i)=>parts[i%parts.length]+' · '+(i+1))
+  many[7]='Наконечник кермової тяги'
   await lines.fill(many.join('\n'))
   await page.locator('[data-quick-draft-save]').tap()
   await page.locator('[data-draft-card]').waitFor()
@@ -342,6 +369,15 @@ try{
   assert.equal(edited.id,'draft-1')
   assert.equal(edited.body.expected_updated_at,await page.evaluate(()=>fixture.today))
   assert.deepEqual(edited.body.vehicle_info.draft_list,many)
+  const findDraft=page.getByLabel('Пошук чернеток')
+  await findDraft.fill('наконечник')
+  const matching=page.locator('[data-draft-match]')
+  await matching.waitFor()
+  assert.match(await matching.innerText(),/8\.\s*Наконечник кермової тяги/)
+  await snap('phone-draft-match')
+  await findDraft.fill('')
+  await matching.waitFor({state:'detached'})
+  assert.ok(!(await page.locator('[data-quick-draft-card]').innerText()).includes('Наконечник'))
   await resume(2)
   const hint=page.locator('[data-draft-collapse]'),panel=page.locator('[data-draft-checklist]')
   await hint.tap()
@@ -419,6 +455,7 @@ try{
     else await save.evaluate(button=>{button.click();button.click()})
     const body=await savedDraft(listItems)
     assert.equal(body.customer_id,mobile?'client':null)
+    const originalDraft=await page.evaluate(()=>fixture.rows[0])
     assert.equal(body.vehicle_info.vin,vin)
     if(!mobile)assert.deepEqual(body.vehicle_info.draft_contact,free)
     assert.equal(body.comment??null,null)
@@ -435,6 +472,9 @@ try{
     assert.equal(await collapse.getAttribute('aria-expanded'),'false')
     assert.ok(!await list.isVisible())
     assert.deepEqual(await names(),[])
+    const heading=mobile?'[data-order-phone-header]':'[data-order-form-header]'
+    await checkContact(heading,mobile?'СТО «Приклад»':free.name)
+    assert.match(await page.locator(heading).innerText(),/Mercedes-Benz Vito/)
     await snap(label+'-collapsed')
     await collapse.click()
     await list.waitFor()
@@ -470,7 +510,10 @@ try{
     await snap(label+'-picked')
     await collapse.click()
     assert.deepEqual(await names(),selected)
-    if(mobile)await page.getByRole('button',{name:'Далі',exact:true}).click()
+    if(mobile){
+      await page.getByRole('button',{name:'Далі',exact:true}).click()
+      await checkContact('[data-order-contact-summary]','СТО «Приклад»')
+    }
     else{
       await page.getByRole('button',{name:'Новий рядок'}).click()
       const manual=page.locator('[data-order-line]').last()
@@ -505,6 +548,14 @@ try{
       assert.deepEqual(update.body.vehicle_info.draft_list,listItems)
       assert.equal(update.body.vehicle_info.draft_checked,undefined)
       assert.deepEqual(result.activations,[{id:'draft-1',status:'new'}])
+      await page.close()
+      page=await setup(1366,'/orders/draft-1/edit',originalDraft)
+      await checkContact('[data-order-form-header]','СТО «Приклад»')
+      await page.getByRole('button',{name:'Змінити авто'}).click()
+      await page.getByRole('button',{name:'Додати авто',exact:true}).click()
+      assert.equal(await page.getByPlaceholder('KNEDE241260000300').inputValue(),vin)
+      await page.getByRole('button',{name:'Скасувати',exact:true}).click()
+      assert.equal(await page.evaluate(()=>fixture.writes.length),0)
     }else{
       assert.deepEqual(update.body.vehicle_info.draft_list,listItems)
       assert.deepEqual(update.body.vehicle_info.draft_checked,[0,1])

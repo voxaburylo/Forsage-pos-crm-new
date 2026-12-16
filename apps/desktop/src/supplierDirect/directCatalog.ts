@@ -321,20 +321,21 @@ export class DirectCatalog {
     if (matches.length !== 1) return
     const source = matches[0]
     const now = Date.now()
-    if (Number(feed.store.meta('checked:' + needle)) > now - 86400_000 || (this.recent.get('omega') ?? 0) > now - 40_000) return
+    if (Number(feed.store.meta('checked:' + needle)) > now - 86400_000) return
+    if ((this.recent.get('omega') ?? 0) > now - 40_000) return 'pending'
     this.recent.set('omega', now)
     try {
       const response = await this.fetch(OMEGA_BASE + '/product/getAllCrosses', {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(3000), headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ Key: access.key, ProductId: Number(source.external_id) }),
       })
-      if (!response.ok) return
+      if (!response.ok) return 'failed'
       const body = await response.json() as { Success?: boolean; Data?: unknown }
-      if (!Array.isArray(body.Data) || body.Success === false || !this.current('omega', feed)) return
+      if (!Array.isArray(body.Data) || body.Success === false || !this.current('omega', feed)) return 'failed'
       const list = crossRows(body.Data).map(c => ({ ...c, sourceName: source.name, replacement_type: c.replacement_type ? 'Омега · ' + c.replacement_type : 'Омега' }))
       feed.store.setMeta('cross:' + needle, JSON.stringify(list))
       feed.store.setMeta('checked:' + needle, String(now))
-    } catch { /* Keep previously verified crosses while offline. */ }
+    } catch { return 'failed' } // Keep previously verified crosses while offline.
   }
 
   async crosses(query: string, role: string, read: (q: string, role: string) => CopyOffer[]) {
@@ -343,7 +344,7 @@ export class DirectCatalog {
     const needle = needles.find(candidate => original.some(row => numberCode(row.number) === candidate))
       ?? (brands.length && needles.length > 1 ? needles[1] : needles[0]) ?? numberCode(query)
     if (needle.length < 3) return null
-    await this.omega(needle, original)
+    const omega = await this.omega(needle, original)
     const card = this.options.card?.(needle)
     const rows: Cross[] = (card?.numbers ?? []).map(n => ({ code: n.number, code_key: numberCode(n.number), brand: n.brand ?? '',
       replacement_type: 'З картки товару', sourceName: card!.name }))
@@ -364,11 +365,13 @@ export class DirectCatalog {
       const ours = this.options.card?.(row.code_key)
       if (!supplier.length && exact.length && exact.every(o => namesConflict(row.sourceName, o.name))) continue
       const local = ours && !namesConflict(row.sourceName, ours.name) ? [ours.item] : []
-      crosses.push({ code: row.code, brand: row.brand, replacement_type: row.replacement_type, ours: local, supplier })
+      crosses.push({ code: row.code, brand: row.brand, replacement_type: row.replacement_type, ours: local,
+        supplier: supplier.map(item => item.live ? item : { ...item, copy_at: item.updated_at ?? '' }) })
       if (crosses.length >= 150) break
     }
     crosses.sort((a, b) => Number(b.ours.some(p => p.qty_on_hand > 0)) - Number(a.ours.some(p => p.qty_on_hand > 0)) ||
       Number(b.supplier.length > 0) - Number(a.supplier.length > 0))
-    return { query, crosses, pending: !crosses.length && !this.enabled() }
+    return { query, crosses, pending: omega === 'pending' || (!crosses.length && !this.enabled()),
+      ...(omega === 'failed' ? { incomplete: true } : {}) }
   }
 }

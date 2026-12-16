@@ -16,8 +16,10 @@ export function ProductSupplyNote({ supply, showPurchase, className = '' }: { su
   if (supply.card === null) parts.push({ key: 'gone', label: 'Картка', text: 'товару вже немає в базі (видалено або об’єднано)' })
   if (supply.bought?.length) parts.push({ key: 'bought', label: 'Купували', text: boughtText(supply.bought, showPurchase) })
   else if (supply.bought) parts.push({ key: 'bought', label: 'Купували', text: 'накладних на цей товар немає' })
-  if (supply.available?.length) parts.push({ key: 'now', label: 'У постачальників зараз', text: availableText(supply.available, showPurchase) + (typeof supply.copyAt === 'string' ? ` (${copyLabel(supply.copyAt)})` : '') })
-  else if (supply.available) parts.push({ key: 'now', label: 'У постачальників зараз', text: 'немає' })
+  const copied = supply.available?.some(option => typeof option.copy_at === 'string')
+  const fallback = !copied && typeof supply.copyAt === 'string' ? ` (${copyLabel(supply.copyAt)})` : ''
+  if (supply.available?.length) parts.push({ key: 'now', label: copied || fallback ? 'У постачальників' : 'У постачальників зараз', text: availableText(supply.available, showPurchase) + fallback })
+  else if (supply.available) parts.push({ key: 'now', label: fallback ? 'У постачальників' : 'У постачальників зараз', text: 'немає' + fallback })
   else if (supply.offline) parts.push({ key: 'now', label: 'У постачальників зараз', text: 'немає звʼязку — не перевірено' })
   if (!parts.length) return null
   return (

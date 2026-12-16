@@ -4,6 +4,7 @@ import { itemReadyToHandOver } from './orderReadiness'
 import { hasIssueProduct } from './orderWorkflow'
 import { orderPaidAmount, orderPayable } from './orderMoney'
 import { ACTIVE_ORDER_STATUSES } from './orderStatus'
+import { receiptCheckKey, receiptLine, receivedUnits } from './receivedUnits'
 
 export type IssueSelection = Record<string, string | null>
 
@@ -16,8 +17,9 @@ export function allowIssueChoice(choice:Choice,sale:boolean) {
 }
 
 export function changeIssueLine(choice:Choice,lineId:string,value:string|null):IssueSelection {
-  const picked = Object.fromEntries(choice.lines.map(i => [i.id,String(i.qty)]))
-  return {...picked,[lineId]:value}
+  const key=(id:string)=>choice.receiptKeys.get(id)??id
+  const picked = Object.fromEntries(choice.lines.map(i => [key(i.id),String(i.qty)]))
+  return {...picked,[key(lineId)]:value}
 }
 
 export function issueCount({active,lines,error}:Choice) {
@@ -34,27 +36,36 @@ export function pickedForIssue(item: Item, status: string) {
 
 export function issueSelection(order: Order, selected: IssueSelection = {}) {
   const active = order.items.filter(i => i.item_status !== 'canceled')
-  const available = active.filter(i => pickedForIssue(i,order.status))
+  const receiptKeys=new Map<string,string>()
+  const available = active.filter(i => {
+    if (!receivedUnits(i)) return pickedForIssue(i,order.status)
+    const key=receiptCheckKey(i,order.updated_at,order.customer?.id)
+    receiptKeys.set(i.id,key)
+    return selected[key]!=null
+  })
   const lines: PartialLines = []
   const custom = Object.keys(selected).length > 0
   let error = ''
   for (const item of available) {
-    const requested = selected[item.id]
+    const requested = selected[receiptKeys.get(item.id)??item.id]
     if (requested === null || (custom && requested === undefined)) continue
     const qty = requested === undefined ? item.qty : Number(requested)
-    if (!(qty > 0 && qty <= item.qty) || (qty !== item.qty && !(Number.isInteger(qty) && Number.isInteger(item.qty)))) {
+    if (!(qty > 0 && qty <= (receivedUnits(item)||item.qty)) || (qty !== item.qty && !(Number.isInteger(qty) && Number.isInteger(item.qty)))) {
       error = 'Перевірте кількість вибраних товарів.'
     }
-    lines.push({ id:item.id, qty })
+    lines.push(receiptLine(item,qty))
   }
   if (!lines.length) error = 'Виберіть, що забирає клієнт.'
-  const splitQty = available.some(i => selected[i.id] != null && Number(selected[i.id]) !== i.qty)
+  const splitQty = available.some(i => {
+    const value=selected[receiptKeys.get(i.id)??i.id]
+    return value!=null && Number(value)!==i.qty
+  })
   const partial = lines.length !== active.length || splitQty
   if (partial && !order.customer?.id) error = 'Для часткової видачі потрібен клієнт.'
   if (!order.updated_at || order.sale_id || order.lan_sync || !ACTIVE_ORDER_STATUSES.split(',').includes(order.status) ||
       active.some(i => ['handed','returned'].includes(i.item_status))) error = 'Перевірте стан замовлення на головному ПК.'
   if (orderPaidAmount(order) > orderPayable(order)) error = 'Внесено більше, ніж коштує замовлення. Звірте передоплату.'
-  return { active, available, lines, partial, splitQty, error }
+  return { active, available, lines, partial, splitQty, error,receiptKeys }
 }
 
 /** Кількість виданих одиниць не завжди збігається з кількістю зібраних. */
@@ -65,9 +76,10 @@ export function issueRemainders({available,lines}:ReturnType<typeof issueSelecti
     const qty = quantities.get(item.id) ?? 0
     if (qty === item.qty) continue
     result[item.id] = !qty && !quantities.has(item.id) ? 'Не видаємо зараз'
-      : !(qty > 0 && qty < item.qty && Number.isInteger(qty) && Number.isInteger(item.qty))
+      : !(qty > 0 && qty < item.qty && qty<=(receivedUnits(item)||item.qty) && Number.isInteger(qty) && Number.isInteger(item.qty))
         ? 'Перевірте кількість'
-        : 'Видаємо '+qty+' з '+item.qty+' шт. · залишиться '+(item.qty-qty)
+        : receivedUnits(item) ? 'Залишиться в замовленні '+(item.qty-qty)+' шт.'
+          : 'Видаємо '+qty+' з '+item.qty+' шт. · залишиться '+(item.qty-qty)
   }
   return result
 }
@@ -78,7 +90,7 @@ export function issueContents(order: Order) {
     order.total_amount,order.discount_amount ?? 0,order.status,
     [...order.items].sort((a,b) => a.id.localeCompare(b.id)).map(i => [
       i.id,i.product_id,i.qty,i.sell_price,(i as Item & {core_deposit_amount?:number}).core_deposit_amount ?? 0,
-      i.source_type,i.item_type,i.item_status,
+      i.source_type,i.item_type,i.item_status,i.partial_received_qty??0,
     ])])
 }
 

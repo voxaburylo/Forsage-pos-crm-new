@@ -107,7 +107,7 @@ export function OrderPhoneCard(props: Props) {
       <div className="flex items-center justify-between gap-2 py-1">
         <div className="min-w-0 text-slate-600 tabular-nums">
           {paid>0 && (hasDebt || !openOrder) && <div>Внесено {formatMoney(paid)}</div>}
-          {note!==null && !o.total_amount && !paid ? <span>{!note?'Порожня чернетка':''}</span> : <div className={hasDebt && ['completed','archived'].includes(o.status)?'font-semibold text-red-800':''}>
+          {note!==null && !o.total_amount && !paid ? <span>{!note?'Порожня чернетка':''}</span> : <div>
             {openOrder ? due>0 ? orderBalanceLabel(o.status) : 'Оплачено' : 'Сума'}{' '}
             <b className="inline-block text-base text-slate-950">{formatMoney(openOrder && due>0 ? due : orderPayable(o))}</b>
           </div>}

@@ -7,6 +7,9 @@ import { usePOSStore } from '@/stores/posStore'
 import { useAuthStore } from '@/stores/authStore'
 import { posCustomerMoneyApi } from './posCustomerMoneyApi'
 import { parseCustomerMoney } from '@/features/customers/customerUi'
+import { DebtPaymentMethods, type DebtMethod } from '@/features/customers/DebtPaymentMethods'
+import { DebtPayFooter, DebtPayLabel } from '@/features/customers/DebtPayFooter'
+import { useOrderCashChange } from '@/features/orders/useOrderCashChange'
 import { customerApi } from '@/features/customers/customerApi'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { ReadyOrdersPanel, type OrderPaymentScope } from './ReadyOrdersPanel'
@@ -62,6 +65,7 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
   const [amount, setAmount] = useState('')
   const [submitError, setSubmitError] = useState('')
   const [method, setMethod] = useState<'cash' | 'card'>('cash')
+  const [debtMethod, setDebtMethod] = useState<DebtMethod>('cash')
   // Зняття з рахунку: видати клієнту або виправити помилкове поповнення (сторно).
   const [payoutReason, setPayoutReason] = useState<'payout' | 'reversal'>('payout')
   const [saving, setSaving] = useState(false)
@@ -83,6 +87,8 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
     ? parsedDebt == null || parsedDebt <= 0 ? 'Вкажіть додатну суму з точністю до копійок.'
       : parsedDebt > selected.debt_balance ? 'Сума перевищує борг' : ''
     : ''
+  const change = useOrderCashChange(open && mode === 'debt' && debtMethod === 'cash' ? selectedId : null,
+    debtError ? 0 : parsedDebt ?? 0, true, saving)
 
   const loadOrderSummary = useCallback(async (customerId: string) => {
     const read = desktopBridge()?.orders?.listReady
@@ -127,6 +133,7 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
   }
 
   useEffect(() => {
+    setDebtMethod('cash')
     if (!open) {
       setSelected(null); setAmount(''); setMethod('cash'); setSearch(''); setCustomers([]); setMode('debt'); setPayoutReason('payout')
       tabChosen.current = false
@@ -153,6 +160,7 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
       if (!c?.id) return
       event.preventDefault()
       if (scope || busy.current || orderLocked) return
+      setDebtMethod('cash')
       setSelected({
         id: c.id,
         full_name: c.full_name ?? null,
@@ -193,7 +201,7 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
   }, [search, open, mode, scope])
 
   async function handleSubmit() {
-    if (!selected || busy.current || orderLocked || mode === 'orders' || debtError || (scope && !amount)) return
+    if (!selected || busy.current || orderLocked || mode === 'orders' || debtError || change.blocked || (scope && !amount)) return
     if (scope && (mode !== 'debt' || !scope.canPayDebt || !initialCustomer?.id || selected.id !== initialCustomer.id)) return
     const kopecks = parseCustomerMoney(amount)
     if (kopecks === null || kopecks <= 0) { toast.error('Вкажіть коректну суму'); return }
@@ -213,7 +221,7 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
     try {
       const shiftId = scope?.shiftId ?? currentShift?.id ?? null
       if (mode === 'debt') {
-        await posCustomerMoneyApi.payDebt(selected.id, { amount: kopecks, method, shift_id: shiftId, expected_debt: selected.debt_balance })
+        await posCustomerMoneyApi.payDebt(selected.id, { amount: kopecks, method: debtMethod, shift_id: shiftId, expected_debt: selected.debt_balance })
         toast.success(`Погашено ${formatMoney(kopecks)}. Залишок боргу ${formatMoney(selected.debt_balance-kopecks)}.`)
       } else if (mode === 'payout') {
         const res = await posCustomerMoneyApi.payOutDeposit(selected.id, {
@@ -266,7 +274,7 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
   if (scope?.takeShortcut && orderPanel) return orderPanel
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center text-left" role="dialog" aria-modal="true" aria-label="Розрахунки клієнта">
+    <div data-settlement-window className="fixed inset-0 z-50 flex items-center justify-center text-left" role="dialog" aria-modal="true" aria-label="Розрахунки клієнта">
       <div className="absolute inset-0 bg-black/70" onClick={safeClose} />
       <div className={`relative rounded-2xl border border-gray-700 w-full min-w-0 ${compact
         ? 'mx-2 flex max-h-[96dvh] max-w-xl flex-col overflow-hidden bg-gray-900 p-3 sm:p-4'
@@ -289,6 +297,7 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
               onClick={() => {
                 tabChosen.current = true
                 setSubmitError('')
+                setDebtMethod('cash')
                 setMode(tab.id)
                 const available = availableFor(tab.id, selected)
                 setAmount(available > 0 ? (available / 100).toFixed(2) : '')
@@ -303,16 +312,15 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
         </div>}
 
 
-        {!compact && <div className="mb-4 rounded-xl border border-yellow-700/40 bg-yellow-950/20 px-3 py-2 text-sm leading-relaxed text-yellow-100">
-          {scope ? 'Платіж погашає борг за всіма видачами клієнта. До передоплати за замовлення він не входить.' : isPayout
+        {isDebt ? <p className="mb-2 text-sm text-gray-300">Загальний борг за вже виданий товар.</p>
+          : !compact && <div className="mb-4 rounded-xl border border-yellow-700/40 bg-yellow-950/20 px-3 py-2 text-sm leading-relaxed text-yellow-100">
+          {isPayout
             ? (payoutReason === 'reversal'
               ? 'Сторно: якщо рахунок поповнили помилково (клієнт грошей не вносив). Баланс зменшиться, а в зміні буде видача тієї ж суми — це зніме зайвий прихід у касі.'
               : 'Видача зменшує баланс клієнта. Можна видати всю суму або лише частину.')
             : mode === 'deposit'
               ? <>Поповнення — гроші на рахунку клієнта, не привʼязані до замовлення. Передоплату за замовлення вносьте у вкладці <b>«Замовлення»</b>.</>
-              : isOrders
-                ? '«Лише оплата» залишає товар у магазині. Якщо клієнт забирає замовлення зараз, виберіть «Оплата й видача» або «Видати товар».'
-                : 'Оплата боргу за вже виданий товар. Аванси за відкриті замовлення вносьте у «Замовленнях».'}
+              : '«Лише оплата» залишає товар у магазині. Якщо клієнт забирає замовлення зараз, виберіть «Оплата й видача» або «Видати товар».'}
           {!scope && !canPayout && <p className="mt-1 text-yellow-300">Зняти кошти з рахунку може власник, адміністратор або касир.</p>}
         </div>}
         {isPayout && (
@@ -326,7 +334,7 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
           </div>
         )}
 
-        <div className={compact ? 'flex min-h-0 flex-1 flex-col' : 'space-y-4'}>
+        <div className={compact ? 'flex min-h-0 flex-1 flex-col' : isDebt ? 'space-y-2 sm:space-y-3' : 'space-y-4'}>
           {/* Клієнта вже вибрано — пошук не потрібен; «Змінити» повертає його. */}
           {!selected && <div>
             <label className="text-gray-400 text-xs mb-1 block">
@@ -346,11 +354,11 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
           {compact ? null : selected ? (
             <div className={`rounded-xl border p-3 ${isDebt ? 'bg-red-900/20 border-red-500/30' : isOrders ? 'bg-blue-900/20 border-blue-500/30' : isPayout ? 'bg-yellow-900/20 border-yellow-500/30' : 'bg-emerald-900/20 border-emerald-500/30'}`}>
               <div className="flex justify-between items-start">
-                <div>
-                  <p className="text-white font-medium text-sm">{selected.full_name || '—'}</p>
+                <div className="min-w-0 [overflow-wrap:anywhere]">
+                  <p data-paying-client className="text-white font-medium text-sm">{selected.full_name || '—'}</p>
                   <p className="text-gray-400 text-xs">{selected.phone}</p>
                 </div>
-                <div className="flex items-start gap-3 text-right">
+                <div className="flex flex-wrap items-start justify-end gap-x-3 text-right">
                   {!scope && <button disabled={orderLocked} onClick={() => { setSelected(null); setAmount('') }}
                     className="text-xs text-gray-400 hover:text-white">Змінити</button>}
                   <div>
@@ -375,7 +383,7 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
               </div>
               {/* Усе про гроші клієнта одним рядком, хоч би яка вкладка відкрита. */}
               {!scope && <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 border-t border-white/10 pt-2 text-[11px]" data-settlement-summary>
-                <span className={selected.debt_balance > 0 ? 'text-red-300' : 'text-gray-500'}>Борг: {formatMoney(selected.debt_balance)}</span>
+                {!isDebt && <span className={selected.debt_balance > 0 ? 'text-red-300' : 'text-gray-500'}>Борг: {formatMoney(selected.debt_balance)}</span>}
                 <span className={(selected.deposit_balance ?? 0) > 0 ? 'text-emerald-300' : 'text-gray-500'}>На рахунку: {formatMoney(selected.deposit_balance ?? 0)}</span>
                 {!scope && ordersAvailable && (summary
                   ? <span className={summary.count ? 'text-blue-300' : 'text-gray-500'}>Замовлень: {summary.count}{summary.ready ? ` · готові: ${summary.ready}` : ''}{summary.due ? ` · доплатити ${formatMoney(summary.due)}` : ''}</span>
@@ -396,6 +404,7 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
                   <button key={c.id}
                     onClick={() => {
                       setSelected(c)
+                      setDebtMethod('cash')
                       const available = isDebt ? c.debt_balance : isPayout ? (c.deposit_balance ?? 0) : 0
                       setAmount(available > 0 ? (available / 100).toFixed(2) : '')
                     }}
@@ -433,23 +442,25 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
           {selected && !isOrders && (
             <>
               <div>
-                <label className="text-gray-400 text-xs mb-1 block">
-                  {isDebt ? 'Сума оплати боргу (₴)' : isPayout ? (payoutReason === 'reversal' ? 'Сума помилкового поповнення (₴)' : 'Сума видачі клієнту (₴)') : 'Сума поповнення (₴)'}
+                <label className="text-gray-300 text-sm mb-1 block" htmlFor="customer-settlement-amount">
+                  {isDebt ? 'Сума погашення, грн' : isPayout ? (payoutReason === 'reversal' ? 'Сума помилкового поповнення (₴)' : 'Сума видачі клієнту (₴)') : 'Сума поповнення (₴)'}
                 </label>
-                <input type="number" min="0.01" step="0.01" autoFocus value={amount}
+                <input id="customer-settlement-amount" type={isDebt ? 'text' : 'number'} inputMode="decimal" min="0.01" step="0.01" autoFocus value={amount}
+                  onFocus={e=>{if(isDebt)e.currentTarget.select()}}
                   onChange={(e) => { setAmount(e.target.value); setSubmitError('') }}
                   aria-invalid={!!debtError}
-                  onKeyDown={(e) => { if (e.key === 'Enter') handleSubmit() }}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) void handleSubmit() }}
                   data-scanner-ignore="true"
                   className={`w-full bg-[#2C2C2C] text-white text-2xl font-bold text-center rounded-xl px-4 py-3 border border-gray-700 focus:outline-none ${
                     isDebt ? 'focus:border-red-500' : 'focus:border-emerald-500'
                   }`} />
                 {(debtError || submitError) && <p role="alert" className="mt-2 break-words text-sm font-semibold text-red-300">{debtError || submitError}</p>}
-                {isDebt && !debtError && parsedDebt != null && parsedDebt > 0 &&
-                  <p role="status" data-debt-remainder className="mt-2 text-sm font-medium text-gray-100">Після оплати залишиться {formatMoney(selected.debt_balance - parsedDebt)}</p>}
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              {isDebt ? <>
+                <DebtPaymentMethods dark method={debtMethod} onChange={setDebtMethod}/>
+                {change.field}
+              </> : <div className="grid grid-cols-2 gap-2">
                 <button onClick={() => setMethod('cash')}
                   className={`py-3 rounded-xl font-semibold text-sm transition-colors ${
                     method === 'cash'
@@ -464,20 +475,23 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
                   }`}>
                   💳 Картка
                 </button>
-              </div>
+              </div>}
 
+              <DebtPayFooter active={isDebt} dark customer={selected.full_name || selected.phone || 'Без імені'}
+                remaining={!debtError && parsedDebt != null && parsedDebt > 0 ? selected.debt_balance - parsedDebt : undefined}>
               <div className="flex gap-3">
                 <button onClick={safeClose}
-                  className="flex-1 py-3 rounded-xl bg-[#2C2C2C] text-gray-300 font-semibold hover:bg-gray-700">
+                  className={(isDebt ? 'min-w-0 px-3' : 'flex-1')+' py-3 rounded-xl bg-[#2C2C2C] text-gray-300 font-semibold hover:bg-gray-700'}>
                   Скасувати
                 </button>
-                <button onClick={handleSubmit} disabled={saving || !amount || !!debtError} data-confirm-debt={isDebt ? true : undefined}
+                <button onClick={event => { if (event.detail < 2) void handleSubmit() }} disabled={saving || !amount || !!debtError || change.blocked} data-confirm-debt={isDebt ? true : undefined}
                   className={`min-w-0 flex-1 py-3 rounded-xl font-bold disabled:opacity-40 ${
-                    isDebt ? 'bg-accent hover:bg-accent-dark text-black' : isPayout ? 'bg-yellow-500 hover:bg-yellow-400 text-black' : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                    isDebt ? 'px-2 bg-accent hover:bg-accent-dark text-black' : isPayout ? 'bg-yellow-500 hover:bg-yellow-400 text-black' : 'bg-emerald-600 hover:bg-emerald-500 text-white'
                   }`}>
-                  {saving ? 'Обробка...' : isDebt ? !debtError && parsedDebt ? <>Погасити <span className="inline-block">{formatMoney(parsedDebt)}</span></> : 'Погасити борг' : isPayout ? (payoutReason === 'reversal' ? 'СКАСУВАТИ ПОПОВНЕННЯ' : 'ВИДАТИ КЛІЄНТУ') : 'ПОПОВНИТИ РАХУНОК'}
+                  {saving ? 'Обробка...' : isDebt ? <DebtPayLabel amount={debtError?null:parsedDebt}/> : isPayout ? (payoutReason === 'reversal' ? 'СКАСУВАТИ ПОПОВНЕННЯ' : 'ВИДАТИ КЛІЄНТУ') : 'ПОПОВНИТИ РАХУНОК'}
                 </button>
               </div>
+              </DebtPayFooter>
             </>
           )}
         </div>

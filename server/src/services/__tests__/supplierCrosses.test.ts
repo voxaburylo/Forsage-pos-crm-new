@@ -49,6 +49,20 @@ describe('supplier cross numbers (Omega /product/getAllCrosses)', () => {
     expect(query).not.toHaveBeenCalled()
   })
 
+  it('keeps a failed or malformed supplier response distinct from a successful empty list', async () => {
+    const read = async (fetchImpl: typeof fetch) => {
+      query.mockReset().mockResolvedValue({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ provider: 'omega', connection_id: 'o', external_id: '12', tenant_id: 't', api_key: 'TEST' }] })
+        .mockResolvedValueOnce({ rows: [{ id: 'o' }] })
+      return searchCrosses('t', 'W79', true, { fetchImpl })
+    }
+    for (const response of [json({ Success: true }), async () => { throw new Error('test timeout') }]) {
+      expect(await read(response)).toMatchObject({ crosses: [], incomplete: true })
+      expect(query.mock.calls.some(([sql]) => /DELETE FROM supplier_offer_crosses/.test(sql))).toBe(false)
+    }
+    expect(await read(json({ Success: true, Data: [] }))).toEqual({ query: 'W79', crosses: [], pending: false })
+  })
+
   it('the scheduler fetches crosses for our cards between the price list and photos; the till relays the search', () => {
     const service = readFileSync(new URL('../supplierApiService.ts', import.meta.url), 'utf8')
     expect(service.indexOf('syncCrossesStep(row, deps,')).toBeGreaterThan(service.indexOf('syncConnectionStep({ ...row'))

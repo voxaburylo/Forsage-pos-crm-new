@@ -7,6 +7,8 @@ import { parseCustomerMoney } from '@/features/customers/customerUi'
 import { toast } from '@/components/ui/Toast'
 import { settlementAccess } from './orderSettlementText'
 import { orderPaidAmount } from './orderMoney'
+import { settlementRevision } from './settlementRevision'
+import { readOrderResult } from './orderWriteResult'
 import { useOrderCashChange } from './useOrderCashChange'
 import { issueContents, issueSelection, issueAmounts, issueRemainders, issueCount, changeIssueLine, allowIssueChoice, type IssueSelection } from './inlineIssueModel'
 import { inlineAccess, openIssueShift, PaymentRecorded, PaymentUnverified, quoteIssue, submitIssue,
@@ -14,6 +16,7 @@ import { inlineAccess, openIssueShift, PaymentRecorded, PaymentUnverified, quote
 
 type Props = {
   order:EnrichedCustomerOrder
+  localPick?:boolean
   displayRights?:DisplayRights
   selection?:{value:IssueSelection;set:(next:IssueSelection)=>void}
   onRefresh:()=>Promise<void>
@@ -37,7 +40,7 @@ export function InlineOrderIssue(props:Props) {
   return <IssueForm key={[order.id,user.id,role].join(':')} actor={{id:user.id,role}} linked={linked} {...props} />
 }
 
-function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,linked,displayRights}:Props & {actor:IssueActor;linked:boolean}) {
+function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,linked,displayRights,localPick}:Props & {actor:IssueActor;linked:boolean}) {
   const [local,setLocal] = useState<IssueSelection>({})
   const selected = selection?.value ?? local
   const setSelected = selection?.set ?? setLocal
@@ -84,7 +87,6 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
   // A scan, another employee's edit or an extra prepayment changes the approved balance.
   const draftKey = JSON.stringify([version,lines])
   const credit = !!creditFor
-  const needsReview = !!uncertain || (credit && creditFor !== draftKey)
   useEffect(()=>{setReviewed('');setApproved('');setRepeat(false)},[draftKey])
   const key = JSON.stringify([version,lines,choice.error,access,partial && access?.sale ? false : credit,revision])
   useEffect(() => {
@@ -102,6 +104,17 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
   const current = quote?.key === key ? quote : undefined
   const plan = current?.value
   const due = plan?.due ?? 0
+  const [previous,setPrevious] = useState<{order:EnrichedCustomerOrder;due:number}>()
+  const ownPayment = previous && recorded===orderPaidAmount(order) && orderPaidAmount(previous.order)<recorded &&
+    issueContents(previous.order)===issueContents(order)
+  const changed = previous && plan && !ownPayment &&
+    issueVersion(previous.order)!==version ? settlementRevision(previous.order,order,previous.due,due,localPick) : ''
+  // Hold the previous payment quote while the till recalculates for the same selection.
+  // Changes made by the operator during picking do not need a second confirmation.
+  useEffect(()=>{
+    if (plan && !changed && !busy) setPrevious({order,due})
+  },[plan,changed,busy])
+  const needsReview = !!uncertain || !!changed || (credit && creditFor !== draftKey)
   const useDebt = credit && due > 0
   // Відповідь на оплату загубилась, а каса вже показує нове внесення.
   // Поки працівник не звірив рух коштів, не підставляємо минулу суму повторно.
@@ -134,6 +147,19 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
     resetConfirmations()
     setSelected(changeIssueLine(choice,lineId,value))
   }
+  async function verifyResult() {
+    const result=await readOrderResult(order)
+    if (!result) {
+      setBlocked(version)
+      setError('Немає підтвердження від каси. Звірте попередню операцію перед повтором.')
+    } else if (result.issued) {
+      setSuccess(result.message)
+      if (onIssued) onIssued({message:result.message})
+      else toast.success(result.message)
+    } else {
+      setBlocked(issueVersion(result.order)===version ? '' : version)
+    }
+  }
   async function run(kind:'issue'|'open'|'refresh') {
     if (lock.current || frozen || (kind==='issue' && !canSubmit)) return
     lock.current = true
@@ -155,6 +181,7 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
         if (onIssued) onIssued(result)
         else toast.success(result.message)
       }
+      if (kind==='refresh') await verifyResult()
       await onRefresh()
       if (kind==='refresh') setRevision(n=>n+1)
     } catch (e) {
@@ -180,6 +207,7 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
       setApproved('')
       setReviewed('')
       setRevision(n=>n+1)
+      await verifyResult()
       await onRefresh().catch(()=>setBlocked(version))
     } finally {
       lock.current=false
@@ -190,7 +218,7 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
   if (!visible) return null
   if (initialCustomer!==customerId) return <p role="alert" className="text-red-800">Змінився клієнт. Відкрийте замовлення заново та звірте оплату.</p>
   const canChoose = !selection && customerId && allowIssueChoice(choice,!!access?.sale)
-  const message = error || rights.error || choice.error || current?.error || invalid ||
+  const message = (changed ? 'Дані змінилися. '+changed : error) || rights.error || choice.error || current?.error || invalid ||
     (missingPayment ? 'Очікуємо підтвердження попередньої оплати від каси. Не приймайте гроші повторно.' : '') ||
     (lostSaleRight ? 'Змінилися права на оплату. Звірте з касиром введені '+received+' грн.' : '') ||
     (unsupported ? 'Недостатньо коштів. Виберіть інший спосіб оплати.' : '')
@@ -231,7 +259,7 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
           {plan.surplus > 0 && <div className="text-amber-800">На рахунок клієнта +{formatMoney(plan.surplus)}</div>}
         </div>}
       </div>
-      {message && <p data-inline-issue-error role="alert" className="font-medium text-red-800">{message}</p>}
+      {message && <p data-inline-issue-error role="alert" className={changed ? 'break-words rounded-lg bg-amber-50 p-2 font-medium text-amber-950' : 'break-words font-medium text-red-800'}>{message}</p>}
       {(retry || (!!debt && plan?.debtLimit == null)) && <button type="button" className="rounded border px-3 py-2" onClick={()=>void run('refresh')}>Звірити з касою</button>}
       {!message && !plan && !needsShift && <p role="status">Звіряємо з касою…</p>}
       {!retry && !choice.error && plan &&
@@ -270,8 +298,8 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
       {needsReview && plan && !retry && !invalid && <label className="flex items-center gap-2 rounded-lg bg-amber-50 p-2 font-medium text-amber-950">
         <input type="checkbox" className="size-5 shrink-0 accent-slate-700" data-inline-issue-review checked={reviewed===signature}
           onChange={e=>setReviewed(e.target.checked ? signature : '')}/>
-        <span>{uncertain ? <>Перевірте платіж {formatMoney(uncertain.amount)}. За даними каси вже внесено {formatMoney(orderPaidAmount(order))}. </> : 'Замовлення змінилося. '}
-          Звірено суму й товари · зараз {formatMoney(amount)} · у борг {formatMoney(debt)}
+        <span>{uncertain ? <>Перевірте платіж {formatMoney(uncertain.amount)}. За даними каси вже внесено {formatMoney(orderPaidAmount(order))}. </> : changed ? '' : 'Замовлення змінилося. '}
+          Звірено суму й товари{debt>0 && <> · зараз {formatMoney(amount)} · у борг {formatMoney(debt)}</>}
           {!useDebt && received!=='0' && <> · введені {received} грн не списуємо</>}</span>
       </label>}
       {repeatWarning && <label className="flex items-center gap-2 font-medium text-amber-900">

@@ -14,6 +14,7 @@ export type OrderSource = 'walk_in' | 'phone' | 'messenger' | 'telegram_bot' | '
 
 export interface CustomerOrderItem {
   can_undo_arrival?: boolean
+  partial_received_qty?: number
   returned_qty?: number
   refunded_amount?: number
   is_draft_note?: boolean
@@ -34,6 +35,8 @@ export interface CustomerOrderItem {
 }
 
 export interface CustomerOrder {
+  split_origin?: { id:string; order_number:number; status:CustomerOrderStatus }
+  split_rest?: { id:string; order_number:number; status:CustomerOrderStatus }
   /** 22.11.2026: перенесене з блокнота — його можна видалити, поки не було грошей і видачі. */
   from_notebook?: boolean
   lan_sync?: { state: 'pending' | 'blocked' | 'cached'; message: string; local_id?: string; cached_at?: string; history_incomplete?: boolean }
@@ -205,14 +208,15 @@ export const orderApi = {
     return api.patch<{ data: CustomerOrder }>(`/api/v1/customer-orders/${id}/status`, { status, callback_at, expected_updated_at:opts.expected_updated_at }, { timeoutMs: ORDER_WRITE_TIMEOUT_MS, ...opts })
   },
 
-  updateItemStatus: async (orderId: string, itemId: string, item_status: ItemStatus, opts: OrderRequestOptions = {}) => {
+  updateItemStatus: async (orderId: string, itemId: string, item_status: ItemStatus, opts: OrderRequestOptions & {expected_updated_at?:string} = {}) => {
     const local = desktopBridge()?.orders?.updateItemStatus
     if (local) {
-      const data = await local(orderId, itemId, item_status)
+      const data = await local(orderId, itemId, item_status,undefined,opts.expected_updated_at)
       requestOrderSync()
       return { data }
     }
-    return api.patch(`/api/v1/customer-orders/${orderId}/items/${itemId}/status`, { item_status }, { timeoutMs: ORDER_WRITE_TIMEOUT_MS, ...opts })
+    const {expected_updated_at,...settings}=opts
+    return api.patch(`/api/v1/customer-orders/${orderId}/items/${itemId}/status`, { item_status,expected_updated_at }, { timeoutMs: ORDER_WRITE_TIMEOUT_MS, ...settings })
   },
 
   listPayments: async (id: string, opts: OrderRequestOptions = {}) => {

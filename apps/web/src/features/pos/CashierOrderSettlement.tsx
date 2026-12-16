@@ -4,6 +4,7 @@ import { isUnpricedOrder, canIssueOrderFromPos, missingIssueProducts } from '@/f
 import { useStaffRights } from '@/lib/staffRights'
 import { parseMoneyInput } from '@/lib/parseMoneyInput'
 import { useOrderCashChange } from '@/features/orders/useOrderCashChange'
+import { settlementRevision } from '@/features/orders/settlementRevision'
 import { cashierAmounts, cashierMoney as money } from './cashierSearch'
 import { orderPaymentMethods } from './OrderPaymentDialog'
 import { posCustomerMoneyApi } from './posCustomerMoneyApi'
@@ -72,7 +73,7 @@ export function CashierOrderSettlement(p: Props) {
   const canCharge = unpriced || due > 0
   const key = reviewKey(order, shiftId)
   const customerId = order.customer?.id
-  const [reviewed, review] = useState({ key, customerId, shiftId })
+  const [reviewed, review] = useState({ key, customerId, shiftId, order })
   const stale = key !== reviewed.key
   const entry = useRef<'initial' | 'edited' | 'sent'>('initial')
   const initial = unpriced ? '' : String(due / 100).replace('.', ',')
@@ -92,7 +93,7 @@ export function CashierOrderSettlement(p: Props) {
     }
     setIssue(ready && !canCharge)
     setPayOnly(false)
-    review({ key, customerId, shiftId })
+    review({ key, customerId, shiftId, order })
   }
   const account = useAccount(order.customer?.id, key)
   const bonus = Math.max(0, Math.round(Number(order.customer?.bonus_balance ?? 0)))
@@ -129,7 +130,7 @@ export function CashierOrderSettlement(p: Props) {
     </dl>
     {missing > 0 && <OrderProductWarning orderId={order.id} locked={locked}/>}
     {p.reconciling ? <p role="status" className="text-amber-200">Оплату прийнято. Звіряємо замовлення з касою…</p> : stale ? <>
-      <p className="text-amber-200" role="status">Дані змінилися. Перевірте товари й залишок.</p>
+      <p className="break-words text-amber-200" role="status" data-cashier-difference>Дані змінилися. {settlementRevision(reviewed.order,order) || 'Перевірте товари й залишок.'}</p>
       <button type="button" className={submitClass} disabled={locked || loading}
         onClick={reconcile}>Продовжити розрахунок</button>
     </> : <>

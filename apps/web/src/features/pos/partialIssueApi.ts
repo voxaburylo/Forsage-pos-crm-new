@@ -1,7 +1,7 @@
 import { desktopBridge } from '@/lib/desktopBridge'
 import { durableLocalRequest } from '@/lib/durableLocalRequest'
 
-export type PartialLines = {id:string;qty:number}[]
+export type PartialLines = {id:string;qty:number;verified_received?:number}[]
 export type PartialQuote = Awaited<ReturnType<typeof partialIssueRequest>>['plan']
 export type PartialMethod = 'cash' | 'card' | 'transfer' | 'account'
 

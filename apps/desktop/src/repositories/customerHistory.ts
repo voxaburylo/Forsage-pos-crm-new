@@ -1,7 +1,15 @@
 import { debtHistory } from './pos/debtHistory'
+import { openDebt } from './pos/openDebt'
 import type { LocalDatabase } from '../db/localDatabase'
 export interface HistoryOptions { offset?: number; limit?: number; from?: string; to?: string }
+export function customerHistory(db: LocalDatabase, tenant: string, customer: string, kind: 'open-debt', options?: HistoryOptions): ReturnType<typeof openDebt>
+export function customerHistory(db: LocalDatabase, tenant: string, customer: string, kind: 'sales'|'deposit'|'debt', options?: HistoryOptions): ReturnType<typeof historyPage>
+export function customerHistory(db: LocalDatabase, tenant: string, customer: string, kind: string, options?: HistoryOptions): ReturnType<typeof openDebt> | ReturnType<typeof historyPage>
 export function customerHistory(db: LocalDatabase, tenant: string, customer: string, kind: string, options: HistoryOptions = {}) {
+  if (kind === 'open-debt') return openDebt(db, tenant, customer)
+  return historyPage(db, tenant, customer, kind, options)
+}
+function historyPage(db: LocalDatabase, tenant: string, customer: string, kind: string, options: HistoryOptions) {
   if (kind !== 'sales' && kind !== 'deposit' && kind !== 'debt') throw new Error('Невідомий вид історії')
   const offset = Number(options.offset ?? 0), limit = Number(options.limit ?? 50)
   if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error('Некоректна сторінка історії')

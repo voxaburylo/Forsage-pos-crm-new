@@ -64,7 +64,7 @@ export function WebOrderCarCard({ car, number, busy, onChange, onRemove }: {
     { value: parts.make, set: make => part({ make }), from: decoded => decoded.make },
     { value: parts.model, set: model => part({ model }), from: decoded => decoded.model },
     { value: parts.year, set: year => part({ year }), from: decoded => decoded.year ? String(decoded.year) : undefined },
-  ], ([make, model, year]) => part({ ...(make ? { make } : {}), ...(model ? { model } : {}), ...(year ? { year } : {}) }))
+  ], ([make, model, year]) => part({ ...(make !== undefined ? { make } : {}), ...(model !== undefined ? { model } : {}), ...(year !== undefined ? { year } : {}) }))
   return (
     <Card>
       <div className="space-y-2 p-4" data-web-order-car={number}>

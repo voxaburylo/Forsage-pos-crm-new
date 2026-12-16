@@ -107,6 +107,7 @@ export function buildAvailability(input: { query: string; direct: readonly Suppl
       : { id: item.id, name: item.name, sku: item.sku, qty: Number(item.qty_on_hand) || 0, price: Number(item.retail_price) || 0 })
     const offers: SupplierOffer[] = cross.supplier.map(offer => ({
       supplier: offer.supplier ?? 'Постачальник', supplier_id: offer.supplier_id ?? null, external_id: offer.external_id, number: offer.number, brand: offer.brand,
+      ...(typeof offer.copy_at === 'string' ? { copy_at: offer.copy_at } : {}),
       name: offer.name, image_url: offer.image_url, retail_price: Number(offer.retail_price) || 0, ...(offer.purchase_price != null ? { purchase_price: offer.purchase_price } : {}),
       total_qty: Number(offer.total_qty) || 0, product_id: null, stock: (offer.stock ?? []).map(rest => ({ warehouse: rest.warehouse, city: rest.city ?? null, qty: rest.qty, days_to_ship: rest.days_to_ship })),
     }))

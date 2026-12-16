@@ -48,20 +48,11 @@ import { readOrderHistoryPage } from './orderHistoryPage'
 import { SOURCE_CONFIG, STATUS_CONFIG, type BadgeColor, type CustomerOrder } from './ordersPageModel'
 import { OrderInlineView } from './OrderInlineView'
 import { contactOutcomeLabel } from './OrderContactAction'
+import { decodeVinLocal, vinMake } from './vinDecode'
 
 // ───────────────────────── Constants ─────────────────────────
 
 const VIN_REGEX = /[A-HJ-NPR-Z0-9]{17}/gi
-const VIN_WMI: Record<string, string> = {
-  WBA: 'BMW', WBS: 'BMW', WDB: 'Mercedes-Benz', WDD: 'Mercedes-Benz',
-  WAU: 'Audi', WUA: 'Audi', WVW: 'Volkswagen', VF1: 'Renault',
-  JTD: 'Toyota', JHM: 'Honda', KMH: 'Hyundai', KNA: 'Kia',
-  SAL: 'Land Rover', YV1: 'Volvo', ZAR: 'Alfa Romeo', ZFA: 'Fiat',
-  WF0: 'Ford', W0L: 'Opel', JSA: 'Mazda', TMB: 'Škoda',
-}
-function vinMake(vin: string): string {
-  return VIN_WMI[vin.slice(0, 4).toUpperCase()] ?? VIN_WMI[vin.slice(0, 3).toUpperCase()] ?? 'Авто'
-}
 
 const PLATFORM_COLORS: Record<string, string> = {
   telegram: 'bg-blue-500',
@@ -355,7 +346,7 @@ function CustomerPanel({ chat, messages, onCustomerLinked }: {
     setAddingVin(vin)
     try {
       const { data } = await customerVehiclesApi.create(customer.id, {
-        brand: vinMake(vin), model: 'VIN: ' + vin.slice(0, 8), vin,
+        brand: vinMake(vin), model: decodeVinLocal(vin).model ?? 'VIN: ' + vin.slice(0, 8), vin,
       })
       setVehicles((prev) => [...prev, data])
       toast.success(`Авто з VIN ${vin} додано`)
@@ -466,7 +457,7 @@ function CustomerPanel({ chat, messages, onCustomerLinked }: {
               return (
                 <div key={vin} className="flex flex-col gap-1 bg-white p-2.5 rounded-xl border border-gray-100">
                   <span className="text-xs font-mono font-bold text-gray-800 break-all">{vin}</span>
-                  <span className="text-[10px] text-gray-400">Марка: {vinMake(vin)}</span>
+                  <span className="text-[10px] text-gray-400">{vinMake(vin)} {decodeVinLocal(vin).model}</span>
                   {already ? (
                     <span className="text-[11px] text-green-600 font-medium flex items-center gap-1 mt-1">
                       <Check size={11} /> Вже в гаражі

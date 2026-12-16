@@ -2,18 +2,32 @@ import { Pencil, Trash2 } from 'lucide-react'
 import { formatDateTime } from '@/lib/utils'
 import { orderContact, quickDraftChecked } from './quickDraft'
 import type { DraftOrderCard } from './DraftsGrid'
+import { compactSearchText, orderSearchWords } from './orderListFilter'
 
 type Props = {
   busy:boolean
   canDelete:boolean
   draft:DraftOrderCard
   lines:string[]
+  search?:string
   onOpen:()=>void
   onEdit:()=>void
   onDelete:()=>void
 }
 
-export function QuickDraftCard({draft,lines,busy,canDelete,onOpen,onEdit,onDelete}:Props) {
+/** The query may include the customer or words from different lines. Keep original indices for checkmarks. */
+export function quickDraftPreview(lines:readonly string[],search='') {
+  const words=orderSearchWords(search.toLowerCase()).map(word=>({word,compact:compactSearchText(word)}))
+  const rows=lines.map((line,index)=>{
+    const value=line.toLowerCase(),compactValue=compactSearchText(line)
+    const hits=words.filter(({word,compact})=>value.includes(word) || (compact.length>=3 && compactValue.includes(compact))).length
+    return {line,index,hits}
+  })
+  if(words.length)rows.sort((a,b)=>b.hits-a.hits || a.index-b.index)
+  return rows.slice(0,5)
+}
+
+export function QuickDraftCard({draft,lines,search,busy,canDelete,onOpen,onEdit,onDelete}:Props) {
   const number=draft.order_number ? '№'+draft.order_number : ''
   const {name,phone}=orderContact(draft)
   const checked=quickDraftChecked(draft)
@@ -32,9 +46,10 @@ export function QuickDraftCard({draft,lines,busy,canDelete,onOpen,onEdit,onDelet
       </span>}
       {vin && <span className="mt-1 block break-all font-mono text-slate-700">{vin}</span>}
       <span className="mt-3 block space-y-1.5">
-        {lines.slice(0,5).map((line,i)=><span key={i} className="flex items-start gap-2">
+        {quickDraftPreview(lines,search).map(({line,index:i,hits})=><span key={i} data-draft-match={hits || undefined}
+          className={'flex items-start gap-2 '+(hits ? 'rounded bg-amber-100' : '')}>
           <span className="text-slate-500">{i+1}.</span>
-          <span className={'line-clamp-2 min-w-0 [overflow-wrap:anywhere] '+(checked.includes(i)?'text-slate-500 line-through':'font-medium text-slate-900')}>{line}</span>
+          <span className={'min-w-0 [overflow-wrap:anywhere] '+(hits?'':'line-clamp-2 ')+(checked.includes(i)?'text-slate-500 line-through':'font-medium text-slate-900')}>{line}</span>
         </span>)}
         {lines.length>5 && <span className="block text-slate-600">Ще {lines.length-5}</span>}
         {!lines.length && !draft.items.length && <span className="block text-slate-500">Список порожній</span>}
@@ -51,7 +66,7 @@ export function QuickDraftCard({draft,lines,busy,canDelete,onOpen,onEdit,onDelet
       </div>
       <button type="button" data-draft-continue disabled={disabled} onClick={onOpen}
         className="min-h-11 md:min-h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 hover:bg-slate-50 disabled:opacity-50">
-        Дозамовлення
+        До замовлення
       </button>
     </div>
   </article>

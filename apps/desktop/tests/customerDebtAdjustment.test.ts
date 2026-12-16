@@ -148,6 +148,60 @@ function fixture(price=1000) {
   }
   return {issue,refund,shift}
 }
+
+it('reads reconciled debt on demand via LAN and web after a split payment, a return and a restart',async()=>{
+  const {issue,refund,shift}=fixture()
+  const channel='desktop:pos:customer-history'
+  expect(webRpcChannelAllowed(channel)).toBe(true)
+  expect(isLanProxyChannel(channel)).toBe(true)
+  for(const role of ['owner','admin','manager','cashier'])expect(isDesktopChannelAllowed(channel,role)).toBe(true)
+  expect(isDesktopChannelAllowed(channel,'storekeeper')).toBe(false)
+  const api=createDesktopApi({invoke:async(name,...args)=>{
+    expect(name).toBe(channel)
+    return customerHistory(db,tenant,String(args[0]),String(args[1]))
+  }})
+  const read=()=>api.pos.customerHistory(customer,'open-debt',{})
+  pos.adjustDebt(input(0,5000))
+  const a=issue(), b=issue(3), c=issue()
+  for(const [id, number] of [[a,10],[b,11]] as const) {
+    db.prepare(`INSERT INTO customer_orders(id,tenant_id,order_number,customer_id,sale_id,status,created_at,updated_at)
+      VALUES(?,?,?,?,?,'completed',datetime('now'),datetime('now'))`).run(randomUUID(),tenant,number,customer,id)
+  }
+  pos.payDebt({customer_id:customer,user_id:user,shift_id:shift,method:'transfer',amount:1500})
+  refund(b,'debt_reduction')
+  db.close();open()
+  const before=snapshot()
+  expect(await read()).toMatchObject({customer_id:customer, balance:7500, has_more:false, data:[
+    {kind:'receipt',sale_id:b,order_number:'11',sale_number:expect.any(String),issued_at:expect.any(String),amount:1500},
+    {kind:'receipt',sale_id:c,order_number:null,amount:1000},
+    {kind:'manual',amount:5000},
+  ]})
+  expect(snapshot()).toEqual(before)
+  expect(()=>customerHistory(db,randomUUID(),customer,'open-debt')).toThrow()
+  pos.payDebt({customer_id:customer,user_id:user,shift_id:shift,method:'cash',amount:3000})
+  expect(await read()).toMatchObject({balance:4500,data:[{kind:'manual',amount:4500}]})
+  pos.payDebt({customer_id:customer,user_id:user,shift_id:shift,method:'cash',amount:4500})
+  expect(await read()).toMatchObject({balance:0,data:[]})
+})
+
+it('does not invent receipt balances from legacy payments or ambiguous correction holds',()=>{
+  const {issue,shift}=fixture()
+  const read=()=>customerHistory(db,tenant,customer,'open-debt').data
+  issue();issue()
+  pos.adjustDebt(input(2000,1500))
+  expect(read()).toEqual([{kind:'unallocated',amount:1500}])
+  pos.payDebt({customer_id:customer,user_id:user,shift_id:shift,method:'cash',amount:1200})
+  db.exec("UPDATE audit_log SET after_json=json_remove(after_json,'$.allocations','$.sale_id') WHERE action='customer.debt_paid'")
+  expect(read()).toEqual([{kind:'unallocated',amount:300}])
+})
+
+it('keeps an imported opening balance separate from a later manual charge',()=>{
+  db.prepare('UPDATE customers SET debt_balance=1520 WHERE id=?').run(customer)
+  pos.adjustDebt(input(1520,1800))
+  expect(customerHistory(db,tenant,customer,'open-debt').data).toEqual([
+    {kind:'manual',amount:280},{kind:'unallocated',amount:1520}
+  ])
+})
 it('does not refund the same payment twice after a credit to the client account',()=>{
   const {issue,refund}=fixture()
   const sale=issue(3,1000)

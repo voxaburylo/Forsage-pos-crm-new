@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 vi.mock('@/components/ui/Toast', () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }))
 vi.mock('@/features/products/productApi', () => ({ productApi: { getAnalogs: vi.fn() } }))
 vi.mock('./orderApi', () => ({ orderApi: { list: vi.fn() } }))
-import { OrderFormHeader, orderVehicleText } from './OrderFormHeader'
+import { OrderFormHeader, OrderPhoneHeader, orderVehicleText } from './OrderFormHeader'
 import { vehicleSummary } from './OrderCustomerOption'
 import { OrderLineRow, type OrderLine } from './OrderLineRow'
 import { autoPriceMode, autoPriceResult } from './orderLineAutoPrice'
@@ -49,14 +49,20 @@ describe('order form header: customer and car in one line', () => {
     expect(orderVehicleText(null, {})).toBe('авто із замовлення')
     expect(orderVehicleText(null, null)).toBe('без авто')
   })
+  it('shows all three fields outside the checklist without an inactive vehicle picker', () => {
+    for (const Header of [OrderFormHeader, OrderPhoneHeader]) {
+      const html = renderToStaticMarkup(<Header customerName="Марія" customerPhone="0000001234" debtKop={0}
+        vehicle={{text:'',vin:'TEST0000000000001'}} vehicleChoosing={false} onChangeCustomer={noop} />)
+      for (const value of ['Марія', '0000001234', 'TEST0000000000001']) expect(html).toContain(value)
+      expect(html).not.toContain('Змінити авто')
+    }
+  })
   it('the form uses the header on a PC instead of two green cards and the «Специфікація» card', () => {
     const form = read('./OrderFormPage.tsx')
-    // Через \s+: на раннері GitHub файл має інші переведення рядків, ніж локально.
-    expect(form).toMatch(/\{isDesktop && step > 1 && \(\s+<OrderFormHeader /)
+    expect(form).toContain('{isDesktop && step > 1 && <OrderFormHeader {...header} />}')
     expect(form).not.toContain('Клієнта обрано')
     expect(form).not.toContain('border-green-100 bg-green-50/40')
-    // «Специфікація замовлення» лишилась лише на телефоні (крок із кнопкою «назад»).
-    expect(form).toMatch(/\{!isDesktop && \(\s+<div [^\n]*data-order-phone-header>/)
+    expect(form).toContain('{!isDesktop && <OrderPhoneHeader {...header} />}')
     expect(form).not.toContain("Специфікація замовлення") // 11.12.2026: заголовок прибрано, сума одним рядком
     expect(form.split('\n').length).toBeLessThan(2000)
   })

@@ -66,6 +66,27 @@ fixture.order={id:'order-a',order_number:251,status:MODE.get('closed')==='1'?'co
   items:[item('i1','Фільтр масляний MANN W79s','W79s','p-maker','pending','warehouse'),item('i2','Колодки GDB1330s','GDB1330s','p-arrived','arrived','supplier'),
     item('i3','Ніж пластик/гума','77801','p-internal','pending','warehouse'),item('i4','Деталь без картки','X100s',null,'pending','supplier')]};
 fixture.orders={get:async()=>({data:fixture.order}),listPayments:async()=>({data:[]}),list:async()=>({data:[],meta:{has_more:false}})};
+if(MODE.has('cancelLine')){
+  fixture.order.prepayment=fixture.order.total_paid=MODE.has('overpaid')?120000:20000
+  fixture.orders.updateItemStatus=async(id,line,status,options)=>{
+    if(options.expected_updated_at!==fixture.order.updated_at || id!=='order-a'||line!=='i1'||status!=='canceled')throw Error('Невідома дія')
+    fixture.calls.canceled=(fixture.calls.canceled??0)+1
+    fixture.order={...fixture.order,updated_at:'v2',total_amount:109500,items:fixture.order.items.map(i=>i.id===line?{...i,item_status:status}:i)}
+  }
+}
+if(MODE.has('links')){
+  const source={...fixture.order,status:'completed',sale_id:'receipt-a',total_paid:109500,total_amount:109500,
+    items:fixture.order.items.slice(0,3).map(i=>({...i,item_status:'handed'})),
+    split_rest:{id:'order-b',order_number:252,status:'ordered'}}
+  const rest={...fixture.order,id:'order-b',order_number:252,total_amount:36500,status:'ordered',
+    items:[{...fixture.order.items[3],item_status:'ordered',name:'Свічка запалювання'}],
+    split_origin:{id:'order-a',order_number:251,status:'completed'}}
+  fixture.orders.get=async id=>({data:id==='order-b'?rest:source})
+}
+if(MODE.has('notice')){
+  fixture.order.items.slice(0,3).forEach(i=>i.item_status='arrived')
+  fixture.order.prepayment=fixture.order.total_paid=20000
+}
 fixture.api={get:async url=>{if(url.includes('/supplier-offers/search')){fixture.calls.search.push(decodeURIComponent(url.split('q=')[1]));return{data:${JSON.stringify(offers)}}}return{data:[]}},post:()=>{throw Error('Unexpected API write')},put:()=>{throw Error('Unexpected API write')},delete:()=>{throw Error('Unexpected API write')}};
 const BOUGHT=[{product_id:'p-maker',supplier_id:'s1',supplier_name:'Автокомфорт',purchase_price:27000,received_at:'2026-12-04T10:00:00Z'},{product_id:'p-arrived',supplier_id:'s2',supplier_name:'Технікс',purchase_price:90000,received_at:'2026-11-22T10:00:00Z'}];
 fixture.bridge={purchases:{productSuppliers:async ids=>{fixture.calls.bought.push(ids);return BOUGHT.filter(row=>ids.includes(row.product_id))}},catalog:{}};
@@ -88,9 +109,17 @@ if(MODE.has('manager') || MODE.has('role')){
     fixture.order.items[3].name='Свічка запалювання'
     if (MODE.has('shelf')) fixture.order.items[0].item_status='pending'
     if (MODE.has('oneLine')) fixture.order.items=[{...fixture.order.items[0],qty:4}]
+    if (MODE.has('partialReceipt')) {
+      fixture.order.status='ordered'
+      fixture.order.items=[{...fixture.order.items[0],source_type:'supplier',item_status:'ordered',qty:4,partial_received_qty:3}]
+    }
     if (MODE.has('none')) fixture.order.items=fixture.order.items.map(i=>({...i,item_status:'pending'}))
   }
   if (MODE.has('cached')) fixture.order.lan_sync={state:'cached',message:'Без зв’язку'}
+  if (MODE.has('resume')) {
+    const pending=sessionStorage.getItem('readback')
+    if (pending) fixture.order=JSON.parse(pending)
+  }
   fixture.bridge.staff={myRights:async()=>role==='manager'?({order_issue_preflight:true,order_payments:!MODE.has('noPay'),order_debt:!MODE.has('depositOnly'),order_issue:!MODE.has('depositOnly')}):{order_issue_preflight:true}}
   fixture.shiftOpen=!MODE.has('noShift')
   fixture.bridge.pos={getOpenShift:async cashier_id=>fixture.shiftOpen?({id:role+'-shift',cashier_id:MODE.has('foreign')?'another':cashier_id,status:'open'}):null,
@@ -102,7 +131,8 @@ if(MODE.has('manager') || MODE.has('role')){
       fixture.order={...fixture.order,customer:{...customer,debt_balance:balance,debt_terms:{...customer.debt_terms,balance}}}
       return {data:{balance}}
     },
-    getCustomer:async()=>structuredClone(fixture.order.customer), getCustomerDeposit:async()=>({balance:0})}
+    getCustomer:async()=>structuredClone(fixture.order.customer), getCustomerDeposit:async()=>({balance:0}),
+    getSale:async id=>({id,sale_number:'L-920',customer_id:'customer-a'})}
   const finish=debt=>{
     const balance=fixture.order.customer.debt_balance+debt
     fixture.order={...fixture.order,updated_at:'v3',status:'completed',customer:{...fixture.order.customer,debt_balance:balance,debt_terms:{balance,limit:150000}},
@@ -113,10 +143,20 @@ if(MODE.has('manager') || MODE.has('role')){
       if (MODE.has('repeat') && !body.confirm_repeat) throw Error('Такий самий платіж за це замовлення вже внесено щойно')
       fixture.calls.payments.push({id,...body})
       fixture.order={...fixture.order,updated_at:'v2',total_paid:fixture.order.total_paid+body.amount}
+      if (MODE.has('resume')) sessionStorage.setItem('readback',JSON.stringify(fixture.order))
       if (MODE.has('lost')) throw Error('Втрачено відповідь')
       return {order:fixture.order}
     },
-    complete:async(id,body)=>{fixture.calls.completed.push({id,...body});if(MODE.has("fail"))throw Error("Немає залишку");finish(0);return {data:{sale_id:'sale-1',success:true}}},
+    complete:async(id,body)=>{
+      fixture.calls.completed.push({id,...body});if(MODE.has("fail"))throw Error("Немає залишку")
+      finish(0)
+      if(MODE.has("lostReceipt")){
+        fixture.order.sale_id='sale-1'
+        sessionStorage.setItem('readback',JSON.stringify(fixture.order))
+        throw Error('Втрачено відповідь про видачу')
+      }
+      return {data:{sale_id:'sale-1',success:true}}
+    },
     handOver:async(id,lines,approval)=>{
       if (MODE.has('failHandover') && !fixture.retried) {fixture.retried=true;throw Error('Затримка видачі')}
       fixture.calls.handOver.push({id,lines,approval})
@@ -125,6 +165,7 @@ if(MODE.has('manager') || MODE.has('role')){
     },
     partialIssue:async(id,body)=>{
       fixture.calls.partial.push({id,...body})
+      const paid=fixture.order.total_paid
       const plan={token:'preview-3-of-4',total:109500,discount:0,paid,due:109500-paid,currentDebt:50000,debtLimit:150000,surplus:0,rest:36500,restCount:1,bonus:0,deposit:0}
       if(body.action==='preview')return {plan}
       fixture.order={...fixture.order,items:fixture.order.items.slice(0,3),total_paid:paid+body.amount,total_amount:plan.total}
@@ -163,6 +204,66 @@ let browser
 try {
   await server.listen(); browser = await chromium.launch({ headless: true })
   const base = server.resolvedUrls.local[0]
+  if(!process.env.ISSUE_ONLY)for(const width of [1366,390]){
+    const page=await browser.newPage({viewport:{width,height:width===390?844:900}})
+    const errors=[]
+    page.on('pageerror',e=>errors.push(e.message))
+    page.setDefaultTimeout(15000)
+    await page.route('**/*',route=>route.request().url().startsWith(base)?route.continue():route.abort())
+    for(const overpaid of [false,true]){
+      await page.goto(base+'order-card-supply-test?cancelLine=1'+(overpaid?'&overpaid=1':''))
+      await page.locator('[data-order-item-more]').first().click()
+      await page.getByRole('menuitem',{name:'Скасувати позицію'}).click()
+      const summary=page.locator('[data-line-cancellation]')
+      await summary.waitFor()
+      assert.match(await summary.innerText(),overpaid?/Переплата 105,00/:/Залишиться сплатити\s*895,00/)
+      const doCancel=summary.getByRole('button',{name:'Скасувати позицію'})
+      assert.equal(await doCancel.count(),overpaid?0:1)
+      if(shots)await page.screenshot({animations:'disabled',path:path.join(shots,'cancel-'+(overpaid?'excess-':'advance-')+width+'.png')})
+      if(overpaid)await summary.getByRole('button',{name:'Назад'}).click()
+      else await doCancel.click()
+      await summary.waitFor({state:'detached'})
+      assert.equal(await page.evaluate(()=>fixture.calls.canceled??0),overpaid?0:1)
+    }
+    await page.goto(base+'order-card-supply-test?links=1')
+    const link=page.locator('[data-split-links] a')
+    const child=page.getByRole('link',{name:'Залишок №252',exact:true})
+    await child.waitFor()
+    assert.equal(await link.count(),1)
+    if(shots)await page.screenshot({animations:'disabled',path:path.join(shots,'split-origin-'+width+'.png')})
+    await child.click()
+    const parent=page.getByRole('link',{name:'З замовлення №251',exact:true})
+    await parent.waitFor()
+    assert.equal(await link.getAttribute('href'),'/orders/order-a')
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    if(shots)await page.screenshot({animations:'disabled',path:path.join(shots,'split-rest-'+width+'.png')})
+    await parent.click()
+    await child.waitFor()
+    await page.goto(base+'order-card-supply-test?notice=1')
+    await page.getByRole('button',{name:'Клієнту',exact:true}).click()
+    const menu=page.locator('[data-order-arrival-actions]')
+    const text=await menu.locator('p').textContent()
+    assert.match(text,/Готово 3 з 4 поз\./)
+    assert.match(text,/За готові позиції — 1 095 грн/)
+    assert.match(text,/До сплати зараз — 895 грн/)
+    assert.ok(!text.includes('270'))
+    const sms=await menu.locator('a[href^="sms:"]').getAttribute('href')
+    assert.equal(decodeURIComponent(sms.split('?body=')[1]),text)
+    if(shots)await page.screenshot({animations:'disabled',path:path.join(shots,'notice-'+width+'.png')})
+    await page.keyboard.press('Escape')
+    await menu.waitFor({state:'detached'})
+    await page.evaluate(()=>{fixture.orders.get=async()=>({data:{...fixture.order,total_paid:60000}})})
+    await page.getByRole('button',{name:'Клієнту',exact:true}).click()
+    assert.match(await menu.locator('p').textContent(),/До сплати зараз — 495 грн/)
+    await page.keyboard.press('Escape')
+    await menu.waitFor({state:'detached'})
+    await page.evaluate(()=>{fixture.orders.get=async()=>({data:{...fixture.order,customer_id:'other'}})})
+    await page.getByRole('button',{name:'Клієнту',exact:true}).click()
+    await page.getByText('Оновіть замовлення і звірте клієнта та суму.').waitFor()
+    assert.equal(await menu.count(),0)
+    assert.deepEqual(errors,[])
+    await page.close()
+  }
   for (const item of process.env.ISSUE_ONLY ? [] : CASES) {
     const context = await browser.newContext({ viewport: { width: item.width, height: item.height }, hasTouch: !!item.phone, isMobile: !!item.phone })
     const page = await context.newPage(); page.setDefaultTimeout(process.env.CI ? 30000 : 15000)
@@ -290,6 +391,7 @@ try {
   const actions = [
     ['order-contact', 'manager&ready'],
     ['manager-partial','manager&advance'],
+    ['manager-invoice','manager&advance&ready&partialReceipt'],
     ['manager-partial-debt','manager&advance&web'],
     ['owner-credit','owner&ready&advance'],
     ['cashier-shelf','cashier&ready&paid&shelf'],
@@ -412,7 +514,7 @@ try {
       }
       await page.setViewportSize(viewport)
       await button('Загальний борг').click()
-      await page.locator('input[type=number]').fill('500.01')
+      await page.getByLabel('Сума погашення, грн').fill('500.01')
       await page.getByRole('alert').filter({ hasText: 'Сума перевищує борг' }).waitFor()
       assert.equal(await button('Погасити борг').isDisabled(), true)
       await button('Це замовлення').click()
@@ -449,9 +551,14 @@ try {
         await page.getByRole('button',{name:/Борг клієнта.*500,00/}).click()
         assert.equal(await page.locator('[data-settlement-orders]').count(),0)
         await page.getByText('Загальний борг клієнта').waitFor()
-        await page.locator('input[type=number]').fill('200')
+        await page.getByLabel('Сума погашення, грн').fill('200,00')
         await page.getByText(/Після оплати залишиться 300,00/).waitFor()
+        await page.getByLabel('Отримано готівкою').fill('500')
+        assert.match(await page.locator('[data-order-change]').innerText(),/Решта\s*300,00/)
         await snapshot('admin-debt')
+        await page.getByRole('button',{name:'Переказ',exact:true}).click()
+        assert.equal(await page.getByLabel('Отримано готівкою').count(),0)
+        await snapshot('admin-debt-transfer')
         await page.getByRole('button',{name:/Погасити.*200,00/}).evaluate(el=>{el.click();el.click()})
         await page.getByRole('button',{name:/Борг клієнта.*300,00/}).waitFor()
         const calls=await receipt()
@@ -462,6 +569,7 @@ try {
         assert.equal(debt.shift_id,'admin-shift')
         assert.equal(debt.expected_debt,50000)
         assert.equal(debt.amount,20000)
+        assert.equal(debt.method,'transfer')
         assert.ok(debt.operation_id)
         assert.equal(await page.evaluate(()=>fixture.order.total_paid),20000)
         await page.getByText(/Залишок: 1\s?260,00/).first().waitFor()
@@ -486,6 +594,27 @@ try {
         await page.keyboard.press('Escape')
         await page.getByRole('dialog').waitFor({state:'detached'})
         assert.deepEqual((await receipt()).partial.map(p=>p.action),['preview'])
+      } else if (name==='manager-invoice') {
+        assert.match(await block.innerText(), /Прибуло 3 з 4 шт/)
+        assert.equal(await page.getByRole('button',{name:'Звірити товар'}).count(),0)
+        await action('Видати частину').click()
+        const panel = page.locator('[data-partial-issue]')
+        await panel.getByText(/Звірте 3 з 4 шт/).waitFor()
+        assert.equal(await panel.locator('input:checked').count(),0)
+        assert.deepEqual((await receipt()).partial,[])
+        await panel.getByRole('checkbox').first().check()
+        const field=panel.getByRole('spinbutton',{name:/Кількість/})
+        assert.equal(await field.inputValue(),'3')
+        await field.fill('4')
+        await panel.getByText(/Перевірте кількість/).waitFor()
+        await field.fill('3')
+        await panel.getByText(/У нове замовлення · 1 поз. на 365,00/).waitFor()
+        await snapshot(name)
+        await panel.locator('[data-issue-part-confirm]').evaluate(el=>{el.click();el.click()})
+        await page.getByRole('link',{name:'Залишок · №252'}).waitFor()
+        const calls=await receipt()
+        assert.deepEqual(calls.partial.filter(p=>p.action==='issue').map(p=>[p.amount,p.lines]),[[89500,[{id:'i1',qty:3,verified_received:3}]]])
+        assert.equal(calls.payments.length,0)
       } else if (name.startsWith('manager-partial')) {
         assert.match(await block.innerText(), /Можна видати 3 із 4 поз. Візьміть зі складу 2 поз/)
         assert.equal(await action('Видати в борг').count(),0)
@@ -543,6 +672,17 @@ try {
         assert.equal(calls.handOver.length,1)
         assert.deepEqual(calls.handOver[0].approval,{customerId:'customer-a',amount:126000,balance:50000,limit:150000,confirmed:true,expected_updated_at:'v1'})
         assert.equal(calls.payments.length,0)
+        await page.getByRole('button',{name:/Борг клієнта зараз.*1\s?760,00/}).click()
+        await page.getByLabel('Отримано готівкою').fill('1800')
+        assert.match(await page.locator('[data-order-change]').innerText(),/Решта\s*40,00/)
+        await page.locator('[data-confirm-debt]').click()
+        await page.getByText('Боргу немає',{exact:true}).waitFor()
+        const history=page.locator('[data-order-totals]').getByText(/Видано в борг.*1\s?260,00/)
+        await history.waitFor()
+        assert.doesNotMatch(await history.getAttribute('class'),/text-red/)
+        assert.deepEqual((await receipt()).debt.map(x=>[x.amount,x.method]),[[176000,'cash']])
+        if(shots)await page.locator('[data-order-totals]').locator('xpath=../..').screenshot({path:path.join(shots,'historical-total.png')})
+        await snapshot('debt-cleared')
       } else if (name==='cashier-full') {
         await snapshot('cashier-inline')
         await action('Повна оплата').click()
@@ -726,6 +866,54 @@ try {
     assert.equal(await page.getByRole('dialog').count(),0)
     passed.push('inline-'+name)
     await context.close()
+  }
+  for (const what of ['two-tills','saved-payment','saved-receipt','missing-reply']) {
+    const ctx=await browser.newContext({viewport:{width:390,height:844}})
+    const page=await ctx.newPage()
+    page.setDefaultTimeout(8000)
+    const errors=[]
+    page.on('pageerror',e=>errors.push(e.message))
+    const card=base+'order-card-supply-test?advance&ready&role=manager&resume'
+    const confirm=page.locator('[data-inline-issue-confirm]')
+    const shot=async name=>{if(shots)await page.screenshot({path:path.join(shots,'review-'+name+'.png'),animations:'disabled'})}
+    await page.goto(card+'&issue&'+(what==='two-tills'?'shelf':what==='saved-receipt'?'lostReceipt':'lost'))
+    await confirm.waitFor()
+    if(what==='two-tills'){
+      assert.match(await confirm.innerText(),/895/)
+      await page.evaluate(()=>{fixture.order={...fixture.order,total_paid:60000,updated_at:'v2'};fixture.reload()})
+      await page.locator('[data-inline-issue-review]').waitFor()
+      await page.locator('[data-inline-issue-error]').filter({hasText:/400.*895.*495/}).waitFor()
+      assert.match(await confirm.innerText(),/495/)
+      assert.ok(await confirm.isDisabled())
+      await shot(what)
+      await page.locator('[data-inline-issue-review]').check()
+      await confirm.click()
+      await page.waitForFunction(()=>fixture.calls.issued.length===1)
+      assert.equal(await page.evaluate(()=>fixture.calls.partial.filter(p=>p.action==='issue'&&p.amount===49500).length),1)
+    }else{
+      if(what==='missing-reply')await page.evaluate(()=>{
+        fixture.bridge.orders.addPayment=async()=>{fixture.bridge.orders.get=async()=>{throw Error('offline')};throw Error('offline')}
+      })
+      await confirm.click()
+      if(what==='missing-reply'){
+        await page.getByRole('button',{name:'Звірити з касою'}).click()
+        await page.getByText(/Немає підтвердження/).waitFor()
+        assert.equal(await confirm.count(),0)
+      }else{
+        if(what==='saved-receipt')await page.locator('[data-inline-issue-success]').filter({hasText:'L-920'}).waitFor()
+        else await page.locator('[data-inline-issue-review]').waitFor()
+        assert.equal(await page.evaluate(()=>fixture.calls.payments.length),1)
+        await page.goto(card)
+        await page.reload()
+        await page.getByText(what==='saved-receipt'?/Видано, чек №L-920/:/Залишилося видати товар/).first().waitFor()
+        assert.equal(await page.getByRole('button',{name:/Передоплата|Повна оплата/}).count(),0)
+        await shot(what)
+      }
+      assert.equal(await page.evaluate(()=>fixture.calls.payments.length),0)
+    }
+    assert.deepEqual(errors,[])
+    await ctx.close()
+    passed.push(what)
   }
   console.log(JSON.stringify({ passed: true, checked: passed.length, cases: passed }))
 } finally { await browser?.close(); await server.close() }

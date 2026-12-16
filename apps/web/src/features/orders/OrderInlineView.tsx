@@ -17,6 +17,7 @@ import { ManagerOrderPayment } from './ManagerOrderPayment'
 import { canRecordOrderContact, OrderContactAction } from './OrderContactAction'
 import { isDraftOrder as isDraft } from './orderQueues'
 import { allItemsReadyToIssue } from './orderWorkflow'
+import { useLineCancellation } from './OrderLineCancellation'
 import { OrderListExtraCars } from './OrderListCars'
 import { orderDue, orderPaidAmount, orderPayable } from './orderMoney'
 import { ITEM_STATUS_ACTIONS, ITEM_STATUS_CONFIG, SOURCE_CONFIG, STATUS_CONFIG, type BadgeColor, type CustomerOrder } from './ordersPageModel'
@@ -42,6 +43,7 @@ export function OrderInlineView({
   const srcConf = SOURCE_CONFIG[order.source] ?? { label: order.source, icon: <AlertCircle size={10} /> }
   const draft = isDraft(order)
   const arrival = useOrderArrival()
+  const cancellation=useLineCancellation(order,onHandedOver)
   const canRecordContact = useWritesToMainPc() && !!desktopBridge()?.orders?.updateStatus && canRecordOrderContact(order)
   // 07.12.2026: зі знижкою, одне правило з касою (orderMoney.ts).
   const totalPaid = orderPaidAmount(order)
@@ -61,6 +63,7 @@ export function OrderInlineView({
 
   return (
     <div className="flex-1 overflow-y-auto p-3 md:p-6 pb-safe">
+      {cancellation.dialog}
       <div className="max-w-3xl mx-auto space-y-4">
 
         {/* шапка */}
@@ -158,14 +161,14 @@ export function OrderInlineView({
                 const toggleArrival = !!desktopBridge()?.orders?.get && hasArrivalSwitch(order,item)
                 const actions = draft || terminal || order.lan_sync || item.item_status === 'arrived' ? [] :
                   (ITEM_STATUS_ACTIONS[item.item_status] ?? []).filter(action =>
-                    action.status==='canceled' || (!toggleArrival && item.source_type==='supplier' && item.item_type!=='service'))
+                    action.status==='canceled' || (!item.partial_received_qty && !toggleArrival && item.source_type==='supplier' && item.item_type!=='service'))
                 const itemConf = ITEM_STATUS_CONFIG[item.item_status]
                 return (
                   <div key={item.id} className="flex flex-col sm:flex-row sm:items-center justify-between bg-gray-50 rounded-lg px-3 py-2 text-sm gap-1.5">
                     <div className="flex-1 min-w-0">
                       <span className="break-words font-medium text-gray-800">{item.name}</span>
                       {item.sku && !item.name.includes(item.sku) && <span className="break-all text-gray-600 ml-1.5 font-mono">{item.sku}</span>}
-                      {toggleArrival ? <SupplierArrivalToggle item={item} disabled={arrival.busy}
+                      {item.partial_received_qty ? <span>Прибуло {item.partial_received_qty} з {item.qty} шт.</span> : toggleArrival ? <SupplierArrivalToggle item={item} disabled={arrival.busy}
                         onChange={status=>void arrival.change(order,item,status,onHandedOver)} /> :
                       <span className={`ml-2 text-xs px-1.5 py-0.5 rounded-full font-medium ${itemConf?.cls ?? 'bg-gray-100 text-gray-600'}`}>
                         {itemConf?.label ?? item.item_status}
@@ -179,7 +182,7 @@ export function OrderInlineView({
                         )}
                       </span>
                       {actions?.map((a) => (
-                        <button key={a.status} onClick={() => onItemStatus(item.id, a.status)}
+                        <button key={a.status} onClick={() => a.status==='canceled'?cancellation.ask(item.id):onItemStatus(item.id, a.status)}
                           className="min-h-11 rounded-lg bg-white px-2 py-1.5 text-sm font-medium text-slate-700 border border-gray-200 hover:bg-gray-100 md:min-h-9">
                           {a.label}
                         </button>

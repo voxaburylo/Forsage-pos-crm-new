@@ -16,6 +16,7 @@ import { cancelOrderSafely } from '../services/orderCancellationService.js'
 import { runTransaction } from '../db/pg.js'
 import { listCustomerOrders } from './customerOrdersList.js'
 import { orderStatusAfterSave, orderStatusFromItems } from '../services/sync/orderReadiness.js'
+import { cancelReviewedLine } from '../services/orderLineCancellation.js'
 import { orderVehicleSchema } from './customerOrderVehicle.js'
 import { assertPaidOrderCustomer } from '../services/paidOrderEdit.js'
 
@@ -848,6 +849,7 @@ router.patch('/:id/items/:itemId/status', requireRole('owner', 'admin', 'manager
   try {
     const schema = z.object({
       item_status: z.enum(['pending', 'ordered', 'arrived', 'canceled']),
+      expected_updated_at: z.string().datetime({offset:true}).optional(),
       supplier_expected_date: z.string().optional().nullable(),
     })
     const parsed = schema.safeParse(req.body)
@@ -867,6 +869,15 @@ router.patch('/:id/items/:itemId/status', requireRole('owner', 'admin', 'manager
 
     const updateData: Record<string, unknown> = {
       item_status: parsed.data.item_status,
+    }
+    const version=parsed.data.expected_updated_at
+    if (parsed.data.item_status==='canceled' && version) {
+      await runTransaction(client=>cancelReviewedLine(client,req.user!.tenant_id,req.user!.id,
+        String(req.params.id),String(req.params.itemId),version))
+      await auditOrder(req,'order_item_status_changed',String(req.params.id),oldItem,{...oldItem,...updateData},
+        'Позиція: '+(oldItem.name??req.params.itemId))
+      res.json({data:{success:true}})
+      return
     }
     if (parsed.data.supplier_expected_date) {
       updateData.expected_date = parsed.data.supplier_expected_date

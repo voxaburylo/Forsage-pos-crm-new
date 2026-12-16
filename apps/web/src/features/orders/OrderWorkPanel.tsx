@@ -32,6 +32,7 @@ export default function OrderWorkPanel({id,version,disabled,onBusy,onReload,onIs
   const [error,setError]=useState('')
   const [checking,setChecking]=useState(false)
   const [picking,setPicking]=useState(false)
+  const [localPick,setLocalPick]=useState('')
   const [issuing,setIssuing]=useState(false)
   const callbacks=useRef({onReload,onBusy,onIssued,onVerified})
   useLayoutEffect(()=>{callbacks.current={onReload,onBusy,onIssued,onVerified}},[onReload,onBusy,onIssued,onVerified])
@@ -63,6 +64,7 @@ export default function OrderWorkPanel({id,version,disabled,onBusy,onReload,onIs
       if (order.id!==id || order.lan_sync || !order.updated_at) throw Error('Не вдалося звірити замовлення з касою.')
       if (!orderWorkState(order)) throw Error('Стан замовлення змінився. Перевірте його в картці.')
       setRights(rights)
+      if (requested && work.current.picking) setLocalPick(order.updated_at)
       setDetail(order)
       callbacks.current.onVerified?.({...order,items:order.items.map(i=>({...i,item_type:i.item_type ?? 'product'}))})
       lastSeen.current=order.updated_at
@@ -125,7 +127,7 @@ export default function OrderWorkPanel({id,version,disabled,onBusy,onReload,onIs
           {!!paid && <span className="hidden lg:inline">Замовлення <strong className="text-slate-900">{formatMoney(orderPayable(detail))}</strong></span>}
           {!!paid && <span className="flex flex-1 justify-between gap-1 lg:flex-none">Внесено <strong className="text-slate-900">{formatMoney(paid)}</strong></span>}
         </div>
-        <InlineOrderIssue order={detail} displayRights={rights} selection={{value:selection,set:setSelection}}
+        <InlineOrderIssue order={detail} localPick={localPick===detail.updated_at} displayRights={rights} selection={{value:selection,set:setSelection}}
           onRefresh={refreshAfterWrite} onBusy={issueBusy} disabled={locked||picking} onIssued={issued}/>
       </div>
     </div>}

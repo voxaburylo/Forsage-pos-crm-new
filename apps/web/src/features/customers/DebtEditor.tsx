@@ -7,11 +7,12 @@ import { parseMoneyInput } from '@/lib/parseMoneyInput'
 import { useAuthStore } from '@/stores/authStore'
 import { usePOSStore } from '@/stores/posStore'
 import { posCustomerMoneyApi } from '@/features/pos/posCustomerMoneyApi'
+import { useOrderCashChange } from '@/features/orders/useOrderCashChange'
+import { DebtPaymentMethods, type DebtMethod } from './DebtPaymentMethods'
+import { DebtPayFooter, DebtPayLabel } from './DebtPayFooter'
 import { changedDebt, debtEntry, maxDebt, type DebtSelection } from './debtModel'
 
 type Props = DebtSelection & { onClose: () => void; onSaved: (id: string, balance: number) => void }
-const methods = { cash:'Готівка', card:'Картка', transfer:'Переказ' }
-type Method = keyof typeof methods
 const inputClass = 'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-400'
 const amountClass = inputClass + ' h-11 font-semibold tabular-nums'
 const buttonClass = 'min-h-11 md:min-h-9 !py-1.5 !px-3'
@@ -25,7 +26,7 @@ export function DebtEditor({ customer: c, action, match, onSaved, onClose }: Pro
   const original = c.debt_balance
   const originalText = (original / 100).toLocaleString('uk-UA', {minimumFractionDigits: 2, maximumFractionDigits: 2})
   const [amount,setAmount] = useState(adding ? '' : originalText)
-  const [method,setMethod] = useState<Method>('cash')
+  const [method,setMethod] = useState<DebtMethod>('cash')
   const [reason,setReason] = useState('')
   const [opening,setOpening] = useState('')
   const [shift,setShift] = useState<string | null>()
@@ -39,7 +40,8 @@ export function DebtEditor({ customer: c, action, match, onSaved, onClose }: Pro
   const entry = debtEntry(action, original, amount, reason)
   const openingCash = parseMoneyInput(opening || '0')
   const needsShift = !editing && shift === null
-  const valid = ready && !busy && !entry.error && !needsShift
+  const change = useOrderCashChange(!editing && method === 'cash' ? c.id : null, entry.cents ?? 0, false, busy)
+  const valid = ready && !busy && !entry.error && !needsShift && !change.blocked
 
   useEffect(() => {
     let live = true
@@ -103,7 +105,7 @@ export function DebtEditor({ customer: c, action, match, onSaved, onClose }: Pro
   return <Modal open onClose={close} title={adding?'Додати борг':editing?'Коригування боргу':'Погашення боргу'}>
     <div className="space-y-4 text-sm text-slate-900" data-debt-dialog={action}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0 break-words"><strong className="text-base font-semibold">{c.full_name || 'Без імені'}</strong><div className="text-sm text-slate-600">{c.phone}</div>
+        <div className="min-w-0 [overflow-wrap:anywhere]"><strong data-paying-client className="text-base font-semibold">{c.full_name || 'Без імені'}</strong><div className="text-sm text-slate-600">{c.phone}</div>
           {match && <div className="text-sm text-slate-600">{match}</div>}
         </div>
         <div className="text-base font-semibold tabular-nums text-red-900">Борг {formatMoney(original)}</div>
@@ -116,7 +118,7 @@ export function DebtEditor({ customer: c, action, match, onSaved, onClose }: Pro
       </label>}
       {ready && !needsShift && <fieldset disabled={busy} className="min-w-0 space-y-3">
         {!review && <label className="block font-medium">{adding ? 'Додати до боргу, грн' : editing ? 'Новий залишок боргу, грн' : 'Сума погашення, грн'}
-          <input ref={field} value={amount} onFocus={e=>e.target.select()} inputMode="decimal" className={amountClass}
+          <input ref={field} value={amount} onFocus={e=>e.target.select()} inputMode="decimal" data-scanner-ignore="true" className={amountClass}
             onChange={e=>setAmount(e.target.value)} />
         </label>}
         {editing ? <>
@@ -124,25 +126,28 @@ export function DebtEditor({ customer: c, action, match, onSaved, onClose }: Pro
             <textarea className={inputClass} rows={2} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} />
           </label> : <p className="whitespace-pre-wrap break-words">{adding && <strong className="block">Додати {formatMoney(entry.cents ?? 0)}</strong>}{reason}</p>}
           <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Гроші в касу не надходять. Сума й причина залишаться в історії боргу.</p>
-        </> : <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1">
-          {(Object.keys(methods) as Method[]).map(key=><button type="button" key={key} aria-pressed={method===key} onClick={()=>setMethod(key)}
-            className={'min-h-11 rounded-md text-sm font-medium md:min-h-9 '+(method===key?'bg-white text-slate-950 shadow-sm':'text-slate-600')}>{methods[key]}</button>)}
-        </div>}
+        </> : <>
+          <DebtPaymentMethods method={method} onChange={setMethod}/>
+          {change.field}
+        </>}
         {entry.error && (!adding || amount || reason) && (!editing || amount !== originalText || reason) && <p role="alert" className="text-sm text-red-700">{entry.error}</p>}
-        {entry.balance != null && <div className="flex flex-wrap items-center justify-between gap-2">
-          <span>{adding?'Новий борг':editing?'Після коригування':'Після оплати'}</span>
+        {editing && entry.balance != null && <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>{adding?'Новий борг':'Після коригування'}</span>
           <strong className={'text-base font-semibold tabular-nums '+(entry.balance?'text-slate-900':'text-emerald-700')}>{formatMoney(entry.balance)}</strong>
         </div>}
       </fieldset>}
+      <DebtPayFooter active={!editing && ready && !needsShift} customer={c.full_name || c.phone || 'Без імені'} remaining={entry.balance}>
       <div className="flex flex-wrap justify-end gap-2">
         <Button className={buttonClass} variant="secondary" disabled={busy} onClick={()=>review?setReview(false):close()}>{review?'Назад':'Скасувати'}</Button>
         {!ready && error && <Button className={confirmClass} onClick={()=>{setError('');setAttempt(n=>n+1)}}>Звірити з касою</Button>}
-        {ready && <Button className={editing ? confirmClass : buttonClass} loading={busy} disabled={needsShift ? openingCash==null || openingCash>maxDebt : !valid}
+        {ready && <Button className={editing ? confirmClass : buttonClass + ' min-w-0 !whitespace-normal'} loading={busy} disabled={needsShift ? openingCash==null || openingCash>maxDebt : !valid}
+          data-confirm-debt={!editing && !needsShift ? true : undefined}
           onClick={event=>{ if (event.detail < 2) void apply() }}>
           {needsShift?'Відкрити зміну':editing ? (review?(adding?'Підтвердити борг':'Підтвердити коригування'):'Перевірити зміни') :
-            entry.cents ? 'Прийняти '+formatMoney(entry.cents) : 'Прийняти оплату'}
+            <DebtPayLabel amount={entry.cents}/>}
         </Button>}
       </div>
+      </DebtPayFooter>
     </div>
   </Modal>
 }

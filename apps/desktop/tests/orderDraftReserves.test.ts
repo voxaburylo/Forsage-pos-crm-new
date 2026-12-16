@@ -61,6 +61,24 @@ describe('drafts reserve nothing; a registered order does', () => {
     expect(reserved(order.id)).toBe(1)
   })
 
+  it('keeps the agreed sale when purchase drops, then reserves only the replacement after reopening', () => {
+    const first = product(3), replacement = product(3)
+    const order = orders.saveOrder({ manager_id: cashierId, initial_status: 'new',
+      items: [{ ...line(first, 2), buy_price: 200, sku: 'W79' }] })
+    orders.saveOrder({ expected_updated_at: order.updated_at, items: [{ ...order.items[0], buy_price: 175 }] }, order.id)
+    const cheaper = orders.getOrder(order.id)
+    expect(cheaper.items).toMatchObject([{ product_id: first, buy_price: 175, sell_price: 500, qty: 2 }])
+    expect(reserved(order.id)).toBe(2)
+    orders.saveOrder({ expected_updated_at: cheaper.updated_at,
+      items: [{ ...cheaper.items[0], product_id: replacement, sku: 'OC 90', buy_price: 190 }] }, order.id)
+    const reopened = orders.getOrder(order.id)
+    expect(reopened.items).toMatchObject([{ product_id: replacement, buy_price: 190, sell_price: 500, qty: 2 }])
+    expect(db.prepare('SELECT product_id, qty FROM stock_reserves WHERE order_id = ? AND released_at IS NULL').all(order.id))
+      .toEqual([{ product_id: replacement, qty: 2 }])
+    expect(db.prepare('SELECT qty_on_hand FROM products WHERE id IN (?, ?)').all(first, replacement))
+      .toEqual([{ qty_on_hand: 3 }, { qty_on_hand: 3 }])
+  })
+
   it('a new form registered at once is created registered, with its reserve', () => {
     const productId = product(2)
     const order = orders.saveOrder({ manager_id: cashierId, initial_status: 'new', items: [line(productId)] })

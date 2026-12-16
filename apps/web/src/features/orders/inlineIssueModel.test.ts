@@ -7,6 +7,23 @@ const order = {id:'o',customer_id:'c',customer:{id:'c'},status:'ready',updated_a
   total_paid:0,prepayment:5000,items:[item,{...item,id:'b',qty:1}]} as unknown as Order
 
 describe('issue from an expanded order row',()=>{
+  it('requires physical verification of invoice units, scoped to this customer, version and quantity',()=>{
+    const i={...order.items[0],source_type:'supplier' as const,item_status:'ordered' as const,partial_received_qty:3,qty:4}
+    const current={...order,items:[i]}
+    const before=issueSelection(current)
+    expect(before.lines).toEqual([])
+    expect(issueSelection(current,{a:'3'}).lines).toEqual([])
+    const checked=changeIssueLine(before,'a','3')
+    const verified=issueSelection(current,checked)
+    expect(verified).toMatchObject({error:'',partial:true,splitQty:true,lines:[{id:'a',qty:3,verified_received:3}]})
+    expect(issueCount(verified)).toBe('3 з 4 шт.')
+    expect(issueSelection(current,changeIssueLine(verified,'a','4')).error).toContain('кількість')
+    for(const changed of [{...current,updated_at:'v2'},{...current,customer:{...order.customer!,id:'other'}},
+      {...current,items:[{...i,partial_received_qty:2}]},{...current,items:[{...i,product_id:null}]}]){
+      expect(issueSelection(changed,checked).lines).toEqual([])
+      expect(()=>checkIssueSnapshot(current,changed)).toThrow()
+    }
+  })
   it('changes only the chosen quantities, never the warehouse or supplier status',()=>{
     const choice=issueSelection(order)
     const split=issueSelection(order,changeIssueLine(choice,'a','1'))

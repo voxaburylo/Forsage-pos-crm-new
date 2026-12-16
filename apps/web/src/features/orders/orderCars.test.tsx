@@ -205,7 +205,7 @@ describe('repeat and abandoned drafts', () => {
     ])
   })
 
-  it('an abandoned form becomes a draft without the split into cars (no line numbers are sent)', () => {
+  it('a stale vehicle_info from an abandoned single-car form does not reclaim lines from the old order', () => {
     const body = abandonedFormPayload({
       items: [{ name: 'Фільтр', sku: '', qty: '1', sell_price: '0', supplier_id: '' }],
       loadedVehicleInfo: order2Info as never,

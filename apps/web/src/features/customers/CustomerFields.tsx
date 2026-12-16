@@ -1,4 +1,5 @@
-import { useId, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { decodeVinLocal } from '../orders/vinDecode'
 import { Car, Copy, CreditCard, Phone, Tag } from 'lucide-react'
 import { Input } from '@/components/ui'
 import { TAGS } from '@/types/customer'
@@ -59,6 +60,21 @@ type VehicleFieldsProps = {
 }
 export function CustomerCarInputs(p: VehicleFieldsProps) {
   const id = useId()
+  // Respond only to typing. Opening an existing garage record must not dirty it or send a VIN.
+  const previous = useRef({ vin: '', brand: '', model: '' })
+  function enterVin(input: string) {
+    const vin = cleanCustomerVin(input)
+    const decoded = decodeVinLocal(vin)
+    const auto = previous.current.vin === p.vin ? previous.current : null
+    const brand = !p.brand.trim() || p.brand === auto?.brand
+    const model = !p.model.trim() || p.model === auto?.model
+    const compatible = brand || p.brand.trim().toLowerCase() === decoded.make?.toLowerCase()
+    const next = { vin, brand: brand ? decoded.make ?? '' : '', model: model && compatible ? decoded.model ?? '' : '' }
+    previous.current = next
+    p.onVin(vin)
+    if (brand && p.brand !== next.brand) p.onBrand(next.brand)
+    if (model && p.model !== next.model) p.onModel(next.model)
+  }
   return <div className="cc-car">
     <Input id={id + '-brand'} label={p.editing ? 'Марка *' : 'Марка'} value={p.brand} onChange={e => p.onBrand(e.target.value)}
       placeholder="Skoda" data-customer-field="brand" enterKeyHint="next" onKeyDown={e => focusNext(e, 'model')}/>
@@ -66,7 +82,7 @@ export function CustomerCarInputs(p: VehicleFieldsProps) {
       placeholder="Octavia" data-customer-field="model" enterKeyHint="next" onKeyDown={e => focusNext(e, 'year')}/>
     <Input id={id + '-year'} label="Рік" value={p.year} onChange={e => p.onYear(e.target.value)} placeholder="2015"
       inputMode="numeric" data-customer-field="year" enterKeyHint="next" onKeyDown={e => focusNext(e, 'vin')}/>
-    <Input id={id + '-vin'} label="VIN" value={p.vin} onChange={e => p.onVin(cleanCustomerVin(e.target.value))}
+    <Input id={id + '-vin'} label="VIN" value={p.vin} onChange={e => enterVin(e.target.value)}
       placeholder="17 символів" className="font-mono tracking-wide" data-customer-field="vin" enterKeyHint="next" onKeyDown={e => focusNext(e, p.onNotes ? 'car-notes' : 'barcode')} autoComplete="off" spellCheck={false}
       autoCapitalize="characters" error={p.vin.length > 17 ? 'VIN довший за 17 символів' : undefined} />
     {p.onNotes && <Input id={id + '-car-notes'} label="Примітка до автомобіля" data-customer-field="car-notes" value={p.notes ?? ''} onChange={e => p.onNotes?.(e.target.value)} placeholder="Двигун, комплектація…"/>}

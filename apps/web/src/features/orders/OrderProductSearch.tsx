@@ -12,7 +12,8 @@ export function shouldLiftSearch(inputBottom: number, viewHeight: number): boole
   return viewHeight > 0 && inputBottom > viewHeight * 0.45
 }
 
-export function OrderProductSearch({ search, onSearch, inputRef, onKeyDown, replaceIndex, onCancelReplace, loading, error, tools, manual, children }: {
+export function OrderProductSearch({ search, onSearch, inputRef, onKeyDown, replaceIndex, onCancelReplace, loading, error, tools, manual, children, autoFocus }: {
+  autoFocus?:boolean
   tools?: ReactNode
   manual?: () => void
   search: string
@@ -50,7 +51,7 @@ export function OrderProductSearch({ search, onSearch, inputRef, onKeyDown, repl
             onKeyDown={onKeyDown}
             placeholder="Артикул, OEM, назва…"
             title="Артикул, OEM, назва або штрихкод"
-            autoFocus
+            autoFocus={autoFocus}
             className="h-11 w-full rounded-lg border border-gray-300 bg-white pl-10 pr-11 text-base placeholder:text-gray-500 focus:border-gray-400 focus:!outline-none focus:ring-1 focus:ring-gray-400 lg:h-9"
           />
           {search && <button type="button" aria-label="Очистити пошук товару" onClick={() => { onSearch(''); inputRef.current?.focus() }}

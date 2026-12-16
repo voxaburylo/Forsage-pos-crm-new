@@ -18,6 +18,7 @@ export function pickingSummary(order: Order) {
   const picked = goods.filter(item => item.item_status === 'arrived' && item.product_id).length
   return {
     picked, total: goods.length,
+    canStore: pickingOpen(order) && (picked > 0 || goods.some(item => (item.partial_received_qty ?? 0) > 0)),
     ready: pickingOpen(order) && goods.length > 0 && picked === goods.length,
     hasStock: goods.some(item => isPickLine(item) && item.product_id),
   }
@@ -26,7 +27,8 @@ export function pickingSummary(order: Order) {
 export function samePickItem(first: Item, second: Item) {
   return first.id === second.id && first.product_id === second.product_id && first.sku === second.sku &&
     first.qty === second.qty && first.item_status === second.item_status && first.source_type === second.source_type &&
-    first.item_type === second.item_type && first.can_undo_arrival === second.can_undo_arrival
+    first.item_type === second.item_type && first.can_undo_arrival === second.can_undo_arrival &&
+    first.partial_received_qty === second.partial_received_qty
 }
 
 /** Штрихкод іншої картки не можна трактувати як артикул позиції замовлення. Однакові деталі

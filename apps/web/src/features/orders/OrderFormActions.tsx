@@ -16,6 +16,7 @@ export function OrderFormActions(props: {
   /** 29.11.2026 (план замовлень, пакет 2, п. 6): сума й кількість позицій — завжди на виду в панелі. */
   totalKop?: number
   toPayKop?: number
+  dueChange?: number
   lineCount?: number
   isDesktop: boolean
   editing: boolean
@@ -46,7 +47,6 @@ export function OrderFormActions(props: {
     ? 'Чернетка товар не бронює. «Оформити замовлення» бронює складські позиції. Замовлення постачальнику менеджер робить окремо.'
     : 'Збереження оновлює бронь складських позицій. Замовлення постачальнику менеджер робить окремо.'
   const saveLabel = saving ? 'Збереження…' : editing ? 'Зберегти зміни' : 'Зберегти чернетку'
-  const primary = 'bg-slate-800 text-white hover:bg-slate-900'
   const control = 'min-h-11 !px-3 !py-1 text-sm lg:min-h-9'
   const print = (kind: Parameters<typeof onPrint>[0]) => {
     if (documents.current) documents.current.open = false
@@ -58,8 +58,9 @@ export function OrderFormActions(props: {
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           {totalKop !== undefined && (
-            <p className="mr-auto whitespace-nowrap text-sm tabular-nums text-gray-700 sm:mr-1" data-order-form-total>
+            <p className="mr-auto text-sm tabular-nums text-gray-700 sm:mr-1" data-order-form-total>
               {toPayKop !== undefined ? 'До сплати' : 'Разом'}: <b className="text-base text-gray-900">{formatMoney(toPayKop ?? totalKop)}</b>{!isDesktop && lineCount ? <span className="text-gray-500"> · позицій: {lineCount}</span> : ''}
+              {!!props.dueChange && <span data-order-due-change className="ml-1 whitespace-nowrap">({props.dueChange > 0 ? '+' : '−'}{formatMoney(Math.abs(props.dueChange))})</span>}
             </p>
           )}
           {hasValidItems && <ViberCopyButton size="sm" disabled={!hasValidItems} text={viberText} />}
@@ -80,7 +81,7 @@ export function OrderFormActions(props: {
         </div>
         {/* 03.12.2026: на телефоні «Чернетка» й «Оформити» — в один ряд на всю ширину (було по ряду на кнопку). */}
         <div className="flex w-full gap-2 sm:w-auto" title={hint} data-order-form-buttons>
-          <Button className={control + ' flex-1 sm:flex-none ' + (editing && !draft ? primary : '')}
+          <Button className={control + ' flex-1 sm:flex-none'}
             variant={editing && !draft ? 'primary' : 'secondary'} disabled={!hasValidItems || saving} onClick={() => onSave('save')}
             aria-label={saveLabel} title={editing && !draft ? 'Ctrl+Enter' : hint}>
             <span className="sm:hidden">{saving ? saveLabel : editing ? 'Зберегти' : 'Чернетка'}</span>

@@ -51,6 +51,7 @@ export const ITEM_STATUS_ACTIONS: Record<string, Array<{ status: string; label: 
 
 export interface OrderItem {
   item_type?: 'product' | 'service'
+  partial_received_qty?: number
   can_undo_arrival?: boolean
   id: string
   product_id: string | null
@@ -91,6 +92,9 @@ export interface CustomerOrder {
   created_at: string
   sent_to_telegram_at: string | null
   pickup_deadline_at: string | null
+  pickup_cell?: string | null
+  partial_contact?: 'called' | 'no_answer' | 'changed'
+  partial_contact_at?: string
   customer: { id: string; phone: string; full_name: string | null } | null
   items: OrderItem[]
 }

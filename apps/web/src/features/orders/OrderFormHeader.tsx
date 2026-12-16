@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Car, ChevronDown } from 'lucide-react'
+import { Car, ChevronDown, ChevronRight, Pencil } from 'lucide-react'
 import { formatMoney } from '@/lib/utils'
 
 /**
@@ -14,12 +14,12 @@ export interface OrderFormHeaderProps {
   customerPhone: string | null
   /** Борг клієнта в копійках. */
   debtKop: number
-  /** null — клієнта немає (швидке замовлення): авто не показуємо. */
+  /** VIN із записки може бути й без картки клієнта. */
   vehicle: { text: string; vin: string | null } | null
   /** Авто саме вибирають нижче (крок 2). */
   vehicleChoosing: boolean
   onChangeCustomer?: () => void
-  onChangeVehicle: () => void
+  onChangeVehicle?: () => void
   children?: ReactNode
 }
 
@@ -43,9 +43,10 @@ export function OrderFormHeader({ customerName, customerPhone, debtKop, vehicle,
         {vehicle && (
           <p className="flex min-w-0 items-center gap-1.5" data-order-form-vehicle>
             <Car size={15} className="shrink-0 text-gray-400" />
-            {vehicleChoosing ? <span className="text-gray-500">виберіть нижче</span> : <>
+            {!onChangeVehicle ? <span className="flex flex-wrap gap-x-2 text-gray-700">{vehicle.text}<span className="break-all font-mono">{vehicle.vin}</span></span>
+            : vehicleChoosing ? <span className="text-gray-500">виберіть нижче</span> : <>
               <button type="button" aria-label="Змінити авто" onClick={onChangeVehicle} className={change}>
-              <span className="max-w-52 truncate text-gray-900" title={vehicle.text}>{vehicle.text}</span>
+              {vehicle.text && <span className="max-w-52 truncate text-gray-900" title={vehicle.text}>{vehicle.text}</span>}
               {vehicle.vin && <span className="whitespace-nowrap font-mono text-sm text-gray-600">{vehicle.vin}</span>}
               <ChevronDown size={15} />
               </button>
@@ -54,6 +55,32 @@ export function OrderFormHeader({ customerName, customerPhone, debtKop, vehicle,
         )}
       </div>
       {children}
+    </div>
+  )
+}
+
+export function OrderPhoneHeader({ customerName, customerPhone, vehicle, debtKop, onChangeCustomer, onChangeVehicle }: OrderFormHeaderProps) {
+  const contact = [customerName, customerPhone].filter((v,i,a) => v && a.indexOf(v) === i)
+  return (
+    <div className="border-b border-gray-200 pb-2" data-order-phone-header>
+      <button type="button" disabled={!onChangeCustomer} onClick={onChangeCustomer} aria-label="Змінити клієнта" data-order-change-customer
+        className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-base font-semibold">
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 [overflow-wrap:anywhere]">
+          {contact[0] || 'Обрати клієнта'}
+          {contact[1] && <span className="font-normal tabular-nums text-gray-600">{contact[1]}</span>}
+        </span>
+        {onChangeCustomer && <Pencil size={17} className="shrink-0" />}
+      </button>
+      {vehicle && (onChangeVehicle ? (
+        <button type="button" onClick={onChangeVehicle} aria-label="Змінити авто"
+          className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-[15px] text-gray-600">
+          <span className="flex min-w-0 flex-wrap gap-x-2">{vehicle.text}
+            {vehicle.vin && <span className="break-all font-mono">{vehicle.vin}</span>}
+          </span>
+          <ChevronRight size={17} className="shrink-0" />
+        </button>
+      ) : <div className="flex flex-wrap gap-x-2 text-[15px] text-gray-600">{vehicle.text}<span className="break-all font-mono">VIN {vehicle.vin}</span></div>)}
+      {debtKop > 0 && <span className="text-sm font-medium tabular-nums text-red-800">Борг {formatMoney(debtKop)}</span>}
     </div>
   )
 }

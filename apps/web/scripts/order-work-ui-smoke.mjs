@@ -106,8 +106,10 @@ window.fixture={rows,errors:[],auth:{session:{user:{id:'manager-test',app_metada
     pos:{getCustomer:async()=>customer,getCustomerDeposit:async()=>({balance:0}),getOpenShift:async cashier_id=>({id:'shift',cashier_id,status:'open'})},
     orders:{get:async id=>get(id),
       linkProduct:async()=>{throw Error('Unexpected product change')},
-      updateStatus:async(id,status)=>update(id,get(id).updated_at,o=>{
-        fixture.calls.push({id,from:o.status,to:status});o.status=status
+      updateStatus:async(id,status,_,version)=>update(id,status.startsWith('partial_')?version:get(id).updated_at,o=>{
+        fixture.calls.push({id,from:o.status,to:status})
+        if(status.startsWith('partial_')) o.partial_contact=status.slice('partial_'.length)
+        else o.status=status
       }),
       addPayment:async(id,body)=>{
         if(!body.payment_id || !body.issue_after_payment || body.expected_picked_at!==get(id).updated_at)throw Error('Без перевірки видачі')
@@ -128,6 +130,7 @@ window.fixture={rows,errors:[],auth:{session:{user:{id:'manager-test',app_metada
         return {data:{sale_id:'sample',success:true}}
       },
       updateItemStatus:async(id,line,status,_,version)=>update(id,version,o=>{
+        if(o.partial_contact) o.partial_contact='changed'
         fixture.calls.push({line,status}); Object.assign(o.items.find(i=>i.id===line),{item_status:status,can_undo_arrival:status==='arrived'})
       }),
       bulkArrival:async(ids,_,guard)=>{
@@ -142,7 +145,7 @@ window.fixture={rows,errors:[],auth:{session:{user:{id:'manager-test',app_metada
         })
         return {updated:ids.length}
       },
-      setPickupCell:async(id,cell,version)=>update(id,version,o=>{o.pickup_cell=cell;o.status='ready';fixture.calls.push({cell})}),
+      setPickupCell:async(id,cell,version)=>update(id,version,o=>{o.pickup_cell=cell;fixture.calls.push({cell})}),
       partialIssue:async(id,body)=>{
         const original=get(id)
         if(!body.updated_at || body.expected_picked_at!==original.updated_at) throw Error('Несвіжа версія')
@@ -264,6 +267,85 @@ try {
     assert.equal(await panel.locator('[data-picking-item]:visible').count(),items.length)
     for(const item of items)assert.equal(await panel.locator('[data-picking-item="'+item+'"]:visible').count(),1)
   }
+  // A shelf reservation isn't a picked item. Record the cell with the first
+  // received part, then notify the customer for just the three physical lines.
+  await page.goto(base+'order-work-test')
+  await toggle('main').click()
+  const earlyCell=page.locator('[data-picking-cell]')
+  await earlyCell.fill('К-17')
+  await earlyCell.press('Enter')
+  await page.waitForFunction(()=>fixture.calls.some(c=>c.cell==='К-17'))
+  for(const id of ['a','b']){
+    await page.locator('[data-picking-toggle="'+id+'"]').check()
+    await waitPicked(id)
+  }
+  await toggle('main').click()
+  await row('main').locator('[data-order-cell]:visible').filter({hasText:'К-17'}).waitFor()
+  await menu('main')
+  await snap('partial-contact-menu')
+  await action('partial_no_answer').click()
+  await stage('main').filter({hasText:'Недозвін · 3 з 4'}).waitFor()
+  await menu('main')
+  await action('partial_called').click()
+  await stage('main').filter({hasText:'Повідомлено · 3 з 4'}).waitFor()
+  await snap('partial-contact-pc')
+  await page.setViewportSize({width:390,height:844})
+  await snap('partial-contact-phone')
+  await toggle('main').click()
+  await page.locator('[data-picking-arrival="d"]').click()
+  await waitPicked('d')
+  await toggle('main').click()
+  await stage('main').filter({hasText:'Подзвонити · 4 з 4'}).waitFor()
+  await snap('partial-contact-again')
+  await page.evaluate(()=>{
+    const row=fixture.rows.find(o=>o.id==='main')
+    const part={...row.items.find(i=>i.id==='d'),name:'Свічка запалювання',sku:'K20TT',item_status:'ordered',qty:4,partial_received_qty:3,sell_price:36500}
+    Object.assign(row,{items:[part],status:'ordered',updated_at:'received-three',total_paid:20000,prepayment:20000,
+      pickup_cell:null,total_amount:4*part.sell_price})
+    delete row.partial_contact
+    fixture.reload()
+  })
+  await stage('main').filter({hasText:'Приїхало 3 з 4 шт.'}).waitFor()
+  await menu('main')
+  await action('partial_called').click()
+  await stage('main').filter({hasText:'Повідомлено · 3 з 4 шт.'}).waitFor()
+  await toggle('main').click()
+  await page.locator('[data-picking-item="d"]').getByText('Прибуло 3 з 4 шт.').waitFor()
+  await page.getByRole('heading',{name:'Готових позицій 0 з 1'}).waitFor()
+  assert.equal(await confirm.count(),0)
+  await earlyCell.fill('Б-32')
+  await earlyCell.press('Enter')
+  await page.waitForFunction(()=>fixture.calls.some(c=>c.cell==='Б-32'))
+  await snap('partial-pieces-cell')
+  await toggle('main').click()
+  await row('main').locator('[data-order-cell]:visible').filter({hasText:'Б-32'}).waitFor()
+  await snap('partial-pieces-phone')
+  await toggle('main').click()
+  const received=page.locator('[data-inline-issue-line="d"]')
+  await received.waitFor()
+  assert.equal(await received.isChecked(),false)
+  assert.equal(await confirm.count(),0)
+  await received.check()
+  await confirm.filter({hasText:'895,00'}).waitFor()
+  await snap('verified-three-phone')
+  await page.locator('[data-inline-issue-lines]').click()
+  const pieces=page.locator('[data-inline-issue-qty="d"]')
+  assert.equal(await pieces.getAttribute('max'),'3')
+  await pieces.fill('4')
+  await page.locator('[data-inline-issue-error]').filter({hasText:'кількість'}).waitFor()
+  assert.ok(!await confirm.count() || await confirm.isDisabled())
+  await pieces.fill('2')
+  await confirm.filter({hasText:'530,00'}).waitFor()
+  await pieces.fill('3')
+  await confirm.filter({hasText:'895,00'}).waitFor()
+  await page.setViewportSize({width:1366,height:860})
+  await snap('verified-three-pc')
+  await confirm.click()
+  await page.locator('[data-work-receipt]').filter({hasText:'№226'}).waitFor()
+  const paidPart=await page.evaluate(()=>fixture.calls.filter(c=>c.action==='issue').at(-1))
+  assert.equal(paidPart.amount,89500)
+  assert.deepEqual(paidPart.lines,[{id:'d',qty:3,verified_received:3}])
+  await page.setViewportSize({width:1366,height:860})
   await page.goto(base+'order-work-test?page')
   await toggle('main').waitFor()
   await checkList()

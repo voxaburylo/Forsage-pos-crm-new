@@ -6,15 +6,28 @@ import type { CustomerOrderStatus } from './orderApi'
 import { ACTIVE_ORDER_STATUSES } from './orderStatus'
 
 export type OrderStageAction = 'ordered' | 'arrived' | 'called' | 'no_answer' | 'ready' | 'in_progress' | 'new'
+  | 'partial_called' | 'partial_no_answer'
 type StageItem = {
   id:string; item_status?:string|null; source_type?:string|null; item_type?:string|null
   product_id?:string|null; is_draft_note?:boolean
+  qty?:number; partial_received_qty?:number
 }
 export type StageOrder = {
+  pickup_cell?:string|null
+  partial_contact?: 'called' | 'no_answer' | 'changed'
+  partial_contact_at?: string
   id:string; status:string; items?:StageItem[]; sale_id?:string|null; lan_sync?:unknown; updated_at?:string
 }
 type Choice = {action:OrderStageAction; label:string}
 const active = new Set(ACTIVE_ORDER_STATUSES.split(','))
+
+/** Кількість штук показуємо лише для однієї позиції, щоб не змішувати різні одиниці. */
+export function partialProgress(goods:StageItem[], arrived:number) {
+  const split=goods.find(i=>(i.item_status==='pending'||i.item_status==='ordered') && (i.partial_received_qty ?? 0)>0)
+  if (split && goods.length===1 && split.qty) return split.partial_received_qty+' з '+split.qty+' шт.'
+  if (split) return 'частково'
+  if (arrived) return arrived+' з '+goods.length
+}
 
 /** Готовність визначають деталі. Дзвінок лише фіксує результат розмови. */
 export function stageActions(order:StageOrder):Choice[] {
@@ -27,6 +40,14 @@ export function stageActions(order:StageOrder):Choice[] {
   if (toArrive && !order.items?.some(i=>i.is_draft_note))
     actions.push({ action:'arrived', label:'Приїхало · '+toArrive+' поз.' })
   const lines=order.items?.filter(i=>i.item_status!=='canceled') ?? []
+  const goods=lines.filter(i=>i.item_type!=='service')
+  const received=goods.filter(i=>i.item_status==='arrived')
+  const count=partialProgress(goods,received.length)
+  if (order.updated_at && !['called','no_answer'].includes(order.status) && count &&
+      received.length < goods.length && received.every(i=>i.product_id) && !lines.some(i=>i.is_draft_note)) {
+    if (order.partial_contact!=='called') actions.push({action:'partial_called',label:'Дозвін · '+count})
+    if (order.partial_contact!=='no_answer') actions.push({action:'partial_no_answer',label:'Недозвін · '+count})
+  }
   const canCall=lines.length>0 && lines.every(i=>!i.is_draft_note && i.product_id &&
     (i.item_status==='arrived' || (i.item_type==='service' && i.source_type==='warehouse' && i.item_status==='pending')))
   for (const next of allowedOrderStatusTransitions(order.status as CustomerOrderStatus)) {

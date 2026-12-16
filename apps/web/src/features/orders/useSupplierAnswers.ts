@@ -19,6 +19,7 @@ export interface SupplierAnswers {
   directLoading: boolean
   /** Обидва запити не вдалися — немає інтернету чи зв'язку з сервером. */
   offline: boolean
+  crossesFailed?: boolean
   /** Частина кросів ще завантажується з Омеги. */
   pending: boolean
   /** 04.12.2026: прямий пошук відповів із копії прайсів головного ПК (немає інтернету) — час її звірки; null — відповідь сервера. */
@@ -26,8 +27,10 @@ export interface SupplierAnswers {
 }
 
 /** Стан пошуку для таблиці результатів (винесено з OrderFormPage.tsx 04.12.2026 разом із позначкою копії прайсів). */
-export function searchTableStatus(answers: SupplierAnswers, article: boolean): { loading: boolean; offline: boolean; pending: boolean; article: boolean; copyAt: string | null } {
-  return { loading: answers.loading, offline: answers.offline, pending: answers.pending, article, copyAt: answers.copyAt }
+export function searchTableStatus(answers: SupplierAnswers, article: boolean) {
+  const different = answers.crosses?.crosses.some(cross => cross.supplier.some(offer => offer.copy_at !== answers.copyAt))
+  return { loading: answers.loading, offline: answers.offline, pending: answers.pending, article, copyAt: different ? null : answers.copyAt,
+    ...(!answers.offline && answers.crossesFailed ? { crossesFailed: true } : {}) }
 }
 
 export function useSupplierAnswers(query: string, enabled = true): SupplierAnswers {
@@ -50,8 +53,13 @@ export function useSupplierAnswers(query: string, enabled = true): SupplierAnswe
     }, 350)
     const slow = window.setTimeout(() => {
       api.get<{ data: SupplierCrossAnswer }>('/api/v1/supplier-offers/crosses?q=' + q, { silent: true, timeoutMs: 40_000 })
-        .then(answer => { if (!cancelled) { setCrosses(answer.data); setState(current => ({ ...current, crosses: 'done' })) } },
-          () => { if (!cancelled) setState(current => ({ ...current, crosses: 'failed' })) })
+        .then(answer => {
+          if (cancelled) return
+          if (!Array.isArray(answer?.data?.crosses) || answer.data.crosses.some(cross =>
+            !Array.isArray(cross?.supplier) || !Array.isArray(cross?.ours))) throw Error('Некоректна відповідь пошуку аналогів')
+          setCrosses(answer.data)
+          setState(current => ({ ...current, crosses: 'done' }))
+        }).catch(() => { if (!cancelled) setState(current => ({ ...current, crosses: 'failed' })) })
     }, 600)
     return () => { cancelled = true; window.clearTimeout(fast); window.clearTimeout(slow) }
   }, [needle, enabled])
@@ -60,7 +68,8 @@ export function useSupplierAnswers(query: string, enabled = true): SupplierAnswe
     loading: state.direct === 'loading' || state.crosses === 'loading',
     directLoading: state.direct === 'loading',
     offline: state.direct === 'failed' && state.crosses === 'failed',
-    pending: crosses?.pending === true,
+    crossesFailed: state.crosses === 'failed' || crosses?.incomplete === true,
+    pending: crosses?.pending === true && !crosses.incomplete,
     copyAt,
   }
 }

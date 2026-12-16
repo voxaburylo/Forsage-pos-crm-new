@@ -4,6 +4,7 @@ import { formatMoney } from '@/lib/utils'
 import { canIssuePart } from '@/features/pos/PartialIssueDialog'
 import { canHandOverHere } from './HandOverOrderButton'
 import { orderDue } from './orderMoney'
+import { receivedUnits } from './receivedUnits'
 import { isDraftOrder } from './orderQueues'
 import { itemReadyToHandOver } from './orderReadiness'
 import { isTerminalOrderStatus } from './orderStatus'
@@ -32,7 +33,8 @@ export function OrderCardSettlement({ order, access, disabled, start, children, 
   const part = access === 'sale' && !unpriced && canIssuePart(order)
   const handOver = canHandOverHere() && !isDraftOrder(order) && !unpriced && ready.length > 0
     && (customer || (whole && !due)) && (whole || !part)
-  const needsCustomer = !customer && !isDraftOrder(order) && ready.length > 0 && (!whole || due > 0)
+  const received=pending.find(receivedUnits)
+  const needsCustomer = !customer && !isDraftOrder(order) && (ready.length > 0 || !!received) && (!whole || due > 0)
   const owes = customer && access === 'sale' && debt != null && debt > 0
   if (!deposit && !part && !handOver && !needsCustomer && !owes) return null
 
@@ -52,16 +54,18 @@ export function OrderCardSettlement({ order, access, disabled, start, children, 
         </div>}
       </fieldset>
       {owes && <button type="button" disabled={disabled} onClick={() => start('debt')}
-        title="Погасити загальний борг за виданий товар" className="min-h-11 py-1 text-sm font-medium tabular-nums text-slate-700 underline decoration-slate-300 underline-offset-4 hover:text-slate-950 sm:ml-auto md:min-h-9">
-        Борг клієнта · {formatMoney(debt)}
+        title="Погасити загальний борг за виданий товар" className="min-h-11 py-1 text-sm font-medium tabular-nums text-red-800 underline decoration-red-200 underline-offset-4 hover:text-red-950 sm:ml-auto md:min-h-9">
+        Борг клієнта зараз · {formatMoney(debt)}
       </button>}
     </div>
     {needsCustomer ? <p className="mt-2 text-sm text-slate-600">Для видачі в борг або частинами виберіть клієнта в замовленні.</p>
       : part || handOver ? <p className="mt-2 text-sm text-slate-600 empty:hidden">
-        {!whole && <>Можна видати {ready.length} із {pending.length} поз. </>}
+        {!whole && (received ? pending.length===1 ? <>Прибуло {receivedUnits(received)} з {received.qty} шт. </> : <>Звірте неповний прихід. </>
+          : <>Можна видати {ready.length} із {pending.length} поз. </>)}
         {shelf > 0 && <strong>Візьміть зі складу {shelf} поз. і звірте кількість. </strong>}
         {part && !whole ? 'За вибране можна заплатити зараз або взяти в борг. Решта перейде в нове замовлення.'
-          : due > 0 ? 'При видачі в борг клієнт забирає товар зараз, а неоплачений залишок погашає пізніше.' : null}
+          : due > 0 ? 'При видачі в борг клієнт забирає товар зараз, а неоплачений залишок погашає пізніше.'
+            : handOver && !shelf ? 'Оплачено повністю. Залишилося видати товар.' : null}
       </p>
       : null}
   </section>

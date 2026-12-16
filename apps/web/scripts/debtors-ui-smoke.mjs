@@ -47,6 +47,17 @@ function bootstrap(role){
     card_barcode:'QA224-'+(i+1),client_status:i===0||i===2?'sto':'client',deposit_balance:0,
   }))
   sample.rows=rows
+  sample.statements=[]
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{
+    if(sample.blockCopy)throw Error('Permission denied')
+    sample.clip=text
+  }}})
+  if(role==='manager')navigator.clipboard.write=async ([item])=>{
+    sample.itemWrite=true
+    if(sample.blockCopy)throw Error('Permission denied')
+    const blob=await item.getType('text/plain')
+    sample.clip=await blob.text()
+  }
   rows[0].card_barcode='2977123456787'
   rows[1].card_barcode='2906700000013'
   rows[6].phone='+380670000001'
@@ -64,6 +75,19 @@ function bootstrap(role){
         return {data:structuredClone(data.slice((page-1)*per_page,page*per_page)),pagination:{page,total:data.length,total_pages:Math.ceil(data.length/per_page),per_page}}
       },
       getCustomer:async id=>({...get(id)}),
+      customerHistory:async (id,kind)=>{
+        if(kind!=='open-debt')throw Error('Unexpected history call')
+        sample.statements.push(id)
+        const balance=get(id).debt_balance
+        const receipt={kind:'receipt',sale_id:'private-id',sale_number:'T-109',order_number:'109',
+          issued_at:'2026-12-09T22:40:00.000Z',amount:52000,reason:'private'}
+        const data=id==='client-0' ? [
+          receipt,{...receipt,sale_id:'second',sale_number:'T-115',order_number:'115',issued_at:'2026-12-16T09:00:00.000Z',amount:65000},
+          {...receipt,sale_id:'third',sale_number:'1607',order_number:null,issued_at:'2026-12-16T10:00:00.000Z',amount:20000},
+          {kind:'manual',amount:8000}
+        ] : [{kind:'unallocated',amount:balance}]
+        return {customer_id:id,balance,data,has_more:false}
+      },
       getOpenShift:async()=>sample.shift?{id:'shift-1',cashier_id:'operator',status:'open'}:null,
       openShift:async()=>{sample.shift=true;return 'shift-1'},
       payDebt:async body=>{
@@ -131,8 +155,72 @@ try{
    assert(await page.evaluate(()=>[...document.querySelectorAll('[data-debtor]')].every(e=>e.scrollWidth<=e.clientWidth+1)))
    return page
  }
+ for(const [role,width] of [['owner',1280],['manager',390],['cashier',320]]){
+   const debtor=await open(role,width)
+   const balance=debtor.locator('[data-debt-balance]')
+   const details=debtor.locator('[data-debt-statement]')
+   assert.deepEqual(await debtor.evaluate(()=>window.sample.statements),[])
+   await balance.first().click()
+   const copy=details.getByRole('button',{name:'Скопіювати звірку'})
+   await copy.waitFor()
+   assert.equal(await details.locator('li').count(),4)
+   assert.equal(await debtor.evaluate(()=>document.documentElement.scrollWidth),width)
+   assert.ok(await details.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+   await shot(debtor,'statement-'+width)
+   await copy.click()
+   await details.getByText('Скопійовано').waitFor()
+   const text=await debtor.evaluate(()=>window.sample.clip)
+   if(role==='manager')assert.equal(await debtor.evaluate(()=>window.sample.itemWrite),true)
+   assert.match(text,/Замовлення №109 від 10\.12\.2026[\s\S]*Чек №1607[\s\S]*Загальний борг — 1\s450,00/)
+   assert.doesNotMatch(text,/private/)
+   await balance.nth(1).click()
+   await details.getByText('Без розподілу за чеками').waitFor()
+   assert.equal(await details.count(),1)
+   await debtor.evaluate(()=>{window.sample.blockCopy=true})
+   await copy.click()
+   const manual=details.getByRole('textbox')
+   await manual.waitFor()
+   assert.match(await manual.inputValue(),/834,50/)
+   await debtor.evaluate(()=>{window.sample.rows[1].debt_balance--;window.sample.clip='';window.sample.blockCopy=false})
+   await copy.click()
+   await details.getByRole('alert').waitFor()
+   assert.equal(await debtor.evaluate(()=>window.sample.clip),'')
+   assert.equal(await debtor.evaluate(()=>window.sample.writes.length+window.sample.changes.length),0)
+   await debtor.close()
+ }
  const page=await open('owner',1280)
  const btn=(p,name)=>p.getByRole('button',{name,exact:typeof name==='string'}).first()
+ for(const width of [320,390,768,1366]){
+   const ui=await open('cashier',width)
+   if(width>=768)await ui.evaluate(()=>{document.documentElement.style.fontSize='120%'})
+   const enter=ui.locator('[data-open-repayment]').nth(36)
+   await enter.scrollIntoViewIfNeeded()
+   await enter.focus()
+   await enter.evaluate(el=>el.addEventListener('click',()=>{window.place=el.getBoundingClientRect().top},{capture:true,once:true}))
+   await enter.click()
+   await ui.getByLabel('Сума погашення, грн').fill('1')
+   const given=ui.getByLabel('Отримано готівкою')
+   await given.fill('5')
+   await ui.evaluate(()=>{
+     Object.defineProperty(visualViewport,'height',{configurable:true,value:385})
+     visualViewport.dispatchEvent(new Event('resize'))
+   })
+   await ui.waitForFunction(()=>document.querySelector('[data-modal-layer]').style.height==='385px')
+   await ui.waitForFunction(()=>{
+     const footer=document.querySelector('[data-debt-footer]').getBoundingClientRect()
+     const field=document.querySelector('[aria-label="Отримано готівкою"]').getBoundingClientRect()
+     return footer.bottom<=385 && field.bottom<=footer.top && field.top>=0
+   })
+   assert.match(await ui.locator('[data-confirm-debt]').innerText(),/Погасити\s*1,00/)
+   assert.ok(await ui.locator('[data-confirm-debt]').evaluate(el=>el.contains(document.elementFromPoint(el.getBoundingClientRect().left+8,el.getBoundingClientRect().top+9))))
+   if(shots && width<=390)await ui.screenshot({clip:{x:0,y:0,width,height:385},path:path.join(shots,'keyboard-'+width+'.png'),animations:'disabled'})
+   await ui.evaluate(()=>{delete visualViewport.height;visualViewport.dispatchEvent(new Event('resize'))})
+   await btn(ui,'Скасувати').click()
+   await ui.waitForFunction(()=>document.querySelectorAll('[data-open-repayment]')[36]===document.activeElement)
+   await ui.waitForFunction(()=>Math.abs(window.place-document.activeElement.getBoundingClientRect().top)<5)
+   assert.equal(await ui.evaluate(()=>window.sample.writes.length),0)
+   await ui.close()
+ }
  const waitClosed=p=>p.locator('[data-debt-dialog]').waitFor({state:'hidden'})
  const more=p=>btn(p,/Дії з боргом/)
  await shot(page,'debtors')
@@ -170,12 +258,20 @@ try{
  const amount=page.getByLabel('Сума погашення, грн')
  assert.equal((await amount.inputValue()).replace(/\s/g,' '),'1 450,00')
  await amount.fill('1450,01')
- assert(await btn(page,/Прийняти/).isDisabled())
+ assert(await page.locator('[data-confirm-debt]').isDisabled())
  await amount.fill('600,00')
+ const received=page.getByLabel('Отримано готівкою')
+ await received.fill('599,99')
+ assert(await page.locator('[data-confirm-debt]').isDisabled())
+ assert.match(await page.locator('[data-order-change]').innerText(),/Бракує\s*0,01/)
+ await received.fill('1000')
+ assert.match(await page.locator('[data-order-change]').innerText(),/Решта\s*400,00/)
+ await shot(page,'debt-cash-change')
  await btn(page,'Картка').click()
- await checkPaymentColor(btn(page,/Прийняти/))
+ assert.equal(await received.count(),0)
+ await checkPaymentColor(page.locator('[data-confirm-debt]'))
  await shot(page,'partial')
- await btn(page,/Прийняти/).dblclick()
+ await page.locator('[data-confirm-debt]').dblclick()
  await waitClosed(page)
  assert.deepEqual(await page.evaluate(()=>window.sample.writes.map(w=>[w.amount,w.method,w.expected_debt])),[[60000,'card',145000]])
  await more(page).click()
@@ -194,7 +290,7 @@ try{
  assert.deepEqual(await page.evaluate(()=>window.sample.changes.map(w=>[w.expected_debt,w.debt_balance])),[[85000,80025]])
  await search.fill('2977123456787')
  await btn(page,'Погасити').click()
- await btn(page,/Прийняти/).click()
+ await page.locator('[data-confirm-debt]').click()
  await waitClosed(page)
  assert.equal(await page.evaluate(()=>window.sample.rows[0].debt_balance),0)
  await search.fill('')
@@ -202,7 +298,7 @@ try{
  await btn(page,'Погасити').click()
  await amount.fill('200')
  await page.evaluate(()=>{window.sample.rows[1].debt_balance-=400})
- await btn(page,/Прийняти/).click()
+ await page.locator('[data-confirm-debt]').click()
  await page.getByText('Борг змінився',{exact:true}).waitFor()
  assert.equal(await page.evaluate(()=>window.sample.writes.length),2)
  await btn(page,'Скасувати').click()
@@ -251,10 +347,14 @@ try{
      assert.equal(await p.evaluate(()=>window.sample.writes.length),0)
    }
    await p.getByLabel('Сума погашення, грн').fill('25,50')
+   await p.getByLabel('Отримано готівкою').fill('50')
+   assert.match(await p.locator('[data-order-change]').innerText(),/Решта\s*24,50/)
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width)
+   if(role==='manager')await shot(p,'phone-debt-cash')
    await btn(p,'Переказ').click()
-   if(role==='cashier'){await checkPaymentColor(btn(p,/Прийняти/));await shot(p,'phone-pay')}
+   if(role==='cashier'){await checkPaymentColor(p.locator('[data-confirm-debt]'));await shot(p,'phone-pay')}
    await p.evaluate(()=>{window.sample.lost=true})
-   await btn(p,/Прийняти/).click()
+   await p.locator('[data-confirm-debt]').click()
    await btn(p,'Звірити з касою').click()
    await p.getByText(/Борг змінився/).waitFor()
    assert.equal(await p.evaluate(()=>window.sample.writes.length),1)

@@ -4,7 +4,7 @@ import type { CustomerOrder, CustomerOrderItem } from './orderApi'
 import { readDraftContact } from './draftAge'
 import type { OrderLine } from './OrderLineRow'
 
-/** Keep contact details on the original note, never on the new order's car. */
+/** The form saves the contact separately as draft_contact without the legacy note marker. */
 export function draftVehicle(info: CustomerOrder['vehicle_info']) {
   if (!info || !readDraftContact(info)) return info
   const car = { ...info }
@@ -53,7 +53,6 @@ export function OrderDraftChecklist({ draft, lines, checked, onCheck, onAdd, onS
             {[contact?.name, contact?.phone].filter((value, index, list) => value && list.indexOf(value) === index).join(' · ')}
           </button>}
           {vin && <span className="break-all font-mono">VIN {vin}</span>}
-          {query && <span className="text-gray-600">Щоб зберегти контакт у замовленні, виберіть клієнта.</span>}
         </div>}
         {note && <p className="whitespace-pre-wrap break-words py-2 text-gray-700">{note}</p>}
         {rows.map(({ item, key, done, added }) => (
