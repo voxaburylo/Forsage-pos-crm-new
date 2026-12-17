@@ -7,7 +7,7 @@ import { soldItemReceiptsHref } from '@/features/sales/saleHistoryView'
 import { tireLinkContext } from './reportViewContext'
 import { BarChart, ResponsiveContainer, CartesianGrid } from 'recharts'
 import { ChartBar as Bar, ChartTooltip as Tooltip, ChartXAxis as XAxis, ChartYAxis as YAxis } from '@/lib/rechartsCompat'
-import { BarChart2, AlertTriangle, Users, TrendingUp, Trash2, DollarSign, Download, Wrench, ClipboardCopy } from 'lucide-react'
+import { BarChart2, Users, TrendingUp, Trash2, DollarSign, Download, Wrench, ClipboardCopy } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import { reportApi } from './reportApi'
 import { REASON_LABEL } from '@/types/writeoff'
@@ -533,7 +533,7 @@ export default function DailyReport() {
     { id: 'today',    label: 'Підсумки',   icon: <TrendingUp size={15} /> },
     { id: 'sold',     label: 'Продані товари', icon: <BarChart2 size={15} /> },
     { id: 'tire',     label: 'Шиномонтаж', icon: <Wrench size={15} /> },
-    { id: 'lowstock', label: 'Нижче мінімуму', icon: <AlertTriangle size={15} /> },
+    // 17.12.2026: «Нижче мінімуму» прибрано з меню ще 09.12 (слово власника) — кнопка тут лишалась; прибрано й тут.
     { id: 'debtors',  label: 'Боржники',   icon: <Users size={15} /> },
     { id: 'writeoffs', label: 'Списання',  icon: <Trash2 size={15} /> },
     { id: 'profit',    label: 'P&L',        icon: <DollarSign size={15} /> },
@@ -568,12 +568,13 @@ export default function DailyReport() {
   return (
     <Layout title="Звіти про продажі">
       <div className="flex justify-between items-center gap-2 mb-6 flex-wrap">
-        <label className="w-full min-w-0 md:hidden text-sm text-gray-600">Звіт
+        {/* 17.12.2026: відкрито зі звітів групи аналітики — ті самі кнопки вже є рядком вище (AnalyticsNav); другий ряд не показуємо. */}
+        {!groupTabs && <label className="w-full min-w-0 md:hidden text-sm text-gray-600">Звіт
           <select value={summaryActive ? 'today' : tab} disabled={tireAction.busy} onChange={e => selectReport(e.target.value)} className="mt-1 w-full min-w-0 rounded-lg border border-gray-200 bg-white px-3 py-3 text-base text-gray-900">
             {TABS.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
           </select>
-        </label>
-        <div className="hidden md:flex gap-2 flex-wrap">
+        </label>}
+        {!groupTabs && <div className="hidden md:flex gap-2 flex-wrap">
           {TABS.map((t) => (
             <button key={t.id} disabled={tireAction.busy} onClick={() => selectReport(t.id)}
               className={
@@ -585,7 +586,7 @@ export default function DailyReport() {
               {t.icon}{t.label}
             </button>
           ))}
-        </div>
+        </div>}
 
         <button onClick={exportToExcel} disabled={(tab === 'sold' || tab === 'today') && (!soldReady || soldItems.length === 0)}
           className="flex items-center gap-2 bg-green-600 hover:bg-green-700 text-white font-medium px-4 py-2 rounded-lg text-sm transition-colors cursor-pointer">

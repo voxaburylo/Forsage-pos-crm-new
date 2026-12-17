@@ -163,9 +163,10 @@ export default function DashboardPage() {
             className="min-w-0 bg-transparent font-semibold text-gray-900 outline-none"
           />
         </label>
-        <span className="text-xs text-gray-400 self-center ml-auto hidden sm:block whitespace-nowrap">
+        {/* 17.12.2026 (огляд зручності, Д3): за один день дата вже видна в полі «За день» — діапазон лише для кількох днів. */}
+        {range.startDate !== range.endDate && <span className="text-xs text-gray-400 self-center ml-auto hidden sm:block whitespace-nowrap">
           {range.startDate} — {range.endDate}
-        </span>
+        </span>}
       </div>
 
       {/* 12.12.2026 (план аналітики, пункт 1): важливе — угорі, плитками з переходом у потрібний список. */}

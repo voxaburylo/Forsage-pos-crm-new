@@ -74,7 +74,7 @@ export default function SalaryPayoutPage() {
                   Зароблено {formatMoney(row.earned + row.pending_day_rate)}{row.paid > 0 ? ` · видано ${formatMoney(row.paid)}` : ''}{row.penalty > 0 ? ` · штраф ${formatMoney(row.penalty)}` : ''}
                 </p>
               </div>
-              <p className={`text-lg font-bold ${row.due > 0 ? 'text-gray-900' : 'text-gray-400'}`}>{row.due > 0 ? formatMoney(row.due) : 'видано'}</p>
+              <p className={`text-lg font-bold ${row.due > 0 ? 'text-gray-900' : 'text-gray-400'}`}>{row.due > 0 ? formatMoney(row.due) : row.paid > 0 ? 'видано' : '—'}</p>{/* 17.12.2026: «видано» лише коли справді видавали; нічого не заробив — прочерк. */}
               {row.due > 0 && (
                 <div className="flex gap-2">
                   <Button size="sm" loading={busy === row.employee_id} disabled={!!busy} onClick={() => void pay(row, 'cashbox')}>З каси</Button>

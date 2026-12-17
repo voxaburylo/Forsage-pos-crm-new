@@ -193,7 +193,7 @@ export default function AutoPurchasePage() {
   }
 
   return (
-    <Layout title="Автозакупки">
+    <Layout title="Автозакупівля">
       <p className="mb-4 text-sm text-gray-500">Правила та залишки — з локальної бази. Враховуються відкриті чернетки приходу. Створення закупівлі не проводить накладну, не змінює залишок і не виконує оплату.</p>
       <div className="flex gap-2 mb-6">
         {(['restock', 'suggestions', 'rules'] as const).map((t) => (

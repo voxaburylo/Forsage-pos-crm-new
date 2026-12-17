@@ -64,12 +64,11 @@ export function MorningBrief() {
   return (
     <section aria-label="Ранкове зведення" className="mb-4 rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
       <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-amber-900"><Sun size={16} /> Зведення на ранок</div>
-      <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-5">
+      {/* 17.12.2026 (огляд зручності, Д3): «У мінусі» і «Борги клієнтів» прибрано — їх показують плитки «Що потребує уваги» над цим блоком. */}
+      <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
         <div><div className="text-xs text-gray-500">Виручка вчора</div><div className="font-bold text-gray-900">{show(data.yesterdayRevenue, formatMoney)}</div></div>
-        <button type="button" onClick={() => navigate('/analytics/recount')} className="text-left hover:underline"><div className="text-xs text-gray-500">У мінусі (перерахувати)</div><div className={`font-bold ${data.negativeStock ? 'text-red-700' : 'text-gray-900'}`}>{show(data.negativeStock, n => `${n} тов.`)}</div></button>
         <button type="button" onClick={() => navigate('/settings?tab=copies')} className="text-left hover:underline"><div className="text-xs text-gray-500">Не відправлено на сервер</div><div className={`font-bold ${data.pendingSync ? 'text-amber-800' : 'text-gray-900'}`}>{show(data.pendingSync, n => n ? `${n} операцій` : 'усе відправлено')}</div></button>
-        <button type="button" onClick={() => navigate('/analytics/control?tab=running')} className="text-left hover:underline"><div className="text-xs text-gray-500">Закінчуються</div><div className="font-bold text-gray-900">{show(data.lowStock, n => `${n} тов.`)}</div></button>
-        <button type="button" onClick={() => navigate('/customers')} className="text-left hover:underline"><div className="text-xs text-gray-500">Борги клієнтів</div><div className="font-bold text-gray-900">{show(data.debtTotal, formatMoney)}{data.debtCustomers ? <span className="ml-1 text-xs font-normal text-gray-500">({data.debtCustomers})</span> : null}</div></button>
+        <button type="button" onClick={() => navigate('/analytics/control?tab=running')} className="text-left hover:underline"><div className="text-xs text-gray-500" title="Продавались за 90 днів, а лишилось 1 шт або менше (чи не більше мінімального залишку). Список у «Аналітика → Товари» рахує інакше — за темпом продажів.">Лишилось 1 шт і менше</div><div className="font-bold text-gray-900">{show(data.lowStock, n => `${n} тов.`)}</div></button>
       </div>
     </section>
   )
