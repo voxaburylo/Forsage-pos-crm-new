@@ -1,6 +1,7 @@
 import { SUPPLIER_CATALOG_SCHEMA_SQL } from './supplierCatalogSchema'
+import { ORDER_ITEM_STATUS_HISTORY_SQL } from './orderItemStatusHistory'
 
-export const LOCAL_SCHEMA_VERSION = 29
+export const LOCAL_SCHEMA_VERSION = 31
 
 const MIGRATION_001_CORE_SQL = `
   CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1505,4 +1506,6 @@ export const LOCAL_MIGRATIONS: LocalMigration[] = [
     ALTER TABLE customer_returns ADD COLUMN bank_method TEXT CHECK (bank_method IN ('card','transfer'));
     ALTER TABLE customer_returns ADD COLUMN bonus_refunded INTEGER NOT NULL DEFAULT 0 CHECK (bonus_refunded >= 0);
   ` },
+  // 17.12.2026: історія станів позицій замовлень — orderItemStatusHistory.ts (версію 30 лишено гілці аудиту).
+  { version: 31, sql: ORDER_ITEM_STATUS_HISTORY_SQL },
 ]

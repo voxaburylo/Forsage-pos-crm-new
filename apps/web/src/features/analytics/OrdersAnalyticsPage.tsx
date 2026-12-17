@@ -118,9 +118,9 @@ function Report({ report }: { report: OrderAnalyticsReport }) {
     </CollapsibleSection>
 
     <CollapsibleSection id="orders-suppliers" title="По постачальниках" summary={`${report.suppliers.length} постач.`}>
-      <SimpleTable empty="Позицій під замовлення за період немає" head={['Постачальник', 'Позицій', 'Кількість', 'Закупка', 'Ще не приїхало']}
-        rows={report.suppliers.map(row => [row.supplier, row.lines, row.qty, formatMoney(row.buy_sum), row.waiting])} />
-      <p className="mt-2 text-xs text-gray-400">Позиції під замовлення в нових замовленнях періоду, без скасованих. «Не вказано» — у рядку не вибрано постачальника.</p>
+      <SimpleTable empty="Позицій під замовлення за період немає" head={['Постачальник', 'Позицій', 'Кількість', 'Закупка', 'Ще не приїхало', 'Везе, днів']}
+        rows={report.suppliers.map(row => [row.supplier, row.lines, row.qty, formatMoney(row.buy_sum), row.waiting, deliveryDays(row)])} />
+      <p className="mt-2 text-xs text-gray-400">Позиції під замовлення в нових замовленнях періоду, без скасованих. «Не вказано» — у рядку не вибрано постачальника. «Везе, днів» — у середньому від «замовлено» до «приїхало».</p>
     </CollapsibleSection>
 
     <CollapsibleSection id="orders-managers" title="По менеджерах" summary={`${report.managers.length} осіб`}>
@@ -154,4 +154,9 @@ function SimpleTable({ head, rows, empty }: { head: string[]; rows: Array<Array<
       </table>
     </div>
   )
+}
+
+/** «1,5 (40)» — середній строк доставки й скільки позицій виміряно; без даних — «—». */
+function deliveryDays(row: { days?: number | null; timed?: number }): string {
+  return row.days == null ? '—' : row.days.toLocaleString('uk-UA', { maximumFractionDigits: 1 }) + ' (' + (row.timed ?? 0) + ')'
 }
