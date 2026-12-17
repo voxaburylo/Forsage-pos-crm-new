@@ -76,6 +76,17 @@ try {
  await normal.evaluate(()=>fixture.requests[0].resolve(fixture.vehicle))
  await normal.waitForFunction(()=>document.querySelector('[data-testid=route]').textContent.startsWith('/orders/new?vin='))
  assert.equal(await normal.evaluate(()=>fixture.messages.length),1);await normal.close()
+ // 17.12.2026 (скарга власника: немає вставки з буфера): Ctrl+V зі знімком, коли курсор у полі пошуку, теж розпізнає VIN; текст — у поле, як завжди.
+ {
+  const page=await setup();const field=page.locator('input').filter({hasNot:page.locator('[type=file]')}).first()
+  await field.focus()
+  const paste=(withImage,text)=>field.evaluate((el,[withImage,text])=>{const data=new DataTransfer();if(text)data.setData('text/plain',text);if(withImage)data.items.add(new File(['x'],'screen.png',{type:'image/png'}));el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))},[withImage,text])
+  await paste(false,'WVWZZZ1KZ8W000123');await settle(page)
+  assert.equal(await page.evaluate(()=>fixture.requests.length),0)
+  await paste(true,'');await settle(page)
+  assert.equal(await page.evaluate(()=>fixture.requests.length),1)
+  await page.close()
+ }
  for(const outcome of ['resolve','reject']){
   const page=await setup();await upload(page)
   await page.evaluate(()=>fixture.navigate('/products'));await page.getByText('Other page').waitFor()

@@ -34,6 +34,7 @@ import { createReadPoller } from '@/lib/readPoller'
 import { isDesktopAccessLocked } from '@/lib/desktopAccessState'
 import { isDraftOrder as isDraft } from './orderQueues'
 import { OrderVinPhotoButton } from './OrderVinPhotoButton'
+import { vinPhotoFromPaste } from './orderVinPaste'
 import { isQuickDraft } from './draftAge'
 import { OrderNewButton } from './OrderNewButton'
 import { DraftsGrid } from './DraftsGrid'
@@ -891,10 +892,8 @@ export default function OrdersPage() {
     if (chatMode) return
     const onPaste = (event: ClipboardEvent) => {
       const target = event.target as HTMLElement | null
-      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
-      const image = Array.from(event.clipboardData?.items ?? [])
-        .find((item) => item.type.startsWith('image/'))
-        ?.getAsFile()
+      const inField = !!target?.closest('input, textarea, select, [contenteditable="true"]')
+      const image = vinPhotoFromPaste(event.clipboardData?.items, event.clipboardData?.getData('text/plain') ?? '', inField)
       if (!image) return
       event.preventDefault()
       void openOrderFromVehiclePhoto(image)
