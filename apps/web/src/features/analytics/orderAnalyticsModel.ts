@@ -21,7 +21,8 @@ export interface OrderAnalyticsReport {
   }
   stages: Array<{ stage: OrderStage; orders: number; sum: number }>
   days: Array<{ day: string; created: number; created_sum: number; handed: number; handed_sum: number }>
-  suppliers: Array<{ supplier: string; lines: number; qty: number; buy_sum: number; waiting: number }>
+  /** days/timed — середній строк від «замовлено» до «приїхало» з історії станів головного ПК (17.12.2026); стара каса їх не надсилає. */
+  suppliers: Array<{ supplier: string; lines: number; qty: number; buy_sum: number; waiting: number; days?: number | null; timed?: number }>
   managers: Array<{ manager: string; orders: number; sum: number; handed: number; handed_sum: number; profit: number | null }>
   sources: Array<{ source: string; orders: number; sum: number }>
 }
@@ -97,7 +98,7 @@ export function orderAnalyticsSheets(report: OrderAnalyticsReport): Array<{ name
     { name: 'Підсумок', rows: summary },
     { name: 'Стан зараз', rows: report.stages.map(row => ({ Стан: STAGE_LABELS[row.stage], Замовлень: row.orders, 'Сума, грн': hryvnia(row.sum) })) },
     { name: 'По днях', rows: report.days.map(row => ({ День: row.day, Нових: row.created, 'Нових, грн': hryvnia(row.created_sum), Видано: row.handed, 'Видано, грн': hryvnia(row.handed_sum) })) },
-    { name: 'Постачальники', rows: report.suppliers.map(row => ({ Постачальник: row.supplier, Позицій: row.lines, Кількість: row.qty, 'Закупка, грн': hryvnia(row.buy_sum), 'Ще не приїхало': row.waiting })) },
+    { name: 'Постачальники', rows: report.suppliers.map(row => ({ Постачальник: row.supplier, Позицій: row.lines, Кількість: row.qty, 'Закупка, грн': hryvnia(row.buy_sum), 'Ще не приїхало': row.waiting, 'Везе, днів (середнє)': row.days ?? '', 'Виміряно позицій': row.timed ?? '' })) },
     { name: 'Менеджери', rows: report.managers.map(row => ({ Менеджер: row.manager, Замовлень: row.orders, 'Сума, грн': hryvnia(row.sum), Видано: row.handed, 'Видано, грн': hryvnia(row.handed_sum),
       ...(row.profit === null ? {} : { 'Прибуток, грн': hryvnia(row.profit) }) })) },
     { name: 'Джерела', rows: report.sources.map(row => ({ Джерело: sourceLabel(row.source), Замовлень: row.orders, 'Сума, грн': hryvnia(row.sum) })) },

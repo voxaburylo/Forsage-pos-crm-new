@@ -61,7 +61,11 @@ describe('orders analytics on the screen', () => {
     const sheets = orderAnalyticsSheets(report)
     expect(sheets.map(sheet => sheet.name)).toEqual(['Підсумок', 'Стан зараз', 'По днях', 'Постачальники', 'Менеджери', 'Джерела'])
     expect(sheets[0].rows.map(row => row['Показник'])).not.toContain('Прибуток з виданого')
-    expect(sheets[3].rows[0]).toEqual({ Постачальник: 'Автотехнікс', Позицій: 1, Кількість: 3, 'Закупка, грн': 3906, 'Ще не приїхало': 1 })
+    expect(sheets[3].rows[0]).toEqual({ Постачальник: 'Автотехнікс', Позицій: 1, Кількість: 3, 'Закупка, грн': 3906, 'Ще не приїхало': 1, 'Везе, днів (середнє)': '', 'Виміряно позицій': '' })
+    // 17.12.2026: строк доставки з історії станів головного ПК.
+    const timed = orderAnalyticsSheets({ ...report, suppliers: [{ ...report.suppliers[0], days: 1.5, timed: 2 }] })[3].rows[0]
+    expect(timed['Везе, днів (середнє)']).toBe(1.5)
+    expect(timed['Виміряно позицій']).toBe(2)
     expect(Object.keys(sheets[4].rows[0])).not.toContain('Прибуток, грн')
     expect(sheets[5].rows[0]['Джерело']).toBe('Telegram')
     expect(sourceLabel('walk_in')).toBe('Магазин')

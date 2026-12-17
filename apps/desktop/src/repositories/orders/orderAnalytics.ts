@@ -38,7 +38,8 @@ export interface OrderAnalyticsReport {
   }
   stages: Array<{ stage: OrderStage; orders: number; sum: number }>
   days: Array<{ day: string; created: number; created_sum: number; handed: number; handed_sum: number }>
-  suppliers: Array<{ supplier: string; lines: number; qty: number; buy_sum: number; waiting: number }>
+  /** days — середній строк від «замовлено» до «приїхало» (днів), timed — скільки позицій виміряно (17.12.2026, план пункт 2). */
+  suppliers: Array<{ supplier: string; lines: number; qty: number; buy_sum: number; waiting: number; days: number | null; timed: number }>
   managers: Array<{ manager: string; orders: number; sum: number; handed: number; handed_sum: number; profit: number | null }>
   sources: Array<{ source: string; orders: number; sum: number }>
 }
@@ -71,7 +72,7 @@ function checkedInput(input: OrderAnalyticsInput): OrderAnalyticsInput {
 }
 
 interface OrderRow { id: string; status: string; total_amount: number; manager_id: string | null; source: string | null; created_at: string; updated_at: string; sale_id: string | null }
-interface ItemRow { order_id: string; item_status: string | null; source_type: string | null; supplier: string | null; qty: number; buy_price: number; expected_date: string | null }
+interface ItemRow { id?: string; order_id: string; item_status: string | null; source_type: string | null; supplier: string | null; qty: number; buy_price: number; expected_date: string | null }
 
 /** Стан замовлення «зараз» для звіту: чернетка, треба замовити, замовлено, до видачі або в роботі. */
 export function orderStage(status: string, items: readonly ItemRow[]): OrderStage | null {
@@ -95,9 +96,10 @@ export function localOrderAnalytics(db: LocalDatabase, raw: OrderAnalyticsInput,
       .map(row => [row.id, row.full_name?.trim() || 'Без імені']))
     const orders = db.prepare(`SELECT id, status, total_amount, manager_id, source, created_at, updated_at, sale_id FROM customer_orders
       WHERE tenant_id = ? AND deleted_at IS NULL`).all(tenant) as unknown as OrderRow[]
-    const items = db.prepare(`SELECT i.order_id, i.item_status, i.source_type, s.name AS supplier, i.qty, i.buy_price, i.expected_date
+    const items = db.prepare(`SELECT i.id, i.order_id, i.item_status, i.source_type, s.name AS supplier, i.qty, i.buy_price, i.expected_date
       FROM customer_order_items i LEFT JOIN suppliers s ON s.id = i.supplier_id
       WHERE i.tenant_id = ? AND i.deleted_at IS NULL`).all(tenant) as unknown as ItemRow[]
+    const travel = itemTravelDays(db, tenant)
     const itemsOf = new Map<string, ItemRow[]>()
     for (const item of items) itemsOf.set(item.order_id, [...(itemsOf.get(item.order_id) ?? []), item])
 
@@ -148,10 +150,12 @@ export function localOrderAnalytics(db: LocalDatabase, raw: OrderAnalyticsInput,
             for (const item of lines) {
               if (item.source_type !== 'supplier' || item.item_status === 'canceled') continue
               const name = item.supplier?.trim() || 'Не вказано'
-              const row = suppliers.get(name) ?? { supplier: name, lines: 0, qty: 0, buy_sum: 0, waiting: 0 }
+              const row = suppliers.get(name) ?? { supplier: name, lines: 0, qty: 0, buy_sum: 0, waiting: 0, days: null, timed: 0 }
               const qty = Number(item.qty) || 0
               row.lines += 1; row.qty += qty; row.buy_sum += Math.round(whole(item.buy_price) * qty)
               if (item.item_status === 'pending' || item.item_status === 'ordered') row.waiting += 1
+              const took = item.id ? travel.get(item.id) : undefined
+              if (took !== undefined) { row.days = ((row.days ?? 0) * row.timed + took) / (row.timed + 1); row.timed += 1 }
               suppliers.set(name, row)
             }
           }
@@ -184,7 +188,7 @@ export function localOrderAnalytics(db: LocalDatabase, raw: OrderAnalyticsInput,
       summary,
       stages: stageOrder.map(stage => stages.get(stage) ?? { stage, orders: 0, sum: 0 }),
       days: [...days.values()].sort((a, b) => b.day.localeCompare(a.day)),
-      suppliers: [...suppliers.values()].sort((a, b) => b.buy_sum - a.buy_sum || b.lines - a.lines),
+      suppliers: [...suppliers.values()].map(row => ({ ...row, days: row.days === null ? null : Math.round(row.days * 10) / 10 })).sort((a, b) => b.buy_sum - a.buy_sum || b.lines - a.lines),
       managers: [...managers.values()].sort((a, b) => b.sum - a.sum || b.handed_sum - a.handed_sum),
       sources: [...sources.values()].sort((a, b) => b.orders - a.orders),
     }
@@ -218,4 +222,23 @@ export function localOrderAttention(db: LocalDatabase, today = dayOf(new Date().
     result.open_shifts = whole((db.prepare(`SELECT COUNT(*) AS n FROM shifts WHERE tenant_id = ? AND deleted_at IS NULL AND status = 'open'`).get(tenant) as { n: number }).n)
     return result
   })
+}
+
+/**
+ * Днів від першого «замовлено» до першого «приїхало» після нього — з історії станів, яку веде сама каса
+ * (order_item_status_history, схема 31). Позиції без обох подій не враховуються.
+ */
+export function itemTravelDays(db: LocalDatabase, tenant: string): Map<string, number> {
+  const rows = db.prepare(`SELECT item_id, item_status, changed_at FROM order_item_status_history
+    WHERE tenant_id = ? AND item_status IN ('ordered', 'arrived') ORDER BY item_id, changed_at, id`).all(tenant) as Array<{ item_id: string; item_status: string; changed_at: string }>
+  const ordered = new Map<string, number>()
+  const result = new Map<string, number>()
+  for (const row of rows) {
+    const at = Date.parse(row.changed_at)
+    if (!Number.isFinite(at) || result.has(row.item_id)) continue
+    if (row.item_status === 'ordered') { if (!ordered.has(row.item_id)) ordered.set(row.item_id, at); continue }
+    const from = ordered.get(row.item_id)
+    if (from !== undefined && at >= from) result.set(row.item_id, (at - from) / 86_400_000)
+  }
+  return result
 }

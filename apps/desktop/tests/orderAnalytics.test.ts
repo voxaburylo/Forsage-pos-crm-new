@@ -83,7 +83,7 @@ describe('orders analytics on the main PC', () => {
     expect(report.days.map(day => day.day)).toEqual(['2026-12-12', '2026-12-11', '2026-12-10'])
     expect(report.days.find(day => day.day === '2026-12-12')).toMatchObject({ handed: 1, handed_sum: 50000, created: 0 })
     expect(report.suppliers).toEqual([
-      { supplier: 'Автотехнікс', lines: 1, qty: 2, buy_sum: 260400, waiting: 1 },
+      { supplier: 'Автотехнікс', lines: 1, qty: 2, buy_sum: 260400, waiting: 1, days: null, timed: 0 },
     ])
     expect(report.managers.find(row => row.manager === 'Петро')).toMatchObject({ orders: 1, handed: 1, handed_sum: 50000, profit: 15000 })
     expect(report.sources.map(row => row.source).sort()).toEqual(['messenger', 'walk_in'])
