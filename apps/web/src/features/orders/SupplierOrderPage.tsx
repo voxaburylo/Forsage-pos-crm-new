@@ -65,6 +65,9 @@ export default function SupplierOrderPage() {
   const buckets = useMemo(() => buildSupplierBuckets(lines ?? [], restock, overrides, names), [lines, restock, overrides, names])
   const { clients, stockOnly } = useMemo(() => splitByClientOrders(buckets), [buckets])
   const [showStock, setShowStock] = useState(false)
+  // 17.12.2026 (слово власника «3.а»): у «Постачальника не вказано» спершу лише позиції клієнтів; товари на склад
+  // без постачальника (їх сотні — не приходили накладною) — під кнопкою в самій групі.
+  const [showLooseStock, setShowLooseStock] = useState(false)
   const setQty = (key: string, text: string) => setEdits(current => new Map(current).set(key, readQty(text)))
   const chooseSupplier = (key: string, id: string) => {
     setOverrides(current => { const next = new Map(current); if (id) next.set(key, id); else next.delete(key); return next })
@@ -157,7 +160,7 @@ export default function SupplierOrderPage() {
               {bucket.key === NO_SUPPLIER_KEY && <p className="border-b border-amber-100 bg-amber-50 px-3 py-2 text-xs text-amber-900 sm:px-4">Ці товари ще не приходили накладною, тож постачальник невідомий. Виберіть постачальника в рядку — товар перейде до його списку.</p>}
               {expanded && (
                 <ul className="divide-y divide-gray-100 text-sm">
-                  {bucket.rows.map(row => (
+                  {bucket.rows.filter(row => bucket.key !== NO_SUPPLIER_KEY || showLooseStock || row.client_qty > 0 || !clients).map(row => (
                     <li key={row.key} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 sm:px-4" data-supplier-row={row.client_qty > 0 ? 'client' : 'stock'}>
                       <span className="min-w-0 flex-1 basis-60">
                         {row.sku && <span className="mr-2 font-mono text-gray-700">{row.sku}</span>}
@@ -183,6 +186,14 @@ export default function SupplierOrderPage() {
                       </label>
                     </li>
                   ))}
+                  {bucket.key === NO_SUPPLIER_KEY && clients > 0 && bucket.rows.length > clients && (
+                    <li className="px-3 py-2 sm:px-4">
+                      <button type="button" data-loose-stock-toggle onClick={() => setShowLooseStock(value => !value)}
+                        className="text-sm text-yellow-700 underline hover:text-yellow-900">
+                        {showLooseStock ? 'Сховати товари на склад' : `Показати ще ${bucket.rows.length - clients} товарів на склад без постачальника`}
+                      </button>
+                    </li>
+                  )}
                 </ul>
               )}
             </section>

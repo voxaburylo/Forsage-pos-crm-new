@@ -993,7 +993,8 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
         <span>Замовлення / передоплата</span>
         {count > 0 && (
           <span className="bg-black/20 text-black text-[10px] font-bold rounded-full
-                           px-1.5 py-0.5 leading-none min-w-[18px] text-center">
+                           px-1.5 py-0.5 leading-none min-w-[18px] text-center"
+            title={`Активних замовлень: ${count}${!open && count === 80 ? '+' : ''}`}>
             {count}{!open && count === 80 ? '+' : ''}
           </span>
         )}

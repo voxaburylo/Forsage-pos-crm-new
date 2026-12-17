@@ -41,7 +41,11 @@ export function Modal({ open, onClose, title, children, size = 'md' }: Props) {
     }
     window.addEventListener('keydown', handler)
     window.setTimeout(() => {
-      const preferred = dialogRef.current?.querySelector<HTMLElement>('[autofocus], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])')
+      // 17.12.2026: поле з autoFocus уже отримало курсор — не забирати його на хрестик «Закрити»
+      // (у «Клієнт у чеку» набраний телефон нікуди не потрапляв).
+      const dialog = dialogRef.current
+      if (dialog?.contains(document.activeElement) && document.activeElement !== dialog) return
+      const preferred = dialog?.querySelector<HTMLElement>('[autofocus], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])')
       preferred?.focus()
     }, 0)
     return () => {

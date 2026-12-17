@@ -91,7 +91,7 @@ try {
   await invoices.getByRole('row').filter({hasText:'posted'}).getByTitle('Переглянути накладну').click();await route(invoices,'/suppliers/invoices/posted')
   assert.equal(await invoices.getByRole('button',{name:'Редагувати',exact:true}).count(),0)
   await invoices.getByRole('button',{name:'Скасувати і редагувати копію',exact:true}).waitFor();await back(invoices)
-  await invoices.getByRole('heading',{name:/Приходні накладні/}).waitFor()
+  await invoices.getByRole('heading',{name:/Поступлення товарів/}).waitFor()
   assert.equal(await invoices.getByRole('button',{name:'Test back',exact:true}).count(),0,'Invoice list no longer returns into receiving hub')
   assert.equal(await invoices.evaluate(()=>fixture.writes.length),0);await invoices.close()
 

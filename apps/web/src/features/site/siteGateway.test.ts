@@ -150,7 +150,9 @@ describe('site section is readable and the menu is not cluttered', () => {
     expect(page).not.toContain('max-lg:overflow-x-auto')
     expect(page).not.toContain('max-w-4xl')
     expect(read('../../components/Sidebar.tsx')).not.toMatch(/to: '\/internal'/)
-    expect(read('../../components/SubNavTabs.tsx')).toMatch(/to: '\/internal', label: 'Для потреб магазину'/)
+    // 17.12.2026: «Для потреб магазину» — причина «Взяв працівник» у «Списанні», окремої вкладки немає.
+    expect(read('../../components/SubNavTabs.tsx')).not.toMatch(/to: '\/internal'/)
+    expect(read('../inventory/WriteoffsPage.tsx')).toMatch(/to="\/internal"/)
     // «Автозакупівля» — так само: не пункт меню, а вкладка в «Постачальники».
     expect(read('../../components/Sidebar.tsx')).not.toMatch(/to: '\/auto-purchase'/)
     expect(read('../../components/SubNavTabs.tsx')).toMatch(/to: '\/auto-purchase', label: 'Автозакупівля'/)

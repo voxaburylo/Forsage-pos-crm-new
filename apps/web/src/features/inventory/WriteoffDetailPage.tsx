@@ -4,7 +4,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Plus, X } from 'lucide-react'
 import { writeoffApi } from './writeoffApi'
-import { REASON_LABEL, REASON_COLOR } from '@/types/writeoff'
+import { PURPOSE_COLOR, PURPOSE_LABEL, writeoffPurposeOf } from './writeoffPurpose'
 import type { Writeoff } from '@/types/writeoff'
 import { Layout } from '@/components/Layout'
 import { Badge, Button, Card } from '@/components/ui'
@@ -67,7 +67,7 @@ export default function WriteoffDetailPage() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
           <div>
             <p className="text-gray-500 text-xs mb-1">Причина</p>
-            <Badge color={REASON_COLOR[writeoff.reason]}>{REASON_LABEL[writeoff.reason]}</Badge>
+            <Badge color={PURPOSE_COLOR[writeoffPurposeOf(writeoff)]}>{PURPOSE_LABEL[writeoffPurposeOf(writeoff)]}</Badge>
           </div>
           <div>
             <p className="text-gray-500 text-xs mb-1">Дата</p>

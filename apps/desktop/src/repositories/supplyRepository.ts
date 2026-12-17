@@ -227,6 +227,10 @@ export class LocalSupplyRepository {
       const originalSource = this.db.prepare('SELECT * FROM suppliers WHERE id=? AND tenant_id=?').get(duplicateId, tenantId) as any
       const originalTarget = this.db.prepare('SELECT * FROM suppliers WHERE id=? AND tenant_id=?').get(primaryId, tenantId)
       if (!primary.is_active) throw new Error('Основний постачальник має бути активним')
+      // 17.12.2026 (слово власника «Роби» — злити «Технікс» і «Автотехнікс»): позиції замовлень клієнтів — лише вказівник
+      // «у кого брати», грошей у них немає; переводимо їх на основного (сервер робить те саме при отриманні злиття).
+      // Лише вказівник: дата зміни рядка не чіпається. Решта перевірок історії нижче — як і була.
+      this.db.prepare('UPDATE customer_order_items SET supplier_id=? WHERE tenant_id=? AND supplier_id=?').run(primaryId, tenantId, duplicateId)
       const history = prepareSupplierHistory(this.db, tenantId, duplicateId, primaryId)
       const writesBefore = Number((this.db.prepare('SELECT total_changes() n').get() as any).n)
       let plannedWrites = 3 + (history?.payload.invoices.length ?? 0)

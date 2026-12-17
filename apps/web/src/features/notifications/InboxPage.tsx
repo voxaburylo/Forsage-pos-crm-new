@@ -47,7 +47,12 @@ export default function InboxPage() {
     try {
       const { data } = await api.get<{ data: Notification[] }>('/api/v1/notifications/inbox?limit=100')
       if (isCurrent()) setItems(data ?? [])
-    } catch { if (isCurrent()) setError('Не вдалося завантажити сповіщення з сервера. Перевірте підключення та повторіть.') }
+    } catch {
+      // 17.12.2026: сповіщення є лише на сервері — без інтернету кажемо це прямо, а не «помилка».
+      if (isCurrent()) setError(typeof navigator !== 'undefined' && navigator.onLine === false
+        ? 'Сповіщення приходять лише з сервера через інтернет — зараз звʼязку немає. Каса й решта програми працюють.'
+        : 'Не вдалося завантажити сповіщення з сервера. Перевірте підключення та повторіть.')
+    }
     finally { if (isCurrent()) setLoading(false) }
   }, [gate, userId])
 

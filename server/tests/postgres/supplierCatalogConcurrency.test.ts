@@ -51,6 +51,7 @@ beforeAll(async () => {
       IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role BYPASSRLS; END IF;
     END $$;
     CREATE TABLE suppliers(id uuid PRIMARY KEY,tenant_id uuid NOT NULL,deleted_at timestamptz,is_active boolean DEFAULT true,updated_at timestamptz);
+    CREATE TABLE customer_orders(id uuid PRIMARY KEY,tenant_id uuid); CREATE TABLE customer_order_items(id uuid PRIMARY KEY,order_id uuid,supplier_id uuid REFERENCES suppliers,name text);
     CREATE TABLE supplier_price_items(id uuid PRIMARY KEY,tenant_id uuid,supplier_id uuid REFERENCES suppliers,sku text,barcode text,brand text,name text,price_kopecks int,qty text,warehouse_name text,created_at timestamptz,updated_at timestamptz,deleted_at timestamptz);
     CREATE TABLE supplier_price_imports(id uuid PRIMARY KEY,tenant_id uuid,supplier_id uuid REFERENCES suppliers,filename text,mode text,warehouse_name text,status text,total_rows int,processed_rows int,errors_log jsonb,created_at timestamptz,updated_at timestamptz);
     CREATE SCHEMA auth;

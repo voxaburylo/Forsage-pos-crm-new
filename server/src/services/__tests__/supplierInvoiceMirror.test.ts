@@ -40,6 +40,7 @@ beforeAll(async () => {
     CREATE TABLE sync_deletions(tenant_id uuid,entity_type text,entity_id uuid);
     CREATE TABLE products(id uuid PRIMARY KEY,tenant_id uuid,purchase_price int,qty_on_hand numeric,deleted_at timestamptz);
     CREATE TABLE suppliers(id uuid PRIMARY KEY,tenant_id uuid,deleted_at timestamptz,is_active boolean DEFAULT true,updated_at timestamptz);
+    CREATE TABLE customer_orders(id uuid PRIMARY KEY,tenant_id uuid); CREATE TABLE customer_order_items(id uuid PRIMARY KEY,order_id uuid,supplier_id uuid REFERENCES suppliers,name text);
     CREATE TABLE supplier_price_items(id uuid PRIMARY KEY,tenant_id uuid,supplier_id uuid REFERENCES suppliers,sku text,barcode text,brand text,name text,price_kopecks int,qty text,warehouse_name text,created_at timestamptz,updated_at timestamptz,deleted_at timestamptz);
     CREATE TABLE supplier_price_imports(id uuid PRIMARY KEY,tenant_id uuid,supplier_id uuid REFERENCES suppliers,filename text,mode text,warehouse_name text,status text,total_rows int,processed_rows int,errors_log jsonb,created_at timestamptz,updated_at timestamptz);
     CREATE TABLE shifts(id uuid PRIMARY KEY,tenant_id uuid,status text,opening_cash int);

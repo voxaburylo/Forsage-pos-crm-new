@@ -23,6 +23,7 @@ beforeAll(async () => {
   await state.db.exec(`
     CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
     CREATE TABLE suppliers(id uuid PRIMARY KEY,tenant_id uuid NOT NULL,name text,phone text,email text,contact_name text,notes text,is_active bool DEFAULT true,created_at timestamptz,updated_at timestamptz,deleted_at timestamptz);
+    CREATE TABLE customer_orders(id uuid PRIMARY KEY,tenant_id uuid); CREATE TABLE customer_order_items(id uuid PRIMARY KEY,order_id uuid,supplier_id uuid REFERENCES suppliers,name text);
     CREATE TABLE supply_invoices(id uuid PRIMARY KEY,tenant_id uuid,supplier_id uuid REFERENCES suppliers,deleted_at timestamptz,amount int);
     CREATE TABLE supplier_price_items(id uuid PRIMARY KEY,tenant_id uuid,supplier_id uuid REFERENCES suppliers);
     CREATE TABLE future_refs(id uuid PRIMARY KEY,tenant_id uuid,vendor_ref uuid REFERENCES suppliers);
@@ -202,4 +203,25 @@ it('enables RLS and keeps receipts append-only and unavailable to public clients
 })
 it.each([{}, { id: source }, []])('rejects invalid stored result %j', async result => {
   await expect(state.db.query('INSERT INTO supplier_merge_receipts(tenant_id,duplicate_id,primary_id,result,merged_at) VALUES($1,$2,$3,$4,$5)', [tenant, source, target, JSON.stringify(result), at])).rejects.toThrow()
+})
+
+// 17.12.2026 (слово власника «Роби» — злити «Технікс» і «Автотехнікс»): позиції замовлень клієнтів цього магазину переходять на основного.
+it('moves this shop’s customer order lines to the kept supplier and still refuses real history', async () => {
+  const mine = randomUUID(), foreign = randomUUID()
+  await state.db.query('INSERT INTO customer_orders(id,tenant_id) VALUES($1,$2),($3,$4)', [mine, tenant, foreign, other])
+  const line = randomUUID()
+  await state.db.query('INSERT INTO customer_order_items(id,order_id,supplier_id,name) VALUES($1,$2,$3,$4)', [line, mine, source, 'Пильник'])
+  await merge()
+  expect((await rows('SELECT supplier_id FROM customer_order_items WHERE id=$1', [line]))[0].supplier_id).toBe(target)
+  expect((await rows('SELECT deleted_at FROM suppliers WHERE id=$1', [source]))[0].deleted_at).toBeTruthy()
+  await state.db.exec('TRUNCATE customer_order_items, customer_orders')
+})
+
+it('does not move another shop’s order lines and refuses the merge then', async () => {
+  const foreign = randomUUID(), line = randomUUID()
+  await state.db.query('INSERT INTO customer_orders(id,tenant_id) VALUES($1,$2)', [foreign, other])
+  await state.db.query('INSERT INTO customer_order_items(id,order_id,supplier_id,name) VALUES($1,$2,$3,$4)', [line, foreign, source, 'Чуже'])
+  await expect(merge()).rejects.toThrow()
+  expect((await rows('SELECT supplier_id FROM customer_order_items WHERE id=$1', [line]))[0].supplier_id).toBe(source)
+  await state.db.exec('TRUNCATE customer_order_items, customer_orders')
 })

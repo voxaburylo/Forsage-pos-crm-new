@@ -15,6 +15,7 @@ import { productApi } from '@/features/products/productApi'
 import { customerApi } from '@/features/customers/customerApi'
 import type { Product } from '@/types/product'
 import type { Customer } from '@/types/customer'
+import { visibleSku } from '@/features/products/visibleSku'
 
 interface Reserve {
   id: string
@@ -249,7 +250,7 @@ export default function ReservesList() {
           )}
           <div className="text-xs text-gray-400 flex items-center gap-1 mt-0.5">
             <Box size={12} />
-            <span>SKU: {r.product?.sku || 'N/A'}</span>
+            {visibleSku(r.product?.sku) && <span>Арт.: {visibleSku(r.product?.sku)}</span>}
           </div>
         </div>
       )
@@ -402,7 +403,7 @@ export default function ReservesList() {
               <div className="flex items-center justify-between p-3 bg-amber-50/50 border border-amber-200 rounded-lg">
                 <div>
                   <div className="text-sm font-medium text-gray-900">{selectedProduct.name}</div>
-                  <div className="text-xs text-gray-500">SKU: {selectedProduct.sku} | Доступно: {selectedProduct.qty_available ?? selectedProduct.qty_on_hand} {selectedProduct.unit}</div>
+                  <div className="text-xs text-gray-500">{visibleSku(selectedProduct.sku) && `Арт.: ${visibleSku(selectedProduct.sku)} | `}Доступно: {selectedProduct.qty_available ?? selectedProduct.qty_on_hand} {selectedProduct.unit}</div>
                 </div>
                 <Button size="sm" variant="outline" onClick={() => setSelectedProduct(null)}>Змінити</Button>
               </div>
@@ -435,7 +436,7 @@ export default function ReservesList() {
                       >
                         <div>
                           <div className="font-medium text-gray-900">{p.name}</div>
-                          <div className="text-xs text-gray-400">SKU: {p.sku}</div>
+                          {visibleSku(p.sku) && <div className="text-xs text-gray-400">Арт.: {visibleSku(p.sku)}</div>}
                         </div>
                         <span className="text-xs font-semibold text-gray-500">Доступно: {p.qty_available ?? p.qty_on_hand} {p.unit}</span>
                       </button>

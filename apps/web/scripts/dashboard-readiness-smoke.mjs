@@ -92,7 +92,8 @@ try {
   await page.getByLabel('Дата продажів').fill('2026-10-01')
   await page.getByText('230.00 грн',{exact:true}).first().waitFor()
   await page.getByText('Продажі після повернень',{exact:true}).waitFor()
-  await page.getByText('2026-10-01 — 2026-10-01',{exact:true}).waitFor()
+  // 17.12.2026 (Д3): за один день діапазон «з — по» не повторюємо — дата вже в полі.
+  assert.equal(await page.getByText('2026-10-01 — 2026-10-01',{exact:true}).count(),0)
   assert.equal(await page.getByLabel('Дата продажів').inputValue(),'2026-10-01')
   assert.deepEqual(await page.evaluate(()=>fixture.readRequests.at(-1)),{
     local:false,start:'2026-10-01',end:'2026-10-01',

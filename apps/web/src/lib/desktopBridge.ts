@@ -836,6 +836,8 @@ export interface ForsageDesktopBridge {
     updateProducts?: (sessionId: string, input: { edits: Array<{ product_id: string; values: Partial<Record<'name' | 'sku' | 'retail_price' | 'purchase_price', string | number>>; base: Partial<Record<'name' | 'sku' | 'retail_price' | 'purchase_price', string | number>> }> }) => Promise<any[]>
     complete: (sessionId: string, input?: { tenant_id?: string; user_id?: string | null; expected_revision?: string }) => Promise<any>
   }
+  /** 17.12.2026: «Журнал дій» з бази головного ПК (features/admin/auditApi.ts). */
+  audit?: { list?: (input?: unknown) => Promise<unknown> }
   orders?: {
     count?: (input: { statuses: string[]; picking?: boolean }) => Promise<number>
     /** 12.12.2026: «Аналітика → Замовлення» і плитки «Що потребує уваги» з бази головного ПК (features/analytics/orderAnalyticsModel.ts). */

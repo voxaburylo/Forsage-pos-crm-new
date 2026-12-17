@@ -425,3 +425,29 @@ it('does not revive the merged supplier via a stale edit', () => {
   expect(() => supply.saveSupplier({ name: 'Old form' }, source)).toThrow()
   expect(snap()).toEqual(before)
 })
+
+// 17.12.2026 (слово власника «Роби» — злити «Технікс» і «Автотехнікс»): позиції замовлень клієнтів переходять на основного.
+it('moves customer order lines to the kept supplier and leaves the rest of the line untouched', () => {
+  db.prepare('INSERT INTO customer_orders(id,tenant_id,created_at,updated_at) VALUES(?,?,?,?)').run('o1', tenant, at, at)
+  db.prepare('INSERT INTO customer_order_items(id,tenant_id,order_id,name,supplier_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')
+    .run('l1', tenant, 'o1', 'Пильник SPIDAN 036151', source, at, at)
+  db.prepare('INSERT INTO customer_order_items(id,tenant_id,order_id,name,supplier_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')
+    .run('l2', tenant, 'o1', 'Фільтр WIX', target, at, at)
+  const before = db.prepare('SELECT * FROM customer_order_items WHERE id=?').get('l1') as any
+  merge()
+  const after = db.prepare('SELECT * FROM customer_order_items WHERE id=?').get('l1') as any
+  expect(after).toEqual({ ...before, supplier_id: target })
+  expect((db.prepare('SELECT supplier_id FROM customer_order_items WHERE id=?').get('l2') as any).supplier_id).toBe(target)
+  expect((db.prepare('SELECT deleted_at FROM suppliers WHERE id=?').get(source) as any).deleted_at).toBeTruthy()
+  // повтор того самого злиття нічого не ламає
+  expect(() => merge()).not.toThrow()
+})
+
+it('keeps order lines on the duplicate when the merge is refused', () => {
+  db.prepare('INSERT INTO customer_orders(id,tenant_id,created_at,updated_at) VALUES(?,?,?,?)').run('o2', tenant, at, at)
+  db.prepare('INSERT INTO customer_order_items(id,tenant_id,order_id,name,supplier_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')
+    .run('l3', tenant, 'o2', 'Ремінь', source, at, at)
+  db.prepare('UPDATE suppliers SET is_active=0 WHERE id=?').run(target)
+  expect(merge).toThrow('Основний постачальник має бути активним')
+  expect((db.prepare('SELECT supplier_id FROM customer_order_items WHERE id=?').get('l3') as any).supplier_id).toBe(source)
+})
