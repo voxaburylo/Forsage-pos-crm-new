@@ -81,6 +81,8 @@ function OpenShiftScreen({ onOpened, onBack }: { onOpened: (shift?: Shift) => vo
     // Лише власний залишок із минулого закриття: чужа сума (каса іншого працівника) не підставляється.
     try { return localStorage.getItem(lastCloseCashKey(useAuthStore.getState().session?.user?.id ?? '')) ?? '' } catch { return '' }
   })
+  // 17.12.2026: «Підставлено…» пишемо лише тоді, коли сума справді підставлена з минулого закриття.
+  const [prefilledCash] = useState(cash)
   const [loading, setLoading] = useState(false)
   const parsedCash = cash.trim() === '' ? 0 : parseMoneyInput(cash)
   const cashValid = parsedCash !== null
@@ -127,7 +129,7 @@ function OpenShiftScreen({ onOpened, onBack }: { onOpened: (shift?: Shift) => vo
         </button>
         <Zap size={40} className="text-yellow-400 mx-auto mb-4" />
         <h1 className="text-white text-2xl font-bold mb-1">Відкрити зміну</h1>
-        <p className="text-gray-500 text-sm mb-6">Скільки готівки зараз у касі (розмін). Підставлено те, що ви лишили при минулому закритті, — перерахуйте й виправте, якщо не так.</p>
+        <p className="text-gray-500 text-sm mb-6">Скільки готівки зараз у касі (розмін).{prefilledCash.trim() !== '' && ' Підставлено те, що ви лишили при минулому закритті, — перерахуйте й виправте, якщо не так.'}</p>
         <input
           inputMode="decimal" autoFocus
           value={cash}

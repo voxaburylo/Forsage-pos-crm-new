@@ -454,7 +454,8 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
               Офлайн: доступні готівка та переказ без ПРРО і бонусів.
             </div>
           )}
-          {/* Бонуси */}
+          {/* Бонуси — лише коли в чеку є клієнт (17.12.2026: без клієнта блок лише займав місце). */}
+          {store.customer && (
             <div className="bg-yellow-900/20 border border-yellow-600/30 rounded-xl px-4 py-2" aria-live="polite">
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2">
@@ -463,9 +464,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
                 </div>
                 {bonusReady && <span className="text-yellow-300 text-sm font-bold">{formatMoney(bonusBalance)}</span>}
               </div>
-              {!store.customer ? (
-                <p className="text-xs text-gray-400">Для оплати бонусами виберіть клієнта в чеку.</p>
-              ) : offline ? (
+              {offline ? (
                 <p className="text-xs text-gray-400">Бонуси недоступні у вебкасі без зв’язку.</p>
               ) : bonusAvailability.status === 'error' ? (
                 <div className="text-xs text-amber-200" role="alert">
@@ -491,6 +490,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
                 </div>
               )}
             </div>
+          )}
 
           {/* Вибір методу 3+2 */}
           <div className="grid grid-cols-3 gap-2">

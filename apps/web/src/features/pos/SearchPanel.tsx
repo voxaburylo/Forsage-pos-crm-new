@@ -23,6 +23,7 @@ import { FREE_CARD_EVENT } from '@/features/customers/cardBatchModel'
 import { useSearchParams } from 'react-router-dom'
 import { AnalogProducts } from './AnalogProducts'
 import { useKeyboardPick } from '@/hooks/useKeyboardPick'
+import { visibleSku } from '@/features/products/visibleSku'
 function saveRecentItem(key: string, value: string) {
   if (!value) return
   try {
@@ -673,7 +674,7 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
                             <div className="text-yellow-300">Артикул {p.sku}</div>
                             <div className="text-gray-200">{p.additional_barcodes?.includes(query)
                               ? 'Дод. штрихкод ' + query : p.barcode ? 'Штрихкод ' + p.barcode : 'Без штрихкоду'}</div>
-                          </div> : <span className="font-mono text-yellow-400 text-xs">{p.sku}</span>}
+                          </div> : visibleSku(p.sku) ? <span className="font-mono text-yellow-400 text-xs">{visibleSku(p.sku)}</span> : null}
                           {p.category?.name === 'Кава та напої' && <span className="text-xs">☕</span>}
                           {p.category?.name === 'Снеки та хотдоги' && <span className="text-xs">🌭</span>}
                         </div>

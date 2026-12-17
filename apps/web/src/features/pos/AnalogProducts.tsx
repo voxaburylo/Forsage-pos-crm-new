@@ -4,6 +4,7 @@ import type { Product } from '@/types/product'
 import { kopecksToHryvnia } from '@/types/product'
 import { productApi } from '@/features/products/productApi'
 import { normalizeAnalogs, queueAnalogLookup } from './analogLookup'
+import { visibleSku } from '@/features/products/visibleSku'
 
 export function AnalogProducts({ productId, onAdd }: { productId: string; onAdd: (product: Product) => void }) {
   const root = useRef<HTMLDivElement>(null)
@@ -36,14 +37,17 @@ export function AnalogProducts({ productId, onAdd }: { productId: string; onAdd:
     }).catch(() => { if (active) setError(true) })
     return () => { active = false }
   }, [productId, visible, revision])
-  return <div ref={root} className="mt-1">
-    <button type="button" aria-expanded={open} aria-controls={`analogs-${productId}`}
+  // 17.12.2026: рядок «Аналоги 0» під кожним товаром займав місце — показуємо кнопку лише коли аналоги знайдено
+  // (або пошук не вдався, щоб можна було повторити). Порожній div лишається: за ним стежить IntersectionObserver.
+  const hidden = !open && !error && (rows === null || rows.length === 0)
+  return <div ref={root} className={hidden ? undefined : 'mt-1'} data-analogs-hidden={hidden ? '' : undefined}>
+    {!hidden && <button type="button" aria-expanded={open} aria-controls={`analogs-${productId}`}
       onClick={e => { e.stopPropagation(); setOpen(v => !v) }}
       className="flex items-center gap-2 px-3 py-2 text-sm text-yellow-300 rounded-lg hover:bg-gray-700">
       <Link2 size={14} /> Аналоги
       <span className="rounded bg-gray-700 px-2 font-semibold">{error ? '!' : rows === null ? '…' : rows.length >= 100 ? '100+' : rows.length}</span>
       <ChevronDown size={14} className={open ? 'rotate-180' : ''} />
-    </button>
+    </button>}
     {open && <div id={`analogs-${productId}`} className="ml-4 mr-1 mb-3 pl-3 border-l-2 border-yellow-500/40 space-y-2">
       {error ? <button className="text-sm text-amber-300 py-2" onClick={() => setRevision(v => v+1)}>Не вдалося завантажити. Повторити</button>
         : rows === null ? <p className="text-xs text-gray-400 py-2">Пошук аналогів…</p>
@@ -53,7 +57,7 @@ export function AnalogProducts({ productId, onAdd }: { productId: string; onAdd:
           return <div key={p.id} className="p-3 rounded-xl bg-[#242424] border border-gray-700 flex items-start gap-3">
             {p.photo_url && <img src={p.photo_url} alt="" className="w-10 h-10 rounded object-cover" />}
             <div className="flex-1 min-w-0">
-              <p className="text-xs text-yellow-400 font-mono">{p.sku} <span className="font-sans text-gray-400">· аналог</span></p>
+              <p className="text-xs text-yellow-400 font-mono">{visibleSku(p.sku)} <span className="font-sans text-gray-400">· аналог</span></p>
               <p className="text-sm text-white leading-snug">{p.name}</p>
               {p.brand && <p className="text-xs text-gray-400">{p.brand.name}</p>}
               {p.storage_bin && <p className="flex gap-1 text-xs text-gray-400 mt-1"><MapPin size={12} />{p.storage_bin}</p>}
