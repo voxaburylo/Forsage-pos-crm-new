@@ -48,6 +48,17 @@ export async function assertNoSupplierReferences(client: PoolClient, source: str
   }
 }
 
+/**
+ * 17.12.2026 (слово власника «Роби» — злити «Технікс» і «Автотехнікс»): позиції замовлень клієнтів — лише вказівник
+ * «у кого брати», грошей у них немає. Злиття переводить їх на основного постачальника (так само робить каса), інакше
+ * перевірка посилань нижче відмовляла б. Лише рядки замовлень цього магазину; решта історії — як і була.
+ */
+export async function moveSupplierOrderLines(client: PoolClient, tenant: string, source: string, target: string): Promise<number> {
+  const moved = await client.query(`UPDATE customer_order_items i SET supplier_id=$1 FROM customer_orders o
+    WHERE o.id=i.order_id AND o.tenant_id=$2 AND i.supplier_id=$3`, [target, tenant, source])
+  return moved.rowCount ?? 0
+}
+
 export async function assertSupplierNotMerged(client: PoolClient, tenant: string, id: string) {
   if ((await client.query('SELECT 1 FROM supplier_merge_receipts WHERE tenant_id=$1 AND duplicate_id=$2', [tenant, id])).rowCount)
     throw new AppError('SUPPLIER_MERGED', 'Постачальника вже об’єднано. Оновіть список і виберіть основну картку.', 409)
@@ -69,6 +80,7 @@ export async function mergeEmptySupplier(primaryId: string, duplicateId: string,
       if (receipt.primary_id !== primary || !source.deleted_at || source.is_active !== false
         || receipt.result?.id !== primary) throw conflict()
     } else if (source.deleted_at || target.deleted_at || target.is_active !== true) throw conflict()
+    await moveSupplierOrderLines(client, tenant, duplicate, primary)
     await assertNoSupplierReferences(client, duplicate)
     if (receipt) return receipt.result
     const archived = await client.query('UPDATE suppliers SET deleted_at=$3,is_active=false,updated_at=$3 WHERE tenant_id=$1 AND id=$2 RETURNING id,updated_at', [tenant, duplicate, timestamp])

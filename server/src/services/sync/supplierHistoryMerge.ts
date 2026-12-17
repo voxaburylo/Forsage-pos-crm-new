@@ -4,7 +4,7 @@ import { supplierCatalogMergeSchema, lockSupplierCatalogMerge, prepareSupplierCa
 import { z } from 'zod'
 import type { PoolClient } from 'pg'
 import { runTransaction } from '../../db/pg.js'
-import { assertNoSupplierReferences, verifySupplierMergeStored } from '../supplierMergeSafety.js'
+import { assertNoSupplierReferences, moveSupplierOrderLines, verifySupplierMergeStored } from '../supplierMergeSafety.js'
 import { isDeepStrictEqual } from 'node:util'
 import type { SyncOutboxOperation } from './syncCore.js'
 import {
@@ -114,6 +114,7 @@ export async function applySupplierHistoryMerged(tenant: string, operation: Sync
       if (saved.primary_id !== target.id || !source.deleted_at || source.is_active !== false
         || saved.operation_id !== operation.operation_id.toLowerCase() || saved.device_id !== operation.device_id
         || Number(saved.source_sequence) !== operation.sequence || invoiceHash(saved.history_payload) !== invoiceHash(copy)) invoiceConflict()
+      await moveSupplierOrderLines(client, tenant, source.id, target.id)
       await assertNoSupplierReferences(client, source.id)
       if (copy.catalog) await verifySupplierCatalogMergeRetry(client,tenant,target.id,copy.catalog,operation)
       for (const i of invoices) {
@@ -124,6 +125,7 @@ export async function applySupplierHistoryMerged(tenant: string, operation: Sync
     }
     if (source.deleted_at || target.deleted_at || !target.is_active) invoiceConflict()
     if ((await client.query('SELECT 1 FROM supplier_invoice_copy_receipts WHERE tenant_id=$1 AND operation_id=$2',[tenant,operation.operation_id])).rowCount) invoiceConflict()
+    await moveSupplierOrderLines(client, tenant, source.id, target.id)
     await assertNoSupplierReferences(client, source.id, ['supply_invoices','supplier_payments',
       ...(copy.catalog ? ['supplier_price_items','supplier_price_imports'] : [])])
     const moveCatalog = copy.catalog
