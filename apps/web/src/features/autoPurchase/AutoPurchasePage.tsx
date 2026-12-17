@@ -3,7 +3,7 @@ import { ShoppingBag, RefreshCw, Trash2, AlertTriangle, Plus, Search } from 'luc
 import { Layout } from '@/components/Layout'
 import { Button, Card, Modal, Input, ConfirmDialog } from '@/components/ui'
 import { purchaseApi } from './purchaseApi'
-import { RestockTab } from './RestockTab'
+import { Link } from 'react-router-dom'
 import { useLatestRequest } from '@/hooks/useLatestRequest'
 import { stockQuantity } from '@/features/inventory/documentInput'
 import { toast } from '@/components/ui/Toast'
@@ -35,8 +35,9 @@ interface Rule {
 interface SupplierOption { id: string; name: string }
 
 export default function AutoPurchasePage() {
-  // 24.11.2026: перша вкладка — «Що закінчується» (працює без правил і мінімумів); правила лишились для тих, хто їх веде.
-  const [tab, setTab] = useState<'restock' | 'suggestions' | 'rules'>('restock')
+  // 17.12.2026 (слово власника): «Що закінчується» тут більше немає — той самий список із кількістю, листом і «Замовлено»
+  // у «Замовлення → Замовити постачальникам» (/supplier-order). Тут лишились правила для тих, хто їх веде.
+  const [tab, setTab] = useState<'suggestions' | 'rules'>('suggestions')
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [rules, setRules] = useState<Rule[]>([])
   const [loading, setLoading] = useState(true)
@@ -196,7 +197,7 @@ export default function AutoPurchasePage() {
     <Layout title="Автозакупівля">
       <p className="mb-4 text-sm text-gray-500">Правила та залишки — з локальної бази. Враховуються відкриті чернетки приходу. Створення закупівлі не проводить накладну, не змінює залишок і не виконує оплату.</p>
       <div className="flex gap-2 mb-6">
-        {(['restock', 'suggestions', 'rules'] as const).map((t) => (
+        {(['suggestions', 'rules'] as const).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -204,7 +205,7 @@ export default function AutoPurchasePage() {
               tab === t ? 'bg-yellow-100 text-yellow-800 border border-yellow-300' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
             }`}
           >
-            {t === 'restock' ? 'Що закінчується' : t === 'suggestions' ? `За правилами${suggestions.length > 0 ? ` (${suggestions.length})` : ''}` : 'Правила'}
+            {t === 'suggestions' ? `За правилами${suggestions.length > 0 ? ` (${suggestions.length})` : ''}` : 'Правила'}
           </button>
         ))}
         <div className="flex-1" />
@@ -223,13 +224,14 @@ export default function AutoPurchasePage() {
             Нове правило
           </Button>
         )}
-        {tab !== 'restock' && <Button variant="secondary" size="sm" icon={<RefreshCw size={14} />}
+        {<Button variant="secondary" size="sm" icon={<RefreshCw size={14} />}
           onClick={tab === 'suggestions' ? loadSuggestions : loadRules}>
           Оновити
         </Button>}
       </div>
 
-      {tab === 'restock' ? <RestockTab /> : loading ? (
+      <p className="mb-4 text-sm text-gray-600">Що закінчується на складі — у <Link to="/supplier-order" className="text-yellow-700 underline hover:text-yellow-900">«Замовити постачальникам»</Link>: там же кількість, лист постачальнику й «Замовлено».</p>
+      {loading ? (
         <div className="text-center py-16 text-gray-400 text-sm">Завантаження...</div>
       ) : loadError ? <p className="py-8 text-center text-red-700">{loadError}. Натисніть «Оновити» для повтору.</p> : tab === 'suggestions' ? (
         suggestions.length === 0 ? (

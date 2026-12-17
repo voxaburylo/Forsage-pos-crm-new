@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, type ComponentType } from 'react'
 import { Rnd, type Props as RndProps } from 'react-rnd'
-import { Save, Printer, Plus, Trash2, Copy, Settings, Tag, Move, FileText, Loader2 } from 'lucide-react'
+import { Save, Printer, Plus, Trash2, Settings, Move, FileText, Loader2 } from 'lucide-react'
+import { LabelKindSwitch } from './LabelKindSwitch'
 import { adminApi } from '@/features/admin/adminApi'
 import { productApi } from '@/features/products/productApi'
 import { supplierApi } from '@/features/suppliers/supplierApi'
@@ -1681,20 +1682,7 @@ export default function LabelDesigner() {
           </button>
         </div>
 
-        <div className="flex gap-2 bg-gray-100 p-1 rounded-lg">
-          <button onClick={() => setBinMode(false)}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
-              !binMode ? 'bg-white text-black shadow-sm' : 'bg-transparent text-gray-600 hover:text-gray-900'
-            }`}>
-            <Tag size={14} className="inline mr-1" />Товари
-          </button>
-          <button onClick={() => setBinMode(true)}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
-              binMode ? 'bg-white text-black shadow-sm' : 'bg-transparent text-gray-600 hover:text-gray-900'
-            }`}>
-            <Copy size={14} className="inline mr-1" />Комірки
-          </button>
-        </div>
+        <LabelKindSwitch binMode={binMode} onChange={setBinMode} />
       </div>
 
       {tab === 'design' && (

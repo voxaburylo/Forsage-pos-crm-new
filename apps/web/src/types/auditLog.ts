@@ -36,6 +36,18 @@ export const ACTION_LABEL: Record<string, string> = {
   order_deleted:                  'Замовлення видалено',
   product_cross_numbers_added:    'Додано крос-номери',
   product_cross_number_removed:   'Видалено крос-номер',
+  // 17.12.2026: записи журналу головного ПК (audit_log каси).
+  'sale.completed':               'Продаж',
+  'return.created':               'Повернення',
+  'catalog_agent.update':         'Зміна картки (помічник)',
+  'catalog.unit_tidy':            'Одиниці виміру',
+  'catalog.barcode_restore':      'Відновлено штрихкод',
+  'product.catalog_cleanup':      'Порядок у картці',
+  'product.manual_merge':         'Обʼєднання товарів',
+  'customer.debt_paid':           'Погашення боргу',
+  'customer.deposit_payout':      'Виплата з рахунку клієнта',
+  'customer.deposit_changed':     'Зміна рахунку клієнта',
+  'inventory.owner_confirmed_recount': 'Перерахунок підтверджено',
 }
 
 export const ACTION_COLOR: Record<string, string> = {

@@ -3,8 +3,10 @@ import { useNavigate } from 'react-router-dom'
 import { Trash2, X } from 'lucide-react'
 import { parseWriteoffQuantity, writeoffQuantityStep } from './writeoffQuantity'
 import { writeoffApi } from './writeoffApi'
-import { REASON_LABEL } from '@/types/writeoff'
-import type { WriteoffReason } from '@/types/writeoff'
+import { PURPOSE_LABEL, WRITEOFF_PURPOSES, isWriteoffPurpose, writeoffPayload, type WriteoffPurpose } from './writeoffPurpose'
+import { warehouseApi } from './warehouseApi'
+import { useWarehouseRecovery, WarehouseRecoveryNotice } from './WarehouseRecovery'
+import { businessDateKey } from '@/lib/businessDate'
 import type { Product } from '@/types/product'
 import { Layout } from '@/components/Layout'
 import { Button, Card } from '@/components/ui'
@@ -21,7 +23,7 @@ interface LineItem {
   qty:          number | string
 }
 
-const REASONS = ['damage', 'expiry', 'loss', 'audit', 'other'] as const
+interface Staff { id: string; full_name?: string | null; role?: string | null }
 
 export default function WriteoffFormPage() {
   const navigate = useNavigate()
@@ -34,7 +36,7 @@ export default function WriteoffFormPage() {
       const value = JSON.parse(localStorage.getItem(draftKey) || '{}')
       if (!value || Array.isArray(value) || typeof value !== 'object'
         || (value.notes !== undefined && typeof value.notes !== 'string')
-        || (value.reason !== undefined && !REASONS.includes(value.reason))
+        || (value.reason !== undefined && !isWriteoffPurpose(value.reason))
         || (value.operation_id !== undefined && (typeof value.operation_id !== 'string' || !value.operation_id || value.operation_id.length > 200))
         || (value.pending === true && !value.operation_id)
         || (value.items !== undefined && (!Array.isArray(value.items) || value.items.some((item: LineItem) => !item || typeof item.product_id !== 'string' || typeof item.product_name !== 'string')))) throw Error()
@@ -45,7 +47,11 @@ export default function WriteoffFormPage() {
   const [operationId] = useState(() => typeof draft.operation_id === 'string' ? draft.operation_id : crypto.randomUUID())
   const finished = useRef(false)
   const busy = useRef(false)
-  const [reason, setReason]   = useState<WriteoffReason>(draft.reason || 'damage')
+  const [reason, setReason]   = useState<WriteoffPurpose>(draft.reason || 'damage')
+  // 17.12.2026: «Взяв працівник» — колишня вкладка «Для потреб магазину»; проводить та сама дія каси (акт + хто взяв).
+  const [staff, setStaff]     = useState<Staff[]>([])
+  const [empId, setEmpId]     = useState(typeof draft.employee_id === 'string' ? draft.employee_id : '')
+  const recovery = useWarehouseRecovery('consumption', reason === 'staff')
   const [notes, setNotes]     = useState(draft.notes || '')
   const [items, setItems]     = useState<LineItem[]>(Array.isArray(draft.items) ? draft.items : [])
   const [search, setSearch]   = useState('')
@@ -54,9 +60,18 @@ export default function WriteoffFormPage() {
 
   useEffect(() => {
     if (finished.current || loaded.error) return
-    try { localStorage.setItem(draftKey, JSON.stringify({ reason, notes, items, operation_id: operationId, pending })) }
+    try { localStorage.setItem(draftKey, JSON.stringify({ reason, notes, items, operation_id: operationId, pending, employee_id: empId })) }
     catch { toast.error('Не вдалося зберегти чернетку. Не закривайте це вікно.') }
-  }, [draftKey, reason, notes, items, operationId, pending, loaded.error])
+  }, [draftKey, reason, notes, items, operationId, pending, loaded.error, empId])
+
+  useEffect(() => {
+    if (reason !== 'staff' || staff.length > 0) return
+    let alive = true
+    warehouseApi.listConsumptions(businessDateKey().slice(0, 7))
+      .then((result: { employees?: Staff[] }) => { if (alive) setStaff(result.employees ?? []) })
+      .catch(() => { if (alive) toast.error('Не вдалося завантажити список працівників') })
+    return () => { alive = false }
+  }, [reason, staff.length])
 
   const hasDraft = items.length > 0 || notes.trim().length > 0
   const totalQty = items.reduce((sum, item) => sum + (parseWriteoffQuantity(item.qty) ?? 0), 0)
@@ -106,6 +121,8 @@ export default function WriteoffFormPage() {
     }
     // 27.11.2026: касир і менеджер списують лише з поясненням — на що (каса перевіряє це ще раз).
     if (commentRequired && notes.trim().length < 3) return 'Напишіть коментар: на що списано товар'
+    if (reason === 'staff' && !empId) return 'Виберіть, хто взяв товар'
+    if (reason === 'staff' && recovery.blocked) return 'Спершу натисніть «Перевірити операцію» — попередня спроба без підтвердження'
     return null
   }
 
@@ -117,14 +134,28 @@ export default function WriteoffFormPage() {
 
     busy.current = true
     setSaving(true)
+    if (reason === 'staff') {
+      try {
+        const res = await warehouseApi.createConsumption({
+          employee_id: empId,
+          items: items.map((i) => ({ product_id: i.product_id, qty: parseWriteoffQuantity(i.qty)! })),
+          note: notes.trim() || null,
+        })
+        if (res?.writeoff_id) finishWriteoff(res.writeoff_id)
+        else { finished.current = true; localStorage.removeItem(draftKey); toast.success('Списано'); navigate('/inventory/writeoffs') }
+      } catch (err) { toast.error(err instanceof Error ? err.message : 'Помилка проведення списання') }
+      finally { busy.current = false; setSaving(false) }
+      return
+    }
     try {
       // Save the document's identity before dispatch so restoring an old draft cannot deduct twice.
       localStorage.setItem(draftKey, JSON.stringify({ reason, notes, items, operation_id: operationId, pending: true }))
       setPending(true)
+      const payload = writeoffPayload(reason, notes)
       const res = await writeoffApi.create({
         operation_id: operationId,
-        reason,
-        notes: notes.trim() || null,
+        reason: payload.reason,
+        notes: payload.notes,
         items: items.map((i) => ({ product_id: i.product_id, qty: parseWriteoffQuantity(i.qty)! })),
       })
       finishWriteoff(res.data.id)
@@ -174,6 +205,9 @@ export default function WriteoffFormPage() {
       }
     >
       {loaded.error && <p role="alert" className="mb-4 rounded border border-red-300 bg-red-50 p-3 text-red-800">{loaded.error}</p>}
+      {reason === 'staff' && <div className="mb-4 max-w-5xl"><WarehouseRecoveryNotice recovery={recovery} disabled={saving} onResolved={result => {
+        if (result.committed) { finished.current = true; try { localStorage.removeItem(draftKey) } catch { /* ignore */ } navigate('/inventory/writeoffs') }
+      }} /></div>}
       {pending && !loaded.error && <Card className="mb-4 max-w-5xl">
         <p role="alert" className="mb-3 text-sm text-amber-800">Є спроба списання без підтвердженого результату. Спочатку перевірте її, щоб не зменшити залишок двічі.</p>
         <Button type="button" loading={saving} onClick={checkPending}>Перевірити списання</Button>
@@ -187,12 +221,19 @@ export default function WriteoffFormPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Причина *</label>
-              <select value={reason} onChange={(e) => setReason(e.target.value as WriteoffReason)}
+              <select value={reason} aria-label="Причина" onChange={(e) => setReason(e.target.value as WriteoffPurpose)}
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
-                {REASONS.map((r) => (
-                  <option key={r} value={r}>{REASON_LABEL[r]}</option>
+                {WRITEOFF_PURPOSES.map((r) => (
+                  <option key={r} value={r}>{PURPOSE_LABEL[r]}</option>
                 ))}
               </select>
+              {reason === 'staff' && (
+                <select value={empId} aria-label="Хто взяв" onChange={(e) => setEmpId(e.target.value)}
+                  className="mt-2 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
+                  <option value="">— Хто взяв —</option>
+                  {staff.map((e) => <option key={e.id} value={e.id}>{e.full_name ?? e.id}</option>)}
+                </select>
+              )}
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Нотатки</label>

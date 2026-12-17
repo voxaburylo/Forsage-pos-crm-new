@@ -36,12 +36,9 @@ describe('restock list by supplier', () => {
     expect(restockFileName('  ', new Date(2026, 0, 5))).toBe('Замовлення-постачальник-2026-01-05.xlsx')
   })
 
-  it('is the first tab of Auto-purchase and only reads from the till', () => {
+  it('lives only in «Замовити постачальникам» — Auto-purchase links there instead of repeating the list', () => {
     const page = readFileSync(new URL('./AutoPurchasePage.tsx', import.meta.url), 'utf8')
-    expect(page).toContain("useState<'restock' | 'suggestions' | 'rules'>('restock')")
-    expect(page).toContain("tab === 'restock' ? <RestockTab />")
-    const tab = readFileSync(new URL('./RestockTab.tsx', import.meta.url), 'utf8')
-    expect(tab).toContain('purchaseApi.restockNeeds()')
-    expect(tab).not.toMatch(/purchaseApi\.(create|update|delete|save)/)
+    expect(page).not.toContain('RestockTab')
+    expect(page).toContain('to="/supplier-order"')
   })
 })
