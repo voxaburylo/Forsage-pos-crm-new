@@ -1,28 +1,26 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useLatestRequest } from '@/hooks/useLatestRequest'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Plus, Trash2 } from 'lucide-react'
 import { writeoffApi } from './writeoffApi'
-import { REASON_LABEL, REASON_COLOR } from '@/types/writeoff'
-import type { Writeoff, PaginatedWriteoffs, WriteoffReason } from '@/types/writeoff'
+import type { Writeoff, PaginatedWriteoffs } from '@/types/writeoff'
+import { PURPOSE_COLOR, PURPOSE_LABEL, WRITEOFF_PURPOSES, storedReasonOf, writeoffNoteText, writeoffPurposeOf, type WriteoffPurpose } from './writeoffPurpose'
 import { Layout } from '@/components/Layout'
 import { Button, Badge, Card, Table } from '@/components/ui'
 import { useAuthStore } from '@/stores/authStore'
 import { formatDate, formatMoney } from '@/lib/utils'
 
-const REASONS: Array<{ value: WriteoffReason | ''; label: string }> = [
+// 17.12.2026 (слово власника «1.А»): «Для потреб магазину» — тут же, причинами «На шиномонтаж», «На магазин», «Взяв працівник».
+const REASONS: Array<{ value: WriteoffPurpose | ''; label: string }> = [
   { value: '', label: 'Всі' },
-  { value: 'damage', label: 'Пошкодження' },
-  { value: 'expiry', label: 'Прострочення' },
-  { value: 'loss',   label: 'Нестача' },
-  { value: 'audit',  label: 'Інвентаризація' },
-  { value: 'other',  label: 'Інше' },
+  ...WRITEOFF_PURPOSES.map(value => ({ value, label: PURPOSE_LABEL[value] })),
 ]
+const DERIVED = new Set<WriteoffPurpose>(['tire', 'shop', 'staff', 'other'])
 
 export default function WriteoffsPage() {
   const navigate = useNavigate()
   const [result, setResult]   = useState<PaginatedWriteoffs | null>(null)
-  const [reason, setReason]   = useState<WriteoffReason | ''>('')
+  const [reason, setReason]   = useState<WriteoffPurpose | ''>('')
   const [page, setPage]       = useState(1)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -34,7 +32,21 @@ export default function WriteoffsPage() {
     setLoading(true)
     setLoadError('')
     try {
-      const data = await writeoffApi.list({ reason: reason || undefined, page, per_page: 20 })
+      if (reason && DERIVED.has(reason)) {
+        // Нові причини в базі — «Інше» з позначкою: читаємо всі «Інше» (на касі ≤200 за раз) і відбираємо тут.
+        const rows: Writeoff[] = []
+        for (let next = 1; next <= 50; next++) {
+          const part = await writeoffApi.list({ reason: storedReasonOf(reason), page: next, per_page: 200 })
+          rows.push(...(part.data ?? []))
+          if (next >= (part.pagination?.total_pages ?? 1)) break
+        }
+        if (!isCurrent()) return
+        const picked = rows.filter(w => writeoffPurposeOf(w) === reason)
+        const shown = picked.slice((page - 1) * 20, page * 20)
+        setResult({ data: shown, pagination: { page, per_page: 20, total: picked.length, total_pages: Math.max(1, Math.ceil(picked.length / 20)) } } as PaginatedWriteoffs)
+        return
+      }
+      const data = await writeoffApi.list({ reason: reason ? storedReasonOf(reason) : undefined, page, per_page: 20 })
       if (!isCurrent()) return
       setResult(data)
     } catch {
@@ -63,7 +75,7 @@ export default function WriteoffsPage() {
     {
       key: 'reason', header: 'Причина', className: 'w-36',
       render: (w: Writeoff) => (
-        <Badge color={REASON_COLOR[w.reason]}>{REASON_LABEL[w.reason]}</Badge>
+        <Badge color={PURPOSE_COLOR[writeoffPurposeOf(w)]}>{PURPOSE_LABEL[writeoffPurposeOf(w)]}</Badge>
       ),
     },
     {
@@ -80,7 +92,7 @@ export default function WriteoffsPage() {
     },
     {
       key: 'notes', header: 'Нотатки', className: 'hidden lg:table-cell text-sm text-gray-500',
-      render: (w: Writeoff) => w.notes ?? '—',
+      render: (w: Writeoff) => writeoffNoteText(w) || '—',
     },
   ]
 
@@ -94,7 +106,8 @@ export default function WriteoffsPage() {
       }
     >
       <p className="mb-4 text-sm text-gray-500">
-        Списуйте тут пошкоджений, прострочений або втрачений товар. Продажі, збірка замовлень і потреби магазину обліковуються окремо.
+        Списуйте тут пошкоджений, прострочений або втрачений товар, а також товар на шиномонтаж, на магазин чи взятий працівником.{' '}
+        <Link to="/internal" className="text-yellow-700 underline hover:text-yellow-900">Хто скільки взяв за місяць →</Link>
       </p>
       <div className="mb-4 flex gap-2 flex-wrap">
         {REASONS.map((r) => (

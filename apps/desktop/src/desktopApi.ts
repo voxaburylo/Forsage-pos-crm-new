@@ -254,6 +254,10 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       updateProducts: (sessionId: string, input: unknown) => ipcRenderer.invoke('desktop:inventory:update-products', sessionId, input),
       complete: (sessionId: string, input?: unknown) => ipcRenderer.invoke('desktop:inventory:complete', sessionId, input),
     },
+    // 17.12.2026: «Журнал дій» з бази головного ПК (repositories/localAuditLog.ts).
+    audit: {
+      list: (input?: unknown) => ipcRenderer.invoke('desktop:audit:list', input),
+    },
     orders: {
       offlineStatus: () => ipcRenderer.invoke('desktop:orders:offline-status'),
       discardOffline: (id: string) => ipcRenderer.invoke('desktop:orders:discard-offline', id),

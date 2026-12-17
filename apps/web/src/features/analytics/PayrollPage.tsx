@@ -251,9 +251,9 @@ export default function PayrollPage() {
       </div>
 
       <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Card><p className="text-xs text-gray-500">Нараховано</p><p className="mt-1 text-2xl font-bold text-gray-900">{ready ? formatMoney(totals.earned) : '—'}</p></Card>
-        <Card><p className="text-xs text-gray-500">Виплачено</p><p className="mt-1 text-2xl font-bold text-blue-700">{ready ? formatMoney(totals.paid) : '—'}</p></Card>
-        <Card><p className="text-xs text-gray-500">До виплати</p><p className="mt-1 text-2xl font-bold text-amber-700">{ready ? formatMoney(totals.balance) : '—'}</p></Card>
+        <Card><p className="text-xs text-gray-500">Нараховано за {periodLabel(period)}</p><p className="mt-1 text-2xl font-bold text-gray-900">{ready ? formatMoney(totals.earned) : '—'}</p></Card>
+        <Card><p className="text-xs text-gray-500">Виплачено за {periodLabel(period)}</p><p className="mt-1 text-2xl font-bold text-blue-700">{ready ? formatMoney(totals.paid) : '—'}</p></Card>
+        <Card><p className="text-xs text-gray-500">До виплати за {periodLabel(period)}</p><p className="mt-1 text-2xl font-bold text-amber-700">{ready ? formatMoney(totals.balance) : '—'}</p></Card>
       </div>
 
       <Card padding="none">

@@ -57,9 +57,11 @@ const modules = {
 const server = await createServer({
   cacheDir:createSmokeCache(),configFile:false,root:path.join(root,'apps/web'),logLevel:'error',
   // 29.11.2026: залежності — наперед, інакше на CI сторінка перезавантажується посеред першої перевірки (таймаут).
-  optimizeDeps:{entries:[],include:['react','react-dom','react-dom/client','react-router-dom','zustand','lucide-react']},esbuild:{jsx:'automatic'},
+  // 17.12.2026: без react/jsx-runtime і з HMR Vite на CI все одно «знаходив» нову залежність посеред прогону й перезавантажував
+  // сторінку чи перемонтовував форму (падав випадок «форма зайнята»). Тепер усе наперед, без нових пошуків і HMR — як у стабільних сценаріях.
+  optimizeDeps:{entries:[],noDiscovery:true,include:['react','react/jsx-runtime','react/jsx-dev-runtime','react-dom','react-dom/client','react-router-dom','zustand','zustand/middleware','zustand/shallow','lucide-react']},esbuild:{jsx:'automatic'},
   resolve:{alias:{'@':path.join(root,'apps/web/src')}},
-  server:{host:'127.0.0.1',port:0},plugins:[{
+  server:{host:'127.0.0.1',port:0,hmr:false},plugins:[{
     name:'sidebar-logout-fixture',enforce:'pre',
     resolveId(id){if(id==='virtual:sidebar-logout.tsx'||id in modules)return '\0'+id},
     async load(id){

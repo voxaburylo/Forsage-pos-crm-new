@@ -112,7 +112,7 @@ try {
   await reset('/reserves')
   await page.getByRole('button',{name:'Створити резерв',exact:true}).click()
   await choose('Введіть назву або SKU товару...')
-  await dialog().getByText('SKU: OIL | Доступно: 5 л',{exact:true}).waitFor()
+  await dialog().getByText('Арт.: OIL | Доступно: 5 л',{exact:true}).waitFor()
   await dialog().getByLabel('Кількість *',{exact:true}).fill('1e2')
   await dialog().locator('form').evaluate(e=>e.requestSubmit())
   assert.equal(await page.evaluate(()=>fixture.writes.length),0)

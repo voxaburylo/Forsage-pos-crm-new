@@ -496,8 +496,8 @@ function CustomerList() {
                           </>
                         ) : canEditCard ? (
                           <button type="button" onClick={() => startBarcodeEdit(c)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-gray-300 px-2.5 py-1 text-xs font-medium text-gray-500 hover:border-yellow-400 hover:bg-yellow-50 hover:text-yellow-700">
-                            <Barcode size={13} /> Додати штрихкод картки
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 text-xs text-gray-400 hover:bg-yellow-50 hover:text-yellow-800">
+                            <Barcode size={12} /> Додати штрихкод картки
                           </button>
                         ) : (
                           <span className="inline-flex items-center gap-1 text-xs text-gray-400">

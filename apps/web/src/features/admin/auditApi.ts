@@ -1,4 +1,5 @@
 import { api } from '@/lib/api'
+import { desktopBridge } from '@/lib/desktopBridge'
 import type { PaginatedAuditLog } from '@/types/auditLog'
 
 interface AuditFilters {
@@ -18,6 +19,10 @@ function buildQuery(f: AuditFilters): string {
 }
 
 export const auditApi = {
-  list: (filters: AuditFilters = {}) =>
-    api.get<PaginatedAuditLog>('/api/v1/audit' + buildQuery(filters)),
+  // 17.12.2026: на касі й ПК менеджера — з бази головного ПК (працює без інтернету); у браузері — як було, сервер.
+  list: (filters: AuditFilters = {}): Promise<PaginatedAuditLog> => {
+    const local = desktopBridge()?.audit?.list
+    if (local) return local(filters) as Promise<PaginatedAuditLog>
+    return api.get<PaginatedAuditLog>('/api/v1/audit' + buildQuery(filters))
+  },
 }

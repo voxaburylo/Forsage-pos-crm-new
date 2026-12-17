@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FilePen, PackageCheck, Wallet, Clock, ChevronRight } from 'lucide-react'
-import { api } from '@/lib/api'
+import { FilePen, PackageCheck, Wallet, ChevronRight } from 'lucide-react'
 import { customerApi } from '@/features/customers/customerApi'
 import { orderApi } from '@/features/orders/orderApi'
-import { isDesktopRuntime } from '@/lib/desktopBridge'
 import { useAuthStore } from '@/stores/authStore'
 import { Layout } from '@/components/Layout'
 import { formatMoney } from '@/lib/utils'
@@ -37,9 +35,10 @@ export default function NeedsActionPage() {
     async function load() {
       setLoading(true)
       setLoadError('')
-      const desktop = isDesktopRuntime()
       try {
-      const [orders, debtors, waitRes] = await Promise.all([
+      // 17.12.2026 (слово власника «4. так як радиш»): плитку «Лист очікування» прибрано — у хмарі за весь час 0 записів,
+      // а те саме ведуть позиції замовлень («Чекаємо»). Сторінка /waitlist лишилась.
+      const [orders, debtors] = await Promise.all([
         readActionPages(async (_page, offset) => {
           const result = await orderApi.list(offset, { silent: true }, 200, { status: 'lead,quoted,ready,arrived,called,no_answer' })
           return { data: result.data, hasMore: result.meta.has_more }
@@ -48,20 +47,15 @@ export default function NeedsActionPage() {
           const result = await customerApi.list({ has_debt: 'true', sort: 'debt', per_page: 100, page })
           return { data: result.data, hasMore: page < result.pagination.total_pages }
         }, () => alive),
-        desktop && offlineMode
-          ? Promise.resolve({ data: [] as Array<{ status: string }> })
-          : api.get<{ data: Array<{ status: string }> }>('/api/v1/waitlist', { silent: true }),
       ])
       if (!alive || !orders || !debtors) return
       const counts = orderActionCounts(orders)
       const debtSum = debtors.reduce((s: number, c: any) => s + (c.debt_balance ?? 0), 0)
-      const waiting = ((waitRes as any).data ?? []).filter((w: any) => w.status === 'waiting')
 
       const next: ActionCard[] = [
         { key: 'ready', label: 'До видачі (незабрані)', hint: 'Товар готовий — подзвонити та видати', count: counts.ready, icon: <PackageCheck size={20} />, color: 'green', to: ACTION_ROUTES.ready },
         { key: 'debts', label: 'Борги клієнтів', hint: 'Нагадати про оплату', count: debtors.length, extra: debtSum > 0 ? formatMoney(debtSum) : undefined, icon: <Wallet size={20} />, color: 'red', to: ACTION_ROUTES.debts },
         { key: 'drafts', label: 'Чернетки', hint: 'Звʼязатися з клієнтом і оформити замовлення', count: counts.drafts, icon: <FilePen size={20} />, color: 'purple', to: ACTION_ROUTES.drafts },
-        { key: 'waitlist', label: 'Лист очікування', hint: 'Чекають надходження товару', count: waiting.length, icon: <Clock size={20} />, color: 'orange', to: ACTION_ROUTES.waitlist },
       ]
       setCards(next)
       } catch (error) {

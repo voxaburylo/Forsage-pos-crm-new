@@ -46,6 +46,7 @@ import { areAllDisplayedProductsSelected, toggleDisplayedProductsSelection } fro
 import { canDeleteCatalog } from './catalogDeletePermissions'
 import { API_BASE_URL } from '@/lib/apiBaseUrl'
 import { catalogSearchScope } from './catalogSearchScope'
+import { visibleSku } from './visibleSku'
 
 // ─── Типи ────────────────────────────────────────────────────────────────────
 interface Category { id: string; name: string; sort_order: number }
@@ -648,11 +649,16 @@ export default function ProductsPage() {
         {metaError && <>Не всі категорії та бренди завантажено. </>}
         <button type="button" className="underline" onClick={() => void loadMeta()}>Оновити довідники</button>
       </div>}
-      <button type="button" className="mb-2 rounded-lg border px-3 py-2 text-sm md:hidden" aria-expanded={mobileFolders}
-        onClick={() => setMobileFolders(open => !open)}>{mobileFolders ? 'Закрити категорії' : 'Керувати категоріями'}</button>
+      {/* 17.12.2026: на телефоні кнопка категорій — першим чіпом у стрічці, а не окремим рядком над пошуком. */}
+      {categories.length === 0 && <button type="button" className="mb-2 rounded-lg border px-3 py-2 text-sm md:hidden" aria-expanded={mobileFolders}
+        onClick={() => setMobileFolders(open => !open)}>{mobileFolders ? 'Закрити категорії' : 'Керувати категоріями'}</button>}
       {/* Мобільні фільтр-чіпи (категорії) — тільки на телефоні */}
       {categories.length > 0 && (
         <div className="flex md:hidden gap-1.5 mb-3 overflow-x-auto pb-1">
+          <button type="button" aria-expanded={mobileFolders} onClick={() => setMobileFolders(open => !open)}
+            className="shrink-0 rounded-full border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700">
+            {mobileFolders ? 'Закрити категорії' : 'Керувати категоріями'}
+          </button>
           <button
             onClick={() => { setCategoryFilter(''); setPage(1) }}
             className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
@@ -844,7 +850,7 @@ export default function ProductsPage() {
                           {p.name}
                         </button>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono text-[11px] text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded">{p.sku}</span>
+                          {visibleSku(p.sku) && <span className="font-mono text-[11px] text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded">{visibleSku(p.sku)}</span>}
                           {/* 09.12.2026 («Так, спрощуй»): на телефоні число кросів — лише коли вони є (червоне «0» на кожній картці заважало). */}
                           {(p.cross_numbers_count ?? 0) > 0 && <CrossNumberBadge count={p.cross_numbers_count} onEdit={() => open(`/products/${p.id}`)} />}
                           <AnalogsButton productId={p.id} name={p.name} sku={p.sku} />
@@ -901,13 +907,15 @@ export default function ProductsPage() {
                     <SortTh field="sku"          label="Артикул"  className="w-32"         sort={sort} onSort={toggleSort} />
                     <th className="w-40 px-3 py-3 text-left text-xs font-bold uppercase tracking-wide text-gray-500">Штрихкод</th>
                     <SortTh field="name"         label="Назва"                             sort={sort} onSort={toggleSort} />
+                    {/* 17.12.2026: ціна й залишок одразу після назви — на екрані 1366–1440 px їх видно без прокрутки вбік. */}
+                    <SortTh field="retail_price" label="Ціна"    className="w-28 text-right" sort={sort} onSort={toggleSort} />
+                    <SortTh field="qty_on_hand"  label="Залишок" className="w-28 text-right" sort={sort} onSort={toggleSort} />
                     <th className="w-16 px-1 py-3 text-center text-[10px] font-semibold text-gray-500" title="Заповнення аналогів: кількість записаних крос-номерів">Кроси</th>
                     <SortTh field="brand"        label="Бренд"    className="w-32"         sort={sort} onSort={toggleSort} />
                     <th className="px-3 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wide w-24">Місце</th>
-                    <SortTh field="retail_price" label="Ціна"    className="w-28 text-right" sort={sort} onSort={toggleSort} />
-                    <SortTh field="qty_on_hand"  label="Залишок" className="w-28 text-right" sort={sort} onSort={toggleSort} />
                     <th className="px-3 py-3 w-20 text-center text-xs font-bold text-gray-500 uppercase tracking-wide">Статус</th>
-                    <th className="px-3 py-3 w-28 sticky right-0 bg-gray-50 z-20" />
+                    {/* 17.12.2026: «Ред.» закріплена праворуч лише на широких екранах — на 1366–1440 px вона закривала залишок. */}
+                    <th className="px-3 py-3 w-28 bg-gray-50 2xl:sticky 2xl:right-0 2xl:z-20" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
@@ -944,7 +952,9 @@ export default function ProductsPage() {
                             className="accent-yellow-500 cursor-pointer" />
                         </td>
                         <td className="px-3 py-3">
-                          <span className="font-mono text-xs text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">{p.sku}</span>
+                          {visibleSku(p.sku)
+                            ? <span className="font-mono text-xs text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">{visibleSku(p.sku)}</span>
+                            : <span className="text-xs text-gray-300">—</span>}
                         </td>
                         <td className="px-3 py-3">
                           {barcodes.length > 0 ? (
@@ -990,30 +1000,6 @@ export default function ProductsPage() {
                             </div>
                           </div>
                         </td>
-                        <td className="px-1 py-3 text-center"><CrossNumberBadge count={p.cross_numbers_count} onEdit={() => open(`/products/${p.id}`)} /><AnalogsButton productId={p.id} name={p.name} sku={p.sku} /></td>
-                        <td className="px-3 py-3 text-sm text-gray-500">{p.brand?.name ?? '—'}</td>
-                        <td className="px-3 py-3">
-                          {editBinId === p.id ? (
-                            <input
-                              type="text" autoFocus
-                              aria-label={`Комірка: ${p.name}`}
-                              value={binDraft}
-                              disabled={savingBin}
-                              onChange={(e) => setBinDraft(e.target.value)}
-                              onBlur={() => saveEditBin(p)}
-                              onKeyDown={(e) => { if (e.key === 'Enter') saveEditBin(p); if (e.key === 'Escape') setEditBinId(null) }}
-                              placeholder="A-12"
-                              className="w-20 border border-yellow-400 rounded px-1.5 py-0.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-yellow-400"
-                            />
-                          ) : (
-                            <button disabled={!canEditCatalog} onClick={() => { setEditBinId(p.id); setBinDraft(p.storage_bin ?? '') }} title={canEditCatalog ? 'Клік — змінити комірку' : 'Комірка'}
-                              className="hover:bg-yellow-50 rounded transition-colors cursor-text">
-                              {p.storage_bin
-                                ? <span className="inline-block max-w-28 truncate align-middle text-sm text-gray-700 font-mono bg-gray-50 px-1.5 py-0.5 rounded border border-gray-200" title={p.storage_bin}>{p.storage_bin}</span>
-                                : <span className="text-gray-300 text-xs px-1.5 py-0.5">+ комірка</span>}
-                            </button>
-                          )}
-                        </td>
                         <td className="whitespace-nowrap px-3 py-3 text-right font-bold text-sm text-gray-800 nums-tabular">
                           {editPriceId === p.id ? (
                             <input
@@ -1048,10 +1034,34 @@ export default function ProductsPage() {
                             )}
                           </div>
                         </td>
+                        <td className="px-1 py-3 text-center"><CrossNumberBadge count={p.cross_numbers_count} onEdit={() => open(`/products/${p.id}`)} /><AnalogsButton productId={p.id} name={p.name} sku={p.sku} /></td>
+                        <td className="px-3 py-3 text-sm text-gray-500">{p.brand?.name ?? '—'}</td>
+                        <td className="px-3 py-3">
+                          {editBinId === p.id ? (
+                            <input
+                              type="text" autoFocus
+                              aria-label={`Комірка: ${p.name}`}
+                              value={binDraft}
+                              disabled={savingBin}
+                              onChange={(e) => setBinDraft(e.target.value)}
+                              onBlur={() => saveEditBin(p)}
+                              onKeyDown={(e) => { if (e.key === 'Enter') saveEditBin(p); if (e.key === 'Escape') setEditBinId(null) }}
+                              placeholder="A-12"
+                              className="w-20 border border-yellow-400 rounded px-1.5 py-0.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                            />
+                          ) : (
+                            <button disabled={!canEditCatalog} onClick={() => { setEditBinId(p.id); setBinDraft(p.storage_bin ?? '') }} title={canEditCatalog ? 'Клік — змінити комірку' : 'Комірка'}
+                              className="hover:bg-yellow-50 rounded transition-colors cursor-text">
+                              {p.storage_bin
+                                ? <span className="inline-block max-w-28 truncate align-middle text-sm text-gray-700 font-mono bg-gray-50 px-1.5 py-0.5 rounded border border-gray-200" title={p.storage_bin}>{p.storage_bin}</span>
+                                : <span className="text-gray-300 text-xs px-1.5 py-0.5">+ комірка</span>}
+                            </button>
+                          )}
+                        </td>
                         <td className="px-3 py-3 text-center">
                           <Badge color={STATUS_COLOR[stock]}>{STATUS_LABEL[stock]}</Badge>
                         </td>
-                        <td className="px-3 py-3 sticky right-0 z-10 bg-white group-hover:bg-gray-50 border-l border-gray-100">
+                        <td className="px-3 py-3 bg-white group-hover:bg-gray-50 border-l border-gray-100 2xl:sticky 2xl:right-0 2xl:z-10">
                           <div className="flex items-center justify-end whitespace-nowrap">
                             {isAdmin ? (
                               <SplitButton

@@ -127,11 +127,12 @@ export default function InvoicesPage() {
 
   return (
     <Layout
-      title={`Приходні накладні${total ? ` (${total})` : ''}`}
+      // 17.12.2026 (слово власника «5. Робимо»): назва як у меню — «Поступлення товарів»; кнопка — «Нова накладна».
+      title={`Поступлення товарів${total ? ` (${total})` : ''}`}
       actions={
         <div className="flex flex-wrap gap-2">
           <Button icon={<Plus size={16} />} onClick={() => open('/suppliers/invoices/new?fresh=' + Date.now())}>
-            Приходна накладна
+            Нова накладна
           </Button>
         </div>
       }

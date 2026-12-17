@@ -116,7 +116,8 @@ try {
     }
     const noCustomer = await setup('payment')
     await noCustomer.evaluate(() => fixture.store.getState().setCustomer(null))
-    await noCustomer.getByText('Для оплати бонусами виберіть клієнта в чеку.', { exact: true }).waitFor()
+    await noCustomer.locator('[data-payment-total]').waitFor()
+    assert.equal(await noCustomer.getByText('Бонуси клієнта', { exact: true }).count(), 0, 'без клієнта блок бонусів не показується')
     await noCustomer.close()
     const offline = await setup('payment', 'ready', true)
     await offline.getByText('Бонуси недоступні у вебкасі без зв’язку.', { exact: true }).waitFor()

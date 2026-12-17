@@ -13,6 +13,8 @@ import {
   COMPARE_ROWS, changePct, defaultPeriod, lossTotal, orderCostTotal, staffRows, staleStockCost,
   type ControlLine, type ControlReport,
 } from './controlReportModel'
+import { visibleSku } from '@/features/products/visibleSku'
+import { listCapNote, listCount } from './controlListCap'
 
 type Tab = 'compare' | 'staff' | 'running' | 'below' | 'low' | 'stale'
 const CONTROL_TABS: readonly Tab[] = ['compare', 'staff', 'running', 'below', 'low', 'stale']
@@ -59,13 +61,13 @@ export default function ControlReportPage() {
     return () => { cancelled = true }
   }, [period.from, period.to, marginPct, staleDays, local])
 
-  const allTabs: Array<{ id: Tab; label: string; count?: number }> = [
+  const allTabs: Array<{ id: Tab; label: string; count?: number; capped?: boolean }> = [
     { id: 'compare', label: 'Порівняння періодів' },
     { id: 'staff', label: 'По працівниках', count: report?.staff?.length },
-    { id: 'running', label: 'Закінчуються (за продажами)', count: report?.running_out?.length },
+    { id: 'running', label: 'Закінчуються (за продажами)', count: report?.running_out?.length, capped: true },
     { id: 'below', label: 'Нижче закупки', count: report?.below_cost.length },
     { id: 'low', label: `Націнка до ${marginPct}%`, count: report?.low_margin.length },
-    { id: 'stale', label: 'Залежані товари', count: report?.stale.length },
+    { id: 'stale', label: 'Залежані товари', count: report?.stale.length, capped: true },
   ]
   const tabs = allTabs.filter(item => allowedTab(item.id)).filter(item => !groupTabs || groupTabs.includes(item.id) || !allowedTab(groupTabs[0] as Tab))
 
@@ -97,14 +99,15 @@ export default function ControlReportPage() {
       {tabs.length > 1 && !groupTabs && <div className="mb-3 sm:hidden">
         <OptionSelect value={tab} options={tabs} onChange={setTab} label="Який звіт показати" className="h-10 w-full text-sm" data-control-phone-tabs />
       </div>}
-      <div className="mb-3 flex flex-wrap gap-2 max-sm:hidden">
+      {/* 17.12.2026: відкрито з групи аналітики — ті самі звіти вже рядком вище (AnalyticsNav); другий ряд лише без групи. */}
+      {!groupTabs && <div className="mb-3 flex flex-wrap gap-2 max-sm:hidden">
         {tabs.map(t => (
           <button key={t.id} type="button" onClick={() => setTab(t.id)}
             className={`rounded-full px-3 py-1.5 text-sm font-medium ${tab === t.id ? 'bg-yellow-400 text-gray-900' : 'bg-white text-gray-600 ring-1 ring-gray-200'}`}>
-            {t.label}{t.count !== undefined ? <span className="opacity-60"> {t.count}</span> : null}
+            {t.label}{t.count !== undefined ? <span className="opacity-60"> {t.capped ? listCount(t.count) : t.count}</span> : null}
           </button>
         ))}
-      </div>
+      </div>}
       {error && <Card className="text-sm text-red-600">{error}</Card>}
       {report && tab === 'compare' && <Compare report={report} />}
       {report && tab === 'below' && <Lines lines={report.below_cost} empty="Продажів нижче закупівельної ціни немає 👍"
@@ -158,7 +161,7 @@ function Lines({ lines, empty, summary }: { lines: ControlLine[]; empty: string;
         <div key={line.sale_number + line.product_id + index} className="flex items-center justify-between gap-3 border-b border-gray-50 px-4 py-2 text-sm last:border-0">
           <div className="min-w-0">
             <Link to={`/products/${line.product_id}`} className="block truncate font-medium text-gray-800 hover:underline">{line.name}</Link>
-            <p className="text-xs text-gray-500">{[line.sku, `чек ${line.sale_number}`, formatDateTime(line.completed_at), line.employee].filter(Boolean).join(' · ')}</p>
+            <p className="text-xs text-gray-500">{[visibleSku(line.sku), `чек ${line.sale_number}`, formatDateTime(line.completed_at), line.employee].filter(Boolean).join(' · ')}</p>
           </div>
           <div className="shrink-0 text-right text-xs">
             <p>{line.qty} шт · продано {formatMoney(line.total)}</p>
@@ -213,14 +216,14 @@ function RunningOut({ report }: { report: ControlReport }) {
   return (
     <Card className="p-0">
       <p className="border-b border-gray-100 px-4 py-2 text-xs text-gray-500">
-        Продаються, але залишку вистачить менше ніж на {report.low_days ?? 14} днів за темпом останніх 30 днів, або залишок дійшов до мінімуму.
+        {listCapNote(report.running_out.length)}Продаються, але залишку вистачить менше ніж на {report.low_days ?? 14} днів за темпом останніх 30 днів, або залишок дійшов до мінімуму.
         Дозамовити на місяць — приблизно {formatMoney(orderCostTotal(report.running_out))} за закупкою.
       </p>
       {report.running_out.map(row => (
         <div key={row.id} className="flex items-center justify-between gap-3 border-b border-gray-50 px-4 py-2 text-sm last:border-0">
           <div className="min-w-0">
             <Link to={`/products/${row.id}`} className="block truncate font-medium text-gray-800 hover:underline">{row.name}</Link>
-            <p className="text-xs text-gray-500">{[row.sku, row.storage_bin && `комірка ${row.storage_bin}`, `продано за 30 днів: ${row.sold_30d}`].filter(Boolean).join(' · ')}</p>
+            <p className="text-xs text-gray-500">{[visibleSku(row.sku), row.storage_bin && `комірка ${row.storage_bin}`, `продано за 30 днів: ${row.sold_30d}`].filter(Boolean).join(' · ')}</p>
           </div>
           <div className="shrink-0 text-right text-xs">
             <p>залишок {row.qty_on_hand} шт</p>
@@ -240,13 +243,13 @@ function Stale({ report }: { report: ControlReport }) {
   return (
     <Card className="p-0">
       <p className="border-b border-gray-100 px-4 py-2 text-xs text-gray-500">
-        Є на складі, але не продавались {report.stale_days}+ днів. У них заморожено {formatMoney(staleStockCost(report.stale))} за закупкою.
+        {listCapNote(report.stale.length)}Є на складі, але не продавались {report.stale_days}+ днів. У них заморожено {formatMoney(staleStockCost(report.stale))} за закупкою.
       </p>
       {report.stale.map(row => (
         <div key={row.id} className="flex items-center justify-between gap-3 border-b border-gray-50 px-4 py-2 text-sm last:border-0">
           <div className="min-w-0">
             <Link to={`/products/${row.id}`} className="block truncate font-medium text-gray-800 hover:underline">{row.name}</Link>
-            <p className="text-xs text-gray-500">{[row.sku, row.storage_bin && `комірка ${row.storage_bin}`, row.last_sale_at ? `остання продажа ${formatDate(row.last_sale_at)}` : 'жодної продажі'].filter(Boolean).join(' · ')}</p>
+            <p className="text-xs text-gray-500">{[visibleSku(row.sku), row.storage_bin && `комірка ${row.storage_bin}`, row.last_sale_at ? `остання продажа ${formatDate(row.last_sale_at)}` : 'жодної продажі'].filter(Boolean).join(' · ')}</p>
           </div>
           <div className="shrink-0 text-right text-xs">
             <p>{row.qty_on_hand} шт</p>

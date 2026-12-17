@@ -137,7 +137,8 @@ export const INVENTORY_TABS = [
   { to: '/inventory/reserves', label: 'Резерви замовлень', roles: ['owner', 'admin', 'manager', 'cashier', 'storekeeper'] },
   { to: '/inventory/writeoffs', label: 'Списання', roles: ['owner', 'admin', 'storekeeper'], right: 'writeoffs' },
   // 24.11.2026: товар, узятий зі складу для потреб самого магазину (раніше — окремий пункт меню «Внутрішнє споживання»).
-  { to: '/internal', label: 'Для потреб магазину', roles: ['owner', 'admin', 'manager', 'cashier'] },
+  // 17.12.2026 (слово власника «1.А»): вкладку прибрано — це причина «Взяв працівник» у «Списанні»; підсумок за місяць —
+  // за посиланням «Хто скільки взяв за місяць» на сторінці «Списання» (/internal).
 ]
 
 export const ANALYTICS_TABS = [

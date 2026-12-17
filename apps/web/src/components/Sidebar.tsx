@@ -175,7 +175,9 @@ function SidebarLink({ item, badge, onClose }: { item: NavItem; badge?: number; 
       {item.icon}
       <span className="flex-1">{item.label}</span>
       {!!badge && badge > 0 && (
-        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-green-500 text-white font-bold leading-none">
+        // 17.12.2026: у касі на кнопці замовлень — усі активні, тут — ті, що треба зібрати; підпис, щоб не плутати.
+        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-green-500 text-white font-bold leading-none"
+          title={`Треба зібрати: ${badge}`} aria-label={`Треба зібрати: ${badge}`}>
           {badge}
         </span>
       )}
