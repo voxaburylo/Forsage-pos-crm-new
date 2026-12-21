@@ -39,4 +39,12 @@ describe('«Взяв працівник» only for roles the till lets record it
     expect(writeoffPurposesFor('storekeeper')).not.toContain('staff')
     expect(writeoffPurposesFor('storekeeper')).toEqual(['damage', 'expiry', 'loss', 'tire', 'shop', 'audit', 'other'])
   })
+
+  it('a note starting with «На магазині» stays «Інше» with its text whole (QA А5)', () => {
+    const act = { reason: 'other' as const, notes: 'На магазині розбили лампу' }
+    expect(writeoffPurposeOf(act)).toBe('other')
+    expect(writeoffNoteText(act)).toBe('На магазині розбили лампу')
+    expect(writeoffPurposeOf({ reason: 'other', notes: 'На магазин: лампа' })).toBe('shop')
+    expect(writeoffPurposeOf({ reason: 'other', notes: 'На магазин' })).toBe('shop')
+  })
 })

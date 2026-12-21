@@ -12,3 +12,9 @@ it('preserves cash returns', () => {
   expect(initialRefundMethod({ limit: 0, balance: 0, bank_method: null })).toBe('cash')
   expect(fiscalRefundPayment('cash', null, 1200)).toEqual({ cash: 1200, card: 0, check_total: 1200 })
 })
+it('a receipt paid by card or transfer defaults to the terminal, not to cash (21.12.2026)', () => {
+  expect(initialRefundMethod({ limit: 0, balance: 0, bank_method: null }, 0)).toBe('terminal')
+  expect(initialRefundMethod({ limit: 0, balance: 0, bank_method: null }, 5000)).toBe('cash')
+  expect(initialRefundMethod({ limit: 0, balance: 0, bank_method: null }, null)).toBe('cash')
+  expect(initialRefundMethod({ limit: 3000, balance: 3000, bank_method: null }, 0)).toBe('debt_reduction')
+})

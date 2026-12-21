@@ -13,6 +13,7 @@ import { Layout } from '@/components/Layout'
 import { Card, Button, Modal } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { formatMoney } from '@/lib/utils'
+import { visibleSku } from '@/features/products/visibleSku'
 
 interface Employee { id: string; email: string; full_name?: string; role?: string }
 interface Product  { id: string; name: string; sku: string | null; buy_price: number; qty_on_hand: number }
@@ -273,7 +274,7 @@ export default function InternalConsumptionsPage() {
                         {c.items.map((item, i) => (
                           <p key={i} className="text-xs text-gray-500">
                             <span className="font-medium text-gray-700">{item.product_name}</span>
-                            {item.sku && <span className="text-gray-400 font-mono ml-1">{item.sku}</span>}
+                            {visibleSku(item.sku) && <span className="text-gray-400 font-mono ml-1">{visibleSku(item.sku)}</span>}
                             <span className="ml-2">{item.qty} шт × {formatMoney(item.buy_price)}</span>
                             <span className="text-gray-400 ml-1">= {formatMoney(item.total)}</span>
                           </p>
@@ -346,7 +347,7 @@ export default function InternalConsumptionsPage() {
                             className="w-full text-left px-4 py-2.5 hover:bg-yellow-50 text-sm border-b border-gray-50 last:border-0"
                           >
                             <span className="font-medium text-gray-900">{p.name}</span>
-                            {p.sku && <span className="text-gray-400 font-mono ml-2 text-xs">{p.sku}</span>}
+                            {visibleSku(p.sku) && <span className="text-gray-400 font-mono ml-2 text-xs">{visibleSku(p.sku)}</span>}
                             <span className="float-right text-gray-500">
                               Собів.: {formatMoney(p.buy_price)} · {p.qty_on_hand} шт
                             </span>

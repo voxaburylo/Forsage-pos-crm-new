@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import * as XLSX from 'xlsx'
-import { EMPTY_INVOICE_IMPORT_MAPPING, guessInvoiceImport } from './invoiceFormModel'
+import { EMPTY_INVOICE_IMPORT_MAPPING, buildInvoiceImportItems, guessInvoiceImport } from './invoiceFormModel'
 import { buildCheckedInvoiceImport, guessEndRow, supplierArticle } from './invoiceImportInput'
 import { columnCurrency, currencyOfText, lastRate, rateInRows, rememberRate, stripCurrency } from './invoiceImportCurrency'
-import { bestSheetIndex, readInvoiceFile } from './invoiceFileRead'
+import { bestSheetIndex, decodeCsvText, readInvoiceFile } from './invoiceFileRead'
 import { pdfPagesToRows, type PdfTextItem } from './invoicePdfTable'
 
 /**
@@ -32,6 +32,18 @@ describe('columns are guessed like a person reads the invoice', () => {
     expect(guessInvoiceImport([['Артикул', 'Найменування', 'Ціна, грн', 'Ціна, $', 'Кіл-ть', 'Сума, $', 'Сума, грн']]).mapping)
       .toMatchObject({ purchase: 2, qty: 4, total: 6 })
     expect(guessInvoiceImport([['Номенклатура', 'Ціна $', 'Кіл. Замовлення', 'Ціна у гривні інформаційно']]).mapping).toMatchObject({ name: 0, purchase: 1, qty: 2 })
+  })
+  // 21.12.2026 (QA склад 1–2): «Кількість, шт» — кількість, а не одиниця; погана кількість не стає 1.
+  it('«Кількість, шт» is the quantity column and an unreadable quantity is 0, not 1', () => {
+    const rows = [['Артикул', 'Назва', 'Кількість, шт', 'Ціна за шт', 'Сума'], ['A1', 'Фільтр', '3', '100', '300'], ['A2', 'Фільтр 2', '-2', '100', ''], ['A3', 'Фільтр 3', '', '100', '']]
+    const { mapping, startRow } = guessInvoiceImport(rows)
+    expect(mapping).toMatchObject({ qty: 2, purchase: 3, unit: null })
+    expect(buildInvoiceImportItems(rows, mapping, startRow).items.map(item => item.qty)).toEqual([3, 0, 0])
+  })
+  it('reads a Windows-1251 CSV from 1С as Cyrillic, and UTF-8 as before', () => {
+    const cp1251 = new Uint8Array([0xc0, 0xf0, 0xf2, 0xe8, 0xea, 0xf3, 0xeb]) // «Артикул»
+    expect(decodeCsvText(cp1251.buffer)).toBe('Артикул')
+    expect(decodeCsvText(new TextEncoder().encode('\uFEFFАртикул').buffer)).toBe('Артикул')
   })
   it('strips the supplier packing «(2/102)» from the article', () => {
     expect(supplierArticle('GCH-065 (2/102)')).toBe('GCH-065')
@@ -176,7 +188,7 @@ describe('the invoice screen uses the new tool', () => {
     expect(page).toContain('setInvoiceImportFile(await readInvoiceFile(file))')
     expect(page).toContain('accept={INVOICE_FILE_ACCEPT}')
     expect(page).not.toContain("readAiSupplyInput({ buffer")
-    expect(read('./invoiceFileRead.ts')).toContain("export const INVOICE_FILE_ACCEPT = '.xlsx,.xls,.csv,.pdf'")
+    expect(read('./invoiceFileRead.ts')).toContain("export const INVOICE_FILE_ACCEPT = '.xlsx,.xls,.csv,.txt,.pdf'")
     const modal = read('./InvoiceImportModal.tsx')
     expect(modal).toContain('Курс: грн за 1 {currency}')
     expect(modal).toContain('rememberInvoiceLayout(rows, headerRow, mapping)')

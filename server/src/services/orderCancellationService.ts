@@ -59,11 +59,17 @@ export async function cancelOrderSafely(input: CancelOrderInput): Promise<Cancel
     }
 
     const paymentResult = await client.query(
-      `SELECT COALESCE(SUM(amount), 0) AS paid_amount
+      `SELECT COALESCE(SUM(amount), 0) AS paid_amount,
+              COALESCE(SUM(amount) FILTER (WHERE method = 'bonus'), 0) AS bonus_amount
        FROM order_payments
        WHERE order_id = $1 AND tenant_id = $2`,
       [input.order_id, input.tenant_id],
     )
+    // 21.12.2026 (перевірка QA, гроші б3): ця копія не вміє повертати бонуси бонусами — інакше бонуси стали б
+    // грошима на рахунку клієнта. Таке замовлення скасовує каса (там бонуси повертаються бонусами).
+    if (numeric(paymentResult.rows[0]?.bonus_amount) > 0) {
+      throw new AppError('ORDER_BONUS_CANCEL_AT_TILL', 'Замовлення частково оплачене бонусами — скасуйте його на касі', 409)
+    }
     const paidAmount = Math.max(
       numeric(order.total_paid),
       numeric(order.prepayment),

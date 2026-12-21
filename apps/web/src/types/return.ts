@@ -103,6 +103,8 @@ export interface SaleForReturn {
     id: string
     sale_number: string
     refund_debt?: { balance: number; limit: number; noncash?: boolean; bank_method?: 'card' | 'transfer' | null; bank_limit?: number; adjusted_refund_limit?: number }
+    /** Скільки ще можна повернути готівкою; null — спосіб оплати невідомий (каса, 21.12.2026). */
+    cash_refund_left?: number | null
     status: string
     customer_id: string | null
     total: number

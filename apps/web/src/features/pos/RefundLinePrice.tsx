@@ -9,8 +9,10 @@ type Line = {unit_price:number;original_qty:number;qty:string|number;bonus_total
 export function selectedRefund(item:Line) {
   const qty=parseReturnQuantity(item.qty)??0
   if(qty<=0 || qty>item.available_qty || item.original_qty<=0)return 0
+  // 21.12.2026: як каса — наростаючим підсумком від усього раніше поверненого за рядком.
+  const returnedBefore=item.original_qty-item.available_qty, refundedBefore=item.refundable_total-item.available_refund
   return qty>=item.available_qty-Number.EPSILON ? item.available_refund :
-    Math.min(item.available_refund,Math.round(item.refundable_total*qty/item.original_qty))
+    Math.min(item.available_refund,Math.max(0,Math.round(item.refundable_total*(returnedBefore+qty)/item.original_qty)-refundedBefore))
 }
 
 export function RefundLinePrice({item}:{item:Line & {unit:string;sku:string}}) {

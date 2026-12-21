@@ -4,6 +4,7 @@ import { formatMoney } from '@/lib/utils'
 import { useOrderItemPhotos } from '@/features/orders/orderItemPhotos'
 import { hasIssueProduct } from '@/features/orders/orderWorkflow'
 import { cashierMoney } from './cashierSearch'
+import { visibleSku } from '@/features/products/visibleSku'
 
 export interface HandoverItem { id: string; product_id: string | null; sku: string | null; name: string; sell_price: number; qty: number; item_status: string; source_type?: 'warehouse' | 'supplier' }
 export interface HandoverRow { id: string; productId: string | null; name: string; sku: string; qty: number; total: number; state: 'here' | 'waiting' | 'handed' | 'unlinked' }
@@ -71,7 +72,7 @@ export function OrderHandoverItems({ items, limit = 8, orderId, compact }: { ite
               : !compact && <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-gray-800 text-gray-500">📦</span>}
             <span className="min-w-0 flex-1">
               <span className="block break-words text-white">{row.name}</span>
-              <span className="block break-words text-gray-300">{[row.sku, row.qty + (compact ? ' шт.' : ' шт'), !compact && formatMoney(row.total)].filter(Boolean).join(' · ')}
+              <span className="block break-words text-gray-300">{[visibleSku(row.sku), row.qty + (compact ? ' шт.' : ' шт'), !compact && formatMoney(row.total)].filter(Boolean).join(' · ')}
                 {compact && row.state !== 'here' && <span className={STATE_COLOR[row.state]}> · {STATE_LABEL[row.state]}</span>}
               </span>
             </span>

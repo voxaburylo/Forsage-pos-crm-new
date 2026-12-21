@@ -293,7 +293,7 @@ function Workspace() {
           <Route path="/settings/channels" element={<TillOnly what="Канали"><ProtectedRoute roles={ADMIN_ROLES}><SettingsChannels /></ProtectedRoute></TillOnly>} />
           <Route path="/labels"  element={<TillOnly what="Дизайнер етикеток" remote={false}><ProtectedRoute roles={ADMIN_ROLES}><LabelDesigner /></ProtectedRoute></TillOnly>} />
           <Route path="/auto-purchase"   element={<TillOnly what="Автозакупівля"><ProtectedRoute roles={TEAM_WORK_ROLES}><AutoPurchasePage /></ProtectedRoute></TillOnly>} />
-          <Route path="/audit"           element={<TillOnly what="Журнал аудиту"><ProtectedRoute roles={ADMIN_ROLES}><AuditLogPage /></ProtectedRoute></TillOnly>} />
+          <Route path="/audit"           element={<TillOnly what="Журнал дій"><ProtectedRoute roles={ADMIN_ROLES}><AuditLogPage /></ProtectedRoute></TillOnly>} />
           <Route path="/settings/templates" element={<TillOnly what="Шаблони"><ProtectedRoute roles={ADMIN_ROLES}><TemplateEditor /></ProtectedRoute></TillOnly>} />
           <Route path="/notifications"  element={<TillOnly what="Сповіщення"><ProtectedRoute roles={OFFICE_ROLES}><InboxPage /></ProtectedRoute></TillOnly>} />
           {/* 25.11.2026 (слово власника): «Перевірка каталогу» більше не потрібна — усе робить ШІ-помічник; старі посилання ведуть туди. */}

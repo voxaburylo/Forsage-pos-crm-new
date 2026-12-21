@@ -27,6 +27,13 @@ describe('deleting a product card with work on it', () => {
     expect(moves()).toEqual(before)
   })
 
+  it('a reserved card cannot become a service or inactive (QA В3)', () => {
+    warehouse.createReserve({ product_id: 'p', qty: 2, user_id: 'cashier' })
+    expect(() => catalog.saveProduct({ id: 'p', name: 'Колодки', sku: 'K1', is_service: true } as any)).toThrow('бронь')
+    expect(() => catalog.saveProduct({ id: 'p', name: 'Колодки', sku: 'K1', is_active: false } as any)).toThrow('бронь')
+    catalog.saveProduct({ id: 'p', name: 'Колодки нові', sku: 'K1' } as any)
+  })
+
   it('deletes as before once the reserve is released', () => {
     const r = warehouse.createReserve({ product_id: 'p', qty: 2, user_id: 'cashier' })
     warehouse.releaseReserve(r.id)
@@ -51,6 +58,16 @@ describe('deleting a product card that is in an open order', () => {
   it('refuses while the order is open', () => {
     order('ordered')
     expect(() => catalog.deleteProduct('p')).toThrow('відкритому замовленні')
+  })
+  it('names the order and lets handed items and drafts go (QA А-нове 1–2)', () => {
+    order('ordered')
+    expect(() => catalog.deleteProduct('p')).toThrow('№')
+    db.prepare("UPDATE customer_order_items SET item_status='handed' WHERE id='oi'").run()
+    catalog.deleteProduct('p')
+  })
+  it('a draft order does not hold the card', () => {
+    order('lead')
+    catalog.deleteProduct('p')
   })
   it('allows it once the order is completed', () => {
     order('completed')

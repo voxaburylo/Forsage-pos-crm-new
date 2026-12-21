@@ -50,7 +50,7 @@ describe('core deposit refund through the local till', () => {
     expect(line).toMatchObject({ core_return_status: 'pending', core_deposit_total: 20_000 })
     const before = cash()
     const id = randomUUID()
-    expect(refund(line.id, id).data).toEqual({ sale_id: saleId, sale_item_id: line.id, amount: 20_000, replayed: false })
+    expect(refund(line.id, id).data).toEqual({ sale_id: saleId, sale_item_id: line.id, amount: 20_000, replayed: false, debt_offset: 0 })
     expect(cash()).toBe(before - 20_000)
     expect(status(line.id)).toBe('refunded')
     expect(pos.getSaleForReturn(saleId).items[0].core_return_status).toBe('refunded')
@@ -119,5 +119,22 @@ describe('core deposit refund through the local till', () => {
     expect(isDesktopChannelAllowed('desktop:pos:refund-core-deposit', 'manager')).toBe(true)
     expect(isManagerSaleChannel('desktop:pos:refund-core-deposit')).toBe(true)
     expect(isDesktopChannelAllowed('desktop:pos:refund-core-deposit', 'storekeeper')).toBe(false)
+  })
+
+  // 21.12.2026 (рішення власника «зменшити борг»): клієнт узяв товар у борг — застава спершу гасить борг.
+  it('a customer who owes the shop gets the deposit against the debt, cash only for the rest', () => {
+    const shift = pos.openShift({ cashier_id: 'cashier', opening_cash: 100_000 })
+    const customer = pos.saveCustomer({ phone: '0507770000', full_name: 'Боржник' }).data.id
+    const product = new LocalCatalogRepository(db).upsertProduct({ id: randomUUID(), sku: randomUUID(), name: 'Стартер',
+      qty_on_hand: 10, retail_price: 10_000, requires_core_return: true, core_deposit_amount: 20_000 })
+    const sale = pos.checkout({ client_operation_id: randomUUID(), cashier_id: 'cashier', shift_id: shift, customer_id: customer,
+      items: [{ product_id: product.id, qty: 1, unit_price: 10_000 }], payments: [{ method: 'debt', amount: 30_000 }] } as any)
+    const line = pos.getSaleForReturn(sale.sale_id).items[0]
+    const debt = () => (db.prepare('SELECT debt_balance d FROM customers WHERE id=?').get(customer) as { d: number }).d
+    expect(debt()).toBe(30_000)
+    const before = cash()
+    expect(refund(line.id).data).toMatchObject({ amount: 20_000, debt_offset: 20_000 })
+    expect(debt()).toBe(10_000)
+    expect(cash()).toBe(before)
   })
 })

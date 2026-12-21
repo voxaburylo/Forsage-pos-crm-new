@@ -116,7 +116,7 @@ describe('settings layout: sections by meaning', () => {
 
   it('dictionaries and the audit log left the tabs: they open from «Контроль» and by search', () => {
     expect(sections.find(section => section.title.startsWith('Категорії бренди'))?.tab).toBe('catalog')
-    expect(sections.find(section => section.title.startsWith('Журнал аудиту'))?.tab).toBe('audit')
+    expect(sections.find(section => section.title.startsWith('Журнал дій'))?.tab).toBe('audit')
     expect(SETTINGS_TABS.some(tab => (tab.id as string) === 'catalog' || (tab.id as string) === 'audit')).toBe(false)
     expect(resolveSettingsTab('catalog')).toBe('catalog')
     // 09.12.2026 (слово власника «сверху убери кнопки довідник прихід фото ші, це непотрібно»): кнопки «Довідники» в «Товарах»

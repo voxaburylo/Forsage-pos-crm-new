@@ -59,7 +59,12 @@ export function writeoffPayload(purpose: Exclude<WriteoffPurpose, 'staff'>, note
 export function writeoffPurposeOf(writeoff: { reason: WriteoffReason; notes?: string | null }): WriteoffPurpose {
   if (writeoff.reason !== 'other') return writeoff.reason
   const notes = (writeoff.notes ?? '').trim().toLowerCase()
-  for (const key of ['staff', 'tire', 'shop'] as const) if (notes.startsWith(PREFIX[key].toLowerCase())) return key
+  // 21.12.2026 (QA А5): позначка — лише ціле слово з «:» або кінцем, інакше «На магазині розбили…» ставало «На магазин».
+  for (const key of ['staff', 'tire', 'shop'] as const) {
+    const prefix = PREFIX[key].toLowerCase()
+    const rest = notes.slice(prefix.length)
+    if (notes.startsWith(prefix) && (rest === '' || prefix.endsWith('—') || /^\s*:/.test(rest))) return key
+  }
   return 'other'
 }
 

@@ -61,8 +61,9 @@ describe('readiness: money stored in whole kopecks', () => {
     }).refund_kopecks
     expect(refund()).toBe(100)
     db.close(); db = new LocalDatabase(root); pos = new LocalPosRepository(db)
-    expect(refund()).toBe(100)
+    // Two of three pieces must total round(299 * 2 / 3) = 199, even across restarts (як у гілці аудиту, 21.12.2026).
     expect(refund()).toBe(99)
+    expect(refund()).toBe(100)
     expect(pos.getExpectedCash(cashier)?.expected_amount).toBe(1000)
     expect(db.prepare('SELECT qty_on_hand qty FROM products WHERE id=?').get(product)).toEqual({ qty: 5 })
     expect(pos.getSale(receipt.sale_id).status).toBe('returned')

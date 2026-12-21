@@ -71,7 +71,7 @@ export function Layout({ children, title, actions, onBack, contentClassName = ''
         <header className="app-header shrink-0 bg-white border-b border-gray-100 pb-3 flex flex-wrap items-center gap-x-2 gap-y-2" data-app-header>
           {/* Hamburger — mobile only */}
           <button
-            className="md:hidden shrink-0 p-1.5 -ml-1 rounded-lg text-gray-500 hover:bg-gray-100 active:bg-gray-200 transition-colors"
+            className="md:hidden shrink-0 size-11 inline-flex items-center justify-center -ml-1 rounded-lg text-gray-500 hover:bg-gray-100 active:bg-gray-200 transition-colors"
             onClick={() => setSidebarOpen(true)}
             aria-label="Меню"
           >
@@ -101,7 +101,8 @@ export function Layout({ children, title, actions, onBack, contentClassName = ''
         </header>
 
         <main ref={scrollRef} id="app-main-scroll" className={`app-main min-h-0 min-w-0 flex-1 p-4 md:p-6 ${contentClassName}`}>
-          {isAnalyticsPath(location.pathname)
+          {/* 21.12.2026 (QA екрани 2): «Працівники → Зарплата» лишає вкладки «Команда / Зарплата». */}
+          {isAnalyticsPath(location.pathname) && !(activeGroup && location.pathname.startsWith('/analytics/payroll'))
             ? <AnalyticsNav role={role} />
             : activeGroup && <SubNavTabs tabs={activeGroup} currentRole={role} />}
           {children}

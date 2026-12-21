@@ -59,6 +59,26 @@ describe('order prepayment with bonuses', () => {
     expect(JSON.parse(outbox.payload_json)).toMatchObject({ method: 'bonus', amount: 20000, bonus_balance_after: 50000 })
   })
 
+  it('a cashback customer earns bonuses on an issued order like on a receipt, not on the bonus part (21.12.2026)', () => {
+    pos.saveCustomer({ discount_pct: 5, loyalty_mode: 'cashback' }, customer)
+    const created = order()
+    orders.addPayment(created.id, { user_id: cashier, shift_id: shift, amount: 20000, method: 'bonus' })
+    orders.addPayment(created.id, { user_id: cashier, shift_id: shift, amount: 30000, method: 'cash' })
+    const issued = orders.completeOrder(created.id, { user_id: cashier, shift_id: shift })
+    expect(bonus()).toBe(50000 + 1500)
+    expect(db.prepare("SELECT amount, transaction_type t FROM bonus_transactions WHERE source_sale_id = ?").get(issued.data.sale_id)).toEqual({ amount: 1500, t: 'earn' })
+  })
+
+  it('no cashback when the order is issued on debt (21.12.2026)', () => {
+    pos.saveCustomer({ discount_pct: 5, loyalty_mode: 'cashback' }, customer)
+    const created = order()
+    orders.addPayment(created.id, { user_id: cashier, shift_id: shift, amount: 20000, method: 'cash' })
+    const saved = orders.getOrder(created.id)!
+    orders.completeOrder(created.id, { user_id: cashier, shift_id: shift, on_debt: true,
+      debt_approval: { expected_updated_at: saved.updated_at, customerId: customer, amount: 30000, balance: 0, limit: 0 } } as any)
+    expect(bonus()).toBe(70000)
+  })
+
   it('issues the order: bonuses are a discount on the receipt, money is only the rest', () => {
     const created = order()
     orders.addPayment(created.id, { user_id: cashier, shift_id: shift, amount: 20000, method: 'bonus' })

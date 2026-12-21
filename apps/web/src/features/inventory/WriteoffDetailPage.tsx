@@ -10,6 +10,7 @@ import { Layout } from '@/components/Layout'
 import { Badge, Button, Card } from '@/components/ui'
 
 import { formatDate, formatMoney } from '@/lib/utils'
+import { visibleSku } from '@/features/products/visibleSku'
 
 export default function WriteoffDetailPage() {
   const navigate = useNavigate()
@@ -107,7 +108,7 @@ export default function WriteoffDetailPage() {
                 <td className="px-4 py-2">
                   <div className="font-medium">{item.product?.name ?? '—'}</div>
                   {item.product?.sku && (
-                    <div className="text-xs text-gray-400">{item.product.sku}</div>
+                    <div className="text-xs text-gray-400">{visibleSku(item.product.sku)}</div>
                   )}
                 </td>
                 <td className="px-2 py-2 text-right">

@@ -8,7 +8,7 @@ import { pdfPagesToRows } from './invoicePdfTable'
 export interface InvoiceFileSheet { name: string; rows: unknown[][]; numericRows?: unknown[][] }
 export interface InvoiceFile { fileName: string; sheets: InvoiceFileSheet[] }
 
-export const INVOICE_FILE_ACCEPT = '.xlsx,.xls,.csv,.pdf'
+export const INVOICE_FILE_ACCEPT = '.xlsx,.xls,.csv,.txt,.pdf'
 const MAX_FILE = 10 * 1024 * 1024
 /** Більше рядків за раз вікно не розбирає (бланк замовлення Vitol має 21 тис. рядків — то прайс, а не накладна). */
 export const MAX_SHEET_ROWS = 5000
@@ -53,6 +53,15 @@ function readWorkbook(buffer: ArrayBuffer): InvoiceFileSheet[] {
   }).filter(sheet => sheet.rows.length > 0 && !isSupplyCoverSheet(sheet.name, sheet.rows))
 }
 
+/**
+ * CSV з 1С чи Excel «CSV (роздільник — крапка з комою)» часто у Windows-1251 (21.12.2026, QA склад 3):
+ * спершу пробуємо UTF-8 суворо, а не вийшло — читаємо як Windows-1251.
+ */
+export function decodeCsvText(buffer: ArrayBuffer): string {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer).replace(/^\uFEFF/, '') }
+  catch { return new TextDecoder('windows-1251').decode(buffer) }
+}
+
 /** Excel, CSV чи текстовий PDF → аркуші для вікна зіставлення. Нічого не відкидає мовчки: незнайома таблиця теж відкривається. */
 export async function readInvoiceFile(file: File): Promise<InvoiceFile> {
   if (file.size > MAX_FILE) throw new Error('Файл завеликий. Розділіть його на частини до 10 МБ.')
@@ -60,7 +69,7 @@ export async function readInvoiceFile(file: File): Promise<InvoiceFile> {
   let sheets: InvoiceFileSheet[]
   if (lower.endsWith('.pdf')) sheets = await readPdf(await file.arrayBuffer())
   else if (lower.endsWith('.csv') || lower.endsWith('.txt')) {
-    const text = await file.text()
+    const text = decodeCsvText(await file.arrayBuffer())
     const rows = Papa.parse<string[]>(text, { delimiter: text.includes('\t') ? '\t' : '', skipEmptyLines: 'greedy' }).data
     sheets = [{ name: 'CSV', ...compact(rows) }]
   } else sheets = readWorkbook(await file.arrayBuffer())

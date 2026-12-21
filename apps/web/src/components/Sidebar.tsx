@@ -56,7 +56,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: 'Головна',
     collapsible: false,
     items: [
-      { to: '/pos',                 icon: <Zap size={18} />,             label: 'Каса (POS)' },
+      { to: '/pos',                 icon: <Zap size={18} />,             label: 'Каса (POS)', roles: ['owner','admin','manager','cashier'] },
       { to: '/sales',               icon: <ShoppingCart size={18} />,    label: 'Чеки та касові операції', roles: ['owner','admin','manager','cashier'] },
       // 23.11.2026 (власник): касир видає зарплату наприкінці дня. Лише на касі (адреси немає серед веб-маршрутів).
       { to: '/salary-payout',       icon: <Wallet size={18} />,          label: 'Видати зарплату',      roles: ['owner','admin','manager','cashier'] },

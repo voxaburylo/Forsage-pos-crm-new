@@ -33,7 +33,7 @@ interface StaticCmd {
 
 const STATIC: StaticCmd[] = [
   // Перейти
-  { label: 'Каса (POS)', icon: <Zap size={16} />, to: '/pos', group: 'Перейти', keywords: 'каса продаж чек' },
+  { label: 'Каса (POS)', icon: <Zap size={16} />, to: '/pos', group: 'Перейти', keywords: 'каса продаж чек', roles: ['owner', 'admin', 'manager', 'cashier'] },
   { label: 'Товари', icon: <Package size={16} />, to: '/products', group: 'Перейти', keywords: 'склад товар' },
   { label: 'Клієнти', keywords: 'клиент борг долг телефон', icon: <Users size={16} />, to: '/customers', group: 'Перейти' },
   { label: 'Боржники', keywords: 'должники клієнти борг борги долг долги погашення', icon: <Users size={16} />, to: '/customers?has_debt=true', group: 'Перейти', roles: ['owner', 'admin', 'manager', 'cashier'] },
@@ -43,7 +43,7 @@ const STATIC: StaticCmd[] = [
   { label: 'Збірка замовлень', icon: <ClipboardList size={16} />, to: '/inventory/picking', group: 'Перейти', roles: ['owner', 'admin', 'manager', 'storekeeper', 'cashier'], keywords: 'комплектація комірник видача сборка выдача' },
   { label: 'Інвентаризація', icon: <Package size={16} />, to: '/inventory', group: 'Перейти', roles: ['owner', 'admin', 'manager', 'cashier', 'storekeeper', 'sto_viewer'], keywords: 'складські операції ревізія списання переміщення резерв инвентаризация ревизия' },
   { label: 'Чеки та касові операції', keywords: 'продажі фінанси касса расходы повернення возврат', roles: ['owner','admin','manager','cashier'], icon: <ShoppingCart size={16} />, to: '/sales', group: 'Перейти' },
-  { label: 'Дашборд', icon: <BarChart2 size={16} />, to: '/dashboard', group: 'Перейти', roles: ['owner', 'admin', 'manager'] },
+  { label: 'Статистика', keywords: 'дашборд аналітика', icon: <BarChart2 size={16} />, to: '/analytics/statistics', group: 'Перейти', roles: ['owner', 'admin', 'manager'] },
   { label: 'Працівники', keywords: 'права сотрудники команда зарплата зп', icon: <Users size={16} />, to: '/staff', group: 'Перейти', roles: ['owner', 'admin'] },
   { label: 'Налаштування', keywords: 'настройки принтер', icon: <Settings size={16} />, to: '/settings', group: 'Перейти', roles: ['owner', 'admin'] },
   // Створити

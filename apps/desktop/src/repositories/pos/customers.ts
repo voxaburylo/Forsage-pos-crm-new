@@ -488,8 +488,10 @@ export class LocalPosCustomers extends LocalPosShifts {
     if (!Number.isSafeInteger(input.amount) || !['cash', 'card', 'transfer'].includes(input.method)) throw new Error('Некоректна сума або спосіб оплати')
     const amount = money(input.amount)
     if (amount <= 0) throw new Error('Вкажіть коректну суму')
-    if (input.method === 'cash' && !input.shift_id) {
-      throw new Error('Для оплати готівкою потрібна відкрита касова зміна')
+    // 21.12.2026 (перевірка агентами, гроші п.3): погашення карткою чи переказом теж лише у відкритій зміні —
+    // інакше борг зменшувався, а у звіті жодної зміни цих грошей не було.
+    if (!input.shift_id) {
+      throw new Error(input.method === 'cash' ? 'Для оплати готівкою потрібна відкрита касова зміна' : 'Для погашення боргу потрібна відкрита касова зміна')
     }
     return this.db.transaction(() => {
       this.assertCustomerCashShift(input, tenantId, true)

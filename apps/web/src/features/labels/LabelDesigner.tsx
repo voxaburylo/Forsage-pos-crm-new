@@ -1544,7 +1544,8 @@ export default function LabelDesigner() {
 
       const fullProducts = await Promise.all(
         validItems.map(async (item) => {
-          const qty = invoiceCopiesStrategy === 'invoice_qty' ? item.qty : (typeof invoiceFixedCopies === 'number' ? invoiceFixedCopies : 1)
+          // 21.12.2026 (QA склад 4): 0,5 л чи 1,5 м — етикеток ціле число (вгору), інакше друк падав «Invalid array length».
+          const qty = invoiceCopiesStrategy === 'invoice_qty' ? Math.max(1, Math.ceil(Number(item.qty) || 0)) : (typeof invoiceFixedCopies === 'number' ? invoiceFixedCopies : 1)
           try {
             const res = await productApi.get(item.product!.id)
             return { ...res.data, copies: qty }
@@ -1584,11 +1585,18 @@ export default function LabelDesigner() {
     }
     setGroupLoading(true)
     try {
-      const { data } = await productApi.list({
-        category_id: selectedCatId || undefined,
-        brand_id: selectedBrandId || undefined,
-        per_page: 500,
-      })
+      // 21.12.2026 (QA склад 6): не лише перші 500 — гортаємо сторінки (до 5 000 товарів).
+      const data: Awaited<ReturnType<typeof productApi.list>>['data'] = []
+      for (let page = 1; page <= 10; page++) {
+        const chunk = await productApi.list({
+          category_id: selectedCatId || undefined,
+          brand_id: selectedBrandId || undefined,
+          per_page: 500,
+          page,
+        })
+        data.push(...(chunk.data ?? []))
+        if ((chunk.data ?? []).length < 500) break
+      }
 
       if (!data || data.length === 0) {
         toast.error('Товарів не знайдено за вибраними фільтрами')
@@ -1623,7 +1631,10 @@ export default function LabelDesigner() {
       if (items.length === 0) { toast.error('Додайте хоча б одну комірку'); return null }
       return buildLabelPrintDocument(settings, items, true)
     }
-    const items = printItems.flatMap((p) => Array(p.copies).fill(p))
+    // 21.12.2026 (QA склад 5): товар із порожнім полем копій не зникає з друку мовчки.
+    const withoutCopies = printItems.filter((p) => !(Number(p.copies) > 0))
+    if (withoutCopies.length) { toast.error(`Вкажіть кількість етикеток: ${withoutCopies.slice(0, 3).map((p) => p.name).join(', ')}${withoutCopies.length > 3 ? '…' : ''}`); return null }
+    const items = printItems.flatMap((p) => Array(Math.ceil(Number(p.copies))).fill(p))
     if (items.length === 0) { toast.error('Додайте товари для друку'); return null }
     if (settings.show_barcode) {
       const missingBarcodeCount = printItems.filter((p) => !p.barcode).length

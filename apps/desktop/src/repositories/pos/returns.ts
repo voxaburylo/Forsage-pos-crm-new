@@ -15,6 +15,7 @@ import { LocalPosSales } from './sales'
 import { addStockQuantity, stockQuantity } from '../stockQuantity'
 import { canonicalProductId } from '../canonicalProduct'
 import { receiptDebt } from './debtReceipts'
+import { assertCashWasPaid, cashRefundLeft } from './refundCashLimit'
 import { bonusForQuantity, settlementNote, spentBonusShares, type BankMethod } from './returnSettlement'
 
 export class LocalPosReturns extends LocalPosSales {
@@ -170,6 +171,7 @@ export class LocalPosReturns extends LocalPosSales {
         is_fiscal: sale.is_fiscal,
         fiscal_number: sale.fiscal_number,
         refund_debt: this.refundDebt(sale, tenantId),
+        cash_refund_left: cashRefundLeft(this.db, tenantId, sale.id),
         product_refund_pool: productRefundPool,
         already_refunded_kopecks: alreadyRefunded,
         refundable_kopecks: Math.max(0, productRefundPool - alreadyRefunded),
@@ -192,7 +194,7 @@ export class LocalPosReturns extends LocalPosSales {
     sale_item_id: string
     refund_id: string
     user_id: string
-  }): { data: { sale_id: string; sale_item_id: string; amount: number; replayed: boolean } } {
+  }): { data: { sale_id: string; sale_item_id: string; amount: number; replayed: boolean; debt_offset?: number } } {
     const tenantId = input.tenant_id ?? DEFAULT_TENANT_ID
     const refundId = operationId(input.refund_id)
     if (!refundId) throw new Error('Відсутній номер операції повернення застави')
@@ -253,8 +255,25 @@ export class LocalPosReturns extends LocalPosSales {
       this.addAudit(tenantId, input.user_id, 'sale.core_deposit_refunded', 'sale', item.sale_id, {
         sale_item_id: item.id, amount, cash_operation_id: refundId,
       }, timestamp)
-      return { data: { sale_id: item.sale_id, sale_item_id: item.id, amount, replayed: false } }
+      // 21.12.2026 (рішення власника «зменшити борг»): якщо клієнт винен магазину, застава спершу гасить борг.
+      // Проводимо звичайним погашенням готівкою в тій самій зміні: каса видає заставу і тут же приймає ці гроші
+      // в рахунок боргу — у шухляді лишається різниця, у звіті видно обидві операції, борг зменшується за чеками.
+      const debtOffset = this.coreDepositDebtOffset(tenantId, item.sale_id, amount)
+      if (debtOffset > 0) {
+        const debtor = this.db.prepare('SELECT customer_id FROM sales WHERE id = ? AND tenant_id = ?').get(item.sale_id, tenantId) as { customer_id: string }
+        this.payDebt({ tenant_id: tenantId, customer_id: debtor.customer_id, amount: debtOffset, method: 'cash', shift_id: shiftId,
+          user_id: input.user_id, notes: `Залік застави за стару деталь (чек ${item.sale_number}) у борг` })
+      }
+      return { data: { sale_id: item.sale_id, sale_item_id: item.id, amount, replayed: false, debt_offset: debtOffset } }
     })
+  }
+
+  /** Скільки застави піде в рахунок боргу клієнта чека (0 — чек без клієнта або клієнт нічого не винен). */
+  private coreDepositDebtOffset(tenantId: string, saleId: string, amount: number): number {
+    const row = this.db.prepare(`SELECT COALESCE(c.debt_balance, 0) AS debt FROM sales s
+      JOIN customers c ON c.id = s.customer_id AND c.tenant_id = s.tenant_id AND c.deleted_at IS NULL
+      WHERE s.id = ? AND s.tenant_id = ?`).get(saleId, tenantId) as { debt: number } | undefined
+    return Math.max(0, Math.min(amount, Number(row?.debt ?? 0)))
   }
 
   getReturnByOperation(id: string, cashierId: string, tenantId = DEFAULT_TENANT_ID): any | null {
@@ -691,10 +710,13 @@ export class LocalPosReturns extends LocalPosSales {
       bonusRefunded += bonusForQuantity(source, quantity)
       const total = isFinalQuantity
         ? remainingRefund
-        : Math.min(
+        // 21.12.2026 (перевірка агентами, гроші п.2): округлюємо наростаючим підсумком, а не кожне повернення окремо —
+        // 19 шт по одній дають ту саму суму, що 19 шт одним документом (раніше різниця до 9 коп.).
+        : Math.max(0, Math.min(
             remainingRefund,
-            money(Number(source.refundable_total) * quantity / Number(source.qty)),
-          )
+            money(Number(source.refundable_total) * (Number(source.already_returned_qty) + quantity) / Number(source.qty))
+              - Number(source.already_refunded_kopecks),
+          ))
       return {
         sale_item_id: source.id,
         product_id: source.product_id,
@@ -753,6 +775,7 @@ export class LocalPosReturns extends LocalPosSales {
       `).get(shiftId, tenantId, approvedBy)
       if (!openShift) throw new Error('Касова зміна для повернення вже закрита або належить іншому касиру')
     }
+    if (refundMethod === 'cash' && !debt.limit && refund > 0) assertCashWasPaid(this.db, tenantId, sale.id, refund)
     if (refundMethod === 'cash' || cashRemainder > 0) {
       const cashDue = cashRemainder || refund
       if (!shiftId) throw new Error('Для повернення готівки потрібна відкрита касова зміна')

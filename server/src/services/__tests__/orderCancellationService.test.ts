@@ -14,7 +14,7 @@ const input = {
   created_at: '2026-07-22T10:00:00.000Z',
 }
 
-function installTransaction(options: { status?: string; totalPaid?: number; ledgerPaid?: number; customerId?: string | null; existingCredit?: boolean } = {}) {
+function installTransaction(options: { status?: string; totalPaid?: number; ledgerPaid?: number; customerId?: string | null; existingCredit?: boolean; bonusPaid?: number } = {}) {
   const mutations: string[] = []
   const order = {
     id: input.order_id,
@@ -30,7 +30,7 @@ function installTransaction(options: { status?: string; totalPaid?: number; ledg
     const sql = String(sqlValue).replace(/\s+/g, ' ').trim()
     if (sql.startsWith('SELECT id, tenant_id, status')) return { rowCount: 1, rows: [{ ...order }] }
     if (sql.startsWith('SELECT COALESCE(SUM(amount)')) {
-      return { rowCount: 1, rows: [{ paid_amount: options.ledgerPaid ?? order.total_paid }] }
+      return { rowCount: 1, rows: [{ paid_amount: options.ledgerPaid ?? order.total_paid, bonus_amount: options.bonusPaid ?? 0 }] }
     }
     if (sql.startsWith('SELECT amount, balance_after')) {
       const exists = options.existingCredit ?? order.status === 'canceled'
@@ -66,6 +66,12 @@ function installTransaction(options: { status?: string; totalPaid?: number; ledg
 
 describe('cancelOrderSafely', () => {
   beforeEach(() => vi.clearAllMocks())
+
+  it('refuses to turn bonus payments into account money: such an order is cancelled at the till', async () => {
+    const mutations = installTransaction({ bonusPaid: 500 })
+    await expect(cancelOrderSafely(input)).rejects.toMatchObject({ code: 'ORDER_BONUS_CANCEL_AT_TILL' })
+    expect(mutations).toEqual([])
+  })
 
   it('cancels atomically and credits the immutable payment to the customer account', async () => {
     const mutations = installTransaction()
