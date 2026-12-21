@@ -34,6 +34,16 @@ const PREFIX: Record<'tire' | 'shop' | 'staff', string> = {
   staff: 'Для потреб магазину —',
 }
 
+/**
+ * 21.12.2026: «Взяв працівник» каса записує окремою дією, яку дозволяє лише власнику, адміну, менеджеру й касиру
+ * (desktopAuthorization.ts, desktop:warehouse:create-consumption) — комірнику цю причину не показуємо, щоб не було відмови.
+ */
+const STAFF_TAKE_ROLES: readonly string[] = ['owner', 'admin', 'manager', 'cashier']
+
+export function writeoffPurposesFor(role: string | null | undefined): readonly WriteoffPurpose[] {
+  return STAFF_TAKE_ROLES.includes(role ?? '') ? WRITEOFF_PURPOSES : WRITEOFF_PURPOSES.filter(purpose => purpose !== 'staff')
+}
+
 export function isWriteoffPurpose(value: unknown): value is WriteoffPurpose {
   return typeof value === 'string' && (WRITEOFF_PURPOSES as readonly string[]).includes(value)
 }

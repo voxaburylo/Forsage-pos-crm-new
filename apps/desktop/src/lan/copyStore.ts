@@ -77,6 +77,11 @@ export class LanCopyStore {
     db.exec('PRAGMA foreign_keys = OFF')
     try {
       db.transaction(() => {
+        // 21.12.2026 (перевірка агентами, пункт 6): тригери історії станів позицій (схема 31) спрацьовують і на
+        // перезапис копії — кожні ~2 хв дописували рядки, яких на головному ПК немає. Копія історію не веде:
+        // усе, що тригери додали за цей перезапис, прибираємо в тій самій транзакції.
+        const history = group === 'orders' && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='order_item_status_history'").get()
+        const historyBefore = history ? (db.prepare('SELECT COALESCE(MAX(id), 0) id FROM order_item_status_history').get() as { id: number }).id : 0
         for (const table of tables) {
           const own = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(column => column.name))
           db.prepare(`DELETE FROM ${table}`).run()
@@ -90,6 +95,7 @@ export class LanCopyStore {
             for (const row of page.rows) insert.run(...picked.map(entry => row[entry.index] as never))
           }
         }
+        if (history) db.prepare('DELETE FROM order_item_status_history WHERE id > ?').run(historyBefore)
         if (group==='orders') {
           replaceOrderCopyNotes(db,pages,at)
           replaceCopyReceipts(db,pages)
