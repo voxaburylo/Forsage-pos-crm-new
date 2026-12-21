@@ -404,12 +404,15 @@ export default function ReturnForm() {
   async function refundDeposit(item: SaleItemForReturn) {
     if (!found || depositBusyId || submitBusy.current) return
     const amount = item.core_deposit_total ?? 0
-    if (!window.confirm(`Клієнт повернув стару деталь «${item.product_name}»?\n\nЗ каси буде видано ${formatMoney(amount)} готівкою.`)) return
+    if (!window.confirm(`Клієнт повернув стару деталь «${item.product_name}»?\n\nЗастава ${formatMoney(amount)}: якщо клієнт винен магазину, спершу піде в рахунок боргу, решта — готівкою з каси.`)) return
     const refundId = depositRefundIds.current[item.id] ?? (depositRefundIds.current[item.id] = crypto.randomUUID())
     setDepositBusyId(item.id)
     try {
       const { data } = await returnApi.refundCoreDeposit(item.id, refundId)
-      toast.success(`Заставу ${formatMoney(data.amount)} повернуто готівкою з каси`)
+      const offset = data.debt_offset ?? 0
+      toast.success(offset > 0
+        ? `Заставу ${formatMoney(data.amount)}: ${formatMoney(offset)} у рахунок боргу, видати готівкою ${formatMoney(data.amount - offset)}`
+        : `Заставу ${formatMoney(data.amount)} повернуто готівкою з каси`)
       setSaleItems((rows) => rows.map((row) => row.id === item.id ? { ...row, core_return_status: 'refunded' } : row))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Не вдалося повернути заставу')

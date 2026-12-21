@@ -758,11 +758,11 @@ export default function SettingsPage() {
               </label>
               <input type="number" min={0}
                 aria-label="Ліміт боргу за замовчуванням у гривнях"
-                value={((form.default_debt_limit_kopecks ?? 100000) / 100).toFixed(0)}
+                value={((form.default_debt_limit_kopecks ?? 0) / 100).toFixed(0)}
                 onChange={(e) => set('default_debt_limit_kopecks', Math.max(0, Math.round((parseFloat(e.target.value) || 0) * 100)))}
                 className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent" />
               <p className="text-xs text-gray-400 mt-1">
-                Поточний ліміт: {formatMoney(form.default_debt_limit_kopecks ?? 100000)}
+                Поточний ліміт: {(form.default_debt_limit_kopecks ?? 0) > 0 ? formatMoney(form.default_debt_limit_kopecks ?? 0) : 'без обмежень (0 — борг не обмежується)'}
               </p>
             </div>
           </Card>

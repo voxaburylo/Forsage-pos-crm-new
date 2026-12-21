@@ -17,6 +17,7 @@ import { LocalPosCustomers } from './customers'
 import { assertCheckoutPayload, assertSaleMoney } from './checkoutValidation'
 import { reserveHolders, reservedStockProblem } from './reservedStock'
 import { productHistoryTextMatch, saleHistoryFilters, type SaleHistoryFilters } from './saleHistorySearch'
+import { accrueCashback } from '../cashbackAccrual'
 
 export class LocalPosSales extends LocalPosCustomers {
   getSale(saleId: string, tenantId = DEFAULT_TENANT_ID): any {
@@ -469,35 +470,17 @@ export class LocalPosSales extends LocalPosCustomers {
         `).run(Number(customer.debt_balance ?? 0) + payments.debt, timestamp, timestamp, input.customer_id, tenantId)
       }
       if (input.customer_id && payments.debt === 0) {
-        const customer = this.getCustomerForMoney(input.customer_id, tenantId)
-        const cashbackPct = customer.loyalty_mode === 'cashback' ? Number(customer.discount_pct ?? 0) : 0
+        this.getCustomerForMoney(input.customer_id, tenantId)
         const coreDepositTotal = preparedItems.reduce(
           (sum, item) => sum + money(item.core_deposit_amount * item.qty),
           0,
         )
-        const cashbackBase = Math.max(0, total - coreDepositTotal)
-        const cashback = cashbackPct > 0 ? Math.round(cashbackBase * cashbackPct / 100) : 0
         // Рішення власника 20.11.2026: накопичення — це БОНУСИ, окремо від передоплати (рахунку клієнта).
         // Відсоток — особистий; база — сума, сплачена не бонусами (total уже без списаних бонусів).
-        if (cashback > 0) {
-          const balanceAfter = Number(customer.bonus_balance ?? 0) + cashback
-          const transactionId = randomUUID()
-          const notes = 'Бонуси ' + cashbackPct + '% з чека ' + saleNumber
-          this.db.prepare(`
-            UPDATE customers SET bonus_balance = ?, dirty_at = ?, updated_at = ?
-            WHERE id = ? AND tenant_id = ?
-          `).run(balanceAfter, timestamp, timestamp, input.customer_id, tenantId)
-          this.db.prepare(`
-            INSERT INTO bonus_transactions (
-              id, tenant_id, customer_id, amount, transaction_type, source_sale_id,
-              description, created_by, dirty_at, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, 'earn', ?, ?, ?, ?, ?, ?)
-          `).run(transactionId, tenantId, input.customer_id, cashback, saleId, notes, input.cashier_id, timestamp, timestamp, timestamp)
-          this.addOutbox(tenantId, 'customer', input.customer_id, 'customer.bonus_adjusted', {
-            customer_id: input.customer_id, transaction_id: transactionId, amount: cashback, transaction_type: 'earn',
-            sale_id: saleId, description: notes, created_by: input.cashier_id, created_at: timestamp,
-          }, timestamp)
-        }
+        accrueCashback(this.db, (...args) => this.addOutbox(...args), {
+          tenantId, customerId: input.customer_id, saleId, saleNumber, total, coreDepositTotal,
+          debt: payments.debt, userId: input.cashier_id ?? null, timestamp,
+        })
       }
       if (payments.cash > 0) {
         this.db.prepare(`

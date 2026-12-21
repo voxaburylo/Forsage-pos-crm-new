@@ -261,6 +261,13 @@ export function ShiftCloseModal({
                       .map(key => ({ cash: 'готівка', card: 'картка', transfer: 'переказ' }[key] + ' ' + formatMoney(report.debt_payments![key]))).join(' · ')}
                   </p>
                 )}
+                {report.deposit_topups && Object.values(report.deposit_topups).some(value => value > 0) && (
+                  <p className="text-xs text-gray-300">
+                    Поповнення рахунків клієнтів (не виторг) · {(['cash', 'card', 'transfer'] as const)
+                      .filter(key => report.deposit_topups![key] > 0)
+                      .map(key => ({ cash: 'готівка', card: 'картка', transfer: 'переказ' }[key] + ' ' + formatMoney(report.deposit_topups![key]))).join(' · ')}
+                  </p>
+                )}
                 {(cashBreakdown?.cash_returns ?? 0) > 0 && (
                   <div className="flex justify-between text-gray-400">
                     <span>Повернення готівкою:</span>

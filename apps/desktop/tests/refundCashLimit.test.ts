@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { LocalDatabase } from '../src/db/localDatabase'
 import { LocalCatalogRepository } from '../src/repositories/catalogRepository'
 import { LocalPosRepository } from '../src/repositories/posRepository'
+import { LocalOrderRepository } from '../src/repositories/orderRepository'
 
 // 21.12.2026 (перевірка агентами, гроші п.1 і п.3): картковий чек не повертається готівкою; борг карткою — лише у зміні.
 describe('refund goes back the way the receipt was paid', () => {
@@ -38,6 +39,18 @@ describe('refund goes back the way the receipt was paid', () => {
     expect(refund(sale.sale_id, 'cash').refund_kopecks).toBe(25000)
     expect(pos.getSaleForReturn(sale.sale_id).sale.cash_refund_left).toBe(5000)
     expect(() => refund(sale.sale_id, 'cash')).toThrow('не більше 50.00 грн')
+  })
+
+  it('an order paid from the customer account is not paid back from the drawer (QA Б6)', () => {
+    const orders = new LocalOrderRepository(db)
+    const customer = pos.saveCustomer({ phone: '0507654321', full_name: 'Рахунок' }).data.id
+    pos.addCustomerDeposit({ customer_id: customer, amount: 50000, method: 'card', shift_id: shift, user_id: cashier, operation_id: randomUUID() })
+    const order = orders.saveOrder({ customer_id: customer, manager_id: cashier,
+      items: [{ product_id: product, name: 'Фільтр', sku: 'F', buy_price: 10000, sell_price: 25000, qty: 2, item_status: 'arrived' }] })
+    orders.addPayment(order.id, { user_id: cashier, shift_id: shift, amount: 50000, method: 'account' } as any)
+    const saleId = orders.completeOrder(order.id, { user_id: cashier, shift_id: shift }).data.sale_id
+    expect(pos.getSaleForReturn(saleId).sale.cash_refund_left).toBe(0)
+    expect(() => refund(saleId, 'cash')).toThrow('рахунок клієнта')
   })
 
   it('a cash receipt is refunded in cash as before', () => {

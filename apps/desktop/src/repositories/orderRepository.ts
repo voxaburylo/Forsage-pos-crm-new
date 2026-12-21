@@ -15,6 +15,7 @@ import { clearPartialContact, partialContactColumn, readPartialContact, recipien
 import { orderPhoneNeedle } from './orders/orderListSearch'
 import { orderListQuery } from './orders/orderListQuery'
 import { issueItems, checkIssuePayment, planOrderIssue } from './orders/orderIssuePlan'
+import { addIssueDebt, accrueIssueCashback } from './orders/orderIssueCustomer'
 import { checkOrderBonus, spendOrderBonus } from './orders/orderBonusPayment'
 import { runPartialIssue, splitQuantities, type PartialRequest, type PartialPlan } from './orders/partialIssue'
 import { readOrderSplit, rememberOrderSplit } from './orders/orderSplitLinks'
@@ -1678,15 +1679,7 @@ export class LocalOrderRepository {
         WHERE id = ? AND tenant_id = ?
       `).run(saleId, timestamp, timestamp, orderId, tenantId)
 
-      if (debtAmount > 0) {
-        const customer = this.db.prepare(`SELECT COALESCE(debt_balance, 0) AS debt_balance FROM customers
-          WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL LIMIT 1`).get(order.customer_id, tenantId) as { debt_balance: number } | undefined
-        if (!customer) throw new Error('Клієнта замовлення не знайдено — видачу в борг не проведено')
-        const debtAfter = Number(customer.debt_balance ?? 0) + debtAmount
-        if (!Number.isSafeInteger(debtAfter)) throw new Error('Борг клієнта завеликий')
-        this.db.prepare(`UPDATE customers SET debt_balance = ?, dirty_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ?`)
-          .run(debtAfter, timestamp, timestamp, order.customer_id, tenantId)
-      }
+      addIssueDebt(this.db, tenantId, order.customer_id, debtAmount, timestamp)
 
       const syncItems = preparedItems.map(({ qty_on_hand: _qtyOnHand, ...item }: any) => item)
       this.addOutbox(tenantId, 'customer_order', orderId, 'order.completed', {
@@ -1738,6 +1731,11 @@ export class LocalOrderRepository {
         },
       }, timestamp)
 
+      // 21.12.2026 (рішення власника «нараховувати і за замовлення»): бонуси «Накопичення» — як у чеку.
+      accrueIssueCashback(this.db, (...args) => this.addOutbox(...args), {
+        tenantId, customerId: order.customer_id, saleId, saleNumber, total, debt: debtAmount, userId: cashierId, timestamp,
+        coreDepositTotal: preparedItems.reduce((sum: number, item: any) => sum + Math.round(Number(item.core_deposit_amount ?? 0) * Number(item.qty ?? 0)), 0),
+      })
       // The issue, stock movement and payroll accrual must commit together.
       new LocalStaffRepository(this.db).recordOrderCommissions(orderId, tenantId, cashierId)
       return { data: { success: true as const, sale_id: saleId, sale_number: saleNumber, debt_amount: debtAmount } }
