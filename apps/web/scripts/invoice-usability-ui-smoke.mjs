@@ -270,7 +270,7 @@ scenario('documents', async () => {
   await page.evaluate(() => sessionStorage.setItem('start-route', '/suppliers/invoices/new?fresh=documents'))
   await page.reload()
   await page.getByRole('button', { name: 'Excel', exact: true }).click()
-  assert.equal(await page.locator('#file-import').getAttribute('accept'), '.xlsx,.xls,.csv,.pdf')
+  assert.equal(await page.locator('#file-import').getAttribute('accept'), '.xlsx,.xls,.csv,.txt,.pdf')
   const book = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
     ['Видаткова накладна № 7', '', 'Курс', 46.4], ['№', 'Код', 'Артикул', 'Товар', 'Кількість', 'Од.', 'Ціна, $', 'Сума, $'],
