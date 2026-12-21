@@ -463,11 +463,11 @@ export default function SettingsPage() {
           hint="Який принтер друкує цінники й етикетки та якого вони розміру. Потрібно після заміни принтера чи рулону.">
           <LabelPrinterCard />
         </SettingsSection>
-        <SettingsSection tab="audit" title="Журнал аудиту дії працівників"
+        <SettingsSection tab="audit" title="Журнал дій працівників"
           hint="Хто й коли змінював дані. Відкривається також з «Аналітика» → «Контроль».">
-          <SettingsLinksCard icon={<Database size={18} className="text-gray-500" />} title="Журнал аудиту"
+          <SettingsLinksCard icon={<Database size={18} className="text-gray-500" />} title="Журнал дій"
             note="Хто й коли змінював дані в програмі."
-            links={[{ to: '/audit', label: 'Відкрити журнал аудиту' }]} />
+            links={[{ to: '/audit', label: 'Відкрити журнал дій' }]} />
         </SettingsSection>
         <form onSubmit={handleSubmit} className="contents">
           <SettingsSection tab="shop" title="Основна інформація назва магазину адреса телефон чернова номенклатура"

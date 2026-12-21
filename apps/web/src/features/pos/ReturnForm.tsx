@@ -876,7 +876,7 @@ export default function ReturnForm() {
               <h3 className="font-semibold text-gray-800">Крок 2 — Виберіть товари для повернення</h3>
               <div className="flex gap-2">
                 <Button size="sm" variant="ghost" onClick={() => toggleSelectAll(true)}>Всі</Button>
-                <Button size="sm" variant="ghost" onClick={() => toggleSelectAll(false)}>Скасувати</Button>
+                <Button size="sm" variant="ghost" onClick={() => toggleSelectAll(false)}>Зняти всі</Button>
               </div>
             </div>
 

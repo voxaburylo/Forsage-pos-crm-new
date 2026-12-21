@@ -76,7 +76,7 @@ export default function ControlReportPage() {
       <ReportSourceNote local={local} server={!local} />
       {/* 09.12.2026 (власник: «лишнее убери, должно быть информативно и удобно»): у кожному розділі — лише його поля.
           Період потрібен порівнянню, працівникам і рядкам чеків; «Закінчуються» й «Залежані» рахуються від сьогодні. */}
-      {canSeeIncome && tab === 'compare' && <p className="mb-3 text-sm"><Link to="/audit" className="font-medium text-blue-700 hover:text-blue-900">Журнал аудиту: хто й коли змінював дані →</Link></p>}
+      {canSeeIncome && tab === 'compare' && <p className="mb-3 text-sm"><Link to="/audit" className="font-medium text-blue-700 hover:text-blue-900">Журнал дій: хто й коли змінював дані →</Link></p>}
       {(PERIOD_TABS.includes(tab) || tab === 'stale') && <Card className="mb-3 flex flex-wrap items-end gap-3 text-sm">
         {PERIOD_TABS.includes(tab) && <>
           <label>З <input type="date" value={period.from} onChange={e => setPeriod(p => ({ ...p, from: e.target.value }))} className="ml-1 rounded-lg border border-gray-200 px-2 py-1.5" /></label>
