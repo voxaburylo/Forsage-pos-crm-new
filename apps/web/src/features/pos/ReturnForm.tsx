@@ -324,7 +324,7 @@ export default function ReturnForm() {
       const data = itemsResult.data
       setDebt(data.sale.refund_debt ?? { balance: 0, limit: 0 })
       setFiscalSale(Boolean(data.sale.is_fiscal || data.sale.fiscal_number))
-      setMethod(initialRefundMethod(data.sale.refund_debt))
+      setMethod(initialRefundMethod(data.sale.refund_debt, data.sale.cash_refund_left))
       setReason('')
       setReasonNote('')
       setGlobalCondition('good')

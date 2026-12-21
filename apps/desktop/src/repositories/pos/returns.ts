@@ -15,6 +15,7 @@ import { LocalPosSales } from './sales'
 import { addStockQuantity, stockQuantity } from '../stockQuantity'
 import { canonicalProductId } from '../canonicalProduct'
 import { receiptDebt } from './debtReceipts'
+import { assertCashWasPaid, cashRefundLeft } from './refundCashLimit'
 import { bonusForQuantity, settlementNote, spentBonusShares, type BankMethod } from './returnSettlement'
 
 export class LocalPosReturns extends LocalPosSales {
@@ -170,6 +171,7 @@ export class LocalPosReturns extends LocalPosSales {
         is_fiscal: sale.is_fiscal,
         fiscal_number: sale.fiscal_number,
         refund_debt: this.refundDebt(sale, tenantId),
+        cash_refund_left: cashRefundLeft(this.db, tenantId, sale.id),
         product_refund_pool: productRefundPool,
         already_refunded_kopecks: alreadyRefunded,
         refundable_kopecks: Math.max(0, productRefundPool - alreadyRefunded),
@@ -691,10 +693,13 @@ export class LocalPosReturns extends LocalPosSales {
       bonusRefunded += bonusForQuantity(source, quantity)
       const total = isFinalQuantity
         ? remainingRefund
-        : Math.min(
+        // 21.12.2026 (перевірка агентами, гроші п.2): округлюємо наростаючим підсумком, а не кожне повернення окремо —
+        // 19 шт по одній дають ту саму суму, що 19 шт одним документом (раніше різниця до 9 коп.).
+        : Math.max(0, Math.min(
             remainingRefund,
-            money(Number(source.refundable_total) * quantity / Number(source.qty)),
-          )
+            money(Number(source.refundable_total) * (Number(source.already_returned_qty) + quantity) / Number(source.qty))
+              - Number(source.already_refunded_kopecks),
+          ))
       return {
         sale_item_id: source.id,
         product_id: source.product_id,
@@ -753,6 +758,7 @@ export class LocalPosReturns extends LocalPosSales {
       `).get(shiftId, tenantId, approvedBy)
       if (!openShift) throw new Error('Касова зміна для повернення вже закрита або належить іншому касиру')
     }
+    if (refundMethod === 'cash' && !debt.limit && refund > 0) assertCashWasPaid(this.db, tenantId, sale.id, refund)
     if (refundMethod === 'cash' || cashRemainder > 0) {
       const cashDue = cashRemainder || refund
       if (!shiftId) throw new Error('Для повернення готівки потрібна відкрита касова зміна')
