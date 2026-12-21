@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Trash2, X } from 'lucide-react'
 import { parseWriteoffQuantity, writeoffQuantityStep } from './writeoffQuantity'
 import { writeoffApi } from './writeoffApi'
-import { PURPOSE_LABEL, WRITEOFF_PURPOSES, isWriteoffPurpose, writeoffPayload, type WriteoffPurpose } from './writeoffPurpose'
+import { PURPOSE_LABEL, isWriteoffPurpose, writeoffPurposesFor, writeoffPayload, type WriteoffPurpose } from './writeoffPurpose'
 import { warehouseApi } from './warehouseApi'
 import { useWarehouseRecovery, WarehouseRecoveryNotice } from './WarehouseRecovery'
 import { businessDateKey } from '@/lib/businessDate'
@@ -30,6 +30,7 @@ export default function WriteoffFormPage() {
   const user = useAuthStore(state => state.session?.user)
   // Кому списання дає перемикач у картці (касир, менеджер), а не роль, — той пише, на що списано.
   const commentRequired = ['cashier', 'manager'].includes(String(user?.app_metadata?.role ?? 'cashier'))
+  const purposes = writeoffPurposesFor(String(user?.app_metadata?.role ?? 'cashier'))
   const draftKey = 'forsage:writeoff-draft:' + user?.id
   const [loaded] = useState(() => {
     try {
@@ -47,7 +48,7 @@ export default function WriteoffFormPage() {
   const [operationId] = useState(() => typeof draft.operation_id === 'string' ? draft.operation_id : crypto.randomUUID())
   const finished = useRef(false)
   const busy = useRef(false)
-  const [reason, setReason]   = useState<WriteoffPurpose>(draft.reason || 'damage')
+  const [reason, setReason]   = useState<WriteoffPurpose>(draft.reason && (draft.pending === true || purposes.includes(draft.reason)) ? draft.reason : 'damage')
   // 17.12.2026: «Взяв працівник» — колишня вкладка «Для потреб магазину»; проводить та сама дія каси (акт + хто взяв).
   const [staff, setStaff]     = useState<Staff[]>([])
   const [empId, setEmpId]     = useState(typeof draft.employee_id === 'string' ? draft.employee_id : '')
@@ -223,7 +224,7 @@ export default function WriteoffFormPage() {
               <label className="block text-sm font-medium text-gray-700 mb-1">Причина *</label>
               <select value={reason} aria-label="Причина" onChange={(e) => setReason(e.target.value as WriteoffPurpose)}
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
-                {WRITEOFF_PURPOSES.map((r) => (
+                {purposes.map((r) => (
                   <option key={r} value={r}>{PURPOSE_LABEL[r]}</option>
                 ))}
               </select>

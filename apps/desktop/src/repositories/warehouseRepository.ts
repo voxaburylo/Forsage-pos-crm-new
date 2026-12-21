@@ -361,6 +361,11 @@ export class LocalWarehouseRepository {
       if (qty <= 0) throw new Error('Кількість списання має бути коректним числом більше нуля, до 3 знаків після коми')
       if (product.is_service) throw new Error('Послугу не можна списати зі складу: ' + product.name)
       if (qty > stockQuantity(product.qty_on_hand)) throw new Error('Недостатньо товару для списання: ' + product.name)
+      // 21.12.2026: заброньоване під замовлення не списуємо — інакше бронь лишається більшою за залишок.
+      const reserved = this.db.prepare(`SELECT COALESCE(SUM(qty), 0) qty FROM stock_reserves WHERE tenant_id = ? AND product_id = ? AND deleted_at IS NULL AND released_at IS NULL AND (expires_at IS NULL OR expires_at > ?)`)
+        .get(tenantId, product.id, nowIso()) as { qty: number }
+      const free = subtractStockQuantity(product.qty_on_hand, reserved.qty)
+      if (qty > free) throw new Error(`Частина товару заброньована під замовлення, вільно ${Math.max(0, free)}: ${product.name}. Спершу зніміть бронь у замовленні.`)
       const cost = Math.round(numberValue(product.purchase_price) * qty)
       if (!Number.isSafeInteger(cost) || cost < 0 || cost > 2_147_483_647) throw new Error('Сума списання надто велика: ' + product.name)
       return { product, qty, cost, id: randomUUID() }

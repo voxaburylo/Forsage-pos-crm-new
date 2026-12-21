@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { storedReasonOf, writeoffNoteText, writeoffPayload, writeoffPurposeOf } from './writeoffPurpose'
+import { storedReasonOf, writeoffNoteText, writeoffPayload, writeoffPurposeOf, writeoffPurposesFor } from './writeoffPurpose'
 
 describe('writeoff purposes', () => {
   it('stores the new purposes as «other» with a prefix, the old ones as they were', () => {
@@ -28,5 +28,15 @@ describe('writeoff purposes', () => {
     expect(storedReasonOf('tire')).toBe('other')
     expect(storedReasonOf('staff')).toBe('other')
     expect(storedReasonOf('expiry')).toBe('expiry')
+  })
+})
+
+describe('«Взяв працівник» only for roles the till lets record it (21.12.2026)', () => {
+  it.each(['owner', 'admin', 'manager', 'cashier'])('%s sees every reason', role => {
+    expect(writeoffPurposesFor(role)).toContain('staff')
+  })
+  it('a storekeeper does not see «Взяв працівник», the rest stays', () => {
+    expect(writeoffPurposesFor('storekeeper')).not.toContain('staff')
+    expect(writeoffPurposesFor('storekeeper')).toEqual(['damage', 'expiry', 'loss', 'tire', 'shop', 'audit', 'other'])
   })
 })

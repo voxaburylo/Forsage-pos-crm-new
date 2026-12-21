@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Plus, Trash2 } from 'lucide-react'
 import { writeoffApi } from './writeoffApi'
 import type { Writeoff, PaginatedWriteoffs } from '@/types/writeoff'
-import { PURPOSE_COLOR, PURPOSE_LABEL, WRITEOFF_PURPOSES, storedReasonOf, writeoffNoteText, writeoffPurposeOf, type WriteoffPurpose } from './writeoffPurpose'
+import { PURPOSE_COLOR, PURPOSE_LABEL, WRITEOFF_PURPOSES, storedReasonOf, writeoffNoteText, writeoffPurposeOf, writeoffPurposesFor, type WriteoffPurpose } from './writeoffPurpose'
 import { Layout } from '@/components/Layout'
 import { Button, Badge, Card, Table } from '@/components/ui'
 import { useAuthStore } from '@/stores/authStore'
@@ -25,6 +25,9 @@ export default function WriteoffsPage() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const userId = useAuthStore(s => s.session?.user?.id)
+  // Підсумок «Хто скільки взяв» (/internal) відкривають ті самі ролі, що записують «Взяв працівник».
+  const role = useAuthStore(s => String(s.session?.user?.app_metadata?.role ?? 'cashier'))
+  const seesStaffTotals = writeoffPurposesFor(role).includes('staff')
   const requests = useLatestRequest([reason, page, userId])
   const load = useCallback(async () => {
     const isCurrent = requests.begin()
@@ -107,7 +110,7 @@ export default function WriteoffsPage() {
     >
       <p className="mb-4 text-sm text-gray-500">
         Списуйте тут пошкоджений, прострочений або втрачений товар, а також товар на шиномонтаж, на магазин чи взятий працівником.{' '}
-        <Link to="/internal" className="text-yellow-700 underline hover:text-yellow-900">Хто скільки взяв за місяць →</Link>
+        {seesStaffTotals && <Link to="/internal" className="text-yellow-700 underline hover:text-yellow-900">Хто скільки взяв за місяць →</Link>}
       </p>
       <div className="mb-4 flex gap-2 flex-wrap">
         {REASONS.map((r) => (
