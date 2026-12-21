@@ -57,7 +57,7 @@ export function AnalogProducts({ productId, onAdd }: { productId: string; onAdd:
           return <div key={p.id} className="p-3 rounded-xl bg-[#242424] border border-gray-700 flex items-start gap-3">
             {p.photo_url && <img src={p.photo_url} alt="" className="w-10 h-10 rounded object-cover" />}
             <div className="flex-1 min-w-0">
-              <p className="text-xs text-yellow-400 font-mono">{visibleSku(p.sku)} <span className="font-sans text-gray-400">· аналог</span></p>
+              <p className="text-xs text-yellow-400 font-mono">{visibleSku(p.sku)} <span className="font-sans text-gray-400">{visibleSku(p.sku) ? '· аналог' : 'аналог'}</span></p>
               <p className="text-sm text-white leading-snug">{p.name}</p>
               {p.brand && <p className="text-xs text-gray-400">{p.brand.name}</p>}
               {p.storage_bin && <p className="flex gap-1 text-xs text-gray-400 mt-1"><MapPin size={12} />{p.storage_bin}</p>}

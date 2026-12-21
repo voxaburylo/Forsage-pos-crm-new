@@ -80,4 +80,16 @@ describe('restock needs: what runs low, by the supplier it last came from', () =
     expect(db.prepare('SELECT COUNT(*) AS c FROM sync_outbox').get()).toEqual(before)
     expect(db.prepare("SELECT qty_on_hand FROM products WHERE id = 'low'").get()).toEqual({ qty_on_hand: 1 })
   })
+
+  // 21.12.2026 (QA склад В4): заброньоване не вважається вільним, а товар у чернетці накладної вже «їде».
+  it('counts reserved stock as gone and draft invoices as coming', () => {
+    product('res', 5, { reorder_point: 2 })
+    product('draft', 1, { reorder_point: 2 })
+    db.prepare("INSERT INTO stock_reserves(id,tenant_id,product_id,qty,created_at,updated_at) VALUES('r1',?,'res',4,?,?)").run(T, ago(1), ago(1))
+    invoice('vitol', 'draft', 1, 'draft')
+    db.prepare("UPDATE supply_invoice_items SET qty = 5 WHERE product_id = 'draft'").run()
+    const rows = needs()
+    expect(rows.res).toMatchObject({ suggest_qty: 3 })
+    expect(rows.draft).toBeUndefined()
+  })
 })

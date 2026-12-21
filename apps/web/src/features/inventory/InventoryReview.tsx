@@ -6,6 +6,7 @@ import { inventoryReviewRows } from './inventoryDelta'
 import { formatMoney } from '@/lib/utils'
 import { inventoryPage } from './inventoryPaging'
 import { InventoryPager } from './InventoryPager'
+import { visibleSku } from '@/features/products/visibleSku'
 
 export function InventoryReview({ items, total, issues, completing, onClose, onApply }: {
   items: InventoryItem[]; total: number; issues: number; completing: boolean
@@ -29,7 +30,7 @@ export function InventoryReview({ items, total, issues, completing, onClose, onA
         </div>
         <div key={range.page} className="max-h-64 divide-y divide-gray-100 overflow-y-auto rounded-xl border border-gray-200">
           {changes.slice(range.start, range.end).map(row => <div key={row.id} className="flex items-center gap-2 px-3 py-2 text-sm">
-            <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">{row.name}<div className="font-mono text-xs text-gray-500">{row.sku}</div>
+            <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">{row.name}<div className="font-mono text-xs text-gray-500">{visibleSku(row.sku)}</div>
               {row.price && <p className="text-amber-800">Картка {formatMoney(row.price.card)} · цінник {formatMoney(row.price.shelf)}</p>}
             </div>
             {row.delta !== 0 && <div className="text-right tabular-nums">

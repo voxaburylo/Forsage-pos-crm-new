@@ -12,6 +12,7 @@ import { hasIssueProduct } from '@/features/orders/orderWorkflow'
 import { receivedUnits, receiptLine } from '@/features/orders/receivedUnits'
 import { requestDesktopSync } from '@/features/products/productApi'
 import { useDialogEscape } from '@/hooks/useDialogEscape'
+import { visibleSku } from '@/features/products/visibleSku'
 
 type Line = {
   id:string; name:string; sku:string | null; product_id:string | null; source_type:string
@@ -169,7 +170,7 @@ export function PartialIssueDialog({order,shiftId,close,done}:Props) {
                   className="size-5 shrink-0 accent-emerald-500" onChange={e=>change(i.id,e.target.checked ? String(count||i.qty) : undefined)}/>
                 <span className="min-w-0 break-words">
                   <span className="block font-medium">{i.name}</span>
-                  <span className="block text-sm text-gray-300">{i.sku} · {i.qty} × {formatMoney(i.sell_price)}</span>
+                  <span className="block text-sm text-gray-300">{[visibleSku(i.sku), `${i.qty} × ${formatMoney(i.sell_price)}`].filter(Boolean).join(' · ')}</span>
                   <span className={'block text-sm ' + (available(i) ? 'text-emerald-300':'text-amber-300')}>{label}</span>
                 </span>
               </label>

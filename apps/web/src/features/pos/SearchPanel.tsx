@@ -671,7 +671,7 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 mb-1">
                           {conflict ? <div className="break-all text-sm">
-                            <div className="text-yellow-300">Артикул {p.sku}</div>
+                            {visibleSku(p.sku) && <div className="text-yellow-300">Артикул {visibleSku(p.sku)}</div>}
                             <div className="text-gray-200">{p.additional_barcodes?.includes(query)
                               ? 'Дод. штрихкод ' + query : p.barcode ? 'Штрихкод ' + p.barcode : 'Без штрихкоду'}</div>
                           </div> : visibleSku(p.sku) ? <span className="font-mono text-yellow-400 text-xs">{visibleSku(p.sku)}</span> : null}

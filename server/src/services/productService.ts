@@ -409,6 +409,13 @@ export async function updateProduct(id: string, input: UpdateProductInput, userI
 
 export async function deleteProduct(id: string, tenantId: string) {
   await getProduct(id, tenantId)
+  // 21.12.2026 (QA А-нове 4): те саме правило, що на касі (productBusy.ts) — картку з бронню не видаляємо.
+  const reserves = await db.from('stock_reserves').select('id').eq('tenant_id', tenantId).eq('product_id', id)
+    .is('released_at', null).is('deleted_at', null).limit(1)
+  if (reserves.error) throw new AppError('DB_ERROR', reserves.error.message, 500)
+  if ((reserves.data ?? []).length) {
+    throw new AppError('PRODUCT_RESERVED', 'Картку не можна видалити: на товар є бронь — спершу зніміть її в замовленні.', 409)
+  }
   const deletedAt = new Date().toISOString()
   const { error } = await db
     .from(TABLE)

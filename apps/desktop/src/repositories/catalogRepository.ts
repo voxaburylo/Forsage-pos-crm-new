@@ -16,6 +16,7 @@ import { extraBarcodeHolders, primaryBarcodeHolder, takenBarcodeMessage } from '
 import { releaseProductBarcode } from './releaseBarcode'
 import { markSearchCrosses } from './searchCrossMatch'
 import { markProductDeleted } from './productDelete'
+import { assertProductNotReserved } from './productBusy'
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -265,6 +266,11 @@ export class LocalCatalogRepository {
       throw new Error('LOCAL_PRODUCT_STALE|Товар уже змінено іншою операцією. Ваші правки не записано. Повторіть збереження з актуальної картки.')
     input = { ...input }
     delete input.expected_updated_at
+    // 21.12.2026 (QA склад В3): заброньовану картку не робимо послугою чи неактивною — бронь лишилась би на товарі,
+    // якого каса вже не видає зі складу.
+    if (storedById && !storedById.deleted_at && (input.is_service === true || input.is_active === false)) {
+      assertProductNotReserved(this.db, tenantId, storedById.id)
+    }
     // 03.12.2026: знімок картки нижче несе й список кросів; переписувати їх можна лише тоді, коли список передав той,
     // хто зберігає (картка, імпорт), а не тоді, коли його підставив знімок (раніше кожне збереження губило джерело й бренд).
     const callerListsCrosses = input.cross_numbers !== undefined

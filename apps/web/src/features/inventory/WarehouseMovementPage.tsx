@@ -10,6 +10,7 @@ import { warehouseApi } from './warehouseApi'
 import { Layout } from '@/components/Layout'
 import { Button, Card, Modal } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
+import { visibleSku } from '@/features/products/visibleSku'
 
 interface Movement {
   id: string
@@ -225,7 +226,7 @@ export default function WarehouseMovementPage() {
                       onClick={() => { setSelectedProduct(p); setQty(String(p.qty_on_hand)); setSearchResults([]); setFormError(null) }}
                       className="flex w-full items-center justify-between border-b border-gray-100 px-3 py-2.5 text-left text-sm last:border-0 hover:bg-yellow-50"
                     >
-                      <span>{p.name} {p.sku && <span className="text-gray-400">({p.sku})</span>}</span>
+                      <span>{p.name} {visibleSku(p.sku) && <span className="text-gray-400">({visibleSku(p.sku)})</span>}</span>
                       <span className="text-xs text-gray-500">{p.storage_bin || 'Без комірки'}</span>
                     </button>
                   ))}

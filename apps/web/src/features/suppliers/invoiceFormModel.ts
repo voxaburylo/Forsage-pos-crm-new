@@ -373,7 +373,9 @@ export function guessInvoiceImport(rawRows: unknown[][]): { mapping: InvoiceImpo
       else if (/артикул|sku|article/.test(h) && !skuIsArticle) { if (mapping.sku == null) score += 2; mapping.sku = index; skuIsArticle = true }
       else if (mapping.sku == null && /код товар|код$|^код\b|номенклатура.*код/.test(h)) { mapping.sku = index; score += 2 }
       else if (mapping.name == null && /назв|наймен|наимен|товар|product|description|номенклатур|модель/.test(h) && !/код|родител|батьк/.test(h)) { mapping.name = index; score += 3 }
-      else if (mapping.unit == null && /од.?\s*вим|ед.?\s*изм|единиц|одиниц|unit|шт|штук|кг|компл/.test(h)) { mapping.unit = index; score += 2 }
+      // 21.12.2026 (QA склад 1): «Кількість, шт» і «Ціна за шт» — не колонка одиниць.
+      else if (mapping.unit == null && /од.?\s*вим|ед.?\s*изм|единиц|одиниц|unit|шт|штук|кг|компл/.test(h)
+        && !/кільк|к-сть|кіл-ть|кол-во|количество|qty|quantity|ціна|цена|price|сума|сумма|вартість|стоимость/.test(h)) { mapping.unit = index; score += 2 }
       else if (mapping.qty == null && /кільк|к-сть|кіл-ть|^кіл\.?(\s|$)|^кол\.?(\s|$)|кол-во|количество|qty|quantity|остаток|залиш/.test(h)) { mapping.qty = index; score += 2 }
       else if (mapping.purchase == null && /закуп|вхідн|собіварт|цена закуп|закупоч|purchase|buy|cost/.test(h)) { mapping.purchase = index; score += 3 }
       // Просто «Ціна», «Цена грн.», «Ціна, $» у накладній постачальника — це закупка (крім цін продажу, РРЦ і «інформаційно»).
@@ -415,7 +417,9 @@ export function buildInvoiceImportItems(rawRows: unknown[][], mapping: InvoiceIm
     const name = read('name')
     const barcode = read('barcode')
     const unit = normalizeInvoiceUnit(read('unit'))
-    const qty = mapping.qty == null ? 1 : parseQty(read('qty'), 1)
+    // 21.12.2026 (QA склад 2): нечитабельна, порожня, нульова чи від'ємна кількість не стає «1» мовчки — 0,
+    // і рядок вимагатиме кількість перед проведенням (як у розпізнаванні фото, supplyValidation.ts).
+    const qty = mapping.qty == null ? 1 : parseQty(read('qty'), 0)
     const purchase = mapping.purchase == null ? 0 : parseMoneyToKopecks(read('purchase'))
     const retail = mapping.retail == null ? 0 : parseMoneyToKopecks(read('retail'))
     const bin = read('storage_bin') || null

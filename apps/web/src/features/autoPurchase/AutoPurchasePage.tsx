@@ -10,6 +10,7 @@ import { toast } from '@/components/ui/Toast'
 import { productApi } from '@/features/products/productApi'
 import { supplierApi } from '@/features/suppliers/supplierApi'
 import type { Product } from '@/types/product'
+import { visibleSku } from '@/features/products/visibleSku'
 
 interface Suggestion {
   product_id: string
@@ -285,7 +286,7 @@ export default function AutoPurchasePage() {
                   <tr key={r.id} className="hover:bg-gray-50">
                     <td className="py-2 pr-4">
                       <p className="font-medium text-gray-900">{r.product?.name ?? '—'}</p>
-                      <p className="text-xs text-gray-400">{r.product?.sku}</p>
+                      <p className="text-xs text-gray-400">{visibleSku(r.product?.sku)}</p>
                     </td>
                     <td className="py-2 pr-4 text-gray-600">{r.supplier?.name ?? '—'}</td>
                     <td className="py-2 pr-4 text-gray-600">{r.min_qty} / {r.max_qty}</td>
@@ -323,7 +324,7 @@ export default function AutoPurchasePage() {
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-gray-900 truncate">{pickedProduct.name}</p>
                   <p className="text-xs text-gray-500">
-                    {pickedProduct.sku} · Залишок: {pickedProduct.qty_on_hand} · Поріг: {pickedProduct.reorder_point}
+                    {[visibleSku(pickedProduct.sku), `Залишок: ${pickedProduct.qty_on_hand}`].filter(Boolean).join(' · ')} · Поріг: {pickedProduct.reorder_point}
                   </p>
                 </div>
                 <button
@@ -354,7 +355,7 @@ export default function AutoPurchasePage() {
                       >
                         <p className="text-sm font-medium text-gray-900 truncate">{p.name}</p>
                         <p className="text-xs text-gray-500">
-                          {p.sku} · Залишок: {p.qty_on_hand}
+                          {[visibleSku(p.sku), `Залишок: ${p.qty_on_hand}`].filter(Boolean).join(' · ')}
                         </p>
                       </button>
                     ))}

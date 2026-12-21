@@ -5,6 +5,7 @@ import { DEFAULT_TENANT_ID } from '../db/localTypes'
 import { idempotentMutation } from './idempotentMutation'
 import { normalizeSearchText } from './catalogRepository'
 import { stockQuantity, subtractStockQuantity } from './stockQuantity'
+import { binKey, sameBinSpelling } from './warehouseBinName'
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -91,7 +92,7 @@ export class LocalWarehouseRepository {
   private createMovementInTransaction(input: Parameters<LocalWarehouseRepository['createMovement']>[0]): any {
     const tenantId = input.tenant_id ?? DEFAULT_TENANT_ID
     const qty = stockQuantity(input.qty)
-    const toBin = String(input.to_bin ?? '').trim()
+    const toBin = sameBinSpelling(this.db, tenantId, String(input.to_bin ?? '').trim())
     if (qty <= 0) throw new Error('Кількість має бути більше нуля')
     if (!toBin) throw new Error('Вкажіть нову комірку')
     const product = this.product(input.product_id, tenantId)
@@ -99,7 +100,7 @@ export class LocalWarehouseRepository {
     if (qty !== stockQuantity(product.qty_on_hand)) throw new Error('Товар має одну комірку: перемістіть увесь залишок. Часткове переміщення не підтримується.')
     const fromBin = String(product.storage_bin ?? '').trim() || null
     if (input.from_bin !== undefined && (String(input.from_bin ?? '').trim() || null) !== fromBin) throw new Error('Комірка товару вже змінилася. Знайдіть товар повторно.')
-    if (toBin === fromBin) throw new Error('Товар уже знаходиться в цій комірці')
+    if (fromBin && binKey(toBin) === binKey(fromBin)) throw new Error('Товар уже знаходиться в цій комірці')
     const barcodes = this.db.prepare('SELECT barcode FROM product_barcodes WHERE product_id = ? AND +tenant_id = ? AND deleted_at IS NULL').all(product.id, tenantId) as Array<{ barcode: string }>
     const searchText = normalizeSearchText([product.sku, product.name, product.barcode, toBin, ...barcodes.map(row => row.barcode)].filter(Boolean).join(' '))
     const timestamp = nowIso()
