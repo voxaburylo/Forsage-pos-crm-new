@@ -46,7 +46,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { OrderLanBadge, OrderLanNotice } from './OrderLanNotice'
 import { SitePaidOrderNotice } from './SitePaidOrderNotice'
 import { desktopBridge, isDesktopRuntime } from '@/lib/desktopBridge'
-import { HandOverOrderButton } from './HandOverOrderButton'
+import { HandOverOrderButton, canHandOverHere, hasArrivedOpenItems } from './HandOverOrderButton'
 import { ManagerOrderPayment } from './ManagerOrderPayment'
 import { useStaffRights } from '@/lib/staffRights'
 import { ProductSupplyNote } from './ProductSupplyNote'
@@ -450,6 +450,8 @@ export default function OrderDetailPage() {
   // 11.12.2026: чернетка — те саме, що у списку (orderQueues.ts): будь-яке ще не оформлене замовлення. Раніше картка
   // вважала чернеткою лише нотатку з телефона, і неоформлене замовлення мало «Зібрати», «Видати», «Замовлено постачальнику».
   const isDraft     = isDraftOrder(order)
+  // Чи показує картка нижче кнопку видачі на місці (ті самі умови, що в HandOverOrderButton).
+  const handOverHere = serverActionsReady && !terminal && !isDraft && canHandOverHere() && hasArrivedOpenItems(order)
   const noteLines = originalRequest(order)
   const contact = orderContact(order)
   // Звичайне (не чернетка, не завершене/скасоване) замовлення можна редагувати
@@ -486,7 +488,9 @@ export default function OrderDetailPage() {
               </Button>
             </>
           )}
-          {canUseCash && canComplete && (
+          {/* 22.12.2026 (слово власника «на твій розсуд»): оплачене й готове видають кнопкою «Видати товар» нижче, на місці —
+              друга така сама кнопка в шапці вела на екран каси. Із залишком до оплати шапка, як і була, веде в касу. */}
+          {canUseCash && canComplete && (remaining > 0 || !handOverHere) && (
             <Button onClick={openOrderPaymentInPos}>
               {remaining > 0 ? <><span className="sm:hidden">Оплата</span><span className="hidden sm:inline">Оплата / видача в касі</span></> : <span>Видати товар</span>}
             </Button>
@@ -555,13 +559,13 @@ export default function OrderDetailPage() {
                       remaining > 0 ? `${orderBalanceLabel(order.status)}: ${formatMoney(remaining)}` : '',
                     ].filter(Boolean).join('\n')
                     navigator.clipboard.writeText(text)
-                      .then(() => toast.success('Реквізити скопійовано'))
+                      .then(() => toast.success('Замовлення скопійовано'))
                       .catch(() => toast.error('Не вдалося скопіювати'))
                     setActionsOpen(false)
                   }}
                   className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2 font-medium"
                 >
-                  Копіювати реквізити
+                  Скопіювати з артикулами й оплатою
                 </button>
                 {order.chat_id && (
                   <button

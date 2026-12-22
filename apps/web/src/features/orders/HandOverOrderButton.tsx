@@ -160,7 +160,7 @@ export function HandOverOrderButton({ order, onDone, size, secondary: secondaryS
       <Button size={size} onClick={start} data-order-hand-over title="Видати товар клієнту; неоплачене стане боргом клієнта"
         {...(secondary ? { variant: 'secondary' as const } : {})}
         className="min-h-11 text-sm md:min-h-9 md:py-1.5">
-        {arrivedIds.length < openItems.length ? 'Видати частину' : handOverDue(order) > 0 ? 'Видати в борг' : 'Видати клієнту'}
+        {arrivedIds.length < openItems.length ? 'Видати частину' : handOverDue(order) > 0 ? 'Видати в борг' : 'Видати товар'}
       </Button>
       <Modal open={open} onClose={() => { if (!busy) setOpen(false) }} title={`Видача замовлення ${number}${customer ? ' — ' + customer : ''}`} size="md">
         <div className="space-y-3 text-sm" data-hand-over-dialog>
