@@ -85,6 +85,6 @@ export function OrderWorkToggle({work}: {work:WorkControl}) {
     onClick={e=>{e.stopPropagation();toggle()}}
     className={'inline-flex min-h-11 max-w-full items-center justify-end gap-1 rounded-lg px-2.5 py-1 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-amber-500 disabled:opacity-60 md:min-h-9 '+tone}>
     {expanded ? <><span className="max-md:sr-only">Згорнути</span><ChevronUp size={17} aria-hidden/></>
-      : verify ? 'Звірити отримання' : 'Видати клієнту'}
+      : verify ? 'Звірити отримання' : 'Видати товар'}
   </button>
 }

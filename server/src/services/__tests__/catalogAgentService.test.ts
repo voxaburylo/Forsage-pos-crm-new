@@ -17,3 +17,13 @@ describe('catalog AI cannot mutate or invent identifiers',()=>{
   expect(()=>validateCatalogProposals({proposals:[]},input)).toThrow('неповну')
  })
 })
+
+// 22.12.2026 (QA Є3): сервер відсікає те саме, що каса, — розмір і штрихкод не артикул.
+describe('catalogCodeFromName on the server matches the till', () => {
+  it('does not take a size or a barcode for an article', async () => {
+    const { catalogCodeFromName } = await import('../catalogAgentService.js')
+    expect(catalogCodeFromName('Ремінь 13X1100 Gates', '13X1100')).toBe(false)
+    expect(catalogCodeFromName('Щітка 2800011252280', '2800011252280')).toBe(false)
+    expect(catalogCodeFromName('Фільтр MANN W712/75', 'W712/75')).toBe(true)
+  })
+})

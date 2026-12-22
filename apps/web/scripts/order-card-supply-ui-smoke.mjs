@@ -526,10 +526,10 @@ try {
       await page.locator('[data-order-detail]').waitFor()
       assert.equal(await block.count(),0)
     } else if (name==='cashier-shelf') {
-      await action('Видати клієнту').waitFor()
+      await action('Видати товар').waitFor()
       assert.equal(await action('Передоплата').count(),0)
       assert.match(await block.innerText(),/Візьміть зі складу 1 поз/)
-      await action('Видати клієнту').click()
+      await action('Видати товар').click()
       const confirm=page.locator('[data-hand-over-confirm]')
       await confirm.click()
       assert.equal(confirmations.length,1)
@@ -587,7 +587,7 @@ try {
         assert.equal((await receipt()).completed.length,1)
         await snapshot('manager-issue-failed')
         await page.getByRole('button',{name:'До замовлення'}).click()
-        await action('Видати клієнту').waitFor()
+        await action('Видати товар').waitFor()
       } else if(name==='manager-partial-cancel') {
         await action('Видати частину').click()
         await page.locator('[data-partial-issue]').getByText(/У нове замовлення/).waitFor()

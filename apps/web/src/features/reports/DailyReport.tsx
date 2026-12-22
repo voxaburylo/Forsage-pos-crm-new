@@ -4,7 +4,7 @@ import { useLatestRequest } from '@/hooks/useLatestRequest'
 import { useScopedAction } from '@/hooks/useScopedAction'
 import { useListViewState, useViewNavigation } from '@/hooks/useViewNavigation'
 import { soldItemReceiptsHref } from '@/features/sales/saleHistoryView'
-import { tireLinkContext } from './reportViewContext'
+import { tireLinkContext, visibleReportTab } from './reportViewContext'
 import { BarChart, ResponsiveContainer, CartesianGrid } from 'recharts'
 import { ChartBar as Bar, ChartTooltip as Tooltip, ChartXAxis as XAxis, ChartYAxis as YAxis } from '@/lib/rechartsCompat'
 import { BarChart2, Users, TrendingUp, Trash2, DollarSign, Download, Wrench, ClipboardCopy } from 'lucide-react'
@@ -87,7 +87,9 @@ export default function DailyReport() {
   const [appliedLink, setAppliedLink] = useState<string | null>(null)
   const enteringTireLink = canSeeTireReport && searchParams.get('tab') === 'tire' && appliedLink !== linkKey
   const tireEntry = tireLinkContext(searchParams, businessDateKey())
-  const tab = enteringTireLink ? 'tire' : savedTab
+  // 22.12.2026 (QA Ж2): касир і менеджер бачать лише «Продані товари» (касир ще й шиномонтаж). Збережена чи передана
+  // посиланням інша вкладка просила звіт, якого каса їм не дає («Недостатньо прав для цієї дії») — відкриваємо дозволену.
+  const tab = enteringTireLink ? 'tire' : visibleReportTab(savedTab, canSeeFullReports, canSeeTireReport)
   const [summaryPeriod, setSummaryPeriod] = useListViewState<SummaryPeriod>('reports.summaryPeriod', 'today')
   const summaryActive = tab === 'today' || tab === 'weekly' || tab === 'period'
   const [dateFrom, setDateFrom] = useListViewState('reports.dateFrom', '')

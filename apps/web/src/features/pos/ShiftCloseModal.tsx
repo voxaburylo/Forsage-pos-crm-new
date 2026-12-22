@@ -268,6 +268,13 @@ export function ShiftCloseModal({
                       .map(key => ({ cash: 'готівка', card: 'картка', transfer: 'переказ' }[key] + ' ' + formatMoney(report.deposit_topups![key]))).join(' · ')}
                   </p>
                 )}
+                {report.deposit_payouts && Object.values(report.deposit_payouts).some(value => value > 0) && (
+                  <p className="text-xs text-gray-300">
+                    Видано з рахунків клієнтів · {(['cash', 'card', 'transfer'] as const)
+                      .filter(key => report.deposit_payouts![key] > 0)
+                      .map(key => ({ cash: 'готівка', card: 'картка', transfer: 'переказ' }[key] + ' ' + formatMoney(report.deposit_payouts![key]))).join(' · ')}
+                  </p>
+                )}
                 {(cashBreakdown?.cash_returns ?? 0) > 0 && (
                   <div className="flex justify-between text-gray-400">
                     <span>Повернення готівкою:</span>
@@ -288,6 +295,12 @@ export function ShiftCloseModal({
                   <span>Продано: {report.total_sales} чек(ів)</span>
                   <span className="shrink-0">{formatMoney(report.gross_revenue ?? report.total_revenue)}</span>
                 </div>
+                {(report.order_prepayments?.paidEarlier ?? 0) > 0 && (
+                  <p className="text-xs text-gray-400">У «Продано» є видані замовлення, оплачені в інших змінах: {formatMoney(report.order_prepayments!.paidEarlier)} — цих грошей у цій зміні немає.</p>
+                )}
+                {(report.order_prepayments?.forLater ?? 0) > 0 && (
+                  <p className="text-xs text-gray-400">В «Отримано» є передоплати за замовлення, ще не видані в цій зміні: {formatMoney(report.order_prepayments!.forLater)}.</p>
+                )}
                 {report.refund_total !== undefined && (
                   <>
                     <div className="flex justify-between gap-3 text-gray-300 text-xs">

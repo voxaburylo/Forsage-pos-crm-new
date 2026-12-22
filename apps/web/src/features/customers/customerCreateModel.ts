@@ -9,6 +9,9 @@ export function customerPhoneFromSearch(value: string): string {
   const digits = text.replace(/\D/g, '')
   if (/^380\d{9}$/.test(digits)) return `+${digits}`
   if (/^0\d{9}$/.test(digits) && !text.startsWith('+')) return `+38${digits}`
+  // 22.12.2026 (QA Е3): «80501112233» і «00380501112233» — той самий номер; каса звіряє так само (customerPhoneKey).
+  if (/^80\d{9}$/.test(digits) && !text.startsWith('+')) return `+3${digits}`
+  if (/^00380\d{9}$/.test(digits) && !text.startsWith('+')) return `+${digits.slice(2)}`
   return ''
 }
 

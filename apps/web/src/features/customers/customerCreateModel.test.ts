@@ -9,6 +9,9 @@ it('never auto-selects a partial, fuzzy or ambiguous customer as an exact match'
 })
 
 describe('safe phone transfer from customer search', () => {
+  it.each(['80671234567', '0038 067 123 45 67'])('reads the old dialling form %s as the same number', (input) => {
+    expect(customerPhoneFromSearch(input)).toBe('+380671234567')
+  })
   it.each(['0671234567', '(067) 123-45-67', '380671234567', '+380 (67) 123-45-67', ' +380\u00a067\u00a0123\u00a045\u00a067 '])('transfers %s without a second entry', (input) => {
     expect(customerPhoneFromSearch(input)).toBe('+380671234567')
   })

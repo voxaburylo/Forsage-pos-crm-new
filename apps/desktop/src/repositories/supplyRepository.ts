@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { reviewReceiving } from './receivingReview'
+import { gridRetailPrice } from './supply/gridRetail'
 import { isDeepStrictEqual } from 'node:util'
 import { readSupplierMergeReceipt, supplierMergeReceiptKey, recordInvoiceSupplierChange, invoiceSupplierChangeCount } from './supplierMergeSafety'
 import { advanceSupplyTerminalSupplier } from './supplyTerminalState'
@@ -231,6 +232,9 @@ export class LocalSupplyRepository {
       // «у кого брати», грошей у них немає; переводимо їх на основного (сервер робить те саме при отриманні злиття).
       // Лише вказівник: дата зміни рядка не чіпається. Решта перевірок історії нижче — як і була.
       this.db.prepare('UPDATE customer_order_items SET supplier_id=? WHERE tenant_id=? AND supplier_id=?').run(primaryId, tenantId, duplicateId)
+      // 22.12.2026 (QA Є1): правило автозакупівлі — теж лише вказівник «у кого брати» (живе тільки на касі). Навіть видалене
+      // правило тримало злиття відмовою «прив'язані документи або прайси»; переводимо правила на основного.
+      this.db.prepare('UPDATE auto_purchase_rules SET supplier_id=? WHERE tenant_id=? AND supplier_id=?').run(primaryId, tenantId, duplicateId)
       const history = prepareSupplierHistory(this.db, tenantId, duplicateId, primaryId)
       const writesBefore = Number((this.db.prepare('SELECT total_changes() n').get() as any).n)
       let plannedWrites = 3 + (history?.payload.invoices.length ?? 0)
@@ -470,21 +474,8 @@ export class LocalSupplyRepository {
       normalizedCategories.push({ ...createdCategory, normalized: wanted })
       return createdCategory.id
     }
-    const retailFromGrid = (purchasePrice: number, categoryId: string | null): number => {
-      if (purchasePrice <= 0) return 0
-      const categoryMarkup = (Array.isArray(settings?.category_markups) ? settings.category_markups : [])
-        .find((row: any) => row.category_id === categoryId)
-      const rule = (Array.isArray(settings?.markup_rules) ? settings.markup_rules : [])
-        .find((row: any) => purchasePrice >= Number(row.minPrice) && purchasePrice < Number(row.maxPrice))
-      const markupPct = Number(categoryMarkup?.markup_pct ?? rule?.markupPct ?? 30)
-      const retail = Math.round(purchasePrice * (1 + (Number.isFinite(markupPct) ? markupPct : 30) / 100))
-      const rawStep = settings?.price_rounding_enabled === true ? Number(settings.price_rounding_step) : 100
-      const step = Math.max(50, Number.isFinite(rawStep) && rawStep > 0 ? rawStep : 100)
-      const scaled = retail / step
-      if (settings?.price_rounding_dir === 'up') return Math.ceil(scaled) * step
-      if (settings?.price_rounding_dir === 'down') return Math.floor(scaled) * step
-      return Math.round(scaled) * step
-    }
+    // 22.12.2026: єдине правило ціни за сіткою — supply/gridRetail.ts.
+    const retailFromGrid = (purchasePrice: number, categoryId: string | null): number => gridRetailPrice(purchasePrice, categoryId, settings)
 
     let supplierId = input.supplier_id ?? null
     if (!supplierId && input.supplier_name?.trim()) {

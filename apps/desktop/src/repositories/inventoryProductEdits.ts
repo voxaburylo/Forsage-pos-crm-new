@@ -1,7 +1,7 @@
 import type { LocalDatabase } from '../db/localDatabase'
 import type { LocalProductUpsert } from '../db/localTypes'
 import { LocalCatalogRepository } from './catalogRepository'
-import { gridAgentPrice } from './catalogAgentRepository'
+import { gridRetailPrice } from './supply/gridRetail'
 
 export type InventoryProductField = 'name' | 'sku' | 'retail_price' | 'purchase_price'
 export interface InventoryProductEdit {
@@ -22,10 +22,9 @@ function readShopSettings(db: LocalDatabase): Record<string, unknown> {
  * Нова ціна продажу, коли закупка стала вищою за неї: за сіткою націнок із налаштувань (gridAgentPrice — те саме
  * правило, що в помічника); немає підхожого рядка сітки — сама закупка, округлена вгору до 5 грн. Завжди ≥ закупки.
  */
-export function raisedRetail(purchase: number, settings: Record<string, unknown>): number {
-  const grid = gridAgentPrice(purchase, settings)
-  const floor = Math.ceil(purchase / 500) * 500
-  return grid !== null && grid >= purchase ? grid : floor
+export function raisedRetail(purchase: number, settings: Record<string, unknown>, categoryId: string | null = null): number {
+  // 22.12.2026: єдине правило ціни за сіткою (supply/gridRetail.ts): без підхожого рядка сітки — +30%, як усюди.
+  return gridRetailPrice(purchase, categoryId, settings)
 }
 
 /** Called within the inventory transaction. Only explicit fields can change. */
@@ -68,7 +67,7 @@ export function applyInventoryProductEdits(db: LocalDatabase, tenantId: string, 
       if (Object.hasOwn(values, 'retail_price')) {
         throw new Error(`Ціна продажу ${money(retail)} нижча за закупівельну ${money(purchase)} («${row.name}»). Товар не можна продавати нижче закупки.`)
       }
-      values.retail_price = raisedRetail(purchase, readShopSettings(db))
+      values.retail_price = raisedRetail(purchase, readShopSettings(db), (values.category_id ?? row.category_id ?? null) as string | null)
     }
     if (keys.some(key => row[key] !== values[key]) || values.retail_price !== undefined && values.retail_price !== row.retail_price) {
       const payload: LocalProductUpsert = {

@@ -31,7 +31,7 @@ describe('local customer account payout', () => {
       VALUES (?, ?, ?, 'open', 10000, ?, ?, ?)
     `).run(shiftId, DEFAULT_TENANT_ID, cashierId, timestamp, timestamp, timestamp)
     pos.addCustomerDeposit({
-      customer_id: customerId, amount: 1_000, method: 'card', user_id: cashierId,
+      customer_id: customerId, amount: 1_000, method: 'card', user_id: cashierId, shift_id: shiftId,
     })
     db.prepare('DELETE FROM sync_outbox').run()
   })

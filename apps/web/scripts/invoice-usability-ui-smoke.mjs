@@ -39,7 +39,12 @@ scenario('draft', async () => {
   await page.waitForFunction(() => document.querySelectorAll('input[data-invoice-quantity]').length === 4)
   assert.equal(await page.locator('input[data-invoice-quantity]:visible').first().inputValue(), '2')
   assert.equal(await page.locator('input[data-invoice-quantity]:visible').last().inputValue(), '3')
-  // Імпортований рядок не має ціни продажу: проведення питає підтвердження (правило 11.11.2026).
+  // 22.12.2026 (єдина сітка): імпортований рядок без ціни одразу отримує ціну за єдиним правилом — без рядка сітки +30% і вгору до 5 грн: 25 → 35.
+  const importedSale = page.locator('input[data-invoice-price=retail]:visible').last()
+  await page.waitForFunction(() => { const all = [...document.querySelectorAll('input[data-invoice-price=retail]')].filter(el => el.offsetParent); return Number(String(all.at(-1)?.value).replace(',', '.')) === 35 })
+  // Ціну продажу зрівняли із закупкою — націнки немає: проведення питає підтвердження (правило 11.11.2026).
+  await importedSale.fill('25')
+  await importedSale.blur()
   let markupWarning = ''
   page.once('dialog', dialog => { markupWarning = dialog.message(); void dialog.accept() })
   await page.getByRole('button', { name: 'Провести', exact: true }).click()

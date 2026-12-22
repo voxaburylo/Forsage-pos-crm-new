@@ -325,7 +325,7 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
         </div>}
         {isPayout && (
           <div className="mb-4 grid grid-cols-2 gap-2">
-            {([['payout', 'Видати клієнту'], ['reversal', 'Помилкове поповнення']] as const).map(([id, label]) => (
+            {([['payout', 'Видати гроші клієнту'], ['reversal', 'Помилкове поповнення']] as const).map(([id, label]) => (
               <button key={id} type="button" onClick={() => setPayoutReason(id)}
                 className={`rounded-xl py-2 text-sm font-semibold ${payoutReason === id ? 'bg-yellow-400 text-black' : 'bg-[#2C2C2C] text-gray-300 hover:bg-gray-700'}`}>
                 {label}

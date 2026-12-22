@@ -95,6 +95,9 @@ export default function ProductsPage() {
   const mainPcWrites = useWritesToMainPc()
   const isAdmin  = mainPcWrites && canDeleteCatalog(role)
   const canEditCatalog = mainPcWrites && ['owner', 'admin', 'manager', 'storekeeper'].includes(role)
+  // 22.12.2026 (QA Ж7): касир править ціну й комірку в картці (каса дозволяє з 03.12) — те саме в рядку списку.
+  // Масові дії (перенесення категорій, «Редагувати» пачкою) лишаються за canEditCatalog.
+  const canQuickEdit = mainPcWrites && ['owner', 'admin', 'manager', 'cashier', 'storekeeper'].includes(role)
 
   const [result, setResult]         = useState<PaginatedProducts | null>(null)
   const loadRequestRef             = useRef(0)
@@ -186,13 +189,13 @@ export default function ProductsPage() {
   const [photoSearchOpen, setPhotoSearchOpen] = useState(false)
 
   function startEditPrice(p: Product) {
-    if (!canEditCatalog) return
+    if (!canQuickEdit) return
     setEditPriceId(p.id)
     setPriceDraft(kopecksToHryvnia(p.retail_price))
   }
 
   async function saveEditPrice(p: Product) {
-    if (!canEditCatalog || priceSaveBusyRef.current) return
+    if (!canQuickEdit || priceSaveBusyRef.current) return
     if (!priceDraft.trim()) { toast.error('Вкажіть ціну; для безкоштовного товару введіть 0.'); return }
     let kopecks: number
     try { kopecks = hryvniaToKopecks(priceDraft) }
@@ -220,7 +223,7 @@ export default function ProductsPage() {
 
   // Інлайн-редагування комірки (місця зберігання) прямо у списку
   async function saveEditBin(p: Product) {
-    if (!canEditCatalog || binSaveBusyRef.current) return
+    if (!canQuickEdit || binSaveBusyRef.current) return
     const val = binDraft.trim()
     if ((p.storage_bin ?? '') === val) { setEditBinId(null); return }
     binSaveBusyRef.current = true
@@ -1013,7 +1016,7 @@ export default function ProductsPage() {
                               className="w-24 border border-yellow-400 rounded px-1.5 py-0.5 text-right text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
                             />
                           ) : (
-                            <button disabled={!canEditCatalog} onClick={() => startEditPrice(p)} title={canEditCatalog ? 'Клік — змінити ціну' : 'Ціна'}
+                            <button disabled={!canQuickEdit} onClick={() => startEditPrice(p)} title={canQuickEdit ? 'Клік — змінити ціну' : 'Ціна'}
                               className="hover:bg-yellow-50 rounded px-1.5 py-0.5 transition-colors cursor-text">
                               {kopecksToHryvnia(p.retail_price)} ₴
                             </button>
@@ -1050,7 +1053,7 @@ export default function ProductsPage() {
                               className="w-20 border border-yellow-400 rounded px-1.5 py-0.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-yellow-400"
                             />
                           ) : (
-                            <button disabled={!canEditCatalog} onClick={() => { setEditBinId(p.id); setBinDraft(p.storage_bin ?? '') }} title={canEditCatalog ? 'Клік — змінити комірку' : 'Комірка'}
+                            <button disabled={!canQuickEdit} onClick={() => { setEditBinId(p.id); setBinDraft(p.storage_bin ?? '') }} title={canQuickEdit ? 'Клік — змінити комірку' : 'Комірка'}
                               className="hover:bg-yellow-50 rounded transition-colors cursor-text">
                               {p.storage_bin
                                 ? <span className="inline-block max-w-28 truncate align-middle text-sm text-gray-700 font-mono bg-gray-50 px-1.5 py-0.5 rounded border border-gray-200" title={p.storage_bin}>{p.storage_bin}</span>

@@ -32,4 +32,17 @@ describe('customer account top-ups in the shift report', () => {
     expect(report.deposit_topups).toEqual({ cash: 10_000, card: 50_000, transfer: 20_000 })
     expect(report.gross_revenue).toBe(0)
   })
+
+  // 22.12.2026, перевірка QA Е2: видачу з рахунку карткою не було видно ніде; без зміни гроші проходили повз звіти.
+  it('shows payouts of this shift and refuses card top-ups and payouts without a shift', () => {
+    const customer = pos.saveCustomer({ phone: '0501112298', full_name: 'Клієнт' }).data.id
+    expect(() => pos.addCustomerDeposit({ customer_id: customer, amount: 20_000, method: 'card', shift_id: null, user_id: 'cashier' })).toThrow('потрібна відкрита касова зміна')
+    const shift = pos.openShift({ cashier_id: 'cashier', opening_cash: 0 })
+    pos.addCustomerDeposit({ customer_id: customer, amount: 20_000, method: 'card', shift_id: shift, user_id: 'cashier' })
+    expect(() => pos.payOutCustomerDeposit({ customer_id: customer, amount: 10_000, method: 'card', shift_id: null, user_id: 'cashier' })).toThrow('потрібна відкрита касова зміна')
+    pos.payOutCustomerDeposit({ customer_id: customer, amount: 10_000, method: 'card', shift_id: shift, user_id: 'cashier' })
+    const report = pos.getShiftReport('cashier')!
+    expect(report.deposit_topups).toEqual({ cash: 0, card: 20_000, transfer: 0 })
+    expect(report.deposit_payouts).toEqual({ cash: 0, card: 10_000, transfer: 0 })
+  })
 })

@@ -361,6 +361,7 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       customerHistory: (id: string, kind: string, options: unknown) => ipcRenderer.invoke('desktop:pos:customer-history', id, kind, options),
       saveCustomer: (input: unknown, id?: string) => ipcRenderer.invoke('desktop:pos:save-customer', input, id),
       deleteCustomer: (id: string, tenantId?: string) => ipcRenderer.invoke('desktop:pos:delete-customer', id, tenantId),
+      mergeCustomers: (input: unknown) => ipcRenderer.invoke('desktop:pos:merge-customers', input),
       listCustomerVehicles: (customerId: string, tenantId?: string) => ipcRenderer.invoke('desktop:pos:list-customer-vehicles', customerId, tenantId),
       saveCustomerVehicle: (customerId: string, input: unknown, vehicleId?: string) => ipcRenderer.invoke('desktop:pos:save-customer-vehicle', customerId, input, vehicleId),
       deleteCustomerVehicle: (customerId: string, vehicleId: string, tenantId?: string) => ipcRenderer.invoke('desktop:pos:delete-customer-vehicle', customerId, vehicleId, tenantId),

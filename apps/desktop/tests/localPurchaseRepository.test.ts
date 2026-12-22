@@ -21,6 +21,24 @@ describe('local purchase planning', () => {
     db.close()
     if (path.dirname(root) === path.resolve(tmpdir()) && path.basename(root).startsWith('forsage-local-purchase-')) rmSync(root, { recursive: true, force: true })
   })
+  // 22.12.2026 (QA Є7): заброньоване клієнтам не вільне — пропозиція враховує бронь, як «що закінчується».
+  it('counts reserved stock as not free and the storekeeper may read customers', () => {
+    const at = new Date().toISOString()
+    db.prepare('UPDATE products SET qty_on_hand = 6 WHERE id = ?').run(product)
+    purchases.createRule({ product_id: product, min_qty: 5, max_qty: 10 })
+    expect(purchases.suggestions()).toEqual([])
+    db.prepare("INSERT INTO stock_reserves(id,tenant_id,product_id,qty,created_at,updated_at) VALUES('r1',?,?,4,?,?)").run(DEFAULT_TENANT_ID, product, at, at)
+    expect(purchases.suggestions()[0]).toMatchObject({ reserved_qty: 4, suggest_qty: 8 })
+    // QA Ж1: картка працівника обіцяє комірнику й «СТО (перегляд)» клієнтів — читання дозволене, гроші й записи ні.
+    for (const role of ['storekeeper', 'sto_viewer']) {
+      expect(isDesktopChannelAllowed('desktop:pos:list-customers', role)).toBe(true)
+      expect(isDesktopChannelAllowed('desktop:pos:get-customer', role)).toBe(true)
+      expect(isDesktopChannelAllowed('desktop:pos:save-customer', role)).toBe(false)
+      expect(isDesktopChannelAllowed('desktop:pos:pay-debt', role)).toBe(false)
+      expect(isDesktopChannelAllowed('desktop:pos:list-debtors', role)).toBe(false)
+    }
+    expect(isDesktopChannelAllowed('desktop:pos:list-customers', 'tire_worker')).toBe(false)
+  })
   it('creates local drafts without paying or changing stock and excludes pending quantities on the next run', () => {
     purchases.createRule({ product_id: product, min_qty: 5, max_qty: 10 })
     expect(purchases.suggestions()[0].suggest_qty).toBe(8)

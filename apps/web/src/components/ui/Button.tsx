@@ -20,7 +20,9 @@ const VARIANTS: Record<Variant, string> = {
 }
 
 const SIZES: Record<Size, string> = {
-  sm: 'px-3 py-1.5 text-xs rounded-lg',
+  // 22.12.2026 (слово власника «8 виправ», QA Ж6): на телефоні мала кнопка була ≈28 px заввишки — не влучити пальцем.
+  // До 767 px — щонайменше 40 px; на ПК без змін.
+  sm: 'px-3 py-1.5 text-xs rounded-lg max-md:min-h-10',
   md: 'px-4 py-2.5 text-sm rounded-lg',
   lg: 'px-6 py-3 text-base rounded-xl min-h-[56px]',
 }

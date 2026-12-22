@@ -25,3 +25,14 @@ describe('payroll and daily tire report navigation context', () => {
     expect(validReportMonth(value)).toBe(false)
   })
 })
+
+describe('visibleReportTab', () => {
+  it('keeps any tab for the owner and sends a cashier to an allowed one', async () => {
+    const { visibleReportTab } = await import('./reportViewContext')
+    expect(visibleReportTab('today', true, true)).toBe('today')
+    expect(visibleReportTab('today', false, true)).toBe('sold')
+    expect(visibleReportTab('profit', false, false)).toBe('sold')
+    expect(visibleReportTab('tire', false, true)).toBe('tire')
+    expect(visibleReportTab('tire', false, false)).toBe('sold')
+  })
+})

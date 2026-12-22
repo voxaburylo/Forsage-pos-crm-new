@@ -136,5 +136,11 @@ describe('core deposit refund through the local till', () => {
     expect(refund(line.id).data).toMatchObject({ amount: 20_000, debt_offset: 20_000 })
     expect(debt()).toBe(10_000)
     expect(cash()).toBe(before)
+    // 22.12.2026 (QA Е1): грошей клієнт не приносив — залік не роздуває «Отримано» й «погашення боргу» у звіті зміни.
+    const report = pos.getShiftReport('cashier')!
+    expect(report.debt_payments).toEqual({ cash: 0, card: 0, transfer: 0 })
+    expect(report.payment_received_total).toBe(0)
+    const audit = db.prepare("SELECT after_json j FROM audit_log WHERE action='customer.debt_paid'").get() as { j: string }
+    expect(JSON.parse(audit.j)).toMatchObject({ core_deposit_offset: true, reason: expect.stringContaining('Залік застави') })
   })
 })

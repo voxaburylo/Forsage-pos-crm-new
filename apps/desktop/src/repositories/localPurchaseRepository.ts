@@ -49,13 +49,17 @@ export class LocalPurchaseRepository {
     const rows = this.db.prepare(`SELECT r.id rule_id, p.id product_id, p.name product_name, p.sku, p.qty_on_hand,
       r.min_qty reorder_point, r.max_qty, r.supplier_id, s.name supplier_name, p.purchase_price,
       COALESCE((SELECT SUM(i.qty) FROM supply_invoice_items i JOIN supply_invoices h ON h.id = i.invoice_id AND h.tenant_id = i.tenant_id
-        WHERE i.product_id = p.id AND i.tenant_id = p.tenant_id AND i.deleted_at IS NULL AND h.deleted_at IS NULL AND h.status = 'draft'), 0) pending_qty
+        WHERE i.product_id = p.id AND i.tenant_id = p.tenant_id AND i.deleted_at IS NULL AND h.deleted_at IS NULL AND h.status = 'draft'), 0) pending_qty,
+      -- 22.12.2026 (QA Є7): заброньоване клієнтам не вільне — як у «що закінчується» (restockNeeds).
+      COALESCE((SELECT SUM(v.qty) FROM stock_reserves v WHERE v.tenant_id = p.tenant_id AND v.product_id = p.id
+        AND v.deleted_at IS NULL AND v.released_at IS NULL AND (v.expires_at IS NULL OR v.expires_at > ?)), 0) reserved_qty
       FROM auto_purchase_rules r JOIN products p ON p.id = r.product_id AND p.tenant_id = r.tenant_id
       LEFT JOIN suppliers s ON s.id = r.supplier_id AND s.tenant_id = r.tenant_id
       WHERE r.tenant_id = ? AND r.deleted_at IS NULL AND p.deleted_at IS NULL AND p.is_active = 1 AND p.is_service = 0
-        AND (r.supplier_id IS NULL OR (s.deleted_at IS NULL AND s.is_active = 1)) ORDER BY p.name, p.id`).all(tenantId) as any[]
-    return rows.filter(row => Number(row.qty_on_hand) + Number(row.pending_qty) < Number(row.reorder_point))
-      .map(row => ({ ...row, suggest_qty: Number((Number(row.max_qty) - Number(row.qty_on_hand) - Number(row.pending_qty)).toFixed(3)) }))
+        AND (r.supplier_id IS NULL OR (s.deleted_at IS NULL AND s.is_active = 1)) ORDER BY p.name, p.id`).all(new Date().toISOString(), tenantId) as any[]
+    const free = (row: any) => Number(row.qty_on_hand) - Number(row.reserved_qty) + Number(row.pending_qty)
+    return rows.filter(row => free(row) < Number(row.reorder_point))
+      .map(row => ({ ...row, suggest_qty: Number((Number(row.max_qty) - free(row)).toFixed(3)) }))
   }
 
   generateInvoices(input: { operation_id: string; tenant_id?: string; user_id?: string }): any {

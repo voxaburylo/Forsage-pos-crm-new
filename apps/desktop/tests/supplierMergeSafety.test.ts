@@ -451,3 +451,14 @@ it('keeps order lines on the duplicate when the merge is refused', () => {
   expect(merge).toThrow('Основний постачальник має бути активним')
   expect((db.prepare('SELECT supplier_id FROM customer_order_items WHERE id=?').get('l3') as any).supplier_id).toBe(source)
 })
+
+// 22.12.2026 (QA Є1): правило автозакупівлі, навіть видалене, не зупиняє злиття — воно переходить на основного.
+it('moves auto-purchase rules, even deleted ones, to the kept supplier', () => {
+  db.prepare('INSERT INTO products(id,tenant_id,sku,name,created_at,updated_at) VALUES(?,?,?,?,?,?)').run('rule-p', tenant, 'RULE-P', 'Фільтр', at, at)
+  db.prepare('INSERT INTO auto_purchase_rules(id,tenant_id,product_id,supplier_id,min_qty,max_qty,created_at,deleted_at) VALUES(?,?,?,?,1,2,?,?)')
+    .run('rule-1', tenant, 'rule-p', source, at, at)
+  merge()
+  expect((db.prepare('SELECT supplier_id FROM auto_purchase_rules WHERE id=?').get('rule-1') as any).supplier_id).toBe(target)
+  expect((db.prepare('SELECT deleted_at FROM suppliers WHERE id=?').get(source) as any).deleted_at).toBeTruthy()
+  expect(() => merge()).not.toThrow()
+})

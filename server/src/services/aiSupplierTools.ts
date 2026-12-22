@@ -80,7 +80,7 @@ export async function supplierOffersPreview(tenantId: string, updates: any[]) {
  * Запис підтвердженої пачки. Кожна нова назва проходить ту саму перевірку, що й у фоновій задачі: вигадане число
  * чи загублений артикул — рядок пропускається з причиною. Категорія — лише наявна (нову створюють у «Категоріях»).
  */
-export async function applySupplierOfferUpdates(tenantId: string, updates: any[]): Promise<{ updated: number; failed: number; errors: Array<{ item: string; error: string }> }> {
+export async function applySupplierOfferUpdates(tenantId: string, updates: any[]): Promise<{ updated: number; unchanged: number; failed: number; errors: Array<{ item: string; error: string }> }> {
   const list = updates.slice(0, 500)
   const keys = list.map(update => String(update?.key ?? ''))
   const { rows } = await pool.query(
@@ -90,7 +90,8 @@ export async function applySupplierOfferUpdates(tenantId: string, updates: any[]
   const categories = new Map((await pool.query('SELECT id, name FROM categories WHERE tenant_id = $1', [tenantId])).rows
     .map((row: any) => [String(row.name).trim().toLocaleLowerCase('uk-UA'), row.id]))
   const errors: Array<{ item: string; error: string }> = []
-  let updated = 0
+  // 22.12.2026 (QA Є9): рядки «без змін» теж рахуємо — інакше «оновлено + пропущено» не сходилось із кількістю в пачці.
+  let updated = 0, unchanged = 0
   for (const update of list) {
     const row: any = current.get(String(update?.key ?? ''))
     if (!row) { errors.push({ item: String(update?.new_name ?? update?.key ?? '?'), error: 'Товар постачальника не знайдено (прайс оновився?)' }); continue }
@@ -106,9 +107,9 @@ export async function applySupplierOfferUpdates(tenantId: string, updates: any[]
       params.push(id); sets.push(`category_id = $${params.length}`, "category_source = 'manual'")
     }
     if (typeof update.hidden === 'boolean') { params.push(update.hidden); sets.push(`hidden = $${params.length}`) }
-    if (!sets.length) continue
+    if (!sets.length) { unchanged += 1; continue }
     await pool.query(`UPDATE supplier_offers SET ${sets.join(', ')}, updated_at = now() WHERE tenant_id = $1 AND connection_id::text || ':' || external_id = $2`, params)
     updated += 1
   }
-  return { updated, failed: errors.length, errors }
+  return { updated, unchanged, failed: errors.length, errors }
 }

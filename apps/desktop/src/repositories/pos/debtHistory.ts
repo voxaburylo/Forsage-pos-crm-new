@@ -21,7 +21,7 @@ export function debtHistory(db:LocalDatabase, tenant:string, customer:string, op
       WHERE r.tenant_id=? AND r.status='completed' AND r.deleted_at IS NULL AND r.refund_method='debt_reduction'
       UNION ALL
       SELECT 'payment:'||event_id, json_extract(after_json,'$.sale_id'),'payment',
-        -json_extract(after_json,'$.amount'),created_at,json_extract(after_json,'$.method'),json_extract(after_json,'$.debt_balance'),NULL
+        -json_extract(after_json,'$.amount'),created_at,json_extract(after_json,'$.method'),json_extract(after_json,'$.debt_balance'),json_extract(after_json,'$.reason')
       FROM audit_log WHERE tenant_id=? AND entity_id=? AND entity_type='customer' AND action='customer.debt_paid'
       UNION ALL
       SELECT 'adjustment:'||event_id,NULL,'adjustment',json_extract(after_json,'$.amount'),created_at,

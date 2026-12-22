@@ -45,6 +45,7 @@ describe('assistant reads and changes supplier goods', () => {
       { key: KEY + 'zzz', hidden: true },
     ])
     expect(out.updated).toBe(1)
+    expect(out.unchanged).toBe(0)
     expect(out.errors.map(error => error.error)).toEqual([
       expect.stringContaining('Назва не пройшла перевірку'), expect.stringContaining('Категорії «Нема такої» немає'), expect.stringContaining('не знайдено'),
     ])

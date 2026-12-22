@@ -815,7 +815,7 @@ export default function InvoiceFormPage() {
       const results = await Promise.all(requests.map(async request => {
         try {
           const retail = forceUseGrid
-            ? (settings ? retailFromLocalGrid(request.purchase, settings) : null)
+            ? (settings ? retailFromLocalGrid(request.purchase, settings, request.category ?? null) : null)
             : (await pricingApi.autoRetail(request.purchase, request.category ?? undefined)).data?.retail_price
           return retail != null ? { request, retail } : null
         } catch { return null }

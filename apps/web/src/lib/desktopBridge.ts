@@ -965,9 +965,10 @@ export interface ForsageDesktopBridge {
     isFreeCard?: (code: string) => Promise<boolean>
     getCustomer?: (id: string, tenantId?: string) => Promise<any>
     getCustomerSales?: (id: string, tenantId?: string) => Promise<any[]>
-    customerHistory?: (id: string, kind: 'sales'|'deposit'|'debt'|'open-debt', options: { offset?: number; limit?: number; from?: string; to?: string }) => Promise<{ data: any[]; has_more: boolean; customer_id?: string; balance?: number }>
+    customerHistory?: (id: string, kind: 'sales'|'deposit'|'debt'|'bonus'|'open-debt', options: { offset?: number; limit?: number; from?: string; to?: string }) => Promise<{ data: any[]; has_more: boolean; customer_id?: string; balance?: number }>
     saveCustomer?: (input: any, id?: string) => Promise<any>
     deleteCustomer?: (id: string, tenantId?: string) => Promise<{ ok: true }>
+    mergeCustomers?: (input: { primary_id: string; duplicate_id: string }) => Promise<{ data: any }>
     listCustomerVehicles?: (customerId: string, tenantId?: string) => Promise<any[]>
     saveCustomerVehicle?: (customerId: string, input: any, vehicleId?: string) => Promise<any>
     deleteCustomerVehicle?: (customerId: string, vehicleId: string, tenantId?: string) => Promise<{ ok: true }>

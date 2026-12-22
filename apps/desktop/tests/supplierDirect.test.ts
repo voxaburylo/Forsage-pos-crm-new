@@ -91,9 +91,9 @@ describe('retail price by the shop markup grid — the same as the server', () =
     expect(retail(5_000)).toBe(7_500)
     expect(retail(5_010)).toBe(8_000)
     expect(retail(20_000)).toBe(26_000)
-    expect(supplierRetail(null)(1_234)).toBe(1_604)
+    expect(supplierRetail(null)(1_234)).toBe(2_000) // 22.12.2026: єдине правило — вгору до 5 грн
     expect(supplierRetail({ markup_rules: [{ minPrice: 0, maxPrice: 100_000, markupPct: -20 }] })(1_000)).toBe(1_000)
-    expect(supplierRetail({ price_rounding_enabled: true, price_rounding_step: 1_000 })(1_000)).toBe(1_000)
+    expect(supplierRetail({ price_rounding_enabled: true, price_rounding_step: 1_000 })(1_000)).toBe(2_000)
   })
 })
 

@@ -1,3 +1,4 @@
+import { gridRetailPrice } from '@/lib/gridRetail'
 import { api } from '@/lib/api'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { adminApi } from './adminApi'
@@ -44,14 +45,6 @@ async function localMarkups(): Promise<CategoryMarkup[]> {
     min_markup_pct: Number(row.min_markup_pct ?? 0),
     category: categoryById.get(row.category_id) ?? null,
   }))
-}
-
-function roundRetail(retail: number, settings: any): number {
-  if (settings.price_rounding_enabled !== true) return retail
-  const step = Math.max(1, Number(settings.price_rounding_step) || 100)
-  const scaled = retail / step
-  return (settings.price_rounding_dir === 'up' ? Math.ceil(scaled)
-    : settings.price_rounding_dir === 'down' ? Math.floor(scaled) : Math.round(scaled)) * step
 }
 
 export const pricingApi = {
@@ -157,13 +150,8 @@ export const pricingApi = {
   autoRetail: async (purchaseKopecks: number, categoryId?: string) => {
     if (desktopBridge()) {
       const settings = await localSettings()
-      const categoryMarkup = (Array.isArray(settings.category_markups) ? settings.category_markups : [])
-        .find((row: any) => row.category_id === categoryId)
-      const rules = Array.isArray(settings.markup_rules) ? settings.markup_rules : []
-      const rule = rules.find((candidate: any) => purchaseKopecks >= Number(candidate.minPrice) && purchaseKopecks < Number(candidate.maxPrice))
-      const markupPct = Number(categoryMarkup?.markup_pct ?? rule?.markupPct ?? 30)
-      const retail = roundRetail(Math.round(purchaseKopecks * (1 + markupPct / 100)), settings)
-      return { data: { retail_price: retail } }
+      // 22.12.2026: єдине правило ціни за сіткою — lib/gridRetail.ts (те саме рахує каса й сервер).
+      return { data: { retail_price: gridRetailPrice(purchaseKopecks, categoryId ?? null, settings) } }
     }
     return api.get<{ data: { retail_price: number | null } }>(
       '/api/v1/pricing/auto-retail?purchase=' + purchaseKopecks + (categoryId ? '&category_id=' + categoryId : '')

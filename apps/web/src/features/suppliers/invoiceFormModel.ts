@@ -6,6 +6,7 @@
  * ітерація 4. Тут немає жодного React-стану: усе, що можна перевірити без
  * браузера, тепер лежить окремо від екрана.
  */
+import { gridRetailPrice } from '@/lib/gridRetail'
 import { invoiceIdForDraft, removeInvoiceDrafts } from './invoiceDraftStore'
 import { parseLocaleNumber } from '@/lib/parseDecimal'
 import type { ProductFormData } from '@/types/product'
@@ -513,27 +514,10 @@ export function orderedPartToInvoiceItem(part: { name: string; sku: string; buy_
     qty: 1, purchase_price: buy, retail_price: sell, total: buy, is_new: true }
 }
 
-export function roundRetailBySettings(retail: number, settings: any): number {
-  if (!Number.isFinite(retail) || retail <= 0) return 0
-  // Сітка націнки не повинна давати копійки. Якщо в налаштуваннях увімкнено
-  // округлення — беремо його крок: 0.5 / 1 / 5 / 10 грн. Якщо вимкнено або
-  // налаштування недоступні — округлюємо до 1 грн, щоб ціна була чистою.
-  const rawStep = settings?.price_rounding_enabled === true ? Number(settings.price_rounding_step) : 100
-  const step = Math.max(50, Number.isFinite(rawStep) && rawStep > 0 ? rawStep : 100)
-  const scaled = retail / step
-  if (settings?.price_rounding_dir === 'up') return Math.ceil(scaled) * step
-  if (settings?.price_rounding_dir === 'down') return Math.floor(scaled) * step
-  return Math.round(scaled) * step
-}
-export function retailFromLocalGrid(purchaseKopecks: number, settings: any): number | null {
+/** 22.12.2026: єдине правило ціни за сіткою — lib/gridRetail.ts (без правила сітки — +30%, як усюди). */
+export function retailFromLocalGrid(purchaseKopecks: number, settings: any, categoryId: string | null = null): number | null {
   if (!Number.isFinite(purchaseKopecks) || purchaseKopecks <= 0) return null
-  const rules = Array.isArray(settings?.markup_rules) ? settings.markup_rules : []
-  const rule = rules.find((candidate: any) =>
-    purchaseKopecks >= Number(candidate.minPrice) && purchaseKopecks < Number(candidate.maxPrice)
-  )
-  if (!rule) return null
-  const retail = Math.round(purchaseKopecks * (1 + Number(rule.markupPct ?? 0) / 100))
-  return roundRetailBySettings(retail, settings)
+  return gridRetailPrice(purchaseKopecks, categoryId, settings)
 }
 
 export function isDuplicateProductError(err: unknown): boolean {

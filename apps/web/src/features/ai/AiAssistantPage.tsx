@@ -935,7 +935,7 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
       // 26.11.2026: зміни товарів постачальників (наша назва, категорія, «прибрати») — записує сервер.
       if (action.tool === 'update_supplier_offers_bulk' && r && typeof r.updated === 'number') {
         const failed = Number(r.failed) || 0
-        const msg = `Змінено товарів постачальника: ${r.updated}` + (failed ? `, пропущено ${failed}` : '') + '. Прайс постачальника цих змін не перезапише.'
+        const msg = `Змінено товарів постачальника: ${r.updated}` + (r.unchanged ? `, без змін ${r.unchanged}` : '') + (failed ? `, пропущено ${failed}` : '') + '. Прайс постачальника цих змін не перезапише.'
         setApplyErrors((prev) => ({ ...prev, [action.id]: errors }))
         setApplyMsg((prev) => ({ ...prev, [action.id]: msg }))
         setApplyStatus((prev) => ({ ...prev, [action.id]: failed || !r.updated ? 'warn' : 'ok' }))

@@ -114,7 +114,7 @@ describe('readiness: order and payroll settlements stay atomic and replay-safe',
     expect(staff.dailySummary('2026-09-27')).toEqual([])
   })
   it('keeps mixed prepayments, customer-account credit and payout distinct across cancellation/restart', () => {
-    pos.addCustomerDeposit({ operation_id: randomUUID(), customer_id: customer, amount: 600, method: 'card', user_id: 'cashier' })
+    pos.addCustomerDeposit({ operation_id: randomUUID(), customer_id: customer, amount: 600, method: 'card', user_id: 'cashier', shift_id: shift })
     const order = orders.saveOrder({ manager_id: 'worker', customer_id: customer, items: [orderItem()] })
     const request = { payment_id: randomUUID(), user_id: 'cashier', shift_id: shift, amount: 500, method: 'cash' as const }
     orders.addPayment(order.id, request)

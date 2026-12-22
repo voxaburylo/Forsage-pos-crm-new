@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { gridRetailPrice } from './supply/gridRetail'
 import type { LocalDatabase } from '../db/localDatabase'
 import { DEFAULT_TENANT_ID, type LocalProduct } from '../db/localTypes'
 import { LocalCatalogRepository } from './catalogRepository'
@@ -51,18 +52,6 @@ export class CatalogBatchRepository {
   }
 }
 
-function retailFromSettings(price: number, settings: any): number {
-  const rules = Array.isArray(settings?.markup_rules) ? settings.markup_rules : []
-  const rule = rules.find((candidate: any) =>
-    price >= Number(candidate.minPrice) && price < Number(candidate.maxPrice))
-  const result = Math.round(price * (1 + Number(rule?.markupPct ?? 30) / 100))
-  if (settings?.price_rounding_enabled !== true) return result
-  const step = Math.max(1, Number(settings.price_rounding_step) || 100)
-  const scaled = result / step
-  const rounded = settings.price_rounding_dir === 'up' ? Math.ceil(scaled)
-    : settings.price_rounding_dir === 'down' ? Math.floor(scaled) : Math.round(scaled)
-  return rounded * step
-}
 
 function productSpecs(product: LocalProduct & Record<string, any>): Record<string, string> {
   try {
@@ -132,7 +121,8 @@ function importProducts(db: LocalDatabase, catalog: LocalCatalogRepository, body
     const categoryId = item.category_name
       ? categoryIds.get(item.category_name.trim().toLocaleLowerCase('uk-UA')) ?? null
       : product?.category_id ?? null
-    const retail = item.retail_price ?? retailFromSettings(item.price, settings)
+    // 22.12.2026: єдине правило ціни за сіткою (supply/gridRetail.ts), з націнкою категорії.
+    const retail = item.retail_price ?? gridRetailPrice(item.price, categoryId, settings)
     if (!product) {
       product = save({
         id: randomUUID(),
@@ -158,7 +148,9 @@ function importProducts(db: LocalDatabase, catalog: LocalCatalogRepository, body
         barcode: item.barcode || product.barcode,
         category_id: categoryId,
         purchase_price: item.price,
-        retail_price: body.update_retail === false ? product.retail_price : retail,
+        // Ціну з колонки файлу ставимо як є; пораховану за сіткою — лише вгору («ціни автоматично не знижувати»).
+        retail_price: body.update_retail === false ? product.retail_price
+          : item.retail_price != null ? retail : Math.max(Number(product.retail_price) || 0, retail),
         qty_on_hand: nextQty,
         stock_correction: true,
         storage_bin: item.storage_bin || product.storage_bin,

@@ -2608,6 +2608,10 @@ app.whenReady().then(async () => {
   handleDesktopIpc('desktop:pos:delete-customer', (_event, id: string, tenantId?: string) =>
     requireLocalPos().deleteCustomer(id, tenantId),
   )
+  // 22.12.2026: об'єднання дублів клієнта — лише власник і адміністратор (desktopAuthorization.ts).
+  handleDesktopIpc('desktop:pos:merge-customers', (_event, input: { primary_id: string; duplicate_id: string }) =>
+    requireLocalPos().mergeCustomers({ primary_id: input?.primary_id, duplicate_id: input?.duplicate_id, user_id: requireDesktopSession().id }),
+  )
   handleDesktopIpc('desktop:pos:list-customer-vehicles', (_event, customerId: string, tenantId?: string) =>
     requireLocalPos().listCustomerVehicles(customerId, tenantId),
   )

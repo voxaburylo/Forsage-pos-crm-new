@@ -1818,6 +1818,9 @@ export class LocalOrderRepository {
       prepayment_is_fiscal: row.prepayment_is_fiscal === 1,
       total_amount: num(row.total_amount),
       total_paid: num(row.total_paid),
+      // 22.12.2026 (слово власника «роби»): скільки внесено бонусами — «Видати частину» попереджає до натискання
+      // (таке замовлення видають повністю), а не відмовою після.
+      bonus_paid: num(row.total_paid) > 0 ? num((this.db.prepare("SELECT COALESCE(SUM(amount), 0) AS bonus FROM order_payments WHERE tenant_id = ? AND order_id = ? AND method = 'bonus' AND deleted_at IS NULL").get(tenantId, row.id) as { bonus: number }).bonus) : 0,
       discount_amount: num(row.discount_amount),
       sale_id: row.sale_id ?? null,
       pickup_deadline_at: row.pickup_deadline_at,

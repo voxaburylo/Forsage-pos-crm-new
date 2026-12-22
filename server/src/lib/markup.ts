@@ -1,3 +1,6 @@
+import { gridPriceForPct, GRID_DEFAULT_PCT } from './gridRetail.js'
+
+export { GRID_DEFAULT_PCT }
 // Єдина логіка матриці націнок (раніше дублювалась у pricingService /
 // productService / importService). Усі ціни — в копійках (INTEGER).
 
@@ -63,7 +66,11 @@ export function applyMarkup(
   fallbackPct: number,
   rounding?: PriceRounding | null,
 ): number {
-  const pct = findMarkupPct(rules, purchasePrice) ?? fallbackPct
-  const raw = Math.round(purchasePrice * (1 + pct / 100))
-  return roundToStep(raw, rounding)
+  // 22.12.2026: єдине правило ціни за сіткою — gridRetail.ts (округлення вгору, крок не менший за 5 грн, не нижче закупки).
+  return gridPrice(purchasePrice, findMarkupPct(rules, purchasePrice) ?? fallbackPct, rounding)
+}
+
+/** Ціна за вже відомою націнкою — тим самим єдиним правилом (для націнки категорії). */
+export function gridPrice(purchasePrice: number, pct: number, rounding?: PriceRounding | null): number {
+  return gridPriceForPct(purchasePrice, pct, { price_rounding_enabled: rounding?.enabled === true, price_rounding_step: rounding?.step ?? 0 })
 }

@@ -24,6 +24,8 @@ const closingSchema = z.object({
   payment_received_total: positive, payment_refunded_total: positive, payment_net_total: money,
   debt_payments: z.object({ cash: positive, card: positive, transfer: positive }).optional(),
   deposit_topups: z.object({ cash: positive, card: positive, transfer: positive }).optional(),
+  deposit_payouts: z.object({ cash: positive, card: positive, transfer: positive }).optional(),
+  order_prepayments: z.object({ paidEarlier: positive, forLater: positive }).optional(),
   unassigned_refunds_count: positive, by_method: methods, refunds_by_method: methods,
   sales: z.array(z.object({ id: z.string().min(1), status: z.string(), total: positive })),
 })

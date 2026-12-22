@@ -1,9 +1,9 @@
-import { customerPhoneKey } from '../pos/customerValidation'
+import { customerPhoneKey, customerPhoneFragment } from '../pos/customerValidation'
 
 /** Only phone-like input can match digits across separators. Keep article codes literal. */
 export function orderPhoneNeedle(raw: string): string {
   if (!/^[+()\d.\s-]+$/.test(raw)) return ''
-  const digits = customerPhoneKey(raw)
+  const digits = customerPhoneFragment(raw)
   return digits.length >= 3 ? digits : ''
 }
 

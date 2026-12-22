@@ -11,6 +11,9 @@ class CatalogProposalError extends Error {}
 export function catalogCodeFromName(name: string, sku: string): boolean {
   const code = sku.toUpperCase().replace(/[^A-ZА-ЯІЇЄҐ0-9]/g, '')
   if (code.length < 4 || !/\d/.test(code) || /^(?:\d+(?:W\d+|ML|L|KG|MM|CM|V|W|AH|A|H)|(?:VAZ|ВАЗ|GAZ|ГАЗ|ЗАЗ|ЗИЛ)\d+)$/i.test(code)) return false
+  // 22.12.2026 (QA Є3): ті самі відсічки, що на касі (catalogAgentRepository.ts, 27.11.2026) — розмір (13×1100) і
+  // штрихкод (12–14 цифр) не артикул; інакше сервер пропонував, а каса відмовляла. Міняти разом.
+  if (/^\d+[XХ]\d+(?:[XХ]\d+)?$/i.test(code) || /^\d{12,14}$/.test(code)) return false
   const pattern = [...code].join('[\\s./-]*')
   return new RegExp('(^|[^\\p{L}\\p{N}])' + pattern + '($|[^\\p{L}\\p{N}])', 'iu').test(name)
 }

@@ -17,6 +17,7 @@ import { DebtEditor } from './DebtEditor'
 import { useDebtAccess } from './useDebtAccess'
 import { customerCashPath } from './customerUi'
 import { CustomerHistory, type ShowCustomerHistory } from './CustomerHistory'
+import { CustomerMergeButton } from './CustomerMergeButton'
 import { CustomerActiveOrders, activePreview, customerOrderStatus } from './CustomerActiveOrders'
 import { ACTIVE_ORDER_STATUSES } from '@/features/orders/orderStatus'
 import { orderPaidAmount, orderPayable } from '@/features/orders/orderMoney'
@@ -164,7 +165,8 @@ export default function CustomerDetailPage() {
           <div className="flex flex-col gap-3 md:flex-row md:items-center">
             <CustomerBalances customer={customer} deposit={depositError ? null : deposit?.balance}
               onDebt={desktopBridge()?.pos?.customerHistory ? () => showHistory.current?.('debt') : undefined}
-              onDeposit={() => showHistory.current?.('deposit')}/>
+              onDeposit={() => showHistory.current?.('deposit')}
+              onBonus={desktopBridge()?.pos?.customerHistory ? () => showHistory.current?.('bonus') : undefined}/>
             {debtAccess.adjust && <button type="button" className="min-h-11 whitespace-nowrap px-2 text-sm font-medium text-gray-700 hover:underline disabled:opacity-50 md:min-h-9" disabled={cardBusy}
               onClick={()=>setDebtAction('add')}>Додати борг</button>}
             {customer.debt_balance > 0 && debtAccess.pay && <Button variant="secondary" className="min-h-11 md:min-h-9 !py-1.5" disabled={cardBusy} onClick={()=>setDebtAction('pay')}>Погасити борг</Button>}
@@ -338,7 +340,9 @@ export default function CustomerDetailPage() {
             <Card><CustomerPreferences customerId={customer.id} /></Card>
           </>
         )}
-        {local && ['owner', 'admin'].includes(role ?? '') && <div className="flex justify-end pt-3">
+        {local && ['owner', 'admin'].includes(role ?? '') && <div className="flex flex-wrap justify-end gap-2 pt-3">
+          <CustomerMergeButton customer={customer} disabled={draftState.busy || deleting}
+            onMerged={() => { setRevision(n => n + 1); setHistoryRevision(n => n + 1) }}/>
           <Button variant="danger-outline" size="sm" disabled={draftState.busy || deleting} icon={<Trash2 size={14}/>} onClick={() => setDeleteModal(true)}>Видалити клієнта</Button>
         </div>}
       </div>

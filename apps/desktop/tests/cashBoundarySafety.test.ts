@@ -22,7 +22,7 @@ describe('cash boundaries', () => {
     cashier = randomUUID()
     shift = pos.openShift({ cashier_id: cashier, opening_cash: 100 })
     customer = pos.saveCustomer({ phone: '+380501234567', full_name: 'Перевірка коштів' }).data.id
-    pos.addCustomerDeposit({ customer_id: customer, amount: 500, method: 'card' })
+    pos.addCustomerDeposit({ customer_id: customer, amount: 500, method: 'card', shift_id: shift })
   })
   afterEach(() => {
     db.close()

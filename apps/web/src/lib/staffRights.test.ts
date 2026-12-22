@@ -13,7 +13,7 @@ describe('staff rights on the screen', () => {
     const all = { orders: true, purchase_prices: true, reports: true, writeoffs: true, inventory_complete: true, receiving: true }
     expect(defaultStaffRights('manager')).toEqual(all)
     expect(defaultStaffRights('cashier')).toEqual(all)
-    expect(defaultStaffRights('storekeeper')).toEqual({ orders: false, purchase_prices: true, reports: false, writeoffs: true, inventory_complete: false, receiving: true })
+    expect(defaultStaffRights('storekeeper')).toEqual({ orders: false, purchase_prices: true, reports: false, writeoffs: true, inventory_complete: true, receiving: true })
   })
 
   it('an answer from the main PC only adds rights that the owner may switch on for this role', () => {
@@ -33,7 +33,7 @@ describe('staff rights on the screen', () => {
     expect(till).toContain("orders: ['owner', 'admin', 'manager'],\n  purchase_prices: ['owner', 'admin', 'storekeeper'],\n  reports: ['owner', 'admin', 'manager'],")
     expect(SWITCHABLE_RIGHTS).toEqual({ orders: ['cashier', 'storekeeper'], purchase_prices: ['cashier', 'manager'], reports: ['cashier'], writeoffs: ['manager', 'cashier'], inventory_complete: ['manager'], receiving: ['manager'] })
     expect(till).toContain("inventory_complete: ['manager'],\n  receiving: ['manager'],")
-    expect(till).toContain("inventory_complete: ['owner', 'admin', 'cashier'],\n  receiving: ['owner', 'admin', 'cashier', 'storekeeper'],")
+    expect(till).toContain("inventory_complete: ['owner', 'admin', 'cashier', 'storekeeper'],\n  receiving: ['owner', 'admin', 'cashier', 'storekeeper'],")
     // 03.12.2026 (власник): касирам і менеджерам усі перемикачі ввімкнені, доки власник не вимкне.
     expect(till).toContain("const DEFAULT_ON: Partial<Record<StaffRight, readonly string[]>> = {\n  orders: ['cashier'], purchase_prices: ['cashier', 'manager'], reports: ['cashier'], writeoffs: ['manager', 'cashier'],\n  inventory_complete: ['manager'], receiving: ['manager'],\n}")
     expect(DEFAULT_ON).toEqual({ orders: ['cashier'], purchase_prices: ['cashier', 'manager'], reports: ['cashier'], writeoffs: ['manager', 'cashier'], inventory_complete: ['manager'], receiving: ['manager'] })

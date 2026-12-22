@@ -839,7 +839,7 @@ export async function confirmImport(input: ConfirmImportInput, userId: string, t
             name:           item.name,
             unit:           'шт',
             purchase_price: item.price,
-            retail_price:   item.retail_price ?? (input.update_retail ? calculatedRetailPrice : Math.round(item.price * 1.3)),
+            retail_price:   item.retail_price ?? calculatedRetailPrice,
             qty_on_hand:    0,
             reorder_point:  0,
             is_active:      true,

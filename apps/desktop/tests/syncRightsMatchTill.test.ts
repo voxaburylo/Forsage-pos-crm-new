@@ -30,6 +30,7 @@ const TILL_ACTIONS: Array<[channel: string, operation: string]> = [
   ['desktop:supplier-catalog:create', 'supplier_catalog.item_upserted'],
   ['desktop:supplier-catalog:update', 'supplier_catalog.item_upserted'],
   ['desktop:pos:delete-customer', 'customer.deleted'],
+  ['desktop:pos:merge-customers', 'customer.merged'],
   ['desktop:catalog:delete-category', 'category.deleted'],
   ['desktop:catalog:delete-brand', 'brand.deleted'],
   ['desktop:catalog:update-settings', 'settings.updated'],
