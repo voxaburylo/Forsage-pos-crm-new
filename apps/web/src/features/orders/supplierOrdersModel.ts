@@ -138,5 +138,16 @@ export function letterFileName(title: string, extension: 'xlsx', now = new Date(
 
 /** Позиції замовлень клієнтів у листі (кількість > 0) — їх «Відмітити замовленим» переводить у стан «замовлено». */
 export function orderedItemIds(bucket: Pick<SupplierBucket, 'rows'>, edits: ReadonlyMap<string, number>): string[] {
-  return bucket.rows.filter(row => pickedQty(row, edits) > 0).flatMap(row => row.refs.map(ref => ref.item_id))
+  // 22.12.2026 (QA Є5): коли кількість у листі зменшили, замовленими стають лише ті позиції клієнтів, яким її вистачає
+  // (найстаріші першими). Раніше 2 шт у листі відмічали обидва замовлення на 2 + 1 шт.
+  return bucket.rows.flatMap(row => {
+    let left = pickedQty(row, edits)
+    const ids: string[] = []
+    for (const ref of row.refs) {
+      if (left <= 0 || ref.qty > left) continue
+      ids.push(ref.item_id)
+      left -= ref.qty
+    }
+    return ids
+  })
 }

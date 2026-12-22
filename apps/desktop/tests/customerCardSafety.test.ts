@@ -157,7 +157,7 @@ describe('customer card integrity', () => {
   })
   it('saves one correction with an audit record, leaving debt and cash untouched', () => {
     const old = create()
-    pos.addCustomerDeposit({ customer_id: old.id, amount: 700, method: 'card' })
+    pos.addCustomerDeposit({ customer_id: old.id, amount: 700, method: 'card', shift_id: pos.openShift({ cashier_id: 'cashier', opening_cash: 0 }) })
     const current = pos.getCustomer(old.id)
     const saved = pos.saveCustomer({ full_name: 'Євген', bonus_balance: 1250, expected_bonus_balance: 0, expected_updated_at: current.updated_at, bonus_description: 'Виправлення картки' }, old.id).data
     expect(saved).toMatchObject({ bonus_balance: 1250, debt_balance: 0, deposit_balance: 700, full_name: 'Євген' })

@@ -95,7 +95,9 @@ export default function SupplierOrderPage() {
   }
   function print(bucket: SupplierBucket, pdf: boolean) {
     if (!letterSheetRows(bucket, edits).length) { toast.error('У листі немає жодної позиції з кількістю'); return }
-    PrintService.printHtml(letterHtml(bucket, edits), { mode: 'window', width: 800, height: 1000 })
+    // 22.12.2026 (QA Є6): заблоковане спливаюче вікно більше не мовчить.
+    try { PrintService.printHtml(letterHtml(bucket, edits), { mode: 'window', width: 800, height: 1000 }) }
+    catch (error) { toast.error(error instanceof Error ? error.message : 'Не вдалося відкрити вікно друку'); return }
     if (pdf) toast.success('У вікні друку виберіть принтер «Microsoft Print to PDF» або «Зберегти як PDF»')
   }
   async function markOrdered(bucket: SupplierBucket) {

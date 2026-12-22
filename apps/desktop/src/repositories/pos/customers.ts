@@ -13,7 +13,7 @@ import { readDebtTerms } from './debtGuard'
 import { allocateDebtPayment } from './debtReceipts'
 import { adjustCustomerDebt, type DebtAdjustmentInput } from './adjustCustomerDebt'
 import { LocalPosShifts } from './shifts'
-import { customerPhoneKey, normalizeCustomerBarcode, validateCustomerChanges } from './customerValidation'
+import { customerPhoneKey, customerPhoneFragment, normalizeCustomerBarcode, validateCustomerChanges } from './customerValidation'
 import { idempotentMutation } from '../idempotentMutation'
 import { loadCustomerListExtras } from './customerListExtras'
 
@@ -51,6 +51,8 @@ export class LocalPosCustomers extends LocalPosShifts {
     const rawSearch = String(input.search ?? '').trim()
     const search = rawSearch.toLocaleLowerCase('uk-UA')
     const digits = search.replace(/\D/g, '')
+    // 22.12.2026 (QA Е4): «Петренко Іван» знаходить «Іван Петренко» — слова імені в будь-якому порядку.
+    const nameWords = search.split(' ').filter(word => word && !/[0-9]/.test(word))
     const params: any[] = [tenantId]
     let where = 'tenant_id = ? AND deleted_at IS NULL'
     if (input.has_debt) where += ' AND debt_balance > 0'
@@ -60,9 +62,10 @@ export class LocalPosCustomers extends LocalPosShifts {
         OR forsage_phone(phone) LIKE ?
         OR forsage_lower(COALESCE(email, '')) LIKE ?
         OR forsage_lower(COALESCE(card_barcode, '')) LIKE ?
+        ${nameWords.length > 1 ? 'OR (' + nameWords.map(() => "forsage_lower(COALESCE(full_name, '')) LIKE ?").join(' AND ') + ')' : ''}
       )`
       const q = `%${search}%`
-      params.push(q, `%${digits ? customerPhoneKey(digits) : search}%`, q, q)
+      params.push(q, `%${digits ? customerPhoneFragment(digits) : search}%`, q, q, ...(nameWords.length > 1 ? nameWords.map(word => `%${word}%`) : []))
     }
     params.push(limit)
     return this.db.prepare(`
@@ -92,6 +95,8 @@ export class LocalPosCustomers extends LocalPosShifts {
     const rawSearch = String(input.search ?? '').trim()
     const search = rawSearch.toLocaleLowerCase('uk-UA')
     const digits = search.replace(/\D/g, '')
+    // 22.12.2026 (QA Е4): «Петренко Іван» знаходить «Іван Петренко» — слова імені в будь-якому порядку.
+    const nameWords = search.split(' ').filter(word => word && !/[0-9]/.test(word))
     const where = ['c.tenant_id = ?', 'c.deleted_at IS NULL']
     const params: any[] = [tenantId]
     if (input.has_debt === 'true') where.push('c.debt_balance > 0')
@@ -111,9 +116,10 @@ export class LocalPosCustomers extends LocalPosShifts {
             AND v.deleted_at IS NULL
             AND forsage_lower(COALESCE(v.vin, '')) LIKE ?
         )
+        ${nameWords.length > 1 ? 'OR (' + nameWords.map(() => "forsage_lower(COALESCE(c.full_name, '')) LIKE ?").join(' AND ') + ')' : ''}
       )`)
       const q = `%${search}%`
-      params.push(q, q, `%${digits ? customerPhoneKey(digits) : search}%`, q, q)
+      params.push(q, q, `%${digits ? customerPhoneFragment(digits) : search}%`, q, q, ...(nameWords.length > 1 ? nameWords.map(word => `%${word}%`) : []))
     }
     const whereSql = where.join(' AND ')
     const totalRow = this.db.prepare(`SELECT COUNT(*) AS total FROM customers c WHERE ${whereSql}`)
@@ -473,6 +479,8 @@ export class LocalPosCustomers extends LocalPosShifts {
     shift_id?: string | null
     user_id?: string | null
     notes?: string | null
+    /** 22.12.2026 (QA Е1): залік застави за стару деталь у борг — грошей клієнт не приносив. */
+    core_deposit_offset?: boolean
   }): { data: any } {
     if (input.operation_id) {
       const tenant = input.tenant_id ?? DEFAULT_TENANT_ID
@@ -513,7 +521,7 @@ export class LocalPosCustomers extends LocalPosShifts {
 
       const cashOperationId = input.method === 'cash' && input.shift_id ? randomUUID() : null
       if (cashOperationId) {
-        this.addCashOperation(tenantId, input.shift_id!, input.user_id ?? null, 'cash_in', amount, `Оплата боргу: ${customer.full_name ?? customer.phone ?? customer.id.slice(0, 8)}`, timestamp, cashOperationId)
+        this.addCashOperation(tenantId, input.shift_id!, input.user_id ?? null, 'cash_in', amount, `${input.core_deposit_offset ? 'Залік застави в борг' : 'Оплата боргу'}: ${customer.full_name ?? customer.phone ?? customer.id.slice(0, 8)}`, timestamp, cashOperationId)
       }
 
       this.addOutbox(tenantId, 'customer', customer.id, 'customer.debt_paid', {
@@ -526,7 +534,7 @@ export class LocalPosCustomers extends LocalPosShifts {
         created_by: input.user_id ?? null,
         created_at: timestamp,
       }, timestamp)
-      this.addAudit(tenantId, input.user_id ?? 'local', 'customer.debt_paid', 'customer', customer.id, { amount, method: input.method, debt_balance: balanceAfter, shift_id: input.shift_id ?? null, ...allocation }, timestamp, eventId)
+      this.addAudit(tenantId, input.user_id ?? 'local', 'customer.debt_paid', 'customer', customer.id, { amount, method: input.method, debt_balance: balanceAfter, shift_id: input.shift_id ?? null, ...(input.core_deposit_offset ? { core_deposit_offset: true, reason: input.notes ?? 'Залік застави за стару деталь' } : {}), ...allocation }, timestamp, eventId)
       return { data: { ...customer, debt_balance: balanceAfter } }
     })
   }
@@ -546,11 +554,13 @@ export class LocalPosCustomers extends LocalPosShifts {
     if (!Number.isSafeInteger(input.amount) || !['cash', 'card', 'transfer'].includes(input.method)) throw new Error('Некоректна сума або спосіб оплати')
     const amount = money(input.amount)
     if (amount <= 0) throw new Error('Вкажіть коректну суму')
-    if (input.method === 'cash' && !input.shift_id) {
-      throw new Error('Для поповнення готівкою потрібна відкрита касова зміна')
+    // 22.12.2026 (QA Е2): поповнення карткою чи переказом теж лише у відкритій зміні — інакше гроші на рахунку
+    // клієнта є, а у звіті жодної зміни їх немає.
+    if (!input.shift_id) {
+      throw new Error(input.method === 'cash' ? 'Для поповнення готівкою потрібна відкрита касова зміна' : 'Для поповнення рахунку потрібна відкрита касова зміна')
     }
     return this.db.transaction(() => {
-      this.assertCustomerCashShift(input, tenantId)
+      this.assertCustomerCashShift(input, tenantId, true)
       const customer = this.getCustomerForMoney(input.customer_id, tenantId)
       const timestamp = nowIso()
       const balanceAfter = Number(customer.deposit_balance ?? 0) + amount
@@ -602,8 +612,9 @@ export class LocalPosCustomers extends LocalPosShifts {
     if (!Number.isSafeInteger(input.amount) || !['cash', 'card', 'transfer'].includes(input.method)) throw new Error('Некоректна сума або спосіб видачі')
     const amount = money(input.amount)
     if (amount <= 0) throw new Error('Вкажіть коректну суму видачі')
-    if (input.method === 'cash' && !input.shift_id) {
-      throw new Error('Для видачі готівки потрібна відкрита касова зміна')
+    // 22.12.2026 (QA Е2): видача з рахунку карткою чи переказом теж лише у відкритій зміні — її має бути видно у звіті.
+    if (!input.shift_id) {
+      throw new Error(input.method === 'cash' ? 'Для видачі готівки потрібна відкрита касова зміна' : 'Для видачі з рахунку потрібна відкрита касова зміна')
     }
     const payoutId = input.payout_id ?? randomUUID()
     return this.db.transaction(() => {
@@ -620,7 +631,7 @@ export class LocalPosCustomers extends LocalPosShifts {
         return { data: { balance: Number(existing.balance_after), replayed: true } }
       }
 
-      this.assertCustomerCashShift(input, tenantId)
+      this.assertCustomerCashShift(input, tenantId, true)
       const customer = this.getCustomerForMoney(input.customer_id, tenantId)
       if (amount > Number(customer.deposit_balance ?? 0)) {
         throw new Error('Сума видачі перевищує кошти на рахунку клієнта')

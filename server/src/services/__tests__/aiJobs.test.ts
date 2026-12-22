@@ -124,3 +124,14 @@ describe('shared assistant chat', () => {
     expect(fresh?.entries?.map(entry => entry.role)).toEqual(['user', 'model'])
   })
 })
+
+// 22.12.2026 (QA Є2): розмір з одиницею має лишитись той самий — як у касовому правилі для наших карток.
+describe('judgeName keeps sizes with units', () => {
+  it('flags a changed volume or pack size even when the digit occurs elsewhere in the old name', () => {
+    expect(judgeName('cleanup', 'Масло моторне Castrol 5W40 5 л', null, 'Масло моторне Castrol 5W40 4 л', '').state).toBe('suspicious')
+    const pack = judgeName('cleanup', 'Свічка NGK BKR6E комплект 4 шт', null, 'Свічка NGK BKR6E комплект 6 шт', '')
+    expect(pack.state).toBe('suspicious')
+    expect(pack.note).toContain('змінює розмір')
+    expect(judgeName('cleanup', 'Масло  моторне Castrol 5W40 5 л (акція)', null, 'Масло моторне Castrol 5W40 5 л', '').state).toBe('proposed')
+  })
+})

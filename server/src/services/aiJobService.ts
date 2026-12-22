@@ -92,6 +92,13 @@ export type Verdict = { state: 'proposed' | 'suspicious' | 'unchanged'; name: st
  * — справжній артикул, який був у назві, лишається в назві (за ним шукають);
  * — артикул з назви — лише замість порожнього чи службового AUTO-… і лише той, що є в старій назві.
  */
+/** Розміри з одиницями в назві — копія касового правила (catalogAgentRepository.ts nameMeasures); міняти разом. */
+const nameMeasures = (s: string) => Array.from(s.matchAll(/(\d+(?:[.,]\d+)?)\s*(мл|ml|мм|mm|см|cm|кг|kg|шт|pcs|л|l|м|m|г|g|вт|w|в|v|ah|ач)(?![\p{L}\p{N}])/giu), match => {
+  const aliases: Record<string, string> = { ml: 'мл', mm: 'мм', cm: 'см', kg: 'кг', pcs: 'шт', l: 'л', m: 'м', g: 'г', w: 'вт', v: 'в', ah: 'ач' }
+  const unit = match[2].toLowerCase()
+  return match[1].replace(',', '.') + ':' + (aliases[unit] ?? unit)
+})
+
 export function judgeName(task: JobTask, oldName: string, sku: string | null, rawName: unknown, rawSku: unknown): Verdict {
   const name = typeof rawName === 'string' ? rawName.replace(/\s+/g, ' ').trim() : ''
   if (!name || name === oldName.replace(/\s+/g, ' ').trim()) return { state: 'unchanged', name: null, sku: null, note: null }
@@ -107,6 +114,11 @@ export function judgeName(task: JobTask, oldName: string, sku: string | null, ra
     if (task === 'translate') { suspicious = true; notes.push('зникло: ' + dropped.slice(0, 5).join(', ')) }
     else notes.push('прибрано: ' + dropped.slice(0, 8).join(' · '))
   }
+  // 22.12.2026 (QA Є2): розмір з одиницею (5 л, 4 шт, 12 В) має лишитись той самий — як у касовому nameCleanupProblem.
+  // Раніше «5W40 5 л» → «5W40 4 л» проходило: «4» шукалось підрядком і знаходилось у «5W40».
+  const measuresBefore = new Set(nameMeasures(oldName)), measuresAfter = new Set(nameMeasures(name))
+  const measureChange = [...measuresBefore].find(value => !measuresAfter.has(value)) ?? [...measuresAfter].find(value => !measuresBefore.has(value))
+  if (measureChange) { suspicious = true; notes.push('змінює розмір чи обʼєм: ' + measureChange.replace(':', ' ')) }
   if (realSku(sku) && oldCompact.includes(compact(sku!)) && !newCompact.includes(compact(sku!))) { suspicious = true; notes.push('зник артикул ' + sku) }
   let newSku: string | null = typeof rawSku === 'string' ? rawSku.trim() : ''
   if (!newSku || realSku(sku) || !oldCompact.includes(compact(newSku)) || newSku.length > 60) newSku = null

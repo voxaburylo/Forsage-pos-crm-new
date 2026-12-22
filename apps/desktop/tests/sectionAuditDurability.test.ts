@@ -47,7 +47,7 @@ describe('section audit: durable financial and stock writes', () => {
     expect(pos.getCustomer(customer).debt_balance).toBe(300)
   })
   it('does not retain a replay receipt or partial balance after an outbox error', () => {
-    const request = { operation_id: randomUUID(), customer_id: customer, amount: 200, method: 'card' as const }
+    const request = { operation_id: randomUUID(), customer_id: customer, amount: 200, method: 'card' as const, shift_id: shift }
     db.exec("CREATE TRIGGER fail_deposit BEFORE INSERT ON sync_outbox WHEN NEW.operation_type = 'customer.deposit_changed' BEGIN SELECT RAISE(ABORT, 'test failure'); END")
     expect(() => pos.addCustomerDeposit(request)).toThrow('test failure')
     expect(pos.getCustomerDeposit(customer).balance).toBe(0)
@@ -55,8 +55,8 @@ describe('section audit: durable financial and stock writes', () => {
     expect(pos.addCustomerDeposit(request).data.balance).toBe(200)
   })
   it('rejects reusing a payout id with another method', () => {
-    pos.addCustomerDeposit({ customer_id: customer, amount: 300, method: 'card' })
-    const request = { payout_id: randomUUID(), customer_id: customer, amount: 100, method: 'card' as const }
+    pos.addCustomerDeposit({ customer_id: customer, amount: 300, method: 'card', shift_id: shift })
+    const request = { payout_id: randomUUID(), customer_id: customer, amount: 100, method: 'card' as const, shift_id: shift }
     pos.payOutCustomerDeposit(request)
     expect(() => pos.payOutCustomerDeposit({ ...request, method: 'transfer' })).toThrow(/ідентифікатор/i)
     expect(pos.getCustomerDeposit(customer).balance).toBe(200)

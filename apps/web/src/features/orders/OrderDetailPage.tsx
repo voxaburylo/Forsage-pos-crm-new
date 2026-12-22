@@ -713,7 +713,7 @@ export default function OrderDetailPage() {
                 <b className="whitespace-nowrap text-base text-gray-900">{formatMoney(orderPayable(order))}</b>
               </div>
               {discount > 0 && <div className="text-sm text-gray-600">Позиції {formatMoney(order.total_amount)} · знижка −{formatMoney(discount)}</div>}
-              {totalPaid > 0 && <div className="text-sm font-medium text-emerald-800">Сплачено: {formatMoney(totalPaid)}</div>}
+              {totalPaid > 0 && <div className="text-sm font-medium text-emerald-800">{order.status === 'canceled' ? 'Було сплачено до скасування' : 'Сплачено'}: {formatMoney(totalPaid)}</div>}
               {remaining > 0 && (terminal || allHanded || totalPaid > 0) && (
                 <div className="text-base font-semibold text-slate-900">{terminal || allHanded ? orderBalanceLabel(order.status) : 'Залишок'}: {formatMoney(remaining)}</div>
               )}

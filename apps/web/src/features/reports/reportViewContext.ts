@@ -22,3 +22,10 @@ export function payrollTireHref(employee: string, period: string, workDate?: str
   if (workDate && validWorkDate(workDate)) params.set('date', workDate)
   return '/analytics/sales?' + params.toString()
 }
+
+// 22.12.2026 (QA Ж2): вкладка звіту, яку роль справді може відкрити. Повні звіти — власник і адмін;
+// решта — «Продані товари», касир ще й «Шиномонтаж».
+export function visibleReportTab<T extends string>(tab: T, full: boolean, tire: boolean): T | 'sold' {
+  if (full || tab === 'sold' || (tire && tab === 'tire')) return tab
+  return 'sold'
+}

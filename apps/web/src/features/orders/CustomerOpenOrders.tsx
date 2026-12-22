@@ -64,8 +64,8 @@ export function CustomerOpenOrders({ customerId, currentOrderId, onOpen }: { cus
         {orders.map(order => (
           <li key={order.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span><b>{order.number}</b> від {order.date} · позицій: {order.lines} · {formatMoney(order.total)} · {order.stage}</span>
-            <button type="button" onClick={() => onOpen(order.id, true)} className="rounded-lg bg-white px-2 py-0.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-300 hover:bg-amber-100" data-open-order-append>Дописати в {order.number}</button>
-            <button type="button" onClick={() => onOpen(order.id, false)} className="text-xs font-medium text-amber-800 underline">переглянути</button>
+            <button type="button" onClick={() => onOpen(order.id, true)} className="rounded-lg bg-white px-2 py-0.5 text-xs font-semibold max-md:min-h-10 max-md:px-3 text-amber-900 ring-1 ring-amber-300 hover:bg-amber-100" data-open-order-append>Дописати в {order.number}</button>
+            <button type="button" onClick={() => onOpen(order.id, false)} className="text-xs font-medium text-amber-800 underline max-md:min-h-10 max-md:px-2">переглянути</button>
           </li>
         ))}
       </ul>

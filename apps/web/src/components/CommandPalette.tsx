@@ -47,11 +47,11 @@ const STATIC: StaticCmd[] = [
   { label: 'Працівники', keywords: 'права сотрудники команда зарплата зп', icon: <Users size={16} />, to: '/staff', group: 'Перейти', roles: ['owner', 'admin'] },
   { label: 'Налаштування', keywords: 'настройки принтер', icon: <Settings size={16} />, to: '/settings', group: 'Перейти', roles: ['owner', 'admin'] },
   // Створити
-  { label: 'Новий товар', icon: <Plus size={16} />, to: '/products/new', group: 'Створити', roles: ['owner', 'admin', 'manager', 'storekeeper'], keywords: 'додати товар' },
+  { label: 'Новий товар', icon: <Plus size={16} />, to: '/products/new', group: 'Створити', roles: ['owner', 'admin', 'manager', 'cashier', 'storekeeper'], keywords: 'додати товар' },
   { label: 'Нова накладна (прийом товару)', icon: <Plus size={16} />, to: '/suppliers/invoices/new', group: 'Створити', roles: ['owner', 'admin', 'manager', 'cashier', 'storekeeper'], keywords: 'прийом приход' },
   { label: 'Нове замовлення', icon: <Plus size={16} />, to: '/orders/new', group: 'Створити', roles: ['owner', 'admin', 'manager'] },
   { label: 'Новий клієнт', icon: <Plus size={16} />, to: '/customers/new', group: 'Створити' },
-  { label: 'Новий постачальник', icon: <Plus size={16} />, to: '/suppliers/new', group: 'Створити', roles: ['owner', 'admin', 'manager'] },
+  { label: 'Новий постачальник', icon: <Plus size={16} />, to: '/suppliers/new', group: 'Створити', roles: ['owner', 'admin', 'manager', 'cashier', 'storekeeper'] },
 ]
 
 export function CommandPalette() {
@@ -129,7 +129,7 @@ export function CommandPalette() {
 
   const q = query.trim().toLowerCase()
   const staticItems: Item[] = STATIC
-    .filter((c) => navigationAllowed(c.to, isDesktopRuntime()) && (!c.roles || c.roles.includes(role) || ((c.to === '/orders' || c.to === '/orders/new') && rights.orders)))
+    .filter((c) => navigationAllowed(c.to, isDesktopRuntime()) && (!c.roles || c.roles.includes(role) || ((c.to === '/orders' || c.to === '/orders/new') && rights.orders) || (c.to === '/analytics/statistics' && rights.reports)))
     .filter((c) => !q || c.label.toLowerCase().includes(q) || (c.keywords ?? '').includes(q))
     .map((c) => ({ id: c.to + c.label, label: c.label, icon: c.icon, group: c.group, run: () => navigate(c.to) }))
 

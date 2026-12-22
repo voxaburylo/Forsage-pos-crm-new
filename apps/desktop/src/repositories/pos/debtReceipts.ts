@@ -13,6 +13,7 @@ function payments(db: LocalDatabase, tenant: string, field: 'shift_id' | 'sale_i
     FROM audit_log WHERE tenant_id=? AND action='customer.debt_paid' AND entity_type='customer'
       ${field==='sale_id' ? 'AND entity_id=(SELECT customer_id FROM sales WHERE tenant_id=audit_log.tenant_id AND id=?)' : ''}
       AND json_extract(CASE WHEN json_valid(after_json) THEN after_json END, '$.${field}')=?
+      ${field === 'shift_id' ? "AND json_extract(CASE WHEN json_valid(after_json) THEN after_json END, '$.core_deposit_offset') IS NULL" : ''}
     ${field === 'sale_id' ? `UNION ALL
       SELECT json_extract(a.after_json,'$.method'), part.value
       FROM audit_log a JOIN json_each(a.after_json,'$.allocations') part

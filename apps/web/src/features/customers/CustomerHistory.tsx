@@ -88,7 +88,7 @@ export function CustomerHistory({ customerId, revision = 0, showRef }: { custome
       {row.allocations?.map((part: {id:string;number:string;amount:number}) =>
         <button key={part.id} type="button" className="block min-h-9 text-left text-slate-700 underline"
           onClick={()=>setSelected({customerId,saleId:part.id})}>Чек №{part.number} · {formatMoney(part.amount)}</button>)}
-      {row.event === 'adjustment' && <p className="break-words text-slate-700">{row.reason}</p>}
+      {(row.event === 'adjustment' || (row.event === 'payment' && row.reason)) && <p className="break-words text-slate-700">{row.reason}</p>}
       {row.sale_id && <button type="button" className="flex max-w-full flex-wrap gap-x-2 text-left text-yellow-800 hover:underline"
         onClick={()=>setSelected({customerId,saleId:row.sale_id})}>
         {row.order_number != null && <span>Замовлення №{row.order_number}</span>}

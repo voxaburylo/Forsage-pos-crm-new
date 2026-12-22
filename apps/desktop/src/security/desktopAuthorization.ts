@@ -57,6 +57,12 @@ const EXACT_RULES = new Map<string, readonly DesktopRole[]>([
   ['desktop:warehouse:create-writeoff', ['owner', 'admin', 'manager', 'storekeeper', 'cashier']],
   ['desktop:warehouse:list-writeoffs', ['owner', 'admin', 'manager', 'storekeeper', 'cashier']],
   ['desktop:warehouse:get-writeoff', ['owner', 'admin', 'manager', 'storekeeper', 'cashier']],
+  // 22.12.2026 (QA Ж1): картка працівника обіцяє комірнику й «СТО (перегляд)» клієнтів, а меню їх показує — каса
+  // відмовляла. Лише читання списку, картки й авто (потрібно й комірнику з «Оформлює замовлення»); гроші й записи — ні.
+  ['desktop:pos:search-customers', ['owner', 'admin', 'manager', 'cashier', 'storekeeper', 'sto_viewer']],
+  ['desktop:pos:list-customers', ['owner', 'admin', 'manager', 'cashier', 'storekeeper', 'sto_viewer']],
+  ['desktop:pos:get-customer', ['owner', 'admin', 'manager', 'cashier', 'storekeeper', 'sto_viewer']],
+  ['desktop:pos:list-customer-vehicles', ['owner', 'admin', 'manager', 'cashier', 'storekeeper', 'sto_viewer']],
   ['desktop:pos:sales-period-report', ['owner', 'admin', 'manager']],
   ['desktop:pos:control-report', ['owner', 'admin', 'manager']],
   // 12.12.2026: «Аналітика → Замовлення» і «Що потребує уваги» — лише читання; прибуток у звіті — тільки власник і адмін.

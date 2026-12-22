@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { LanSession, LocalNetworkCoordinator } from './localNetwork'
 import { localCustomer } from './offlineCustomers'
-import { customerPhoneKey } from '../repositories/pos/customerValidation'
+import { customerPhoneKey, customerPhoneFragment } from '../repositories/pos/customerValidation'
 import { LanOrderQueue, LanUnavailableError, type CustomerDecision } from './orderQueue'
 import { LanCopyStore } from './copyStore'
 import { LanCopySync } from './copySync'
@@ -80,7 +80,7 @@ export class LanOrderClient {
     }
     if (channel === 'desktop:pos:list-customers' || channel === 'desktop:pos:search-customers') {
       const query = String(args[0]?.search ?? '').trim().toLowerCase()
-      const digits = customerPhoneKey(query)
+      const digits = customerPhoneFragment(query)
       const matches = this.queue.customerRows(hub, session).filter(c => !c.serverId && args[0]?.has_debt !== true && args[0]?.has_debt !== 'true' &&
         (!args[0]?.tag || c.input.tags?.includes(args[0].tag)) && (!query ||
           [c.input.full_name, c.input.email, c.input.vehicle?.vin].some(v => String(v ?? '').toLowerCase().includes(query)) ||

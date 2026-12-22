@@ -53,6 +53,18 @@ describe('order to suppliers: one list per supplier', () => {
     expect(orderedItemIds(bucket, new Map([['p:p1', 0]]))).toEqual([])
   })
 
+  // 22.12.2026 (QA Є5): зменшена кількість у листі відмічає лише ті замовлення, яким її вистачає.
+  it('marks only the customer lines the ordered quantity covers', () => {
+    const [bucket] = buildSupplierBuckets([
+      client({ supplier_id: 'vitol', supplier_name: 'Vitol', product_id: 'p1', item_id: 'a', qty: 2 }),
+      client({ supplier_id: 'vitol', supplier_name: 'Vitol', product_id: 'p1', item_id: 'b', order_id: 'o2', qty: 1 }),
+    ], [])
+    expect(orderedItemIds(bucket, new Map())).toEqual(['a', 'b'])
+    expect(orderedItemIds(bucket, new Map([['p:p1', 2]]))).toEqual(['a'])
+    expect(orderedItemIds(bucket, new Map([['p:p1', 1]]))).toEqual(['b'])
+    expect(orderedItemIds(bucket, new Map([['p:p1', 5]]))).toEqual(['a', 'b'])
+  })
+
   it('reads quantities like a person types them', () => {
     expect(readQty('2,5')).toBe(2.5)
     expect(readQty('')).toBe(0)

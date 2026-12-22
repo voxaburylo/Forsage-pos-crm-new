@@ -231,6 +231,9 @@ export class LocalSupplyRepository {
       // «у кого брати», грошей у них немає; переводимо їх на основного (сервер робить те саме при отриманні злиття).
       // Лише вказівник: дата зміни рядка не чіпається. Решта перевірок історії нижче — як і була.
       this.db.prepare('UPDATE customer_order_items SET supplier_id=? WHERE tenant_id=? AND supplier_id=?').run(primaryId, tenantId, duplicateId)
+      // 22.12.2026 (QA Є1): правило автозакупівлі — теж лише вказівник «у кого брати» (живе тільки на касі). Навіть видалене
+      // правило тримало злиття відмовою «прив'язані документи або прайси»; переводимо правила на основного.
+      this.db.prepare('UPDATE auto_purchase_rules SET supplier_id=? WHERE tenant_id=? AND supplier_id=?').run(primaryId, tenantId, duplicateId)
       const history = prepareSupplierHistory(this.db, tenantId, duplicateId, primaryId)
       const writesBefore = Number((this.db.prepare('SELECT total_changes() n').get() as any).n)
       let plannedWrites = 3 + (history?.payload.invoices.length ?? 0)

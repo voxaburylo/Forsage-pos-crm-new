@@ -262,7 +262,7 @@ export class LocalPosReturns extends LocalPosSales {
       if (debtOffset > 0) {
         const debtor = this.db.prepare('SELECT customer_id FROM sales WHERE id = ? AND tenant_id = ?').get(item.sale_id, tenantId) as { customer_id: string }
         this.payDebt({ tenant_id: tenantId, customer_id: debtor.customer_id, amount: debtOffset, method: 'cash', shift_id: shiftId,
-          user_id: input.user_id, notes: `Залік застави за стару деталь (чек ${item.sale_number}) у борг` })
+          user_id: input.user_id, notes: `Залік застави за стару деталь (чек ${item.sale_number}) у борг`, core_deposit_offset: true })
       }
       return { data: { sale_id: item.sale_id, sale_item_id: item.id, amount, replayed: false, debt_offset: debtOffset } }
     })
