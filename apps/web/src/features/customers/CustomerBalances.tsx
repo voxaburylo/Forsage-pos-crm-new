@@ -2,13 +2,13 @@ import type { Customer } from '@/types/customer'
 import { formatMoney } from '@/lib/utils'
 import { customerDiscountPct } from './customerDiscount'
 
-export function CustomerBalances({ customer, deposit, onDebt, onDeposit }: {
-  customer: Customer; deposit?: number | null; onDebt?: () => void; onDeposit?: () => void
+export function CustomerBalances({ customer, deposit, onDebt, onDeposit, onBonus }: {
+  customer: Customer; deposit?: number | null; onDebt?: () => void; onDeposit?: () => void; onBonus?: () => void
 }) {
   const values = [
     { label: 'Клієнт винен магазину', value: customer.debt_balance, color: 'text-red-700', hint: 'Борг за неоплачені покупки.', open: onDebt },
     { label: 'Кошти клієнта', value: deposit === undefined ? customer.deposit_balance : deposit, color: 'text-emerald-700', hint: 'Кошти на рахунку клієнта без бонусів і передоплат за замовлення.', open: onDeposit },
-    { label: 'Бонуси', value: customer.bonus_balance, color: 'text-amber-700', hint: 'Окремий бонусний баланс.' },
+    { label: 'Бонуси', value: customer.bonus_balance, color: 'text-amber-700', hint: 'Окремий бонусний баланс.', open: onBonus },
   ]
   const bonus = customer.loyalty_mode === 'cashback'
   const rate = bonus ? customer.discount_pct ?? 0 : customerDiscountPct(customer)

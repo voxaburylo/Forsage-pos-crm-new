@@ -126,8 +126,8 @@ describe('Autotechnics live search from the order form', () => {
     const write = query.mock.calls.find(call => String(call[0]).startsWith('INSERT INTO supplier_offers'))!
     const written = JSON.parse(String(write[1][2]))
     expect(written.map((offer: any) => offer.external_id)).toEqual(['UFI 23.440.00', 'FILTRON OP 557'])
-    // Ціна продажу — за сіткою (без правил +30%), не нижче закупки.
-    expect(written[0]).toMatchObject({ purchase_price: 30150, retail_price: 39195 })
+    // Ціна продажу — за єдиною сіткою (без правил +30%, вгору до 5 грн): 301,50 → 391,95 → 395.
+    expect(written[0]).toMatchObject({ purchase_price: 30150, retail_price: 39500 })
     expect(found.map(row => row.external_id)).toEqual(['FILTRON OP 557'])
     expect(found[0].purchase_price).toBe(25000)
   })

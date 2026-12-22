@@ -54,4 +54,24 @@ describe('rule copies stay identical on the till, web and server', () => {
       expect(serverStock(stock, lookup), JSON.stringify(stock)).toEqual(tillStock(stock, lookup))
     }
   })
+
+  // 22.12.2026 (слово власника «рахуємо за однією сіткою»): правило ціни за сіткою — один текст у трьох частинах.
+  it('the price grid rule is one text on the till, web and server and gives the agreed prices', async () => {
+    const { readFileSync } = await import('node:fs')
+    const text = (relative: string) => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8').replace(/\r\n/g, '\n')
+    const till = text('../src/repositories/supply/gridRetail.ts')
+    expect(text('../../web/src/lib/gridRetail.ts')).toBe(till)
+    expect(text('../../../server/src/lib/gridRetail.ts')).toBe(till)
+    const { gridRetailPrice } = await import('../src/repositories/supply/gridRetail')
+    const settings = { markup_rules: [{ minPrice: 0, maxPrice: 50_000, markupPct: 50 }, { minPrice: 50_000, maxPrice: 1_000_000, markupPct: 25 }],
+      category_markups: [{ category_id: 'oil', markup_pct: 20 }], price_rounding_enabled: true, price_rounding_step: 1000 }
+    expect(gridRetailPrice(10_000, null, settings)).toBe(15_000)        // 100 грн +50% = 150
+    expect(gridRetailPrice(10_570, null, settings)).toBe(16_000)        // 158,55 → вгору до 10 грн
+    expect(gridRetailPrice(10_570, 'oil', settings)).toBe(13_000)       // націнка категорії 20%: 126,84 → 130
+    expect(gridRetailPrice(60_000, null, settings)).toBe(75_000)
+    expect(gridRetailPrice(2_000_000, null, settings)).toBe(2_600_000)  // поза сіткою — +30%
+    expect(gridRetailPrice(10_570, null, {})).toBe(14_000)              // без налаштувань: +30%, крок 5 грн → 137,41 → 140
+    expect(gridRetailPrice(10_570, null, { ...settings, price_rounding_step: 100 })).toBe(16_000) // крок менший за 5 грн не діє
+    expect(gridRetailPrice(0, null, settings)).toBe(0)
+  })
 })

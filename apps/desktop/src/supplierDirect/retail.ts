@@ -1,3 +1,4 @@
+import { gridRetailPrice } from '../repositories/supply/gridRetail'
 /**
  * Ціна продажу товару постачальника на головному ПК (07.12.2026, пакет 181) — так само, як рахує сервер
  * (server/src/services/supplierApiService.ts retailFor + server/src/lib/markup.ts): правило сітки за закупкою → інакше
@@ -12,18 +13,6 @@ export interface SupplierRetailSettings {
 }
 
 export function supplierRetail(settings: SupplierRetailSettings | null | undefined): (purchase: number) => number {
-  const rules = Array.isArray(settings?.markup_rules) ? settings!.markup_rules! : []
-  const enabled = settings?.price_rounding_enabled === true
-  const step = Math.round(Number(settings?.price_rounding_step) || 0)
-  const dir = settings?.price_rounding_dir || 'nearest'
-  return (purchase: number) => {
-    const rule = rules.find(row => purchase >= Number(row.minPrice) && purchase < Number(row.maxPrice))
-    const pct = rule ? Number(rule.markupPct) : 30
-    let price = Math.round(purchase * (1 + pct / 100))
-    if (enabled && step > 0) {
-      const q = price / step
-      price = (dir === 'up' ? Math.ceil(q) : dir === 'down' ? Math.floor(q) : Math.round(q)) * step
-    }
-    return Math.max(purchase, price)
-  }
+  // 22.12.2026: єдине правило ціни за сіткою — repositories/supply/gridRetail.ts (товар постачальника — без категорії).
+  return (purchase: number) => gridRetailPrice(purchase, null, settings)
 }

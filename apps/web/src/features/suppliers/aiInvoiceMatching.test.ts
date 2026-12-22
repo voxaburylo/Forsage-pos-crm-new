@@ -43,12 +43,12 @@ describe('AI rows inside the ordinary invoice', () => {
   })
   it('uses the actual matched card category for the configured markup', () => {
     const [item] = aiRowsToInvoiceItems([{...raw,category_name:'Шини'}],[matched],[{id:'tires',name:'Шини'}],{category_markups:[{category_id:'exhaust',markup_pct:50},{category_id:'tires',markup_pct:10}]})
-    expect(item).toMatchObject({category_id:'exhaust',retail_price:90800})
+    expect(item).toMatchObject({category_id:'exhaust',retail_price:91000})
   })
   it('keeps all 2000 rows and proposed new category without writes', () => {
     const review = {...matched,status:'new' as const,product_id:null,candidates:[]}
     const items=aiRowsToInvoiceItems(Array.from({length:2000},(_,i)=>({...raw,sku:'N-'+i,qty:i+1,category_name:'Нова папка'})),Array(2000).fill(review),[],{markup_rules:[{minPrice:0,maxPrice:999999,markupPct:50}]})
-    expect(items).toHaveLength(2000); expect(items[1999]).toMatchObject({qty:2000,ai_category_name:'Нова папка',retail_price:90800})
+    expect(items).toHaveLength(2000); expect(items[1999]).toMatchObject({qty:2000,ai_category_name:'Нова папка',retail_price:91000})
     expect(new Set(items.map(item=>item.client_key)).size).toBe(2000)
   })
 })

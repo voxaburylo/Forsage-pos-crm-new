@@ -3,6 +3,7 @@ import type { LocalDatabase } from '../db/localDatabase'
 import { DEFAULT_TENANT_ID } from '../db/localTypes'
 import { LocalCatalogRepository } from './catalogRepository'
 import { idempotentMutation } from './idempotentMutation'
+import { gridRetailPrice } from './supply/gridRetail'
 import { agentDescribeEdit } from './catalogAgentDescribe'
 
 export type AgentChange = { product_id: string; fingerprint: string; changes?: Record<string, unknown>; primary_id?: string; primary_fingerprint?: string; cleanup?: boolean }
@@ -75,14 +76,11 @@ export function agentFingerprint(p: Record<string, any>) {
   return createHash('sha256').update(JSON.stringify([p.id, p.name, p.sku, p.barcode, p.category_id, p.brand_id, p.unit,
     p.purchase_price, p.retail_price, p.deleted_at ?? null])).digest('hex')
 }
-export function gridAgentPrice(purchase: number, settings: any): number | null {
+export function gridAgentPrice(purchase: number, settings: any, categoryId: string | null = null): number | null {
   const rule = (Array.isArray(settings.markup_rules) ? settings.markup_rules : []).find((r: any) => purchase >= Number(r.minPrice) && purchase < Number(r.maxPrice))
   if (!rule || purchase <= 0 || !Number.isFinite(Number(rule.markupPct))) return null
-  let price = Math.round(purchase * (1 + Number(rule.markupPct) / 100))
-  {
-    const step = Math.max(50, settings.price_rounding_enabled ? Number(settings.price_rounding_step) || 100 : 100)
-    price = (settings.price_rounding_dir === 'up' ? Math.ceil(price / step) : settings.price_rounding_dir === 'down' ? Math.floor(price / step) : Math.round(price / step)) * step
-  }
+  // 22.12.2026: єдине правило ціни за сіткою — supply/gridRetail.ts (пропонуємо лише коли для закупки є правило).
+  const price = gridRetailPrice(purchase, categoryId, settings)
   return Number.isSafeInteger(price) && price > 0 ? price : null
 }
 
@@ -141,7 +139,7 @@ export class CatalogAgentRepository {
       const purchase = Number(p.purchase_price), retail = Number(p.retail_price)
       if (purchase <= 0) add(p, 'price', 'Закупівельна ціна відсутня: націнку перевірити неможливо')
       else if ((retail - purchase) / purchase * 100 < minMarkup) {
-        const suggested = gridAgentPrice(purchase, settings)
+        const suggested = gridAgentPrice(purchase, settings, p.category_id ?? null)
         add(p, 'price', 'Націнка ' + (((retail - purchase) / purchase) * 100).toFixed(1) + '% — нижче порога ' + minMarkup + '%. Це підозра, не доведена помилка.' + (suggested ? ' Пропозиція за вашою таблицею.' : ' Для цієї ціни немає правила в таблиці.'), suggested && suggested > retail ? { retail_price: suggested } : {})
       }
     }
@@ -264,7 +262,7 @@ export class CatalogAgentRepository {
             if (taken) throw new Error('Такий артикул стоїть у видаленій картці — артикул не поставлено')
           }
           if (changes.category_id !== undefined && !this.db.prepare('SELECT 1 FROM categories WHERE id=? AND tenant_id=? AND deleted_at IS NULL').get(String(changes.category_id), DEFAULT_TENANT_ID)) throw new Error('Категорію не знайдено')
-          if (changes.retail_price !== undefined && (typeof changes.retail_price !== 'number' || !Number.isSafeInteger(changes.retail_price) || changes.retail_price <= 0 || changes.retail_price !== gridAgentPrice(before.purchase_price, this.settings()))) throw new Error('Ціна має відповідати поточній таблиці націнки')
+          if (changes.retail_price !== undefined && (typeof changes.retail_price !== 'number' || !Number.isSafeInteger(changes.retail_price) || changes.retail_price <= 0 || changes.retail_price !== gridAgentPrice(before.purchase_price, this.settings(), before.category_id ?? null))) throw new Error('Ціна має відповідати поточній таблиці націнки')
           let specs: Record<string, unknown> = {}; try { specs = JSON.parse(before.specs_json || '{}') ?? {} } catch { throw new Error('Специфікація товару пошкоджена. Спочатку перевірте картку.') }
           return agentDescribeEdit(before, changes, specs)
   }

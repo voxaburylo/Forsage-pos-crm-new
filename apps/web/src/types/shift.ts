@@ -33,6 +33,7 @@ export interface ShiftReport {
   /** Поповнення рахунків клієнтів у цій зміні (каса, 21.12.2026) — окремо від виторгу. */
   deposit_topups?: { cash: number; card: number; transfer: number }
   deposit_payouts?: { cash: number; card: number; transfer: number }
+  order_prepayments?: { paidEarlier: number; forLater: number }
   refunds_by_method?: { cash: number; card: number; transfer: number; account: number; debt: number }
   by_method: {
     cash: number

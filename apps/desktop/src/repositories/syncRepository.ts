@@ -925,6 +925,13 @@ export class LocalSyncRepository {
       }
       return
     }
+    // 22.12.2026: об'єднання карток клієнта — обидві картки й перенесені авто більше не «брудні».
+    if (operation.operation_type === 'customer.merged') {
+      clearRow('customers', operation.aggregate_id)
+      if (typeof payload.duplicate_id === 'string') clearRow('customers', payload.duplicate_id)
+      for (const id of [...(Array.isArray(payload.moved_vehicle_ids) ? payload.moved_vehicle_ids : []), ...(Array.isArray(payload.dropped_vehicle_ids) ? payload.dropped_vehicle_ids : [])]) clearRow('customer_vehicles', id)
+      return
+    }
     if (operation.operation_type.startsWith('customer_vehicle.')) {
       clearRow('customer_vehicles', operation.aggregate_id)
       return

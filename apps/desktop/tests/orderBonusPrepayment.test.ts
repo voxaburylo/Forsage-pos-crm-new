@@ -54,7 +54,7 @@ describe('order prepayment with bonuses', () => {
     expect(pos.getCustomerDeposit(customer).balance).toBe(0)
     expect(db.prepare("SELECT amount, transaction_type t FROM bonus_transactions WHERE customer_id = ?").all(customer)).toEqual([{ amount: -20000, t: 'spend' }])
     expect(db.prepare("SELECT COUNT(*) n FROM cash_operations WHERE shift_id = ?").get(shift)).toEqual({ n: 0 })
-    expect(orders.getOrder(created.id)?.total_paid).toBe(20000)
+    expect(orders.getOrder(created.id)).toMatchObject({ total_paid: 20000, bonus_paid: 20000 })
     const outbox = db.prepare("SELECT payload_json FROM sync_outbox WHERE operation_type = 'order.payment_added'").get() as { payload_json: string }
     expect(JSON.parse(outbox.payload_json)).toMatchObject({ method: 'bonus', amount: 20000, bonus_balance_after: 50000 })
   })
@@ -145,5 +145,34 @@ describe('order prepayment with bonuses', () => {
     const report = pos.getShiftReport(cashier)
     expect(report!.by_method).toMatchObject({ cash: 0, card: 0, transfer: 0, account: 0 })
     expect(report!.payment_received_total).toBe(0)
+  })
+
+  // 22.12.2026 (слово власника «так лиши але перевір і допрацюй»): передоплата в одній зміні, видача в іншій —
+  // звіт кожної зміни називає різницю між «Продано» й «Отримано».
+  it('names prepayments for later and orders paid in earlier shifts in the shift report', () => {
+    const created = order()
+    orders.addPayment(created.id, { user_id: cashier, shift_id: shift, amount: 30000, method: 'card' })
+    orders.addPayment(created.id, { user_id: cashier, shift_id: shift, amount: 20000, method: 'cash' })
+    const first = pos.getShiftReport(cashier)!
+    expect(first.order_prepayments).toEqual({ paidEarlier: 0, forLater: 50000 })
+    expect(first).toMatchObject({ gross_revenue: 0, payment_received_total: 50000 })
+    pos.closeShift(cashier, 20000, null, shift)
+    const next = pos.openShift({ cashier_id: cashier, opening_cash: 0 })
+    orders.completeOrder(created.id, { user_id: cashier, shift_id: next })
+    const second = pos.getShiftReport(cashier)!
+    expect(second.order_prepayments).toEqual({ paidEarlier: 50000, forLater: 0 })
+    expect(second).toMatchObject({ gross_revenue: 50000, payment_received_total: 0 })
+  })
+
+  // 22.12.2026 (слово власника «роби»): рух бонусів видно в картці клієнта.
+  it('lists bonus movements of the customer, newest first', async () => {
+    const { customerHistory } = await import('../src/repositories/customerHistory')
+    const created = order()
+    orders.addPayment(created.id, { user_id: cashier, shift_id: shift, amount: 20000, method: 'bonus' })
+    const page = customerHistory(db, tenant, customer, 'bonus', { limit: 50 })
+    expect(page.has_more).toBe(false)
+    expect(page.data).toHaveLength(1)
+    expect(page.data[0]).toMatchObject({ amount: -20000, transaction_type: 'spend' })
+    expect(() => customerHistory(db, tenant, customer, 'points' as any)).toThrow('Невідомий вид історії')
   })
 })

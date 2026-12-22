@@ -18,7 +18,8 @@ const BY_ROLE: Record<StaffRight, readonly string[]> = {
   purchase_prices: ['owner', 'admin', 'storekeeper'],
   reports: ['owner', 'admin', 'manager'],
   writeoffs: ['owner', 'admin', 'storekeeper'],
-  inventory_complete: ['owner', 'admin', 'cashier'],
+  // 22.12.2026 (слово власника «дай кнопку»): комірник теж завершує ревізію — каса це йому вже дозволяла.
+  inventory_complete: ['owner', 'admin', 'cashier', 'storekeeper'],
   receiving: ['owner', 'admin', 'cashier', 'storekeeper'],
 }
 /** Кому власник може ввімкнути право перемикачем (решта має його за роллю або не має взагалі). */

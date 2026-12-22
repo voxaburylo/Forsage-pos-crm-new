@@ -15,6 +15,7 @@ import { cashAmount, cashSum, readOpenCashBalance, readOpenCashBreakdown, type C
 import { idempotentMutation } from '../idempotentMutation'
 import { readShiftRefunds, type ShiftMoneyByMethod } from './shiftRefunds'
 import { shiftDepositTopups, shiftDepositPayouts } from './shiftDepositTopups'
+import { shiftOrderPrepayments } from './shiftOrderPrepayments'
 
 function validateCashAmount(amount: number): void {
   if (!Number.isSafeInteger(amount) || amount < 0) throw new Error('Некоректна сума готівки')
@@ -235,6 +236,7 @@ export class LocalPosShifts extends LocalPosFiscalGuards {
     debt_payments: ReturnType<typeof shiftDebtPayments>
     deposit_topups: { cash: number; card: number; transfer: number }
     deposit_payouts: { cash: number; card: number; transfer: number }
+    order_prepayments: { paidEarlier: number; forLater: number }
     refunds_by_method: ShiftMoneyByMethod
     sales: Array<{
       id: string
@@ -331,6 +333,7 @@ export class LocalPosShifts extends LocalPosFiscalGuards {
         debt_payments: debtPayments,
         deposit_topups: shiftDepositTopups(this.db, tenantId, shift.id),
         deposit_payouts: shiftDepositPayouts(this.db, tenantId, shift.id),
+        order_prepayments: shiftOrderPrepayments(this.db, tenantId, shift.id),
         by_method: byMethod,
         refunds_by_method: refunds.byMethod,
         sales,

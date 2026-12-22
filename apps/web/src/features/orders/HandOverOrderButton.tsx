@@ -13,7 +13,7 @@ type HandOverItem = { id: string; name: string; sku?: string | null; product_id?
 type HandOverOrder = {
   updated_at?: string
   id: string; status?: string | null; order_number?: number | null; kp_number?: string | null
-  total_amount: number; discount_amount?: number | null; total_paid?: number | null; prepayment?: number | null
+  total_amount: number; discount_amount?: number | null; total_paid?: number | null; prepayment?: number | null; bonus_paid?: number | null
   customer_id?: string | null; customer?: { id: string; phone: string; full_name: string | null } | null
   items?: HandOverItem[]
 }
@@ -119,7 +119,9 @@ export function HandOverOrderButton({ order, onDone, size, secondary: secondaryS
       ? 'Неоплачене або частину замовлення видають лише клієнту — виберіть клієнта в замовленні.'
       : !plan.whole && Number(order.discount_amount || 0) > 0
         ? 'Замовлення має знижку на все замовлення — його видають повністю.'
-        : null
+        : !plan.whole && Number(order.bonus_paid || 0) > 0
+          ? 'Замовлення частково оплачене бонусами — його видають повністю. Частину може видати касир на екрані каси.'
+          : null
 
   // За замовчуванням відмічено все готове, крім рядків без картки товару (їх каса не видасть).
   function start() { setError(''); setSelected(new Set(openItems.filter(item => arrivedIds.includes(item.id) && !hasNoProductCard(item)).map(item => item.id))); setOpen(true) }

@@ -69,8 +69,8 @@ describe('catalog agent safety',()=>{
     const a=product();product('Інший','w811-80')
     expect(()=>agent.apply({operation_id:randomUUID(),items:[patch(a,{sku:'W811/80'})]},'owner')).toThrow('іншому товару')
     const settings={markup_rules:[{minPrice:0,maxPrice:100000,markupPct:30}],price_rounding_enabled:true,price_rounding_step:100,price_rounding_dir:'up'}
-    expect(gridAgentPrice(10001,settings)).toBe(13100)
-    expect(gridAgentPrice(10001,{...settings,price_rounding_enabled:false,price_rounding_dir:'nearest'})).toBe(13000)
+    expect(gridAgentPrice(10001,settings)).toBe(13500) // 22.12.2026: єдине правило — крок не менший за 5 грн, вгору
+    expect(gridAgentPrice(10001,{...settings,price_rounding_enabled:false,price_rounding_dir:'nearest'})).toBe(13500)
     expect(gridAgentPrice(100,{})).toBeNull()
   })
   it('archives only a confirmed empty duplicate with no history and never merges stock',()=>{

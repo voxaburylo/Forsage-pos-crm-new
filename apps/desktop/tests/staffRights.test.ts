@@ -33,7 +33,7 @@ describe('staff rights switched on by the owner', () => {
     expect(effectiveStaffRights(db, 'owner-1', 'owner')).toEqual(ALL)
     expect(effectiveStaffRights(db, 'manager-1', 'manager')).toEqual(ALL)
     expect(effectiveStaffRights(db, 'cashier-1', 'cashier')).toEqual(ALL)
-    expect(effectiveStaffRights(db, 'store-1', 'storekeeper')).toEqual({ orders: false, purchase_prices: true, reports: false, writeoffs: true, inventory_complete: false, receiving: true })
+    expect(effectiveStaffRights(db, 'store-1', 'storekeeper')).toEqual({ orders: false, purchase_prices: true, reports: false, writeoffs: true, inventory_complete: true, receiving: true })
     expect(effectiveStaffRights(db, 'tire-1', 'tire_worker')).toEqual({ orders: false, purchase_prices: false, reports: false, writeoffs: false, inventory_complete: false, receiving: false })
   })
 
@@ -109,7 +109,7 @@ describe('staff rights switched on by the owner', () => {
     // Іншим ролям перемикачі не потрібні: касир і власник мають це за роллю, менеджерові інших не стосується.
     expect(rightRefusal('desktop:inventory:complete', 'cashier', effectiveStaffRights(db, 'cashier-1', 'cashier'))).toBe('')
     expect(() => setStaffRight(db, 'cashier-1', 'inventory_complete', true)).toThrow('уже має за своєю роллю')
-    expect(() => setStaffRight(db, 'store-1', 'inventory_complete', true)).toThrow('не вмикається')
+    expect(() => setStaffRight(db, 'store-1', 'inventory_complete', true)).toThrow('уже має за своєю роллю')
     const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
     expect(main).toContain("if (RIGHT_CHANNELS.has(channel) && localNetwork?.getStatus().mode !== 'client') {")
   })
@@ -118,7 +118,7 @@ describe('staff rights switched on by the owner', () => {
     const now = new Date().toISOString()
     for (const value of ['not json', '{"users":[]}', '{"users":{"store-1":{"orders":"yes","reports":1}}}', '{"users":{"store-1":null}}']) {
       db.prepare(`INSERT INTO app_meta(key,value_json,updated_at) VALUES('staff-rights:v1',?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json`).run(value, now)
-      expect(effectiveStaffRights(db, 'store-1', 'storekeeper')).toEqual({ orders: false, purchase_prices: true, reports: false, writeoffs: true, inventory_complete: false, receiving: true })
+      expect(effectiveStaffRights(db, 'store-1', 'storekeeper')).toEqual({ orders: false, purchase_prices: true, reports: false, writeoffs: true, inventory_complete: true, receiving: true })
       expect(effectiveStaffRights(db, 'cashier-1', 'cashier')).toEqual(ALL)
     }
   })

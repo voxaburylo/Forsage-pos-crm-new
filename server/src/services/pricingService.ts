@@ -1,7 +1,7 @@
 import { db } from '../db/supabase.js'
 import { runTransaction } from '../db/pg.js'
 import { AppError } from '../middleware/errorHandler.js'
-import { findMarkupPct, roundToStep, roundingFromSettings, type MarkupRule } from '../lib/markup.js'
+import { findMarkupPct, gridPrice, GRID_DEFAULT_PCT, roundingFromSettings, type MarkupRule } from '../lib/markup.js'
 
 // No fallback TENANT_ID
 
@@ -181,13 +181,11 @@ export async function calculatePrice(params: PriceCalcParams, tenantId: string):
     const rounding = roundingFromSettings(settings);
 
     if (markupPct !== null) {
-      retailPrice = roundToStep(Math.round(params.purchasePrice * (1 + markupPct / 100)), rounding);
+      retailPrice = gridPrice(params.purchasePrice, markupPct, rounding);
     } else {
+      // 22.12.2026: єдине правило — без підхожого рядка сітки +30%, як на касі.
       const rules = (settings as any)?.markup_rules as MarkupRule[] | undefined;
-      const pct = findMarkupPct(rules, params.purchasePrice);
-      if (pct !== null) {
-        retailPrice = roundToStep(Math.round(params.purchasePrice * (1 + pct / 100)), rounding);
-      }
+      retailPrice = gridPrice(params.purchasePrice, findMarkupPct(rules, params.purchasePrice) ?? GRID_DEFAULT_PCT, rounding);
     }
   }
 
@@ -245,17 +243,12 @@ export async function autoRetailPrice(purchasePrice: number, tenantId: string, c
   if (categoryId) {
     const markupPct = await getCategoryMarkup(categoryId, tenantId);
     if (markupPct !== null) {
-      return roundToStep(Math.round(purchasePrice * (1 + markupPct / 100)), rounding);
+      return gridPrice(purchasePrice, markupPct, rounding);
     }
   }
 
-  const rules = (settings as any)?.markup_rules as Array<{ minPrice: number; maxPrice: number; markupPct: number }> | undefined;
-  if (rules && rules.length > 0) {
-    const rule = rules.find((r) => purchasePrice >= r.minPrice && purchasePrice < r.maxPrice);
-    if (rule) {
-      return roundToStep(Math.round(purchasePrice * (1 + rule.markupPct / 100)), rounding);
-    }
-  }
-
-  return null;
+  // 22.12.2026: єдине правило — без підхожого рядка сітки +30%, як на касі.
+  const rules = (settings as any)?.markup_rules as MarkupRule[] | undefined;
+  if (!(purchasePrice > 0)) return null;
+  return gridPrice(purchasePrice, findMarkupPct(rules, purchasePrice) ?? GRID_DEFAULT_PCT, rounding);
 }

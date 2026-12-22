@@ -1,6 +1,7 @@
+import { gridRetailPrice } from '@/lib/gridRetail'
 import { hasManualPrice } from './invoiceManualPrice'
 import type { desktopBridge } from '@/lib/desktopBridge'
-import { invoiceProductBase, roundRetailBySettings, type LineItem } from './invoiceFormModel'
+import { invoiceProductBase, type LineItem } from './invoiceFormModel'
 
 type Supply = NonNullable<NonNullable<ReturnType<typeof desktopBridge>>['supply']>
 export type InvoiceMatch = Awaited<ReturnType<NonNullable<Supply['previewInvoiceFromAi']>>>[number]
@@ -59,9 +60,8 @@ export function aiRowsToInvoiceItems(rows: Record<string, unknown>[], reviews: I
     const suggested = value(raw.category_name ?? raw.category ?? raw.folder_name ?? raw.folder)
     const category = categories.find(item => categoryKey(item.name) === categoryKey(suggested))
     const matchedCategory = review.candidates.find(candidate => candidate.id === review.product_id)?.category_id
-    const categoryMarkup = settings.category_markups?.find((rule: any) => rule.category_id === (matchedCategory ?? category?.id))
-    const rule = settings.markup_rules?.find((rule: any) => purchase >= Number(rule.minPrice) && purchase < Number(rule.maxPrice))
-    const retail = roundRetailBySettings(Math.round(purchase * (1 + Number(categoryMarkup?.markup_pct ?? rule?.markupPct ?? 30) / 100)), settings)
+    // 22.12.2026: єдине правило ціни за сіткою — lib/gridRetail.ts.
+    const retail = gridRetailPrice(purchase, matchedCategory ?? category?.id ?? null, settings)
     const item: LineItem = {
       client_key: crypto.randomUUID(), product_name: review.name, sku: value(raw.sku ?? raw.article),
       barcode: '', unit: invoiceUnit(value(raw.unit)), qty: Number.isFinite(qty) ? qty : 0,

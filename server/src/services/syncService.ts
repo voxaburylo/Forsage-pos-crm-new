@@ -28,6 +28,7 @@ import {
 } from './sync/syncCore.js'
 import type { SyncOutboxOperation, SyncPushResult } from './sync/syncCore.js'
 import { applyStaffPinUpdated, applyStaffUserUpsert, applyStaffUserDeleted, applyCommissionRuleCreated, applyCommissionRuleDeleted, applySalaryPaymentCreated, applySalaryPaymentDeleted } from './sync/staffHandlers.js'
+import { applyCustomerMerged } from './sync/customerMerge.js'
 import { applyCustomerUpsert, applyCustomerDeleted, applyCustomerVehicleUpsert, applyCustomerVehicleDeleted, applyCustomerDebtPaid, applyCustomerDepositChanged, applyCustomerBonusAdjusted } from './sync/customerHandlers.js'
 import { applySupplierUpsert, applySupplierDeleted, applySupplierMerged, applySupplierInvoiceCreated, applySupplierInvoiceUpdated, applySupplierInvoicePosted, applySupplierInvoicePaymentAdded, applySupplierInvoiceCancelled, applySupplierInvoiceDeleted } from './sync/supplierHandlers.js'
 import { applyInventoryCreated, applyInventoryStarted, applyInventoryDeleted, applyInventoryCompleted, applyReserveCreated, applyReserveReleased, applyWarehouseMovementCreated, applyWriteoffCreated } from './sync/inventoryHandlers.js'
@@ -304,6 +305,10 @@ async function applyLocalOperation(params: {
   }
   if (operation.operation_type === 'customer.deleted') {
     await applyCustomerDeleted(tenantId, operation)
+    return
+  }
+  if (operation.operation_type === 'customer.merged') {
+    await applyCustomerMerged(tenantId, operation)
     return
   }
   if (operation.operation_type === 'customer_vehicle.created' || operation.operation_type === 'customer_vehicle.updated') {

@@ -15,6 +15,7 @@ import { adjustCustomerDebt, type DebtAdjustmentInput } from './adjustCustomerDe
 import { LocalPosShifts } from './shifts'
 import { customerPhoneKey, customerPhoneFragment, normalizeCustomerBarcode, validateCustomerChanges } from './customerValidation'
 import { idempotentMutation } from '../idempotentMutation'
+import { mergeCustomers, type MergeCustomersInput } from './mergeCustomers'
 import { loadCustomerListExtras } from './customerListExtras'
 
 type CustomerSaveResult = { data: any; meta?: { reused: boolean; vehicle_added: boolean; card_attached?: boolean } }
@@ -463,6 +464,14 @@ export class LocalPosCustomers extends LocalPosShifts {
       LIMIT 50
     `).all(tenantId, customerId)
     return { balance: Number(customer.deposit_balance ?? 0), transactions }
+  }
+
+  /** 22.12.2026: об'єднання двох карток одного клієнта — pos/mergeCustomers.ts. */
+  mergeCustomers(input: MergeCustomersInput) {
+    return mergeCustomers(this.db, input, {
+      addOutbox: (...args) => this.addOutbox(...args),
+      addAudit: (...args) => this.addAudit(...args),
+    })
   }
 
   adjustDebt(input: DebtAdjustmentInput) {

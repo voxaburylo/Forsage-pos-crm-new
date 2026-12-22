@@ -10,15 +10,17 @@ import { SaleDetailModal } from '@/features/sales/SaleDetailModal'
 import { useListViewState, useViewNavigation } from '@/hooks/useViewNavigation'
 import { useAuthStore } from '@/stores/authStore'
 
-export type ShowCustomerHistory = (kind: 'debt' | 'deposit') => void
+export type ShowCustomerHistory = (kind: 'debt' | 'deposit' | 'bonus') => void
+
+const BONUS_LABEL: Record<string, string> = { earn: 'Нараховано за покупку', spend: 'Оплачено бонусами', refund: 'Повернення', manual: 'Виправлення вручну' }
 
 export function CustomerHistory({ customerId, revision = 0, showRef }: { customerId: string; revision?: number; showRef?: Ref<ShowCustomerHistory> }) {
   const userScope = useAuthStore(state => `${state.session?.user?.id ?? ''}:${state.session?.user?.app_metadata?.role ?? ''}`)
   const { open } = useViewNavigation(`/customers/${encodeURIComponent(customerId)}`)
-  const [view, setView] = useListViewState(`customer:history:${customerId}`, { kind: 'sales' as 'sales'|'deposit'|'debt', from: '', to: '' })
+  const [view, setView] = useListViewState(`customer:history:${customerId}`, { kind: 'sales' as 'sales'|'deposit'|'debt'|'bonus', from: '', to: '' })
   const { from, to } = view
   const hasLocalHistory = Boolean(desktopBridge()?.pos.customerHistory)
-  const kind = view.kind === 'debt' && !hasLocalHistory ? 'sales' : view.kind
+  const kind = (view.kind === 'debt' || view.kind === 'bonus') && !hasLocalHistory ? 'sales' : view.kind
   const historySelect = useRef<HTMLSelectElement>(null)
   const location = useLocation()
   const shown = useRef('')
@@ -49,7 +51,7 @@ export function CustomerHistory({ customerId, revision = 0, showRef }: { custome
         ...(from?{from:businessDateRangeUtc(from,from).from}:{}),
         to:to?businessDateRangeUtc(to,to).to:asOf.current}
       const local=desktopBridge()?.pos.customerHistory
-      if (kind === 'debt' && !local) throw Error('Немає зв’язку з головною касою.')
+      if ((kind === 'debt' || kind === 'bonus') && !local) throw Error('Немає зв’язку з головною касою.')
       const result=local ? await local(customerId,kind,options) :
         await api.get<{data:any[];has_more:boolean}>(`/api/v1/customers/${customerId}/history/${kind}?${new URLSearchParams(Object.entries(options).map(([k,v])=>[k,String(v)]))}`)
       if(token!==generation.current)return
@@ -69,7 +71,7 @@ export function CustomerHistory({ customerId, revision = 0, showRef }: { custome
     <h3 className="mb-3 font-semibold">Історія клієнта</h3>
     <div className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-end sm:gap-3">
       <select ref={historySelect} aria-label="Вид історії" value={kind} onChange={e=>setView(previous=>({...previous,kind:e.target.value as typeof kind}))} className="col-span-2 min-w-0 max-w-full rounded border p-2">
-        <option value="sales">Чеки</option>{hasLocalHistory && <option value="debt">Рух боргу</option>}<option value="deposit">Рух коштів рахунку</option>
+        <option value="sales">Чеки</option>{hasLocalHistory && <option value="debt">Рух боргу</option>}<option value="deposit">Рух коштів рахунку</option>{hasLocalHistory && <option value="bonus">Рух бонусів</option>}
       </select>
       <label className="min-w-0 text-sm">З <input aria-label="Історія від" type="date" value={from} onChange={e=>setView(previous=>({...previous,from:e.target.value}))} className="block w-full min-w-0 max-w-full rounded border p-1.5 sm:w-auto"/></label>
       <label className="min-w-0 text-sm">До <input aria-label="Історія до" type="date" value={to} onChange={e=>setView(previous=>({...previous,to:e.target.value}))} className="block w-full min-w-0 max-w-full rounded border p-1.5 sm:w-auto"/></label>
@@ -98,6 +100,14 @@ export function CustomerHistory({ customerId, revision = 0, showRef }: { custome
         <span>{formatDateTime(row.created_at)}{row.method && ' · ' + customerMoneyLabel(row.method)}</span>
         {row.balance_after != null && <span>{row.event === 'adjustment' ? 'Після коригування' : 'Після оплати'} {formatMoney(row.balance_after)}</span>}
       </div>
+    </div> : kind === 'bonus' ? <div key={row.id} className="flex flex-wrap justify-between gap-2 py-3 text-sm" data-bonus-row>
+      <div className="min-w-0 break-words">
+        <p className="font-medium">{BONUS_LABEL[row.transaction_type] ?? 'Операція з бонусами'}</p>
+        {row.description && <p className="text-slate-700">{row.description}</p>}
+        {row.sale_id && row.sale_number && <button type="button" className="text-left text-yellow-800 hover:underline" onClick={()=>setSelected({customerId,saleId:row.sale_id})}>Чек №{row.sale_number}</button>}
+        <p className="text-xs text-gray-500">{formatDateTime(row.created_at)}</p>
+      </div>
+      <strong className={'whitespace-nowrap tabular-nums ' + (row.amount < 0 ? 'text-red-700' : 'text-emerald-700')}>{row.amount < 0 ? '−' : '+'}{formatMoney(Math.abs(row.amount))}</strong>
     </div> : <div key={row.id} className="flex flex-wrap justify-between gap-2 py-3 text-sm">
       <div className="min-w-0 break-words">
         {kind==='sales' ? <button type="button" className="text-left font-medium text-yellow-800 hover:underline" onClick={()=>setSelected({customerId,saleId:row.id})}>{'Чек №'+row.sale_number}</button> : <p>{row.notes||'Операція рахунку'}</p>}
