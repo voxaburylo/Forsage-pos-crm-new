@@ -85,7 +85,13 @@ try {
   assert.equal(await page.getByLabel('Фільтр за брендом').inputValue(),'')
   assert.equal(await page.evaluate(()=>fixture.writes.length),4)
   console.log('PASS: actual catalog requests preserve all filters for text/numeric typing; scanner callback remains global and does not write products')
+  // 22.12.2026 (пакет 250, QA H): касир править ціну й комірку в списку — каса йому це дозволяє («у касирів усі права»).
   await page.evaluate(()=>{fixture.role='cashier';fixture.mount()})
+  await page.getByRole('button',{name:'Тестовий товар 1',exact:true}).waitFor()
+  assert.equal(await first.getByTitle('Клік — змінити ціну',{exact:true}).isDisabled(),false)
+  assert.equal(await first.getByTitle('Клік — змінити комірку',{exact:true}).isDisabled(),false)
+  // Хто лише переглядає (СТО) — поля в списку закриті.
+  await page.evaluate(()=>{fixture.role='sto_viewer';fixture.mount()})
   await page.getByRole('button',{name:'Тестовий товар 1',exact:true}).waitFor()
   assert.equal(await first.getByTitle('Ціна',{exact:true}).isDisabled(),true)
   assert.equal(await first.getByTitle('Комірка',{exact:true}).isDisabled(),true)
