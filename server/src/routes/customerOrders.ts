@@ -1515,7 +1515,7 @@ router.delete('/:id', requireRole('owner', 'admin'), async (req, res, next) => {
         || paidInLedger !== 0
         || paymentCount > 0
         || state.sale_id) {
-        throw new AppError('ORDER_DELETE_FORBIDDEN', 'Видалити можна лише неоплачений чернетковий заказ. Інший заказ можна скасувати або архівувати.', 409)
+        throw new AppError('ORDER_DELETE_FORBIDDEN', 'Видалити можна лише неоплачену чернетку. Інше замовлення можна скасувати або архівувати.', 409)
       }
 
       const stamp = await client.query<{ at: Date }>('SELECT clock_timestamp() AS at')

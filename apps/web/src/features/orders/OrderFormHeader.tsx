@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Car, ChevronDown, ChevronRight, Pencil } from 'lucide-react'
 import { formatMoney } from '@/lib/utils'
+import { CopyValue } from '@/components/CopyValue'
 
 /**
  * Шапка бланка замовлення на ПК: клієнт і авто одним рядком (30.11.2026, план замовлень, пакет Б, п. 7).
@@ -35,22 +36,23 @@ export function OrderFormHeader({ customerName, customerPhone, debtKop, vehicle,
         <p className="flex min-w-0 items-center gap-1.5" data-order-form-customer>
           <button type="button" disabled={!onChangeCustomer} onClick={onChangeCustomer} aria-label={onChangeCustomer ? 'Змінити клієнта' : 'Є оплата'} className={change}>
             <b className="max-w-48 truncate text-base font-semibold text-gray-900" title={name || undefined}>{title}</b>
-            {name && phone && name !== phone && <span className="whitespace-nowrap tabular-nums text-gray-600">{phone}</span>}
             {onChangeCustomer ? <ChevronDown size={15} /> : <span className="text-gray-600">Є оплата</span>}
           </button>
+          {/* 23.12.2026: телефон і VIN — поза кнопкою «змінити», копіюються натиском. */}
+          {phone && <CopyValue value={phone} label="Телефон" className="whitespace-nowrap tabular-nums text-gray-600">{name && name !== phone ? phone : <></>}</CopyValue>}
           {debtKop > 0 && <span className="whitespace-nowrap text-sm font-medium tabular-nums text-red-800" title="У клієнта є непогашений борг">Борг: {formatMoney(debtKop)}</span>}
         </p>
         {vehicle && (
           <p className="flex min-w-0 items-center gap-1.5" data-order-form-vehicle>
             <Car size={15} className="shrink-0 text-gray-400" />
-            {!onChangeVehicle ? <span className="flex flex-wrap gap-x-2 text-gray-700">{vehicle.text}<span className="break-all font-mono">{vehicle.vin}</span></span>
+            {!onChangeVehicle ? <span className="text-gray-700">{vehicle.text}</span>
             : vehicleChoosing ? <span className="text-gray-500">виберіть нижче</span> : <>
               <button type="button" aria-label="Змінити авто" onClick={onChangeVehicle} className={change}>
-              {vehicle.text && <span className="max-w-52 truncate text-gray-900" title={vehicle.text}>{vehicle.text}</span>}
-              {vehicle.vin && <span className="whitespace-nowrap font-mono text-sm text-gray-600">{vehicle.vin}</span>}
+              <span className="max-w-52 truncate text-gray-900" title={vehicle.text || undefined}>{vehicle.text || 'Авто'}</span>
               <ChevronDown size={15} />
               </button>
             </>}
+            {vehicle.vin && !vehicleChoosing && <CopyValue value={vehicle.vin} label="VIN" className="whitespace-nowrap font-mono text-sm text-gray-600" />}
           </p>
         )}
       </div>
@@ -63,23 +65,24 @@ export function OrderPhoneHeader({ customerName, customerPhone, vehicle, debtKop
   const contact = [customerName, customerPhone].filter((v,i,a) => v && a.indexOf(v) === i)
   return (
     <div className="border-b border-gray-200 pb-2" data-order-phone-header>
+      <div className="flex flex-wrap items-center gap-x-2">
       <button type="button" disabled={!onChangeCustomer} onClick={onChangeCustomer} aria-label="Змінити клієнта" data-order-change-customer
-        className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-base font-semibold">
+        className="flex min-h-11 min-w-0 flex-1 basis-40 items-center justify-between gap-2 text-left text-base font-semibold">
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 [overflow-wrap:anywhere]">
           {contact[0] || 'Обрати клієнта'}
-          {contact[1] && <span className="font-normal tabular-nums text-gray-600">{contact[1]}</span>}
         </span>
         {onChangeCustomer && <Pencil size={17} className="shrink-0" />}
       </button>
-      {vehicle && (onChangeVehicle ? (
+      {customerPhone && <CopyValue value={customerPhone} label="Телефон" className="whitespace-nowrap tabular-nums text-gray-600">{contact[1] ? contact[1] : <></>}</CopyValue>}
+      </div>
+      {vehicle && <div className="flex flex-wrap items-center gap-x-2 text-[15px] text-gray-600">{onChangeVehicle ? (
         <button type="button" onClick={onChangeVehicle} aria-label="Змінити авто"
-          className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-[15px] text-gray-600">
-          <span className="flex min-w-0 flex-wrap gap-x-2">{vehicle.text}
-            {vehicle.vin && <span className="break-all font-mono">{vehicle.vin}</span>}
-          </span>
+          className="flex min-h-11 min-w-0 flex-1 basis-40 items-center justify-between gap-2 text-left">
+          <span className="min-w-0">{vehicle.text || 'Авто'}</span>
           <ChevronRight size={17} className="shrink-0" />
         </button>
-      ) : <div className="flex flex-wrap gap-x-2 text-[15px] text-gray-600">{vehicle.text}<span className="break-all font-mono">VIN {vehicle.vin}</span></div>)}
+      ) : <span>{vehicle.text}</span>}
+      {vehicle.vin && <CopyValue value={vehicle.vin} label="VIN" className="font-mono" />}</div>}
       {debtKop > 0 && <span className="text-sm font-medium tabular-nums text-red-800">Борг {formatMoney(debtKop)}</span>}
     </div>
   )

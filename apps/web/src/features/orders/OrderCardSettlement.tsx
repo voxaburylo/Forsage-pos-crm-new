@@ -60,7 +60,7 @@ export function OrderCardSettlement({ order, access, disabled, start, children, 
     </div>
     {needsCustomer ? <p className="mt-2 text-sm text-slate-600">Для видачі в борг або частинами виберіть клієнта в замовленні.</p>
       : part || handOver ? <p className="mt-2 text-sm text-slate-600 empty:hidden">
-        {!whole && (received ? pending.length===1 ? <>Прибуло {receivedUnits(received)} з {received.qty} шт. </> : <>Звірте неповний прихід. </>
+        {!whole && (received ? pending.length===1 ? <>Приїхало {receivedUnits(received)} з {received.qty} шт. </> : <>Звірте неповний прихід. </>
           : <>Можна видати {ready.length} із {pending.length} поз. </>)}
         {shelf > 0 && <strong>Візьміть зі складу {shelf} поз. і звірте кількість. </strong>}
         {part && !whole ? 'За вибране можна заплатити зараз або взяти в борг. Решта перейде в нове замовлення.'

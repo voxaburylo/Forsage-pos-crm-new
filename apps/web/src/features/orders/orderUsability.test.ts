@@ -17,7 +17,7 @@ describe('order and picking usability review', () => {
     expect(stageRepeatsStatus('Зібрано — до видачі', 'До видачі')).toBe(true)
     expect(stageRepeatsStatus('До видачі', 'До видачі')).toBe(true)
     expect(stageRepeatsStatus('Замовлено 1 з 2', 'Замовлено')).toBe(false)
-    expect(stageRepeatsStatus('Замовлено — чекаємо', 'Замовлено')).toBe(false)
+    expect(stageRepeatsStatus('Замовлено — чекаємо', 'Замовлено')).toBe(true) // 23.12.2026: другої плашки не треба
     expect(stageRepeatsStatus('Зібрати зі складу', 'Нове')).toBe(false)
   })
 

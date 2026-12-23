@@ -50,7 +50,7 @@ export function rowStage(order:StageOrder, stage:Stage):Stage {
     if (order.items?.some(i=>i.item_type==='service' && i.source_type==='supplier' && ['pending','ordered'].includes(i.item_status ?? ''))) return stage
     return {label:supply.length?'Приїхало':'Зібрано',color:'green'}
   }
-  if (!supply.length) return goods.every(i=>i.source_type==='warehouse') ? {label:'На складі',color:'yellow'} : stage
+  if (!supply.length) return goods.every(i=>i.source_type==='warehouse') ? {label:'Зібрати зі складу',color:'yellow'} : stage
   if (arrived) return {...stage,label:'Приїхало '+arrived+' з '+goods.length}
   if (supply.every(i=>i.item_status==='ordered')) return {label:'Чекаємо',color:'yellow'}
   if (supply.every(i=>i.item_status==='pending') && order.status!=='in_progress') return {...stage,label:'Замовити'}

@@ -1,10 +1,10 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { toast } from '@/components/ui/Toast'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { formatMoney } from '@/lib/utils'
-import { orderDebtApproval } from '@/features/pos/orderDebtApproval'
+import { orderDebtApproval, readOrderDebtTerms } from '@/features/pos/orderDebtApproval'
 import { posOrderApi } from '@/features/pos/posOrderApi'
 import { formatOrderNo } from './orderActions'
 import { itemReadyToHandOver } from './orderReadiness'
@@ -65,7 +65,7 @@ export function canHandOverHere(): boolean {
 
 /**
  * 30.11.2026 (план замовлень, пакет А): видати можна прибуле І товар зі складу, який замовлення тримає бронню.
- * Раніше складський товар у цьому вікні був «ще не прибуло» з вимкненою галочкою, а в замовлення з одних складських
+ * Раніше складський товар у цьому вікні був «ще не приїхало» з вимкненою галочкою, а в замовлення з одних складських
  * товарів кнопки «Видати клієнту» не було зовсім.
  */
 export function readyToHandOverIds(order: HandOverOrder): string[] {
@@ -85,7 +85,7 @@ export function hasNoProductCard(item: HandOverItem): boolean {
 
 /** Підпис стану позиції у вікні видачі. */
 export function handOverItemState(item: HandOverItem, orderStatus: string): { ready: boolean; label: string } {
-  if (item.item_status === 'arrived') return { ready: true, label: hasNoProductCard(item) ? 'прибуло · без картки товару' : 'прибуло' }
+  if (item.item_status === 'arrived') return { ready: true, label: hasNoProductCard(item) ? 'приїхало · без картки товару' : item.source_type === 'warehouse' ? 'зібрано' : 'приїхало' }
   if (itemReadyToHandOver(item, orderStatus)) return { ready: true, label: 'на складі' }
   return { ready: false, label: item.item_status === 'ordered' ? 'їде від постачальника' : 'ще не замовлено' }
 }
@@ -93,6 +93,21 @@ export function handOverItemState(item: HandOverItem, orderStatus: string): { re
 /** Показувати, коли є хоч одна готова до видачі відкрита позиція. */
 export function hasArrivedOpenItems(order: HandOverOrder): boolean {
   return readyToHandOverIds(order).length > 0
+}
+
+/** Скільки клієнт буде винен разом. Не прочиталось — рядка немає; ліміт усе одно звіряє сама видача. */
+function DebtAfter({ customerId, amount }: { customerId: string | null; amount: number }) {
+  const [terms, setTerms] = useState<{ balance: number; limit: number | null } | null>(null)
+  useEffect(() => {
+    let active = true
+    setTerms(null)
+    if (customerId) readOrderDebtTerms(customerId).then(value => { if (active) setTerms(value) }, () => undefined)
+    return () => { active = false }
+  }, [customerId])
+  if (!terms) return null
+  const after = terms.balance + amount, over = Boolean(terms.limit && after > terms.limit)
+  return <div className={'flex justify-between ' + (over ? 'font-semibold text-amber-800' : 'text-gray-700')} data-hand-over-debt-after>
+    <span>Загальний борг стане{over ? ' · понад ліміт ' + formatMoney(terms.limit!) : ''}</span><span>{formatMoney(after)}</span></div>
 }
 
 export function HandOverOrderButton({ order, onDone, size, secondary: secondaryStyle }: { order: HandOverOrder; onDone: () => void; size?: 'sm'; secondary?: boolean }) {
@@ -137,9 +152,9 @@ export function HandOverOrderButton({ order, onDone, size, secondary: secondaryS
     try {
       const shelf = openItems.some(i => selected.has(i.id) && i.source_type === 'warehouse' && i.item_status === 'pending')
       const checkPick = shelf ? 'Взяли вибрані товари з полиці та звірили кількість?' : ''
-      if (checkPick && !plan.debt && !window.confirm(checkPick)) return
-      const approval = await orderDebtApproval(order.customer_id || order.customer?.id || null, plan.debt,
-        plan.debt > 0 ? [checkPick, handOverConfirmText({ number, customer, remaining: plan.debt })].filter(Boolean).join('\n\n') : undefined)
+      if (checkPick && !window.confirm(checkPick)) return
+      // 23.12.2026: сума боргу вже видна у вікні — вдруге питаємо лише понад ліміт (це робить orderDebtApproval).
+      const approval = await orderDebtApproval(order.customer_id || order.customer?.id || null, plan.debt)
       if (!approval) return
       const result = await posOrderApi.handOver(order.id, plan.whole ? undefined : [...selected], { ...approval, expected_updated_at:order.updated_at })
       const debt = Number(result?.data?.debt_amount ?? 0)
@@ -186,6 +201,7 @@ export function HandOverOrderButton({ order, onDone, size, secondary: secondaryS
             <div className="flex justify-between"><span>Видається на суму</span><b>{formatMoney(plan.handed)}</b></div>
             <div className="flex justify-between"><span>Внесено за замовлення</span><span>{formatMoney(plan.paid)}</span></div>
             {plan.debt > 0 && <div className="flex justify-between text-red-900"><span>Стане боргом клієнта</span><b>{formatMoney(plan.debt)}</b></div>}
+            {plan.debt > 0 && <DebtAfter customerId={order.customer_id || order.customer?.id || null} amount={plan.debt} />}
             {plan.toAccount > 0 && <div className="flex justify-between text-emerald-700"><span>Зайве — на рахунок клієнта</span><b>{formatMoney(plan.toAccount)}</b></div>}
             {plan.restCount > 0 && <div className="text-gray-600">Ще {plan.restCount} поз. переходять у нове замовлення того ж клієнта.</div>}
             {plan.debt > 0 && <div className="text-xs text-gray-500">Погашення — у розрахунках клієнта або на касі у вкладці «Борг».</div>}

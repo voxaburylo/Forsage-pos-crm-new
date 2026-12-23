@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/authStore'
-import { orderNumber, validateOrderRows, isReadyOrderStatus, isWorkOrderStatus, orderEditPath } from './orderUx'
+import { orderNumber, validateOrderRows, inReadyList, isWorkOrderStatus, orderEditPath } from './orderUx'
 import { orderApi } from './orderApi'
 import { OrderLanBadge, OrderLanNotice } from './OrderLanNotice'
 import { isCompletedOrderStatus, isTerminalOrderStatus } from './orderStatus'
@@ -755,7 +755,7 @@ export default function OrdersPage() {
   const [hasMoreOrders, setHasMoreOrders] = useState(false)
   // ui
   const [view, setView] = useListViewState<{ tab: Tab; offset: number; search: string; sort?: OrderListSort; day?: string; beforeSearchOffset?: number }>(chatMode ? 'chats:list' : 'orders:list',
-    () => ({ tab: chatMode ? 'bots' : 'all', offset: 0, search: '', sort: 'created_desc', day: '' }))
+    () => ({ tab: chatMode ? 'bots' : 'open', offset: 0, search: '', sort: 'created_desc', day: '' }))
   const { offset, search } = view
   // 12.12.2026 (власник: «раздели заказы по дням, добавь сортировку, поиск заказов по дням») — orderListDays.ts.
   const listSort = orderListSortOf(view.sort)
@@ -1061,7 +1061,7 @@ export default function OrdersPage() {
       if (tab === 'open')      return !isTerminalOrderStatus(o.status)
       if (tab === 'drafts')    return isDraft(o)
       if (tab === 'active')    return isWorkOrderStatus(o.status)
-      if (tab === 'ready')     return isReadyOrderStatus(o.status)
+      if (tab === 'ready')     return inReadyList(o)
       if (tab === 'completed') return isCompletedOrderStatus(o.status)
       if (tab === 'canceled')  return o.status === 'canceled'
       return true
@@ -1094,7 +1094,7 @@ export default function OrdersPage() {
   const stats = useMemo(() => ({
     drafts:    orders.filter(isDraft).length,
     active:    orders.filter((o) => isWorkOrderStatus(o.status)).length,
-    ready:     orders.filter((o) => isReadyOrderStatus(o.status)).length,
+    ready:     orders.filter(inReadyList).length,
     completed: orders.filter((o) => isCompletedOrderStatus(o.status)).length,
   }), [orders, chats])
 

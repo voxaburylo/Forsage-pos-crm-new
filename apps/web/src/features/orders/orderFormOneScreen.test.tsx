@@ -41,7 +41,7 @@ describe('order form header: customer and car in one line', () => {
     expect(guest).not.toContain('Авто:')
     // Без імені — телефон один раз, а не двічі.
     const phoneOnly = renderToStaticMarkup(<OrderFormHeader customerName={null} customerPhone="0966429071" debtKop={0} vehicle={null} vehicleChoosing={false} onChangeCustomer={noop} onChangeVehicle={noop} />)
-    expect(phoneOnly.match(/0966429071/g)).toHaveLength(1)
+    expect(phoneOnly.match(/>0966429071</g)).toHaveLength(1)
   })
   it('car text: the chosen car, the car saved in the order, or «без авто»', () => {
     expect(orderVehicleText({ brand: 'Renault', model: 'Clio', year: 2012 }, null)).toBe('Renault Clio (2012)')

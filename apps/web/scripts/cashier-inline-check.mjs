@@ -301,10 +301,11 @@ export async function checkInlineCashier({ open, readyOrder, fx, shots }) {
     await page.getByLabel('Прийняти зараз, грн').fill('300')
     await page.getByText('У борг 500,00 ₴').waitFor()
     const dialog = page.locator('[data-partial-issue]')
+    // 23.12.2026: спершу вибрано «Переказ»; про борг, який видно у вікні, вдруге не питаємо.
+    await dialog.getByLabel('Спосіб оплати').selectOption('cash')
     await dialog.getByLabel('Отримано готівкою').fill('500')
     assert.match(await dialog.locator('[data-order-change]').innerText(), /Решта\s*200,00/)
     if (shots) await page.screenshot({ path: path.join(shots, 'cash-partial-438.png') })
-    page.once('dialog', dialog => dialog.accept())
     await page.locator('[data-issue-part-confirm]').click()
     await page.waitForFunction(() => !!fixture.issuedPart)
     const { issuedPart } = await fx(page)

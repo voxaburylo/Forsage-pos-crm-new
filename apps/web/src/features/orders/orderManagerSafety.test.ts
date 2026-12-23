@@ -78,6 +78,6 @@ describe('order manager: part identity, quantity and price', () => {
     const items = [{ source_type: 'warehouse', item_status: 'pending' }, { source_type: 'warehouse', item_status: 'arrived' },
       { source_type: 'supplier', item_status: 'arrived' }, { source_type: 'supplier', item_status: 'canceled' },
       { source_type: 'warehouse', item_type: 'service' }]
-    expect(mixedOrderProgress({ status: 'new', items })).toBe('Зібрано зі складу 1/2 · Прибуло від постачальників 1/1')
+    expect(mixedOrderProgress({ status: 'new', items })).toBe('Зібрано зі складу 1/2 · Приїхало від постачальників 1/1')
   })
 })

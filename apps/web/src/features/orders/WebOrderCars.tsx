@@ -4,6 +4,7 @@ import { tillOrderCarNote, type TillOrderPayload } from '@/features/tillCommands
 import { CarSuggestInput } from './CarSuggestInput'
 import { brandSuggestions, modelSuggestions } from './carCatalog'
 import { useVinAutofill } from './useVinAutofill'
+import { cleanVin } from './vinDecode'
 
 /**
  * Кілька авто в простому бланку замовлення з телефона (WebOrderFormPage — коли головний ПК не на зв'язку).
@@ -66,19 +67,20 @@ export function WebOrderCarCard({ car, number, busy, onChange, onRemove }: {
     { value: parts.year, set: year => part({ year }), from: decoded => decoded.year ? String(decoded.year) : undefined },
   ], ([make, model, year]) => part({ ...(make !== undefined ? { make } : {}), ...(model !== undefined ? { model } : {}), ...(year !== undefined ? { year } : {}) }))
   return (
-    <Card>
-      <div className="space-y-2 p-4" data-web-order-car={number}>
+    <Card padding="sm">
+      <div className="space-y-2" data-web-order-car={number}>
         <div className="flex items-center justify-between">
           <span className="text-sm font-semibold text-gray-900">Авто {number}</span>
           <button type="button" disabled={busy} onClick={onRemove} aria-label={`Прибрати авто ${number}`} title="Прибрати авто: його позиції перейдуть до авто 1"
-            className="p-2 text-gray-400 hover:text-red-600"><Trash2 size={18} /></button>
+            className="grid size-11 place-items-center text-gray-500 hover:text-red-600"><Trash2 size={18} /></button>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
           {/* Свої id: інакше «VIN» другого авто мав би той самий id, що й VIN першого, і підпис вів би до чужого поля. */}
+          <div className="sm:col-span-2"><Input id={`order-car-${car.key}-vin`} label="VIN" value={car.vin} disabled={busy} onChange={event => onChange({ vin: event.target.value })}
+            onBlur={() => onChange({ vin: cleanVin(car.vin) })} autoCapitalize="characters" className="font-mono" /></div>
           <CarSuggestInput id={`order-car-${car.key}-make`} label="Марка авто" value={parts.make} disabled={busy} suggest={brandSuggestions} onValueChange={make => part({ make })} />
           <CarSuggestInput id={`order-car-${car.key}-model`} label="Модель" value={parts.model} disabled={busy} suggest={value => modelSuggestions(parts.make, value)} onValueChange={model => part({ model })} />
           <Input id={`order-car-${car.key}-year`} label="Рік" inputMode="numeric" value={parts.year} disabled={busy} onChange={event => part({ year: event.target.value })} />
-          <Input id={`order-car-${car.key}-vin`} label="VIN" value={car.vin} disabled={busy} onChange={event => onChange({ vin: event.target.value })} />
         </div>
       </div>
     </Card>
@@ -98,7 +100,7 @@ export function WebOrderRowCarSelect({ cars, mainCar, value, index, busy, onChan
       <span className="mb-1 block">Для авто</span>
       <select value={current} disabled={busy} aria-label={`Авто позиції ${index + 1}`} data-web-order-row-car
         onChange={event => onChange(event.target.value ? Number(event.target.value) : undefined)}
-        className="w-full rounded-lg border border-gray-200 bg-white px-2 py-2 text-sm text-gray-800">
+        className="w-full rounded-lg border border-gray-200 bg-white px-2 py-2 text-sm text-gray-800 max-md:min-h-11">
         <option value="">Авто 1{main ? ': ' + main : ''}</option>
         {cars.map((car, at) => { const label = carLabel(car); return <option key={car.key} value={car.key}>Авто {at + 2}{label ? ': ' + label : ''}</option> })}
       </select>

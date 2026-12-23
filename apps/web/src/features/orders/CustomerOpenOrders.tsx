@@ -16,7 +16,7 @@ import { ACTIVE_ORDER_STATUSES } from './orderStatus'
  */
 export const OPEN_ORDER_STATUSES = ACTIVE_ORDER_STATUSES
 const STATUS_TEXT: Record<string, string> = {
-  new: 'нове', in_progress: 'в роботі', ordered: 'замовлено', arrived: 'прибуло', called: 'клієнту повідомлено', no_answer: 'клієнт не відповів', ready: 'до видачі',
+  new: 'нове', in_progress: 'в роботі', ordered: 'замовлено', arrived: 'приїхало', called: 'клієнту повідомлено', no_answer: 'клієнт не відповів', ready: 'до видачі',
 }
 
 export interface OpenOrderLine { id: string; number: string; date: string; lines: number; total: number; stage: string }

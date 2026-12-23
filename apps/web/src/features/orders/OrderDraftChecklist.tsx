@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ChevronDown, ClipboardList, Plus } from 'lucide-react'
+import { CopyValue } from '@/components/CopyValue'
 import type { CustomerOrder, CustomerOrderItem } from './orderApi'
 import { readDraftContact } from './draftAge'
 import type { OrderLine } from './OrderLineRow'
@@ -52,7 +53,7 @@ export function OrderDraftChecklist({ draft, lines, checked, onCheck, onAdd, onS
             className="min-h-11 break-all text-left underline decoration-gray-300 underline-offset-4 hover:decoration-gray-600 lg:min-h-9">
             {[contact?.name, contact?.phone].filter((value, index, list) => value && list.indexOf(value) === index).join(' · ')}
           </button>}
-          {vin && <span className="break-all font-mono">VIN {vin}</span>}
+          {vin && <CopyValue value={vin} label="VIN" className="break-all font-mono">VIN {vin}</CopyValue>}
         </div>}
         {note && <p className="whitespace-pre-wrap break-words py-2 text-gray-700">{note}</p>}
         {rows.map(({ item, key, done, added }) => (

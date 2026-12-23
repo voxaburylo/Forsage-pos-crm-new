@@ -10,7 +10,7 @@ export const STATUS_CONFIG: Record<string, { label: string; color: BadgeColor; h
   new:        { label: 'Нове',         color: 'gray',   hint: 'Нове замовлення, ще не опрацьоване менеджером' },
   in_progress:{ label: 'В роботі',     color: 'yellow', hint: 'Замовлення в роботі' },
   ordered:    { label: 'Замовлено',    color: 'yellow', hint: 'Замовлено в постачальника — очікуємо надходження' },
-  arrived:    { label: 'Прибуло',      color: 'green',  hint: 'Товар прибув на склад — можна повідомити клієнта' },
+  arrived:    { label: 'Приїхало',      color: 'green',  hint: 'Товар прибув на склад — можна повідомити клієнта' },
   called:     { label: 'Дозвін',       color: 'gray',   hint: 'Клієнта повідомлено про готовність' },
   no_answer:  { label: 'Недозвін',     color: 'gray', hint: 'Клієнт не відповів — передзвонити' },
   ready:      { label: 'До видачі',    color: 'green',  hint: 'Готове до видачі клієнту' },
@@ -23,7 +23,7 @@ export const STATUS_CONFIG: Record<string, { label: string; color: BadgeColor; h
 export const ITEM_STATUS_CONFIG: Record<string, { label: string; cls: string }> = {
   pending:  { label: 'Очікує',     cls: 'bg-gray-100 text-gray-600' },
   ordered:  { label: 'Замовлено',  cls: 'bg-yellow-100 text-yellow-700' },
-  arrived:  { label: 'Прийшло',    cls: 'bg-green-100 text-green-700' },
+  arrived:  { label: 'Приїхало',    cls: 'bg-green-100 text-green-700' },
   handed:   { label: 'Видано',     cls: 'bg-blue-100 text-blue-700' },
   canceled: { label: 'Скасовано',  cls: 'bg-red-100 text-red-700' },
   returned: { label: 'Повернено',  cls: 'bg-purple-100 text-purple-700' },

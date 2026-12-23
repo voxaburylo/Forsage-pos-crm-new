@@ -9,7 +9,7 @@ import { visibleSku } from '@/features/products/visibleSku'
 export interface HandoverItem { id: string; product_id: string | null; sku: string | null; name: string; sell_price: number; qty: number; item_status: string; source_type?: 'warehouse' | 'supplier' }
 export interface HandoverRow { id: string; productId: string | null; name: string; sku: string; qty: number; total: number; state: 'here' | 'waiting' | 'handed' | 'unlinked' }
 
-const STATE_LABEL: Record<HandoverRow['state'], string> = { here: 'на місці', waiting: 'ще не прибуло', handed: 'видано', unlinked: 'без картки' }
+const STATE_LABEL: Record<HandoverRow['state'], string> = { here: 'на місці', waiting: 'ще не приїхало', handed: 'видано', unlinked: 'без картки' }
 const STATE_COLOR: Record<HandoverRow['state'], string> = { here: 'text-green-400', waiting: 'text-orange-400', handed: 'text-gray-500', unlinked: 'text-amber-200' }
 
 /**

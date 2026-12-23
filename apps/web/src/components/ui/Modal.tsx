@@ -9,15 +9,17 @@ interface Props {
   title: string
   children: React.ReactNode
   size?: 'sm' | 'md' | 'lg' | 'xl' | 'full'
+  /** Закривати лише хрестиком або кнопкою у вікні: клік повз нього та Esc нічого не роблять. */
+  explicitClose?: boolean
 }
 
 // full — майже на весь екран (27.11.2026, фото власника: у «Порядку в назвах» праворуч не все влазить).
 const SIZES = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-5xl', full: 'max-w-[min(96vw,1600px)]' }
 
-export function Modal({ open, onClose, title, children, size = 'md' }: Props) {
+export function Modal({ open, onClose, title, children, size = 'md', explicitClose = false }: Props) {
   const titleId = useId()
   const dialogRef = useRef<HTMLDivElement>(null)
-  useDialogEscape(open, onClose)
+  useDialogEscape(open, onClose, { disabled: explicitClose })
 
   useEffect(() => {
     if (!open) return
@@ -61,7 +63,7 @@ export function Modal({ open, onClose, title, children, size = 'md' }: Props) {
   // Відступи — з урахуванням вирізів екрана, щоб хрестик і низ вікна не потрапляли під панелі телефона.
   return createPortal(
     <div className="modal-layer fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-4" data-modal-layer>
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/40" onClick={explicitClose ? undefined : onClose} />
       <div
         ref={dialogRef}
         role="dialog"

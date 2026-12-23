@@ -118,7 +118,8 @@ export function orderListScope(tab: OrderStatusTab | 'bots', chatMode:boolean, q
   const search = listSearchForTab(tab,chatMode,query)
   if (tab === 'drafts') return {sort: 'updated_desc', status: statuses.drafts, ...(search ? {search} : {})}
   if (search) return {search,sort,status:SEARCHABLE_ORDER_STATUSES}
-  return {sort,status:statuses[tab],...(orderDayRange(day) ?? {})}
+  // with_arrived: ще й замовлення «в роботі», де частина товару вже приїхала (каса, сервер — той самий параметр).
+  return {sort,status:statuses[tab],...(tab === 'ready' ? {with_arrived:'1'} : {}),...(orderDayRange(day) ?? {})}
 }
 
 // Search pages have their own cursor. Clearing the field returns to the previous

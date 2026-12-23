@@ -55,7 +55,7 @@ describe('inline picking in the order list', () => {
     expect(render(half)).toContain('data-picking-cell')
     const receipt = order([{...supplier,partial_received_qty:1}])
     expect(pickingSummary(receipt)).toMatchObject({canStore:true,ready:false,picked:0})
-    expect(render(receipt)).toContain('Прибуло 1 з 4 шт.')
+    expect(render(receipt)).toContain('Приїхало 1 з 4 шт.')
     expect(render(receipt).replace(/<[^>]+>/g, '')).toContain('Готових позицій 0 з 1')
     expect(render(receipt)).toContain('data-picking-cell')
   })

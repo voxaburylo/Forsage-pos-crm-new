@@ -157,6 +157,7 @@ export function OrdersTable({ orders, loading, search, verifiedSearch, setSearch
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
+                onFocus={(e) => e.target.select()}
                 onKeyDown={(e) => {
                   if (e.nativeEvent.isComposing) return
                   if (e.key === 'Escape') { setSearch(''); return }
@@ -174,8 +175,8 @@ export function OrdersTable({ orders, loading, search, verifiedSearch, setSearch
                   else pageTop.current?.querySelector<HTMLInputElement>('[data-picking-scan]')?.focus()
                 }}
                 data-order-list-search aria-label="Пошук замовлень за всі дні" disabled={work.busy}
-                placeholder="№, клієнт, товар, комірка…"
-                title="Клієнт, номер замовлення, телефон, товар, авто, комірка"
+                placeholder="Телефон, VIN, авто, клієнт, №…"
+                title="Телефон, VIN, авто, клієнт, номер замовлення, товар або артикул, комірка"
                 className="h-11 w-full rounded-xl border border-slate-200 bg-slate-100 pl-10 pr-10 text-base text-slate-950 placeholder:text-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-400"
               />
               {search && (

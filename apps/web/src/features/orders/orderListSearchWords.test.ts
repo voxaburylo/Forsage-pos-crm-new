@@ -73,7 +73,7 @@ describe('order list: drafts without a stale search, the scope hint, a new page 
 
   it('the hint names the previous view, even if that view was «Усі активні»', () => {
     expect(searchScopeLabel('петренко', 'ready')).toBe('До видачі')
-    expect(searchScopeLabel('петренко', 'completed')).toBe('Виконані')
+    expect(searchScopeLabel('петренко', 'completed')).toBe('Видані')
     expect(searchScopeLabel('петренко', 'all')).toBe('Усі замовлення')
     expect(searchScopeLabel('петренко', 'open')).toBe('Усі активні')
     expect(searchScopeLabel('петренко', 'drafts')).toBeNull()

@@ -231,7 +231,7 @@ export async function applyOrderDeleted(tenantId: string, userId: string, operat
       || Number(row.payment_count ?? 0) !== 0
       || Number(row.ledger_paid ?? 0) !== 0
       || row.sale_id) {
-      throw new AppError('SYNC_ORDER_DELETE_FORBIDDEN', 'Видалити можна лише неоплачений чернетковий заказ', 409)
+      throw new AppError('SYNC_ORDER_DELETE_FORBIDDEN', 'Видалити можна лише неоплачену чернетку', 409)
     }
     await client.query(
       'UPDATE customer_orders SET deleted_at = $3, deleted_by = $4, updated_at = $3 WHERE id = $1 AND tenant_id = $2',

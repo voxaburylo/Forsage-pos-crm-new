@@ -1,4 +1,5 @@
 import { Pencil, Trash2 } from 'lucide-react'
+import { CopyValue } from '@/components/CopyValue'
 import { formatDateTime } from '@/lib/utils'
 import { orderContact, quickDraftChecked } from './quickDraft'
 import type { DraftOrderCard } from './DraftsGrid'
@@ -40,11 +41,7 @@ export function QuickDraftCard({draft,lines,search,busy,canDelete,onOpen,onEdit,
         <span className="font-medium">Чернетка {number}</span>
         <span>{formatDateTime(draft.updated_at || draft.created_at)}</span>
       </span>
-      {(name || phone) && <span className="mt-2 flex flex-wrap items-baseline gap-x-2">
-        {name && <span className="truncate text-base font-semibold">{name}</span>}
-        {phone && <span className="break-all tabular-nums text-slate-700">{phone}</span>}
-      </span>}
-      {vin && <span className="mt-1 block break-all font-mono text-slate-700">{vin}</span>}
+      {name && name !== phone && <span className="mt-2 block truncate text-base font-semibold">{name}</span>}
       <span className="mt-3 block space-y-1.5">
         {quickDraftPreview(lines,search).map(({line,index:i,hits})=><span key={i} data-draft-match={hits || undefined}
           className={'flex items-start gap-2 '+(hits ? 'rounded bg-amber-100' : '')}>
@@ -57,6 +54,11 @@ export function QuickDraftCard({draft,lines,search,busy,canDelete,onOpen,onEdit,
       {draft.items.length>0 && <span className="mt-2 block font-medium text-emerald-800">У замовленні · {draft.items.length} поз.</span>}
       {draft.lan_sync && <span className="mt-2 block text-amber-800">{draft.lan_sync?.message}</span>}
     </button>
+    {/* 23.12.2026: телефон і VIN копіюються — раніше вони були частиною кнопки, що відкриває чернетку. */}
+    {(phone || vin) && <div className="flex flex-wrap items-center gap-x-2 px-3 text-sm">
+      {phone && <CopyValue value={phone} label="Телефон" className="break-all tabular-nums text-slate-700" />}
+      {vin && <CopyValue value={vin} label="VIN" className="break-all font-mono text-slate-700" />}
+    </div>}
     <div className="flex flex-wrap items-center justify-between gap-1 border-t border-slate-100 px-3 py-2">
       <div className="flex">
         {!draft.items.length && <button type="button" aria-label="Редагувати список" title="Редагувати список" disabled={disabled}

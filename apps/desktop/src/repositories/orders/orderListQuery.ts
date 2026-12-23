@@ -10,6 +10,8 @@ import { orderListDateSql, orderListOrderBy } from './orderListOrder'
 export interface OrderListQueryInput {
   search?: string; status?: string; customer_id?: string; chat_id?: string; exclude_ids?: unknown
   date_from?: unknown; date_to?: unknown; sort?: unknown
+  /** «До видачі»: до вибраних станів — ще й замовлення в роботі, де частина товару вже приїхала (23.12.2026). */
+  with_arrived?: unknown
 }
 
 export function orderListQuery(tenantId: string, input: OrderListQueryInput, limit: number, offset: number): { sql: string; params: any[] } {
@@ -23,7 +25,9 @@ export function orderListQuery(tenantId: string, input: OrderListQueryInput, lim
   if (input.customer_id) { statusSql += ' AND o.customer_id = ?'; params.push(input.customer_id) }
   if (input.chat_id) { statusSql += ' AND o.chat_id = ?'; params.push(input.chat_id) }
   if (statuses.length > 0) {
-    statusSql += ` AND o.status IN (${statuses.map(() => '?').join(',')})`
+    const inStatus = `o.status IN (${statuses.map(() => '?').join(',')})`
+    statusSql += input.with_arrived ? ` AND (${inStatus} OR (o.status IN ('new','in_progress','ordered') AND EXISTS (
+      SELECT 1 FROM customer_order_items ai WHERE ai.order_id = o.id AND ai.tenant_id = o.tenant_id AND ai.deleted_at IS NULL AND ai.item_status = 'arrived')))` : ` AND ${inStatus}`
     params.push(...statuses)
   }
   const day = orderListDateSql(input)

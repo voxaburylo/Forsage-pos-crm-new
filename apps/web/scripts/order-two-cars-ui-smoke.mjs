@@ -18,20 +18,20 @@ const mocks = {
   '@/features/orders/orderApi': 'export const orderApi=window.fixture.orders',
   '@/features/products/productApi': 'export const productApi={search:async(q,limit)=>{fixture.queries.push([q,limit]);return{data:structuredClone(fixture.parts.slice(0,limit))}},getAnalogs:async()=>({analogs:[]})}',
   '@/features/customers/customerApi': 'export const customerApi=window.fixture.customers',
-  '@/features/customers/customerVehiclesApi': 'export const customerVehiclesApi={list:async()=>({data:[]})}',
+  '@/features/customers/customerVehiclesApi': 'export const customerVehiclesApi={list:async()=>({data:window.fixture.garage}),create:async(customer,body)=>{window.fixture.created.push({customer,body});return{data:{id:"new-car",customer_id:customer,...body}}}}',
   '@/features/suppliers/supplierApi': 'export const supplierApi={list:async()=>({data:[]})}',
   '@/features/admin/adminApi': 'export const adminApi={getSettings:async()=>({data:{quick_percents:[]}})}',
   '@/features/admin/pricingApi': 'export const pricingApi={autoRetail:async()=>({data:null})}',
   '@/lib/api': 'export const api={get:p=>String(p).includes("/supplier-offers/crosses")?Promise.resolve({data:{query:"",pending:false,crosses:[]}}):Promise.resolve({data:[]})}',
-  '@/lib/vehicleOcr': 'export const recognizeVehicleImage=()=>{throw Error("Unexpected paid OCR")}',
+  '@/lib/vehicleOcr': 'export const recognizeVehicleImage=async()=>{if(fixture.mode!=="garage")throw Error("Unexpected paid OCR");fixture.scans++;return{vin:"WVWZZZ3CZ8E000777",make:"Volkswagen",model:"Passat",year:2008}}',
   '@/stores/authStore': 'export const useAuthStore=select=>select({session:{user:{id:fixture.staff,app_metadata:{tenant_id:"test"}}}})',
-  '@/components/ui/Toast': 'export const toast={error:m=>fixture.errors.push(m),warning:m=>fixture.warnings.push(m),success:m=>fixture.messages.push(m)};export function ToastContainer(){return null}',
+  '@/components/ui/Toast': 'export const toast=Object.assign((m,_type,action)=>{fixture.messages.push(m);fixture.action=action},{error:m=>fixture.errors.push(m),warning:m=>fixture.warnings.push(m),success:(m,action)=>{fixture.messages.push(m);fixture.action=action}});export function ToastContainer(){return null}',
   '@/components/Layout': 'export function Layout({children,title}){return <main id="app-main-scroll" style={{height:"100vh",overflowY:"auto"}}><h1>{title}</h1>{children}</main>}',
 }
 const entry = `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,useLocation,useNavigate}from'react-router-dom';import Form from '/src/features/orders/OrderFormPage.tsx';import '/src/index.css';function Location(){fixture.go=useNavigate();return <div hidden data-testid="location">{useLocation().pathname}</div>}createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/orders/order/edit']}><Location/><Routes><Route path='/orders/:id/edit' element={<Form/>}/><Route path='/orders/new' element={<Form/>}/><Route path='*' element={<p>Saved destination</p>}/></Routes></MemoryRouter>);`
 const bootstrap = `
 window.forsageDesktop={};window.fixture={errors:[],warnings:[],messages:[],writes:[],copied:[],mode:window.testMode??'one'};
-fixture.staff='staff';fixture.queries=[];fixture.parts=[];
+fixture.staff='staff';fixture.created=[];fixture.scans=0;fixture.garage=fixture.mode==='garage'?[{id:'g1',customer_id:'a',brand:'Renault',model:'Megane',year:2012,vin:'VF1ABC'},{id:'g2',customer_id:'a',brand:'Skoda',model:'Fabia s',year:2010,vin:'TMBZZZ5JZA3000111'}]:[];fixture.queries=[];fixture.parts=[];
 Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{fixture.copied.push(text)}}});
 const a={id:'a',full_name:'Клієнт на два авто',phone:'0671234567',debt_balance:0};
 const filter={id:'line1',name:'Фільтр оливи s W79',sku:'W79',qty:1,sell_price:36500,buy_price:25000,source_type:'supplier',item_status:'pending',item_type:'product'};
@@ -103,8 +103,8 @@ try {
   await carField.fill('VW Golf 2008')
   await one.getByRole('button', { name: 'Додати авто', exact: true }).click()
   await car(one, 2).waitFor()
-  assert.match(await car(one, 1).innerText(), /Авто 1: Renault Megane \(2012\) · VF1ABC/)
-  assert.match(await car(one, 2).innerText(), /Авто 2: VW Golf 2008 · WVWZZZ1KZSW000123/)
+  assert.match(await car(one, 1).innerText(), /Авто 1: Renault Megane \(2012\)\s*VF1ABC/)
+  assert.match(await car(one, 2).innerText(), /Авто 2: VW Golf 2008\s*WVWZZZ1KZSW000123/)
   assert.equal(await car(one, 2).locator('[data-order-car-active]').count(), 1, 'new goods go to the car just added')
   assert.equal(await car(one, 2).locator('[data-order-car-viber]').isDisabled(), true, 'no parts yet — nothing to copy')
 
@@ -181,10 +181,50 @@ try {
   }
   await two.setViewportSize({ width: 390, height: 900 })
   if (shots) await two.screenshot({ path: path.join(shots, 'order-two-cars-phone.png'), fullPage: true })
+  // 23.12.2026: авто прибирається лише після «так».
+  two.once('dialog', dialog => void dialog.dismiss())
+  await car(two, 2).locator('[data-order-car-remove]').click()
+  assert.equal(await two.locator('[data-order-cars]').count(), 1, 'the car stays after «no»')
+  two.once('dialog', dialog => void dialog.accept())
   await car(two, 2).locator('[data-order-car-remove]').click()
   assert.equal(await two.locator('[data-order-cars]').count(), 0)
   assert.equal(await two.getByLabel('Кількість', { exact: true }).count(), 2, 'the lines of the removed car stay in the order')
   await two.close()
+
+  // 23.12.2026 (пакет 252): збережене авто клієнта, знімок VIN у форму, незбережена форма, повернення рядка.
+  const garage = await setup('garage')
+  await garage.locator('[data-order-add-car]').click()
+  assert.equal(await garage.locator('[data-order-saved-car]').count(), 1, 'only the car that is not in the order yet')
+  await garage.locator('[data-order-saved-car="g2"]').click()
+  assert.match(await car(garage, 2).innerText(), /Skoda Fabia s 2010\s*TMBZZZ5JZA3000111/)
+  assert.deepEqual(await garage.evaluate(() => fixture.created), [], 'a car already saved is not saved twice')
+  await car(garage, 2).locator('[data-copy-value="VIN"]').click()
+  assert.equal(await copied(garage), 'TMBZZZ5JZA3000111')
+  await garage.locator('[data-order-add-car]').click()
+  await garage.getByLabel('VIN', { exact: true }).evaluate(input => {
+    const data = new DataTransfer(); data.items.add(new File(['x'], 'vin.png', { type: 'image/png' }))
+    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  await garage.waitForFunction(() => document.querySelector('[data-order-car-form] input[role=combobox]')?.value === 'Volkswagen Passat 2008')
+  assert.equal(await garage.evaluate(() => fixture.scans), 1)
+  assert.equal(await garage.getByLabel('VIN', { exact: true }).inputValue(), 'WVWZZZ3CZ8E000777')
+  if (shots) await garage.screenshot({ path: path.join(shots, 'order-car-form-saved.png') })
+  await garage.getByRole('button', { name: /^Зберегти/ }).first().click()
+  assert.match((await garage.evaluate(() => fixture.errors)).at(-1), /не додане/)
+  assert.equal(await garage.evaluate(() => fixture.writes.length), 0, 'an order without the typed car is not saved')
+  await garage.getByRole('button', { name: 'Додати авто', exact: true }).click()
+  await garage.waitForFunction(() => fixture.created.length === 1)
+  assert.deepEqual(await garage.evaluate(() => fixture.created[0]), { customer: 'a', body: { brand: 'Volkswagen', model: 'Passat', year: 2008, vin: 'WVWZZZ3CZ8E000777' } })
+  await garage.getByRole('button', { name: 'Видалити позицію 1', exact: true }).click()
+  assert.equal(await garage.getByLabel('Кількість', { exact: true }).count(), 0)
+  await garage.evaluate(() => fixture.action.onClick())
+  await garage.getByLabel('Кількість', { exact: true }).waitFor()
+  const qty = garage.getByLabel('Кількість', { exact: true })
+  await qty.click(); await garage.keyboard.type('4')
+  assert.equal(await qty.inputValue(), '4', 'typing replaces the old quantity')
+  await garage.keyboard.press('Tab')
+  assert.equal(await garage.evaluate(() => document.activeElement?.matches('[data-order-line-buy], [data-order-line-buy-block] input')), true, 'Tab goes from quantity to purchase price')
+  await garage.close()
 
   const back=async(page,target,staff='staff')=>{
     await page.evaluate(({target,staff})=>{fixture.staff=staff;fixture.go(target)},{target,staff})

@@ -39,6 +39,15 @@ async function list(search: string, query: Record<string, string> = {}) {
 beforeEach(() => { fixture.urls.clear(); fixture.fail = '' })
 
 describe('orders fallback via PostgREST', () => {
+  it('«До видачі» adds the orders in work whose goods arrived in part, only from this store', async () => {
+    const {next} = await list('', {status:'ready,arrived', with_arrived:'1'})
+    expect(next).not.toHaveBeenCalled()
+    expect(params('customer_order_items').get('order.tenant_id')).toBe('eq.' + shop)
+    expect(params('customer_order_items').get('item_status')).toBe('eq.arrived')
+    expect(filter()).toBe('(status.in.(ready,arrived),id.in.(' + fixture.order + '))')
+    expect(params().get('tenant_id')).toBe('eq.' + shop)
+  })
+
   it('adds the VIN, unlinked contact and draft-only list without changing the store, status or page', async () => {
     const {json, next} = await list('VF1ABC3', {status:'lead,quoted', offset:'1', per_page:'1', sort:'created_asc'})
     expect(next).not.toHaveBeenCalled()

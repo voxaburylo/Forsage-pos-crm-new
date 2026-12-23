@@ -922,7 +922,7 @@ function AiAssistantContent({ invoiceOnly, storageKey }: { invoiceOnly: boolean;
 
       if (action.tool === 'create_order') {
         const num = r?.order_number != null ? `#${r.order_number}` : ''
-        const where = r?.status === 'completed' ? 'в архіві (Виконані)' : 'у розділі «Замовлення»'
+        const where = r?.status === 'completed' ? 'серед виданих' : 'у розділі «Замовлення»'
         const msg = `Замовлення ${num} створено — ${where}` + (r?.customer_created ? ', клієнта заведено' : '')
         rememberBatchOrder(storageKey, localStorage, action.id, r)
         setBatchOrders(readBatchOrders(storageKey, localStorage))

@@ -175,6 +175,7 @@ try {
   // 6. Черга: відмову каси видно з причиною; бланк, який ще чекає, можна скасувати однією командою.
   await page.getByRole('alert').filter({ hasText: 'Олег' }).filter({ hasText: 'ціна нижча за закупівельну' }).waitFor()
   await page.evaluate(() => { fixture.waiting = fixture.waiting.slice(1) })
+  page.once('dialog', dialog => { assert.match(dialog.message(), /Марія/); void dialog.accept() })
   await page.getByRole('button', { name: 'Скасувати бланк: Марія', exact: true }).click()
   await page.getByRole('button', { name: 'Скасувати бланк: Марія', exact: true }).waitFor({ state: 'detached' })
   const cancel = (await page.evaluate(() => fixture.posts)).at(-1)

@@ -4,13 +4,13 @@ import { orderDue, orderPaidAmount } from './orderMoney'
 
 /** Перегляд замовлень у вебі: лише читання копії з каси. */
 export const ORDER_STATUS_LABEL: Record<CustomerOrderStatus, string> = {
-  lead: 'Лід', quoted: 'Чернетка', new: 'Нове', in_progress: 'В роботі', ordered: 'Замовлено',
-  arrived: 'Прибуло', called: 'Дозвін', no_answer: 'Недозвін', ready: 'До видачі',
+  lead: 'Чернетка', quoted: 'Чернетка', new: 'Нове', in_progress: 'В роботі', ordered: 'Замовлено',
+  arrived: 'Приїхало', called: 'Дозвін', no_answer: 'Недозвін', ready: 'До видачі',
   completed: 'Видано', canceled: 'Скасовано', archived: 'Архів',
 }
 
 export const ITEM_STATUS_LABEL: Record<ItemStatus, string> = {
-  pending: 'Очікує', ordered: 'Замовлено', arrived: 'Прибуло', handed: 'Видано', canceled: 'Скасовано', returned: 'Повернено',
+  pending: 'Очікує', ordered: 'Замовлено', arrived: 'Приїхало', handed: 'Видано', canceled: 'Скасовано', returned: 'Повернено',
 }
 
 export type OrderViewGroup = 'active' | 'ready' | 'done' | 'all'

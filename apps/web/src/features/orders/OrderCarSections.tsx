@@ -1,12 +1,16 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Car, Plus, X } from 'lucide-react'
 import { Button, Input } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
 import { ViberCopyButton } from './ViberCopyButton'
-import { carGroups, type CarRow, type OrderExtraCar } from './orderCars'
+import { CopyValue } from '@/components/CopyValue'
+import { recognizeVehicleImage } from '@/lib/vehicleOcr'
+import { carGroups, carTitle, type CarRow, type OrderExtraCar } from './orderCars'
+import { vinPhotoFromPaste } from './orderVinPaste'
+import { cleanVin } from './vinDecode'
 import { OrderLineCarChoice, type OrderLineCarOption } from './OrderLineCarChoice'
 import { CarSuggestInput } from './CarSuggestInput'
-import { carTextSuggestions } from './carCatalog'
+import { carKey, carTextSuggestions } from './carCatalog'
 import { useVinAutofill, vinCarText } from './useVinAutofill'
 
 /**
@@ -31,12 +35,31 @@ interface Props {
   onUpdateCar: (key: string, input: { vin: string; car: string }) => boolean
   onRemoveCar: (key: string) => void
   onNewLine: () => void
+  /** 23.12.2026: авто з картки клієнта — вибрати друге авто, а не вводити вдруге. */
+  savedCars?: readonly SavedCar[]
+  /** Форма авто заповнена, але «Додати авто» не натиснуто: бланк не дає зберегти замовлення без цього авто. */
+  onPendingCar?: (pending: boolean) => void
 }
+
+export type SavedCar = { id: string; brand: string; model: string; year?: number | null; vin?: string | null }
+
+/** Авто клієнта, яких ще немає в замовленні (за VIN, без VIN — за назвою). */
+export function unusedSavedCars(saved: readonly SavedCar[], main: { text?: string | null; vin?: string | null }, cars: readonly OrderExtraCar[]): SavedCar[] {
+  const key = (vin: string | null | undefined, text: string | null | undefined) => cleanVin(vin ?? '') || carKey(text ?? '')
+  const used = new Set([key(main.vin, main.text), ...cars.map(car => key(car.vin, car.car))])
+  return saved.filter(car => { const id = key(car.vin, savedCarText(car)); return Boolean(id) && !used.has(id) })
+}
+
+const savedCarText = (car: SavedCar) => [car.brand, car.model, car.year].filter(Boolean).join(' ')
 
 type CarForm = { key: string | null; vin: string; car: string }
 
-export function OrderCarSections({ rows, cars, activeCar, mainCar, renderLines, totals, carViberText, onChooseCar, onAddCar, onUpdateCar, onRemoveCar, onNewLine }: Props) {
+export function OrderCarSections({ rows, cars, activeCar, mainCar, renderLines, totals, carViberText, onChooseCar, onAddCar, onUpdateCar, onRemoveCar, onNewLine, savedCars = [], onPendingCar }: Props) {
   const [form, setForm] = useState<CarForm | null>(null)
+  const [reading, setReading] = useState(false)
+  const pending = Boolean(form && (form.vin.trim() || form.car.trim()))
+  useEffect(() => { onPendingCar?.(pending); return () => onPendingCar?.(false) }, [pending, onPendingCar])
+  const choices = unusedSavedCars(savedCars, mainCar, cars)
   const groups = carGroups(rows, cars)
   const shownBefore = groups.map((_, at) => groups.slice(0, at).reduce((sum, group) => sum + group.indexes.length, 0))
   // 10.12.2026: список авто для вибору в рядку позиції — перенести позицію до іншого авто (OrderLineCarChoice.tsx).
@@ -49,6 +72,17 @@ export function OrderCarSections({ rows, cars, activeCar, mainCar, renderLines, 
   useVinAutofill(form?.vin ?? '', [
     { value: form?.car ?? '', set: car => setForm(current => current && { ...current, car }), from: vinCarText },
   ])
+
+  async function readPhoto(file: File) {
+    if (reading) return
+    setReading(true)
+    try {
+      const data = await recognizeVehicleImage(file)
+      const car = [data.make, data.model, data.year].filter(Boolean).join(' ')
+      setForm(current => current && { ...current, vin: data.vin || current.vin, car: current.car.trim() || car })
+    } catch (error) { toast.error(error instanceof Error ? error.message : 'Не вдалося розпізнати фото') }
+    finally { setReading(false) }
+  }
 
   function save() {
     if (!form) return
@@ -82,21 +116,24 @@ export function OrderCarSections({ rows, cars, activeCar, mainCar, renderLines, 
                   <button type="button" disabled={!car} onClick={() => car && setForm({ key: car.key, vin: car.vin, car: car.car })}
                     className="min-h-11 min-w-[12rem] flex-1 text-left text-sm font-semibold lg:min-h-9 text-gray-900 disabled:cursor-default" title={car ? 'Змінити VIN чи модель' : undefined}>
                     Авто {group.number}: <span className="font-normal" data-order-car-title>
-                      {carText || (vin ? '' : 'авто не вказано')}{carText && vin ? ' · ' : ''}
-                      {vin && <span className="whitespace-nowrap font-mono text-sm" data-order-car-vin>{vin}</span>}
+                      {carText || (vin ? 'марку не вказано' : 'авто не вказано')}
                     </span>
                   </button>
+                  {vin && <span data-order-car-vin className="max-lg:-my-2 max-lg:basis-full max-lg:pl-7"><CopyValue value={vin} label="VIN" className="whitespace-nowrap font-mono text-sm" /></span>}
                   {active
-                    ? <span className="text-sm font-medium text-gray-700" data-order-car-active>нові товари — сюди</span>
-                    : <button type="button" onClick={() => onChooseCar(group.key)} className="min-h-11 rounded-lg border border-gray-200 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 lg:min-h-9" data-order-car-choose>Додавати сюди</button>}
+                    ? <span className="text-sm font-medium text-gray-700 lg:w-40 lg:text-center" data-order-car-active>нові товари — сюди</span>
+                    : <button type="button" onClick={() => onChooseCar(group.key)} className="min-h-11 rounded-lg border border-gray-200 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 lg:min-h-9 lg:w-40" data-order-car-choose>Додавати сюди</button>}
                   <ViberCopyButton size="sm" compact car={group.number} disabled={!group.indexes.length} text={() => carViberText(group.key)} />
+                  {/* Перше авто без хрестика: порожнє місце тримає «Для Вайбера» в одній колонці. */}
+                  {!car && <span aria-hidden className="ml-2 hidden size-9 lg:block" />}
                   {car && (
                     <button type="button" aria-label={`Прибрати авто ${group.number}`} title="Прибрати авто (його позиції перейдуть до авто 1)"
                       onClick={() => {
+                        if (!window.confirm(`Прибрати авто ${group.number} (${carTitle(car.car, car.vin)}) із замовлення?`)) return
                         onRemoveCar(car.key)
                         if (group.indexes.length) toast.success(`Позиції авто ${group.number} перенесено до авто 1`)
                       }}
-                      className="grid size-11 place-items-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-red-700 lg:size-9" data-order-car-remove>
+                      className="ml-2 grid size-11 place-items-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-red-700 lg:size-9" data-order-car-remove>
                       <X size={16} />
                     </button>
                   )}
@@ -114,8 +151,23 @@ export function OrderCarSections({ rows, cars, activeCar, mainCar, renderLines, 
       {totals}
 
       {form && (
-        <div className="space-y-3 border-t border-gray-100 bg-white p-3 [&_input]:min-h-11 [&_input]:!py-1 [&_input]:!text-base lg:[&_input]:min-h-9" data-order-car-form>
-          <p className="text-sm font-bold text-gray-800">{form.key ? 'Змінити авто' : 'Ще одне авто в цьому замовленні'}</p>
+        <div className="space-y-3 border-t border-gray-100 bg-white p-3 [&_input]:min-h-11 [&_input]:!py-1 [&_input]:!text-base lg:[&_input]:min-h-9" data-order-car-form
+          onPaste={event => {
+            // 23.12.2026: знімок VIN, вставлений Ctrl+V, ішов у розпізнавання кошика постачальника — тепер читаємо авто.
+            const image = vinPhotoFromPaste(event.clipboardData.items, event.clipboardData.getData('text/plain'), true)
+            if (!image) return
+            event.preventDefault()
+            event.nativeEvent.stopPropagation()
+            void readPhoto(image)
+          }}>
+          <p className="text-sm font-bold text-gray-800">{form.key ? 'Змінити авто' : 'Ще одне авто в цьому замовленні'}{reading ? ' · читаємо фото…' : ''}</p>
+          {!form.key && choices.length > 0 && <div className="flex flex-wrap gap-2" data-order-saved-cars>
+            {choices.map(car => <button key={car.id} type="button" data-order-saved-car={car.id}
+              className="min-h-11 rounded-lg border border-gray-200 px-3 text-left text-sm font-medium text-gray-900 hover:bg-gray-50 lg:min-h-9"
+              onClick={() => { if (onAddCar({ vin: car.vin ?? '', car: savedCarText(car) })) { toast.success(`Авто ${cars.length + 2} додано — нові товари підуть до нього`); setForm(null) } }}>
+              {savedCarText(car)}{car.vin && <span className="ml-2 font-mono text-gray-600">{car.vin}</span>}
+            </button>)}
+          </div>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input label="VIN" value={form.vin} placeholder="KNEDE241260000300" autoFocus
               onChange={event => setForm({ ...form, vin: event.target.value.toUpperCase() })}

@@ -1,5 +1,6 @@
 // Вбудований перегляд замовлення в «Замовленнях» (ліди поруч із чатами). Винесено з OrdersPage.tsx 10.12.2026 без змін,
 // крім рядка наступних авто: тепер лише авто з позиціями (правило власника 26.11 про великі файли).
+import { CopyValue } from '@/components/CopyValue'
 import { AlertCircle, Copy, ExternalLink, FilePen, MessageSquare } from 'lucide-react'
 import { useAuthStore } from '@/stores/authStore'
 import { Card, Badge, Button } from '@/components/ui'
@@ -167,8 +168,8 @@ export function OrderInlineView({
                   <div key={item.id} className="flex flex-col sm:flex-row sm:items-center justify-between bg-gray-50 rounded-lg px-3 py-2 text-sm gap-1.5">
                     <div className="flex-1 min-w-0">
                       <span className="break-words font-medium text-gray-800">{item.name}</span>
-                      {item.sku && !item.name.includes(item.sku) && <span className="break-all text-gray-600 ml-1.5 font-mono">{item.sku}</span>}
-                      {item.partial_received_qty ? <span>Прибуло {item.partial_received_qty} з {item.qty} шт.</span> : toggleArrival ? <SupplierArrivalToggle item={item} disabled={arrival.busy}
+                      {item.sku && !item.name.includes(item.sku) && <CopyValue value={item.sku} label="Артикул" className="-my-2 ml-1.5 break-all font-mono text-gray-600" />}
+                      {item.partial_received_qty ? <span>Приїхало {item.partial_received_qty} з {item.qty} шт.</span> : toggleArrival ? <SupplierArrivalToggle item={item} disabled={arrival.busy}
                         onChange={status=>void arrival.change(order,item,status,onHandedOver)} /> :
                       <span className={`ml-2 text-xs px-1.5 py-0.5 rounded-full font-medium ${itemConf?.cls ?? 'bg-gray-100 text-gray-600'}`}>
                         {itemConf?.label ?? item.item_status}

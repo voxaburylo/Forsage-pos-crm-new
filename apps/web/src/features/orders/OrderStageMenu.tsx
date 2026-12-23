@@ -99,7 +99,7 @@ export function OrderStageMenu({order,label,hint,className,onAction,onPositions,
   },[open])
 
   if (!actions.length && !onPositions)
-    return <span data-order-stage title={hint} className={'rounded-lg px-2 py-1 text-sm font-medium '+className}>{label}</span>
+    return <span data-order-stage title={hint} className={'inline-flex min-h-8 items-center rounded-lg px-2 text-sm font-semibold '+className}>{label}</span>
   function close() {
     setOpened('')
     trigger.current?.focus({preventScroll:true})

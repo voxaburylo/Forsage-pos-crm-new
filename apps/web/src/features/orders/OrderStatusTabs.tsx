@@ -15,15 +15,15 @@ export const ORDER_STATUS_TABS: ReadonlyArray<{ id: OrderStatusTab; label: strin
   { id: 'drafts',    label: 'Чернетки' },
   { id: 'active',    label: 'В роботі' },
   { id: 'ready',     label: 'До видачі', accent: true },
-  { id: 'completed', label: 'Виконані' },
+  { id: 'completed', label: 'Видані' },
   { id: 'canceled',  label: 'Скасовані' },
 ]
 
-/** Пункт «Замовлення» без параметра відкриває загальний список. */
+/** Пункт «Замовлення» без параметра відкриває активні: видані й скасовані щодня не потрібні (23.12.2026). */
 export function orderTabFromUrl(raw: string | null): OrderStatusTab {
   // 28.11.2026: «Ліди» об'єднано з «Чернетками» — старі посилання ?tab=leads ведуть у чернетки.
   const value = raw === 'leads' ? 'drafts' : raw
-  return ORDER_STATUS_TABS.some(tab => tab.id === value) ? value as OrderStatusTab : 'all'
+  return ORDER_STATUS_TABS.some(tab => tab.id === value) ? value as OrderStatusTab : 'open'
 }
 
 /** 05.12.2026 (власник: «вибір — випадаючим меню»): шість кнопок, що переносились у другий ряд, — один список. */

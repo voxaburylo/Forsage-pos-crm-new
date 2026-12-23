@@ -6,6 +6,7 @@ import { productApi } from '@/features/products/productApi'
 import { pickingApi, type EnrichedCustomerOrder } from './pickingApi'
 import { playErrorTone, playSuccessBeep, playWarning } from '@/lib/audioService'
 import { alreadyArrived, ambiguousArticles, exactScanProducts, findScanTarget, scanResultText, type ScanTarget } from './pickingScan'
+import { countAfterScan } from './pickingCount'
 import { lookupFactoryBarcode, rememberFactoryCode } from './factoryBarcode'
 
 /**
@@ -16,10 +17,12 @@ export function PickingScanPanel({ orders, onChanged }: { orders: EnrichedCustom
   const [open, setOpen] = useState(false)
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
-  const [last, setLast] = useState<{ target: ScanTarget; cell: string; via: string } | null>(null)
+  const [last, setLast] = useState<{ target: ScanTarget; cell: string; via: string; count: number; need: number } | null>(null)
   const [problem, setProblem] = useState('')
   const [cell, setCell] = useState('')
   const input = useRef<HTMLInputElement>(null)
+  // 23.12.2026: один скан — одна штука, як у збірці замовлення (було: скан 1 з 4 відмічав усі чотири).
+  const counted = useRef<Record<string, number>>({})
 
   async function scan() {
     const scanned = value.trim()
@@ -59,10 +62,14 @@ export function PickingScanPanel({ orders, onChanged }: { orders: EnrichedCustom
         return
       }
       playSuccessBeep()
-      await pickingApi.pickItem(target.item.id, 'arrived', target.order.id)
+      const { count, need, complete } = countAfterScan(target.item, counted.current)
+      if (complete) {
+        await pickingApi.pickItem(target.item.id, 'arrived', target.order.id)
+        delete counted.current[target.item.id]
+      } else counted.current[target.item.id] = count
       const orderCell = String(target.order.pickup_cell ?? '').trim()
-      setLast({ target, cell: orderCell, via }); setCell(orderCell)
-      await onChanged()
+      setLast({ target, cell: orderCell, via, count, need }); setCell(orderCell)
+      if (complete) await onChanged()
     } catch (reason) {
       setProblem(reason instanceof Error ? reason.message : 'Не вдалося відмітити позицію')
     } finally {
@@ -101,12 +108,15 @@ export function PickingScanPanel({ orders, onChanged }: { orders: EnrichedCustom
           className="w-full flex-1 rounded-lg border border-gray-800 bg-[#242424] px-3 py-2 text-sm font-semibold text-white focus:border-yellow-400 focus:outline-none focus:ring-1 focus:ring-yellow-400" />
         <Button size="sm" variant="secondary" onClick={() => setOpen(false)} className="shrink-0">Згорнути</Button>
       </div>
-      <p className="mt-2 text-xs text-gray-400">Відскануйте код з коробки або введіть артикул і натисніть Enter. Програма знайде замовлення, відмітить надходження й покаже комірку. Без інтернету доступні коди зі збережених прайсів.</p>
+      <p className="mt-2 text-xs text-gray-400">Відскануйте код з коробки або введіть артикул і натисніть Enter. Програма знайде замовлення, порахує штуки (один скан — одна), відмітить «Приїхало», коли відскановано всі, і покаже комірку. Усю кількість одразу можна відмітити в замовленні нижче. Без інтернету доступні коди зі збережених прайсів.</p>
       {problem && <p role="alert" className="mt-3 rounded-lg border border-red-500/50 bg-red-900/25 px-3 py-2 text-sm text-red-200" data-picking-scan-problem>{problem}</p>}
       {last && text && (
         <div className="mt-3 rounded-xl border border-emerald-500/50 bg-emerald-900/20 p-3" data-picking-scan-result>
           <p className="flex items-center gap-2 text-sm font-semibold text-white"><Check size={16} className="shrink-0 text-emerald-400" />{text.title}</p>
           <p className="mt-1 text-sm text-gray-200">{text.where}</p>
+          {last.need > 1 && <p className={'mt-1 text-base font-semibold ' + (last.count < last.need ? 'text-amber-200' : 'text-emerald-300')} data-picking-scan-count>
+            {last.count < last.need ? `Відскановано ${last.count} з ${last.need} — ще ${last.need - last.count} шт` : `Усі ${last.need} шт — приїхало`}
+          </p>}
           {last.via && <p className="mt-1 text-xs text-gray-400" data-picking-scan-via>Знайдено {last.via}</p>}
           {last.cell
             ? <p className="mt-2 text-2xl font-bold text-yellow-400" data-picking-scan-cell>Комірка: {last.cell}</p>

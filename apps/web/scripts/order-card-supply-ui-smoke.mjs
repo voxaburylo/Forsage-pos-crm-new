@@ -273,7 +273,7 @@ try {
     const row = name => page.locator('[data-order-line]', { has: page.getByText(name, { exact: true }) }).first()
     await row('Фільтр масляний MANN W79s').locator('[data-product-supply-part="bought"]').waitFor()
     if (!item.closed) {
-      assert.match(await page.locator('[data-order-progress]').innerText(), /Зібрано зі складу 0\/2.*Прибуло від постачальників 1\/2/)
+      assert.match(await page.locator('[data-order-progress]').innerText(), /Зібрано зі складу 0\/2.*Приїхало від постачальників 1\/2/)
       assert.equal(await page.locator('[data-order-stage]').count(), 0, 'partial supplier progress is not shown twice')
     }
     if (!item.closed) await row('Фільтр масляний MANN W79s').locator('[data-product-supply-part="now"]').waitFor()
@@ -337,10 +337,12 @@ try {
       assert.match(decodeURIComponent(sms), /Частина вашого замовлення № 251 прибула/)
       assert.equal(await menu.locator('a[href^="viber:"]').count(), 1)
       await menu.getByRole('button', { name: 'Скопіювати текст про часткове прибуття' }).click()
-      await menu.waitFor({state:'detached'})
-      assert.equal(await page.evaluate(() => fixture.copied), decodeURIComponent(sms.split('?body=')[1]))
-      await messages.click()
+      // 23.12.2026: після копіювання вікно лишається — поруч «Відкрити чат у Viber».
+      await page.waitForFunction(text => fixture.copied === text, decodeURIComponent(sms.split('?body=')[1]))
+      assert.equal(await menu.count(), 1)
       await menu.locator('[data-order-viber-copy]').click()
+      await page.waitForFunction(text => fixture.copied !== text, decodeURIComponent(sms.split('?body=')[1]))
+      await page.keyboard.press('Escape')
       await menu.waitFor({state:'detached'})
       assert.match(await page.evaluate(() => fixture.copied), /365 грн/)
     }
@@ -360,6 +362,9 @@ try {
       assert.equal(await button('Внести передоплату').isDisabled(), true)
       await page.locator('input[type=number]').fill('200')
       const cashGiven = page.getByLabel('Отримано готівкою')
+      // 23.12.2026: спершу вибрано «Переказ» — готівку вибирають самі.
+      assert.equal(await page.getByRole('dialog').getByRole('button',{name:'Переказ',exact:true}).getAttribute('aria-pressed'),'true')
+      await page.getByRole('dialog').getByRole('button',{name:'Готівка',exact:true}).click()
       await cashGiven.fill('100')
       assert.ok(await page.locator('[data-confirm-order-payment]').isDisabled())
       await cashGiven.fill('500')
@@ -376,6 +381,7 @@ try {
       assert.equal(paid[0].user_id, 'manager-1')
       await actions.getByRole('button', {name:'Повна оплата'}).click()
       await page.getByRole('dialog', {name:/Лише оплата/}).waitFor()
+      await page.getByRole('dialog').getByRole('button',{name:'Готівка',exact:true}).click()
       assert.equal(await cashGiven.inputValue(), '')
       await button('Скасувати').last().click()
       await page.getByRole('dialog').waitFor({state:'detached'})
@@ -595,7 +601,7 @@ try {
         await page.getByRole('dialog').waitFor({state:'detached'})
         assert.deepEqual((await receipt()).partial.map(p=>p.action),['preview'])
       } else if (name==='manager-invoice') {
-        assert.match(await block.innerText(), /Прибуло 3 з 4 шт/)
+        assert.match(await block.innerText(), /Приїхало 3 з 4 шт/)
         assert.equal(await page.getByRole('button',{name:'Звірити товар'}).count(),0)
         await action('Видати частину').click()
         const panel = page.locator('[data-partial-issue]')
@@ -655,13 +661,15 @@ try {
         assert.equal(calls.handOver.length,0)
         assert.equal(confirmations.length,1)
         assert.match(confirmations[0],/з полиці та звірили кількість/)
-        if(credit) assert.match(confirmations[0],/500,00/)
+        // 23.12.2026: борг видно у вікні; окремо питаємо лише понад ліміт.
+        if(credit) assert.doesNotMatch(confirmations[0],/борг/)
       } else if (name==='owner-credit') {
         await snapshot('order-ready-credit')
         await action('Видати в борг').click()
         const dialog=page.locator('[data-hand-over-dialog]')
         await dialog.waitFor()
         assert.equal((await receipt()).handOver.length,0)
+        await dialog.locator('[data-hand-over-debt-after]').filter({hasText:/1\s?760,00/}).waitFor()
         await snapshot('owner-debt-preview')
         await dialog.locator('[data-hand-over-confirm]').click()
         await page.getByRole('button',{name:/Борг клієнта.*1\s?760,00/}).waitFor()

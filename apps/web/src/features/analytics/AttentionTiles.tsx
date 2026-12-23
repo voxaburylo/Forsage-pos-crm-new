@@ -33,7 +33,7 @@ export function attentionTiles(orders: OrderAttention | null, facts: AttentionFa
     value: `${orders.to_order.lines} поз.`, note: `у ${orders.to_order.orders} ${plural(orders.to_order.orders, 'замовленні', 'замовленнях', 'замовленнях')}` })
   if (orders?.ordered.lines) tiles.push({ key: 'ordered', label: 'Замовлено, ще не приїхало', tone: orders.ordered.late_lines ? 'red' : 'blue', to: '/orders?tab=active',
     value: `${orders.ordered.lines} поз.`, note: orders.ordered.late_lines ? `з них після очікуваної дати: ${orders.ordered.late_lines}` : `у ${orders.ordered.orders} замовл.` })
-  if (facts.overdueCount > 0) tiles.push({ key: 'overdue', label: 'Минув строк видачі', tone: 'red', to: '/needs-action',
+  if (facts.overdueCount > 0) tiles.push({ key: 'overdue', label: 'Минув строк видачі', tone: 'red', to: '/orders?tab=ready',
     value: `${facts.overdueCount} ${plural(facts.overdueCount, 'замовлення', 'замовлення', 'замовлень')}` })
   if (facts.debt.count > 0) tiles.push({ key: 'debt', label: 'Борги клієнтів', tone: 'amber', to: '/customers?has_debt=true',
     value: formatMoney(facts.debt.total), note: `${facts.debt.count} ${plural(facts.debt.count, 'клієнт', 'клієнти', 'клієнтів')}` })

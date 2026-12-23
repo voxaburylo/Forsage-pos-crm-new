@@ -79,7 +79,8 @@ export function OrderArrivalModal() {
 
   if (!arrival) return null
   return (
-    <Modal open onClose={() => { if (!lock.current) setArrival(null) }} title="Прибуло для замовлень">
+    // 23.12.2026: список «кому подзвонити» вдруге не відкрити — випадковий клік повз вікно його більше не закриває.
+    <Modal open explicitClose onClose={() => { if (!lock.current) setArrival(null) }} title="Приїхало для замовлень">
       <div className="space-y-3 text-sm">
         <ul className="divide-y divide-slate-200">
           {arrival.orders.map(order => {
@@ -95,7 +96,7 @@ export function OrderArrivalModal() {
                 </div>
                 <p className="text-slate-600">{order.items.map(item => `${item.name} × ${quantity(item.qty)}`).join(' · ')}</p>
                 <p className={order.complete ? 'font-medium text-emerald-800' : 'font-medium text-amber-800'}>
-                  {order.complete ? 'Усе прибуло' : 'Прибула частина замовлення'}
+                  {order.complete ? 'Усе приїхало' : 'Приїхала частина замовлення'}
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {order.complete && <OrderContactAction order={{ status: outcomes[order.order_id] ?? 'ready' }}
