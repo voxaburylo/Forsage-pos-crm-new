@@ -5,6 +5,7 @@ import { logger } from '../lib/logger.js'
 import { BACKUP_BUCKET, MAX_CHUNKED_BACKUP_BYTES, VERIFIED_BACKUP_NAME } from './backupPolicy.js'
 import { dbLoad, type DbLoad } from './dbLoad.js'
 import { databaseSlowAlert } from './ownerAlertDatabase.js'
+import { collectOrdersReport, ordersReportKey, ordersReportText, type OrdersDayReport } from './ownerOrdersReport.js'
 
 /**
  * Тривоги власнику в Telegram (етап 11 плану, рішення власника 22.11.2026: «усі»).
@@ -50,6 +51,8 @@ export interface OwnerAlertFacts {
   versions?: { till_release_id: string | null; manager_release_id: string | null; manager_seen_at: string | null } | null
   /** 27.11.2026: як швидко хмарна база відповіла на просте питання; немає — виміряти не вдалося (тривоги немає). */
   database_load?: DbLoad | null
+  /** 23.12.2026: підсумок замовлень за сьогодні; є лише тоді, коли настав його час і його ще не надсилали. */
+  orders_day?: OrdersDayReport | null
 }
 /** Скільки днів тому ПК менеджера мав звертатися, щоб про його версію ще варто було попереджати. */
 export const MANAGER_VERSION_FRESH_DAYS = 3
@@ -140,6 +143,10 @@ export function planOwnerAlerts(facts: OwnerAlertFacts, now: Date, settings: Own
       text: shiftClosedText(shift),
     })
   }
+
+  // 3б. Замовлення за день — один раз, після закриття останньої зміни дня (ownerOrdersReport.ts).
+  const ordersText = facts.orders_day ? ordersReportText(facts.orders_day) : null
+  if (facts.orders_day && ordersText) alerts.push({ key: ordersReportKey(facts.orders_day.day), text: ordersText })
 
   // 3а. Велика різниця каси при закритті зміни — один раз на зміну.
   for (const shift of facts.closed_shifts) {
@@ -285,7 +292,7 @@ function readSummary(row: Record<string, unknown>): ShiftCloseSummary | null {
   const n = (value: unknown) => { const v = Number(value); return Number.isFinite(v) ? Math.round(v) : 0 }
   return { revenue: n(sales.revenue), receipts: n(sales.receipts), cash: n(sales.cash), card: n(sales.card), transfer: n(sales.transfer), debt: n(sales.debt), handed: n(row.handed) }
 }
-async function collectFacts(tenantId: string): Promise<OwnerAlertFacts> {
+async function collectFacts(tenantId: string, now: Date): Promise<OwnerAlertFacts> {
   // Першим і окремо: замір має показати базу до того, як її навантажать наші ж запити нижче.
   const load = await dbLoad()
   const [presence, open, closed, negative, backup] = await Promise.all([
@@ -301,6 +308,9 @@ async function collectFacts(tenantId: string): Promise<OwnerAlertFacts> {
   if (freshIds.length) await pool.query(`SELECT s.id, ${SHIFT_SUMMARY_SQL} FROM shifts s WHERE s.tenant_id = $1 AND s.id = ANY($2::uuid[])`, [tenantId, freshIds])
     .then(result => { for (const row of result.rows) { const summary = readSummary(row); if (summary) summaries.set(String(row.id), summary) } })
     .catch(error => logger.warn({ err: error }, 'shift close summary unavailable'))
+  // 23.12.2026: замовлення за день; помилка тут не зупиняє решту тривог, наступний прохід спробує ще раз.
+  const ordersDay = await collectOrdersReport(tenantId, open.rows, closed.rows, now)
+    .catch(error => { logger.warn({ err: error }, 'orders day report unavailable'); return null })
   // Окремо й останнім: розмір бази не має зупинити решту тривог.
   const databaseBytes = await cloudDatabaseBytes()
   // Теж окремо: до міграції 20261123100000 цих колонок немає — тоді просто без цієї тривоги.
@@ -323,6 +333,7 @@ async function collectFacts(tenantId: string): Promise<OwnerAlertFacts> {
       error: outbox.outbox_error ? String(outbox.outbox_error) : null, reported_at: new Date(outbox.outbox_reported_at).toISOString() } : null,
     versions: report ? { till_release_id: textOf(report.release_id), manager_release_id: textOf(report.manager_release_id), manager_seen_at: textOf(report.manager_seen_at) } : null,
     database_load: load,
+    orders_day: ordersDay,
   }
 }
 
@@ -337,7 +348,7 @@ export async function runOwnerAlerts(now: Date = new Date()): Promise<{ shops: n
   for (const shop of shops) {
     try {
       const settings = readOwnerAlertSettings(shop.owner_alerts)
-      const planned = planOwnerAlerts(await collectFacts(shop.tenant_id), now, settings)
+      const planned = planOwnerAlerts(await collectFacts(shop.tenant_id, now), now, settings)
       const fresh: OwnerAlert[] = []
       for (const alert of planned) {
         const { rowCount } = await pool.query('INSERT INTO owner_alert_log (tenant_id, alert_key) VALUES ($1, $2) ON CONFLICT DO NOTHING', [shop.tenant_id, alert.key])
