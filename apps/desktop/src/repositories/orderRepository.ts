@@ -105,7 +105,7 @@ export class LocalOrderRepository {
     this.pos = new LocalPosRepository(db)
   }
 
-  listOrders(input: { tenant_id?: string; offset?: number; limit?: number; search?: string; status?: string; customer_id?: string; chat_id?: string; exclude_ids?: string[]; date_from?: string; date_to?: string; sort?: string } = {}): any[] {
+  listOrders(input: { tenant_id?: string; offset?: number; limit?: number; search?: string; status?: string; customer_id?: string; chat_id?: string; exclude_ids?: string[]; date_from?: string; date_to?: string; sort?: string; with_arrived?: string } = {}): any[] {
     const tenantId = input.tenant_id ?? DEFAULT_TENANT_ID
     const offset = pageInteger(input.offset ?? 0, 0, 0, Number.MAX_SAFE_INTEGER)
     const limit = pageInteger(input.limit ?? 200, 200, 1, 500)
@@ -467,7 +467,7 @@ export class LocalOrderRepository {
       || num(ledger?.count) > 0
       || num(ledger?.paid) !== 0
       || order.sale_id) {
-      throw new Error('Видалити можна лише неоплачений чернетковий заказ. Інший заказ можна скасувати або архівувати.')
+      throw new Error('Видалити можна лише неоплачену чернетку. Інше замовлення можна скасувати або архівувати.')
     }
     this.db.transaction(() => {
       this.db.prepare(`

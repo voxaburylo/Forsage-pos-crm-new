@@ -43,8 +43,9 @@ const AT = {
   order: 'col-start-2 row-start-1 xl:col-start-auto xl:row-start-auto',
   client: 'col-start-2 row-start-2 xl:col-start-auto xl:row-start-auto',
   parts: 'col-start-2 row-start-3 xl:col-start-auto xl:row-start-auto',
-  sum: 'col-start-3 row-start-1 text-right xl:col-start-auto xl:row-start-auto xl:text-left',
-  actions: 'col-start-3 row-start-2 row-span-2 xl:col-start-auto xl:row-start-auto xl:row-span-1',
+  // Сума займає два рядки, стан — третій і далі: інакше вища права колонка розсувала номер і клієнта.
+  sum: 'col-start-3 row-start-1 row-span-2 text-right xl:row-span-1 xl:col-start-auto xl:row-start-auto xl:text-left',
+  actions: 'col-start-3 row-start-3 xl:col-start-auto xl:row-start-auto xl:row-span-1',
 }
 
 // 12.12.2026: «скопійовано» — лише коли буфер справді прийняв текст; заборонений буфер — повідомлення, а не тиша.
@@ -71,8 +72,8 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
   return (
     <div className={phone ? 'min-w-0' : 'hidden overflow-x-auto md:block'} data-orders-list>
       <div className="min-w-0">
-        <div className={`${GRID} hidden px-3 py-2 text-sm font-medium text-slate-600 xl:grid`}>
-          <label className="-m-1 flex cursor-pointer items-center p-1"><input type="checkbox" className="h-4 w-4" aria-label="Вибрати всі замовлення на сторінці" checked={allPicked} onChange={event => onPickAll(event.target.checked)} /></label>
+        <div className={`${GRID} px-3 py-2 text-sm font-medium text-slate-600 max-md:hidden max-xl:[&>span]:hidden`}>
+          <label className="-m-1 flex cursor-pointer items-center p-1"><input type="checkbox" className="h-4 w-4" aria-label="Вибрати всі замовлення на сторінці" checked={allPicked} onChange={event => onPickAll(event.target.checked)} /><span className="ml-2 whitespace-nowrap xl:hidden">Вибрати всі</span></label>
           <span>№</span><span>Клієнт і авто</span><span>Запчастини</span><span>Розрахунок</span><span className="text-right">Стан</span>
         </div>
         {loading && orders.length === 0 && (
@@ -94,6 +95,8 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
           const more = moreItems===order.id
           const preview = orderItemPreview(order.items,search,more?Infinity:2)
           const hasDebt = orderHasDebt(order, paid)
+          // Позначка «Приїхало» — лише коли приїхала частина: в усіх рядках підряд вона нічого не каже.
+          const allArrived = order.items.every(item => ['arrived', 'canceled', 'returned', 'handed'].includes(item.item_status))
           const stage = stageOf(order)
           const note = draftPreview(order)
           const contact = orderContact(order)
@@ -146,6 +149,7 @@ export function OrdersDesktopList<T extends ListOrder>({ orders, loading, search
                 {!expanded && preview.items.map(item => (
                   <div key={item.id} className="flex items-baseline gap-2 text-sm" title={item.name}>
                     <span className={`line-clamp-2 min-w-0 flex-1 break-words ${item.item_status === 'canceled' ? 'text-gray-400 line-through' : 'text-gray-800'}`}>{item.name}</span>
+                    {item.item_status === 'arrived' && !allArrived && <span className="shrink-0 text-sm font-medium text-emerald-800" data-order-item-arrived>Приїхало</span>}
                     {/* 12.12.2026: «Скасовано» — перед номером, щоб номер і кількість стояли рівною колонкою. */}
                     {item.item_status === 'canceled' && <span className="shrink-0 text-sm text-gray-600">Скасовано</span>}
                     {/* 12.12.2026 (власник: «каталожные номера немного крупнее и чтоб копировалось по нажатию»). */}

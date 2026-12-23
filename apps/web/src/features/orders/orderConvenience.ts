@@ -17,10 +17,11 @@ export function orderItemPreview<T extends { name: string; sku?: string | null; 
     const text = `${item.name} ${item.sku ?? ''}`.toLocaleLowerCase('uk-UA')
     return tokens.length > 0 && tokens.every(token => text.includes(token))
   }
+  // 23.12.2026: приїхала частина — першим показуємо саме те, що вже лежить («Готово 1 з 4» показувало три, яких немає).
   const priority = (item: T) => {
     const status = item.item_status
     const state = status === 'canceled' || status === 'returned' ? 3
-      : status === 'handed' ? 2 : status === 'arrived' ? 1 : 0
+      : status === 'handed' ? 2 : status === 'arrived' ? 0 : 1
     return state + (matches(item) ? 0 : 4)
   }
   const sorted = positions.sort((a, b) => priority(a) - priority(b))

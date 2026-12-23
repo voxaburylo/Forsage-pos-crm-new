@@ -334,7 +334,7 @@ try{
       await checkContact('[data-order-form-header]')
       assert.equal(await page.locator('[data-draft-collapse]').count(),0)
       await snap('pc-reopened')
-      await page.locator('[data-order-form-customer] button').click()
+      await page.locator('[data-order-form-customer] button[aria-label="Змінити клієнта"]').click()
       await page.getByRole('button',{name:'Створити нового клієнта'}).click()
       assert.equal(await page.getByPlaceholder('Вардан...').inputValue(),free.name)
       assert.equal(await page.getByPlaceholder('0973829369').inputValue(),free.phone)

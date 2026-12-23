@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CheckCircle, CheckSquare, ClipboardList, ImageOff } from 'lucide-react'
+import { CopyValue } from '@/components/CopyValue'
 import { Button, Card } from '@/components/ui'
 import { productApi } from '@/features/products/productApi'
 import type { EnrichedOrderItem } from './pickingApi'
@@ -70,7 +71,7 @@ export function PickingWarehouseItems({ items, counted, photos, onPick, onPickAl
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
                       {/* 05.12.2026 (огляд зручності): місце на полиці не заповнене в картках — це не помилка, червоним не лякаємо. */}
                       {item.storage_bin && <span className="rounded bg-yellow-100 px-2 py-0.5 text-sm font-bold text-yellow-900" data-picking-bin>Комірка: {item.storage_bin}</span>}
-                      {item.sku && <span>Артикул: <strong className="font-mono text-gray-700">{item.sku}</strong></span>}
+                      {item.sku && <CopyValue value={item.sku} label="Артикул" className="-my-3 md:-my-2">Артикул: <strong className="font-mono text-gray-700">{item.sku}</strong></CopyValue>}
                       <span>Кількість: <strong className="text-base text-gray-900">{item.qty} шт</strong></span>
                       {progress && <span data-picking-progress className="rounded bg-blue-50 px-2 py-0.5 font-semibold text-blue-800">{progress}</span>}
                       {progress && <strong className="text-amber-800">Ще {unitsToScan(item.qty) - counted[item.id]} шт.</strong>}

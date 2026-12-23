@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Copy, MoreHorizontal, Pencil, Search, X } from 'lucide-react'
+import { CopyValue } from '@/components/CopyValue'
 import { useSearchParams } from 'react-router-dom'
 import { useScopedAction } from '@/hooks/useScopedAction'
 import { useAuthStore } from '@/stores/authStore'
@@ -119,7 +120,7 @@ function DraftCard({ order, search, disabled, onOpen, onDelete }: {
         </div>}
         <div className="flex flex-wrap items-baseline gap-x-2 [overflow-wrap:anywhere]">
           <span className="text-base font-semibold text-slate-900">{name || phone || 'Без клієнта'}</span>
-          {name && phone && <span className="tabular-nums text-slate-700">{phone}</span>}
+          {phone && <CopyValue value={phone} label="Телефон" className="tabular-nums text-slate-700">{name ? phone : <></>}</CopyValue>}
         </div>
         {car && <p className="[overflow-wrap:anywhere]">{car}</p>}
         {vin && <button type="button" title="Скопіювати VIN" aria-label={'Скопіювати VIN ' + vin}
@@ -129,7 +130,8 @@ function DraftCard({ order, search, disabled, onOpen, onDelete }: {
         {preview.items.length > 0 && <ol className="list-decimal space-y-1 pl-5 marker:text-slate-500">
           {preview.items.map(item => <li key={item.id}>
             <div className="flex items-baseline justify-between gap-2">
-              <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{item.name}{item.sku && !item.name.includes(item.sku) && ' · ' + item.sku}</span>
+              <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{item.name}</span>
+              {item.sku && !item.name.includes(item.sku) && <CopyValue value={item.sku} label="Артикул" className="-my-3 shrink-0 font-mono text-slate-700 md:-my-2" />}
               {item.qty !== 1 && <span className="shrink-0 font-medium tabular-nums">× {item.qty}</span>}
             </div>
           </li>)}

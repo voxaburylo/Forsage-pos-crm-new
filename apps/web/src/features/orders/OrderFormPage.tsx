@@ -1,5 +1,5 @@
 import { markedUpPrice } from './orderManualPrice'
-import { useEffect, useLayoutEffect, useState, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams, useParams } from 'react-router-dom'
 import { customerPhoneFromSearch, exactPhoneMatches } from '@/features/customers/customerCreateModel'
 import { CustomerPhoneNotice } from '@/features/customers/CustomerPhoneNotice'
@@ -25,6 +25,7 @@ import { recognizeVehicleImage } from '@/lib/vehicleOcr'
 import { Layout } from '@/components/Layout'
 import { Button, Input, Card } from '@/components/ui'
 import { OrderCarSections } from './OrderCarSections'
+import { extraCarForCustomer, rowsWithRestored } from './orderFormEdits'
 import { CarSuggestInput } from './CarSuggestInput'
 import { brandSuggestions, modelSuggestions } from './carCatalog'
 import { OrderCustomerOption } from './OrderCustomerOption'
@@ -980,8 +981,28 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   // Рахунок-фактура, видаткова накладна, бланк — orderFormPrint.ts.
   function printDoc(kind: 'invoice' | 'delivery' | 'form') { printOrderFormDocument(kind, items, buildOrderForDocs) }
 
+  // 23.12.2026: друге авто замовлення теж лишається в картці клієнта (раніше його вводили щоразу наново).
+  const pendingCarRef = useRef(false)
+  const setPendingCar = useCallback((pending: boolean) => { pendingCarRef.current = pending }, [])
+  async function rememberExtraCar(car: OrderExtraCar) {
+    const input = extraCarForCustomer(car, vehicles)
+    if (!customerId || !input) return
+    const owner = customerId
+    try {
+      const { data } = await customerVehiclesApi.create(owner, input)
+      if (data && currentCustomerRef.current === owner) setVehicles(list => [...list.filter(item => item.id !== data.id), data])
+    } catch { toast.warning('Авто є в замовленні, але в картку клієнта його не додано.') }
+  }
+  const currentCustomerRef = useRef(customerId)
+  useEffect(() => { currentCustomerRef.current = customerId })
+
   // Items manipulation
-  function removeItem(i: number) { pickRequestRef.current++; setItems((p) => p.filter((_, idx) => idx !== i)); setReplaceIndex(null) }
+  function removeItem(i: number) {
+    const removed = items[i]
+    pickRequestRef.current++; setItems((p) => p.filter((_, idx) => idx !== i)); setReplaceIndex(null)
+    // 23.12.2026: кошик стоїть біля «Замінити з бази» — рядок із цінами й постачальником можна повернути.
+    if (removed?.name.trim()) toast('Прибрано: ' + removed.name, 'success', { label: 'Повернути', onClick: () => setRawItems(rows => rowsWithRestored(rows, removed, i)) })
+  }
 
   // 22.11.2026 (етап 2 плану): скриншот кошика постачальника → позиції замовлення.
   // Вставка Ctrl+V будь-де на бланку, перетягування файла або невелика кнопка біля списку позицій.
@@ -1050,12 +1071,18 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
   const addCartScreenshotRef = useRef(addCartScreenshot)
   const addClipboardTextRef = useRef(addClipboardText)
   const addArticleListRef = useRef<(lines: readonly string[]) => Promise<void>>(async () => undefined)
-  useEffect(() => { addCartScreenshotRef.current = addCartScreenshot; addClipboardTextRef.current = addClipboardText })
+  const vinPasteRef = useRef<((file: File) => Promise<void>) | null>(null)
+  useEffect(() => {
+    addCartScreenshotRef.current = addCartScreenshot; addClipboardTextRef.current = addClipboardText
+    vinPasteRef.current = step === 2 && showAddVehicle ? handleVinPhoto : null
+  })
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       const files = Array.from(event.clipboardData?.items ?? []).filter((item) => item.kind === 'file' && item.type.startsWith('image/')).map((item) => item.getAsFile()).filter((file): file is File => Boolean(file))
       if (files.length) {
         event.preventDefault()
+        // 23.12.2026: відкрита форма нового авто клієнта — знімок читаємо як VIN, а не як кошик постачальника.
+        if (vinPasteRef.current) { void vinPasteRef.current(files[0]); return }
         void addCartScreenshotRef.current(files)
         return
       }
@@ -1087,6 +1114,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     }])
     setSearch('')
     setSearchResults([])
+    focusSearchAfterPick(searchInputRef.current, false)
   }
 
   // 24.11.2026: товар постачальника з API (Омега) — рядок «під замовлення»: ціна продажу за сіткою, закупка постачальника,
@@ -1095,6 +1123,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     setItems((rows) => [...rows.filter((row) => row.name.trim() || row.sku.trim()), { ...EMPTY_ITEM, local_key: crypto.randomUUID(), ...supplierOfferFields(pick) }])
     setSearch('')
     setSearchResults([])
+    // 23.12.2026: після товару постачальника курсор теж вертається в пошук (раніше — лише після нашої картки).
+    focusSearchAfterPick(searchInputRef.current, false)
   }
 
   // 30.11.2026 (власник: «не треба складів… замовляти можемо де завгодно»): позиція лише з назвою, номером і орієнтовною ціною.
@@ -1188,6 +1218,7 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
     }
     const validItems = pricedItems.filter((row) => row.name.trim())
     if (!validItems.length) { toast.error('Додайте хоча б одну позицію з назвою'); setStep(3); return }
+    if (pendingCarRef.current) { toast.error('Ще одне авто заповнене, але не додане. Натисніть «Додати авто» або «Скасувати» в його формі.'); setStep(3); return }
     const error = validateOrderRows(validItems) ?? (action === 'order' ? missingPurchaseError(validItems, canSeeSupplierPurchase) : null)
     if (error) { toast.error(error); setStep(3); if (action==='order') focusOrderPurchase(); return }
     let vehicleInfo = selectedVehicle
@@ -1766,7 +1797,8 @@ function OrderFormEditor({ backupKey, onReset }: { backupKey: string; onReset: (
                 mainCar={{ text: orderVehicleText(selectedVehicle, loadedVehicleInfo), vin: selectedVehicle?.vin ?? loadedVehicleInfo?.vin ?? null }}
                 carViberText={key => formCarViberText(viberForm(), key)}
                 onChooseCar={key => { cars.chooseCar(key); if (isDesktop) searchInputRef.current?.focus({ preventScroll: true }) }}
-                onAddCar={input => { const car = cars.addCar(input); if (car && isDesktop) searchInputRef.current?.focus({ preventScroll: true }); return Boolean(car) }}
+                savedCars={customerId ? vehicles : undefined} onPendingCar={setPendingCar}
+                onAddCar={input => { const car = cars.addCar(input); if (car) void rememberExtraCar(car); if (car && isDesktop) searchInputRef.current?.focus({ preventScroll: true }); return Boolean(car) }}
                 onUpdateCar={cars.updateCar} onRemoveCar={cars.removeCar} onNewLine={() => addManualItemRow()}
                 renderLines={(indexes, firstNumber) => (
                   <OrderLines items={items} setItems={setItems} indexes={indexes} firstNumber={firstNumber} cardPct={cardPct} suppliers={suppliers} markupOptions={markupOptions} showPurchase={canSeeSupplierPurchase}

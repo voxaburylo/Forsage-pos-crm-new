@@ -151,7 +151,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
   const [payAmount, setPayAmount] = useState('')
   const [payAction, setPayAction] = useState<PaymentAction>('deposit')
   const [closeAfterPayment, setCloseAfterPayment] = useState(false)
-  const [payMethod, setPayMethod] = useState<'cash' | 'card' | 'transfer' | 'account' | 'bonus'>('cash')
+  const [payMethod, setPayMethod] = useState<'cash' | 'card' | 'transfer' | 'account' | 'bonus'>('transfer') // 23.12.2026: за замовлення найчастіше платять переказом
   const localOrderFiscalUnsupported = Boolean(desktopBridge())
   const [fiscal, setFiscal] = useState(() => {
     if (desktopBridge()) return false
@@ -209,7 +209,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
 
   useEffect(() => {
     setAccountBalance(null)
-    setPayMethod((current) => current === 'account' || current === 'bonus' ? 'cash' : current)
+    setPayMethod((current) => current === 'account' || current === 'bonus' ? 'transfer' : current)
     if (!payOrderCustomerId) return
 
     let cancelled = false
@@ -395,7 +395,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     }
     setOrderError('')
     setPaymentError('')
-    setPayMethod('cash')
+    setPayMethod('transfer')
     setPayOrder(order)
     setPayAction(action)
     setCloseAfterPayment(action === 'full' && issueAfterPayment)
@@ -412,7 +412,8 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
     if (action === 'partial') {
       if (scope.canIssue && canIssuePart(row)) { setPartial(row); return }
     } else if (remainingDue(row) > 0 || (action === 'deposit' && isUnpricedOrder(row))) {
-      openPayment(row, action)
+      // 23.12.2026: усе приїхало — «Оплатити й видати» одним вікном, як і зі списку. Товар із полиці спершу звіряють.
+      openPayment(row, action, action === 'full' && scope.canIssue && canIssueOrder(row) && !needsShelfPick(row))
       return
     }
     setOrderError('Замовлення змінилося. Перевірте доступні дії та залишок.')

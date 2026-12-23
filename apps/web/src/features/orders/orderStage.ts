@@ -5,7 +5,7 @@ import { itemReadyToHandOver } from './orderReadiness'
  *
  * Було: у списку й у картці стояв лише збережений стан («Нове», «Замовлено»). Замовлення, де одна деталь уже
  * приїхала, а друга їде, нічим не відрізнялось від щойно створеного. Тепер підпис рахується з позицій:
- * «Замовити постачальнику», «Замовлено 1 з 2», «Прибуло 1 з 2», «Прибуло — подзвонити», «До видачі».
+ * «Замовити постачальнику», «Замовлено 1 з 2», «Приїхало 1 з 2», «Приїхало — подзвонити», «До видачі».
  * Стани, які ставить людина («Повідомлено», «Не відповів», «В роботі»), і закриті замовлення лишаються як були (null).
  */
 export type StageColor = 'gray' | 'yellow' | 'green' | 'blue' | 'orange'
@@ -15,7 +15,7 @@ type StageItem = { item_status?: string | null; source_type?: string | null; ite
 /**
  * 05.12.2026 (огляд зручності, слово власника «Роби все»): товар зі складу, який ще не зібрали. Раніше одразу після
  * «Оформити» замовлення вже було «До видачі», хоча на столі ще нічого не лежало. Після збірки складська позиція має
- * стан «прибуло» — на екрані це «Зібрано», а не «Прийшло» / «Прибуло — подзвонити» (то слова для постачальника).
+ * стан «прибуло» — на екрані це «Зібрано», а не «Приїхало» / «Приїхало — подзвонити» (то слова для постачальника).
  */
 const isStockGoods = (item: StageItem) => item.source_type === 'warehouse' && item.item_type !== 'service'
 export const isUnpickedStock = (item: StageItem) => isStockGoods(item) && item.item_status === 'pending'
@@ -31,7 +31,7 @@ export function mixedOrderProgress(order: { status: string; items?: readonly Sta
   const supply = active.filter(item => item.source_type === 'supplier')
   if (!stock.length || !supply.length) return ''
   return 'Зібрано зі складу ' + stock.filter(isPickedStock).length + '/' + stock.length
-    + ' · Прибуло від постачальників ' + supply.filter(item => item.item_status === 'arrived').length + '/' + supply.length
+    + ' · Приїхало від постачальників ' + supply.filter(item => item.item_status === 'arrived').length + '/' + supply.length
 }
 
 export function orderStage(order: { status: string; items?: readonly StageItem[] }): OrderStage | null {
@@ -48,9 +48,9 @@ export function orderStage(order: { status: string; items?: readonly StageItem[]
     const unpicked = active.filter(isUnpickedStock).length
     if (unpicked > 0) {
       return { label: unpicked === active.filter(isStockGoods).length ? 'Зібрати зі складу' : `Зібрати зі складу: ${unpicked}`, color: 'yellow',
-        hint: 'Товар заброньовано, але ще не зібрано — натисніть «Зібрати»' }
+        hint: 'Товар заброньовано, але ще не зібрано — натисніть «Звірити товар»' }
     }
-    if (arrived > 0) return { label: 'Прибуло — подзвонити', color: 'green', hint: 'Усі позиції готові: повідомте клієнта й видавайте' }
+    if (arrived > 0) return { label: 'Приїхало — подзвонити', color: 'green', hint: 'Усі позиції готові: повідомте клієнта й видавайте' }
     return active.some(isPickedStock)
       ? { label: 'Зібрано — до видачі', color: 'green', hint: 'Товар зібрано й покладено в комірку — можна видавати' }
       : { label: 'До видачі', color: 'green', hint: 'Усе готове — можна видавати' }
@@ -60,7 +60,7 @@ export function orderStage(order: { status: string; items?: readonly StageItem[]
   // Скільки деталей мало приїхати від постачальника: ті, що вже приїхали, і ті, на які ще чекаємо.
   const expected = arrived + waiting.length
   if (arrived > 0) {
-    return { label: `Прибуло ${arrived} з ${expected}`, color: 'blue',
+    return { label: `Приїхало ${arrived} з ${expected}`, color: 'blue',
       hint: toOrder > 0 ? `Частина приїхала; ще не замовлено: ${toOrder}` : `Частина приїхала; їде від постачальника: ${ordered}` }
   }
   if (status === 'in_progress') return null
@@ -76,7 +76,7 @@ export function orderStage(order: { status: string; items?: readonly StageItem[]
  */
 export function stageRepeatsStatus(stageLabel: string, statusLabel: string): boolean {
   const stage = stageLabel.trim().toLocaleLowerCase('uk'), status = statusLabel.trim().toLocaleLowerCase('uk')
-  return status.length > 0 && (stage === status || stage.endsWith(` ${status}`))
+  return status.length > 0 && (stage === status || stage.endsWith(` ${status}`) || stage.startsWith(`${status} — `))
 }
 
 /** Підпис стану для списку й картки: спершу з позицій, інакше — збережений стан. */

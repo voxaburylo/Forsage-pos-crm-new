@@ -240,7 +240,7 @@ try {
   }
   const checkList=async()=>{
     assert.equal(await page.getByRole('heading',{name:'Замовлення',exact:true}).count(),1)
-    assert.equal(await page.locator('[data-order-status-tabs] option:checked').innerText(),'Усі замовлення')
+    assert.equal(await page.locator('[data-order-status-tabs] option:checked').innerText(),'Усі активні')
     assert.equal(await page.locator('[data-sub-nav-tabs],a[href="/inventory/picking"],[data-order-arrival]:visible').count(),0)
     assert.equal(await page.locator('[data-order-list-scroll]:visible').count(),1)
     for(const id of ['main','second']){
@@ -310,7 +310,7 @@ try {
   await action('partial_called').click()
   await stage('main').filter({hasText:'Повідомлено · 3 з 4 шт.'}).waitFor()
   await toggle('main').click()
-  await page.locator('[data-picking-item="d"]').getByText('Прибуло 3 з 4 шт.').waitFor()
+  await page.locator('[data-picking-item="d"]').getByText('Приїхало 3 з 4 шт.').waitFor()
   await page.getByRole('heading',{name:'Готових позицій 0 з 1'}).waitFor()
   assert.equal(await confirm.count(),0)
   await earlyCell.fill('Б-32')
@@ -404,6 +404,8 @@ try {
   await snap('orders-ready')
   const cashGiven = page.getByLabel('Отримано готівкою')
   const changeDue = page.locator('[data-order-change]')
+  assert.equal(await page.locator('[data-inline-issue-method]').inputValue(),'transfer')
+  await page.locator('[data-inline-issue-method]').selectOption('cash')
   assert.equal(await cashGiven.inputValue(),'')
   await cashGiven.fill('279,99')
   assert.match(await changeDue.innerText(),/Бракує\s*0,01/)
@@ -426,9 +428,12 @@ try {
     {id:'second',amount:28000,method:'cash'},{id:'second',completed:true},
   ])
   assert.equal(await page.locator('[data-order-work]').count(),0)
+  // 23.12.2026: список відкривається на «Усі активні» — видане зникає з нього, лишається підтвердження.
+  await row('second').waitFor({state:'detached'})
+  const filter=page.locator('[data-order-status-tabs]')
+  await filter.selectOption('all')
   await row('second').locator('[data-order-stage]:visible').filter({hasText:'Видано'}).waitFor()
   assert.equal(await toggle('second').count(),0)
-  const filter=page.locator('[data-order-status-tabs]')
   await filter.selectOption('open')
   await row('second').waitFor({state:'detached'})
   await toggle('main').waitFor()
@@ -708,8 +713,7 @@ try {
   assert.equal(touchIssues[0].amount,80000)
   assert.deepEqual(touchIssues[0].lines,[{id:'a',qty:2},{id:'b',qty:1},{id:'c',qty:1}])
   await stage('rest').filter({hasText:'Чекаємо'}).waitFor()
-  await row('main').locator('[data-order-stage]:visible').filter({hasText:'Видано'}).waitFor()
-  assert.equal(await toggle('main').count(),0)
+  await row('main').waitFor({state:'detached'})
   await snap('touch-issued')
   await page.locator('[data-order-list-scroll]').evaluate(el=>{el.scrollTop=0})
   await snap('touch-rest')

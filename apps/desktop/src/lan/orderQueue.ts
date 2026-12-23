@@ -421,7 +421,8 @@ export class LanOrderQueue {
     const statuses = String(input.status ?? '').split(',').map(s => s.trim()).filter(Boolean)
     const matches = (row: any) => (!input.customer_id || row.customer_id === input.customer_id)
       && (!input.chat_id || row.chat_id === input.chat_id)
-      && (!statuses.length || statuses.includes(row.status))
+      && (!statuses.length || statuses.includes(row.status) || (Boolean(input.with_arrived) && ['new', 'in_progress', 'ordered'].includes(row.status)
+        && Array.isArray(row.items) && row.items.some((item: any) => item.item_status === 'arrived')))
       // 11.12.2026: те саме правило слів, що й у списку головного ПК (orders/orderListSearch.ts).
       && (!q || orderRowMatchesSearch(row, q))
       // 12.12.2026: вибраний день у списку — те саме правило, що й на головному ПК (orders/orderListOrder.ts).

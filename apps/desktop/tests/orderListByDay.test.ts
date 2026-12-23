@@ -41,6 +41,19 @@ describe('orders list: by day and sort order', () => {
     expect(ids({ sort: 'DROP TABLE' })).toEqual([old, fresh, mid])
   })
 
+  // 23.12.2026: «До видачі» показує й замовлення, де приїхала лише частина (вони лишаються «замовлено»).
+  it('«До видачі» also lists orders in work with an arrived line, but not the others', () => {
+    const partly = order('2026-12-10T09:00:00.000Z', '2026-12-10T09:00:00.000Z')
+    const waiting = order('2026-12-11T09:00:00.000Z', '2026-12-11T09:00:00.000Z')
+    const closed = order('2026-12-12T09:00:00.000Z', '2026-12-12T09:00:00.000Z')
+    db.prepare("UPDATE customer_orders SET status = 'ordered' WHERE id IN (?, ?)").run(partly, waiting)
+    db.prepare("UPDATE customer_orders SET status = 'completed' WHERE id = ?").run(closed)
+    db.prepare("UPDATE customer_order_items SET item_status = 'arrived' WHERE order_id IN (?, ?)").run(partly, closed)
+    const status = 'ready,arrived,called,no_answer'
+    expect(ids({ status })).toEqual([])
+    expect(ids({ status, with_arrived: '1' })).toEqual([partly])
+  })
+
   it('shows only the orders made on the chosen day, with both date formats in the base', () => {
     const old = order('2026-12-10T09:00:00.000Z', '2026-12-12T11:00:00.000Z')
     const mid = order('2026-12-11T09:00:00+00:00', '2026-12-11T09:00:00+00:00')

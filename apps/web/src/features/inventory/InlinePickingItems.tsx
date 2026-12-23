@@ -1,3 +1,4 @@
+import { CopyValue } from '@/components/CopyValue'
 import { useEffect, useState } from 'react'
 import { Barcode, Check } from 'lucide-react'
 import { productApi } from '@/features/products/productApi'
@@ -117,9 +118,9 @@ function OrderPicking(props: InlinePickingProps) {
               {!props.issueNotes?.[item.id] && <strong className="shrink-0 tabular-nums">{item.qty}{item.item_type !== 'service' ? ' шт.' : ''}</strong>}
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-slate-600">
-              {item.sku && <span className="font-mono">{item.sku}</span>}
+              {item.sku && <CopyValue value={item.sku} label="Артикул" className="-my-3 font-mono md:-my-2" />}
               {bin && <span data-picking-bin>Полиця {bin}</span>}
-              {!!item.partial_received_qty && <span>Прибуло {item.partial_received_qty} з {item.qty} шт.</span>}
+              {!!item.partial_received_qty && <span>Приїхало {item.partial_received_qty} з {item.qty} шт.</span>}
               {!item.partial_received_qty && <span className="ml-auto max-w-full">{arrival
                 ? <SupplierArrivalToggle item={item} disabled={locked} onChange={status => toggle(item, status)} />
                 : <span className={done ? 'font-medium text-emerald-700' : ''}>{stateText(item)}</span>}</span>}

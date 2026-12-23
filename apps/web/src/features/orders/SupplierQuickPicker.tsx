@@ -73,6 +73,7 @@ export function SupplierQuickPicker({
     }
   }
 
+  const unsaved = Boolean(text.trim()) && !match(text)
   return (
     <div className="flex gap-1.5">
       <input
@@ -80,12 +81,15 @@ export function SupplierQuickPicker({
         list={listId}
         onChange={(event) => applyText(event.target.value)}
         placeholder={placeholder}
-        className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-base focus:outline-none focus:ring-1 focus:ring-gray-400 lg:min-h-9"
+        // 23.12.2026: назва без «+» мовчки губилась — Enter додає, а незбережена обведена жовтим.
+        onKeyDown={(event) => { if (event.key === 'Enter' && text.trim() && !creating) { event.preventDefault(); void handleCreate() } }}
+        aria-invalid={unsaved} title={unsaved ? 'Постачальника ще не додано — натисніть Enter або «+»' : undefined}
+        className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 aria-[invalid=true]:border-amber-500 aria-[invalid=true]:bg-amber-50 bg-white px-2.5 py-1 text-base focus:outline-none focus:ring-1 focus:ring-gray-400 lg:min-h-9"
       />
       <datalist id={listId}>
         {suppliers.map((supplier) => <option key={supplier.id} value={supplier.name} />)}
       </datalist>
-      {text.trim() && !match(text) && <button
+      {unsaved && <button
         type="button"
         onClick={handleCreate}
         disabled={creating}

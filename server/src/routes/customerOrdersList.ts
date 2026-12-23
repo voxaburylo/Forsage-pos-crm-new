@@ -21,6 +21,19 @@ function phonePattern(value: string): string | null {
 // ->> дає JSON-текст масиву. Шукаємо лише в списку рядків, без ключів і сусідніх даних авто.
 const textList = JSON.stringify(String.raw`^\["([^"\\]|\\.)*"(, "([^"\\]|\\.)*")*\]$`)
 
+/** «До видачі» (23.12.2026): замовлення в роботі, де частина товару вже приїхала. Те саме правило — orderListQuery.ts каси. */
+async function partlyArrivedOrderIds(tenantId: string): Promise<string[]> {
+  const { data, error } = await db.from('customer_order_items')
+    .select('order_id, order:customer_orders!inner(tenant_id,deleted_at,status)')
+    .eq('order.tenant_id', tenantId)
+    .is('order.deleted_at', null)
+    .in('order.status', ['new', 'in_progress', 'ordered'])
+    .eq('item_status', 'arrived')
+    .limit(300)
+  if (error) throw new AppError('DB_ERROR', 'Не вдалося завантажити замовлення.', 500)
+  return [...new Set((data ?? []).map(row => row.order_id as string))]
+}
+
 /**
  * Список замовлень для вебу (винесено з customerOrders.ts 12.12.2026 — правило власника про великі файли: правка
  * «замовлення по днях» зачепила саме цей шматок). Додано день (date_from/date_to) і порядок (sort) — так само, як
@@ -52,7 +65,9 @@ export async function listCustomerOrders(req: Request, res: Response, next: Next
     if (chatId) query = query.eq('chat_id', chatId)
     if (status) {
       const statuses = status.split(',').map((s) => s.trim()).filter(Boolean)
-      if (statuses.length === 1) query = query.eq('status', statuses[0])
+      const partly = req.query.with_arrived ? await partlyArrivedOrderIds(req.user!.tenant_id) : []
+      if (partly.length) query = query.or(`status.in.(${statuses.filter(s => /^[a-z_]+$/.test(s)).join(',')}),id.in.(${partly.join(',')})`)
+      else if (statuses.length === 1) query = query.eq('status', statuses[0])
       else query = query.in('status', statuses)
     }
     if (searchRaw) {

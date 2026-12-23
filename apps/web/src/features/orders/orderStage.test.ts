@@ -20,7 +20,7 @@ describe('hand-over: a reserved stock item', () => {
     const order = { id: '1', status: 'ordered', total_amount: 5000, items: [stock, ordered, arrived] }
     expect(readyToHandOverIds(order)).toEqual(['s', 'a'])
     expect(handOverItemState(stock, 'ordered')).toEqual({ ready: true, label: 'на складі' })
-    expect(handOverItemState(arrived, 'ordered')).toEqual({ ready: true, label: 'прибуло' })
+    expect(handOverItemState(arrived, 'ordered')).toEqual({ ready: true, label: 'приїхало' })
     expect(handOverItemState(ordered, 'ordered')).toEqual({ ready: false, label: 'їде від постачальника' })
     expect(handOverItemState(toOrder, 'new')).toEqual({ ready: false, label: 'ще не замовлено' })
   })
@@ -31,7 +31,7 @@ describe('hand-over: a reserved stock item', () => {
     expect(hasNoProductCard({ ...arrived, product_id: 'p1' })).toBe(false)
     // Поля немає в даних зовсім — не вгадуємо.
     expect(hasNoProductCard(arrived)).toBe(false)
-    expect(handOverItemState(manual, 'ready')).toEqual({ ready: true, label: 'прибуло · без картки товару' })
+    expect(handOverItemState(manual, 'ready')).toEqual({ ready: true, label: 'приїхало · без картки товару' })
     const button = readFileSync(new URL('./HandOverOrderButton.tsx', import.meta.url), 'utf8')
     expect(button).toContain('const noCard = openItems.filter(item => selected.has(item.id) && hasNoProductCard(item))')
     expect(button).toContain('arrivedIds.includes(item.id) && !hasNoProductCard(item)')
@@ -64,14 +64,14 @@ describe('order stage in words, from its lines', () => {
     expect(stage('new', [toOrder, toOrder])).toBe('Замовити постачальнику')
     expect(stage('new', [ordered, toOrder])).toBe('Замовлено 1 з 2')
     expect(stage('ordered', [ordered, ordered, stock])).toBe('Замовлено — чекаємо')
-    expect(stage('ordered', [arrived, ordered])).toBe('Прибуло 1 з 2')
-    expect(stage('new', [arrived, toOrder, stock])).toBe('Прибуло 1 з 2')
+    expect(stage('ordered', [arrived, ordered])).toBe('Приїхало 1 з 2')
+    expect(stage('new', [arrived, toOrder, stock])).toBe('Приїхало 1 з 2')
     // 05.12.2026 (огляд зручності): товар зі складу ще не зібрано — не «До видачі», а «Зібрати зі складу».
     expect(stage('ready', [arrived, arrived, stock])).toBe('Зібрати зі складу')
     expect(stage('ready', [stock])).toBe('Зібрати зі складу')
     expect(stage('ready', [stock, { ...stock, id: 's2', item_status: 'arrived' }])).toBe('Зібрати зі складу: 1')
     const picked = { ...stock, item_status: 'arrived' }
-    expect(stage('ready', [arrived, arrived, picked])).toBe('Прибуло — подзвонити')
+    expect(stage('ready', [arrived, arrived, picked])).toBe('Приїхало — подзвонити')
     expect(stage('ready', [picked])).toBe('Зібрано — до видачі')
     expect(stage('ready', [{ ...stock, item_type: 'service' }])).toBe('До видачі')
     // Зібране зі складу не рахується як «прибуло від постачальника».
@@ -82,7 +82,7 @@ describe('order stage in words, from its lines', () => {
       expect(stage(status, [arrived])).toBeNull()
     }
     expect(stage('in_progress', [toOrder])).toBeNull()
-    expect(stage('in_progress', [arrived, toOrder])).toBe('Прибуло 1 з 2')
+    expect(stage('in_progress', [arrived, toOrder])).toBe('Приїхало 1 з 2')
     expect(stage('new', [])).toBeNull()
   })
   it('is shown in the list and in the card', () => {
@@ -101,12 +101,12 @@ describe('order stage in words, from its lines', () => {
 
 describe('orders list tabs', () => {
   it('the menu item «Замовлення» (no tab in the address) always opens the list, old links still work', () => {
-    expect(orderTabFromUrl(null)).toBe('all')
+    expect(orderTabFromUrl(null)).toBe('open')
     expect(orderTabFromUrl('drafts')).toBe('drafts')
     expect(orderTabFromUrl('leads')).toBe('drafts')
     expect(orderTabFromUrl('ready')).toBe('ready')
-    expect(orderTabFromUrl('bots')).toBe('all')
-    expect(orderTabFromUrl('nonsense')).toBe('all')
+    expect(orderTabFromUrl('bots')).toBe('open')
+    expect(orderTabFromUrl('nonsense')).toBe('open')
   })
   it('the same tabs stand above the table and above the drafts', () => {
     // 12.12.2026: таблицю списку винесено з OrdersPage.tsx в OrdersTable.tsx.

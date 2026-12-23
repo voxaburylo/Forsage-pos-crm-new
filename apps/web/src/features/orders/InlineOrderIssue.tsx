@@ -45,7 +45,7 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
   const selected = selection?.value ?? local
   const setSelected = selection?.set ?? setLocal
   const [reviewed,setReviewed] = useState('')
-  const [method,setMethod] = useState<InlineMethod>('cash')
+  const [method,setMethod] = useState<InlineMethod>('transfer') // 23.12.2026: за замовлення найчастіше платять переказом
   const [creditFor,setCreditFor] = useState('')
   const [received,setReceived] = useState('0')
   const [opening,setOpening] = useState('')
@@ -270,7 +270,7 @@ function IssueForm({order,actor,disabled,onBusy,onRefresh,onIssued,selection,lin
       {!retry && !choice.error && plan && access?.sale && !needsShift && due>0 && <div className="flex flex-wrap items-center gap-2">
         {amount>0 && <select aria-label="Спосіб оплати" data-inline-issue-method className={field+' min-w-0 flex-1 basis-28'}
           value={method} onChange={e=>{resetConfirmations();setMethod(e.target.value as InlineMethod)}}>
-          <option value="cash">Готівка</option><option value="card">Термінал</option><option value="transfer">Переказ</option>
+          <option value="transfer">Переказ</option><option value="cash">Готівка</option><option value="card">Термінал</option>
           {(access.account>0 || method==='account') && <option value="account">З рахунку · {formatMoney(access.account)}</option>}
           {((!partial && access.bonus>0) || method==='bonus') && <option value="bonus" disabled={partial}>Бонуси · {partial ? 'лише повна видача' : formatMoney(access.bonus)}</option>}
         </select>}

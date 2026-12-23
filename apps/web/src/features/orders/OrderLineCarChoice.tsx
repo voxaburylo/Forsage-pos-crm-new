@@ -23,7 +23,7 @@ export function OrderLineCarSelect({ value, index, onChange }: { value?: string;
   return (
     <select value={current} aria-label={`Авто позиції ${index + 1}`} title="До якого авто ця позиція — можна перенести" data-order-line-car
       onChange={event => onChange(event.target.value || undefined)}
-      className="max-w-[12rem] shrink-0 rounded-lg border border-gray-200 bg-white px-1.5 py-1 text-xs text-gray-700">
+      className="min-h-11 max-w-[12rem] shrink-0 rounded-lg border border-gray-200 bg-white px-2 text-sm text-gray-700 lg:min-h-9">
       {options.map(option => <option key={option.key ?? 'main'} value={option.key ?? ''}>{orderLineCarLabel(option)}</option>)}
     </select>
   )

@@ -15,12 +15,16 @@ import { WebOrderCarCard, webOrderCarNo, WebOrderRowCarSelect, webOrderRowsByCar
 import { CarSuggestInput } from './CarSuggestInput'
 import { brandSuggestions, modelSuggestions } from './carCatalog'
 import { useVinAutofill } from './useVinAutofill'
+import { cleanVin } from './vinDecode'
+import { readWebOrderDraft, saveWebOrderDraft, webOrderDraftKey } from './webOrderDraft'
 
 /** car — номер наступного авто (WebOrderCars.tsx); немає — перше авто. */
 type Row = { key: number; name: string; sku: string; qty: string; sell: string; buy: string; productId?: string; stock?: number; car?: number }
 type Found = { id: string; name: string; sku: string; retail_price: number; qty_on_hand: number }
 type CommandState = { status: 'pending' | 'claimed' | 'done' | 'failed' | 'expired'; result: Record<string, unknown> | null; error: string | null }
 const WAIT_MS = 20_000
+const EMPTY_FORM = { phone: '', name: '', make: '', model: '', year: '', vin: '', comment: '' }
+type SavedForm = { form: typeof EMPTY_FORM; rows: Row[]; cars: WebOrderCar[]; operation: { id: string; body: string } | null }
 const emptyRow = (key: number): Row => ({ key, name: '', sku: '', qty: '1', sell: '', buy: '' })
 const errorText = (error: unknown) => (error as { message?: string })?.message || 'Не вдалося передати замовлення на касу'
 
@@ -74,6 +78,7 @@ export function WaitingOrdersNote({ kind = 'order' }: { kind?: 'order' | 'invoic
   // Скасувати можна лише бланк, який каса ще не забрала: сервер відмовить, якщо вона встигла.
   async function cancel(order: Waiting) {
     if (canceling) return
+    if (!window.confirm(`Скасувати ${invoice ? 'накладну' : 'бланк'}: ${order.customer || noName}? Повернути не вийде.`)) return
     setCanceling(order.operation_id)
     try {
       await api.post('/api/v1/till-commands', { operation_id: crypto.randomUUID(), command: 'order.cancel', payload: { operation_id: order.operation_id } }, undefined, { silent: true, timeoutMs: 15_000 })
@@ -96,7 +101,7 @@ export function WaitingOrdersNote({ kind = 'order' }: { kind?: 'order' | 'invoic
               <li key={order.operation_id} className="flex items-center justify-between gap-2">
                 <span>{order.customer || noName} · {invoice ? 'рядків' : 'позицій'}: {order.items} · надіслано {time(order.created_at)}</span>
                 <button type="button" disabled={Boolean(canceling)} onClick={() => { void cancel(order) }}
-                  aria-label={`Скасувати бланк: ${order.customer || noName}`} className="shrink-0 rounded px-2 py-1 font-semibold text-red-700 underline disabled:opacity-50">
+                  aria-label={`Скасувати бланк: ${order.customer || noName}`} className="min-h-11 shrink-0 rounded px-3 text-sm font-semibold text-red-700 underline disabled:opacity-50">
                   {canceling === order.operation_id ? 'Скасовую…' : 'Скасувати'}
                 </button>
               </li>
@@ -130,15 +135,25 @@ export default function WebOrderFormPage({ appendTo }: { appendTo?: { id: string
   const back = appendTo ? '/orders/' + appendTo.id : '/orders'
   const user = useAuthStore(state => state.session?.user)
   const till = useTillOnline(true)
-  const [form, setForm] = useState({ phone: '', name: '', make: '', model: '', year: '', vin: '', comment: '' })
-  const [rows, setRows] = useState<Row[]>([emptyRow(1)])
-  const [cars, setCars] = useState<WebOrderCar[]>([])
+  const draftKey = webOrderDraftKey(user?.id, appendTo?.id)
+  const [saved] = useState(() => readWebOrderDraft<SavedForm>(draftKey))
+  const [restored, setRestored] = useState(Boolean(saved))
+  const [form, setForm] = useState(() => ({ ...EMPTY_FORM, ...saved?.form }))
+  const [rows, setRows] = useState<Row[]>(() => saved?.rows?.length ? saved.rows : [emptyRow(1)])
+  const [cars, setCars] = useState<WebOrderCar[]>(() => saved?.cars ?? [])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [done, setDone] = useState<{ number: string; total: number; queued?: boolean } | null>(null)
-  const nextKey = useRef(2)
+  const nextKey = useRef(Math.max(1, ...rows.map(row => row.key), ...cars.map(car => car.key)) + 1)
   // Той самий номер операції при повторі тієї самої відправки: подвійне натискання не дасть двох замовлень.
-  const operation = useRef<{ id: string; body: string } | null>(null)
+  const operation = useRef<{ id: string; body: string } | null>(saved?.operation ?? null)
+  const filled = Object.values(form).some(value => value.trim()) || cars.length > 0 || rows.some(row => row.name.trim() || row.sku.trim())
+  useEffect(() => {
+    saveWebOrderDraft(draftKey, filled && !done ? { form, rows, cars, operation: operation.current } : null)
+  }, [draftKey, filled, done, form, rows, cars, busy])
+  function clearForm() {
+    operation.current = null; setDone(null); setRestored(false); setMessage(''); setCars([]); setForm(EMPTY_FORM); setRows([emptyRow(nextKey.current++)])
+  }
 
   const setField = (key: keyof typeof form) => (event: { target: { value: string } }) => setForm(prev => ({ ...prev, [key]: event.target.value }))
   const setValue = (key: keyof typeof form) => (value: string) => setForm(prev => ({ ...prev, [key]: value }))
@@ -240,6 +255,8 @@ export default function WebOrderFormPage({ appendTo }: { appendTo?: { id: string
     const body = JSON.stringify(payload)
     if (operation.current?.body !== body) operation.current = { id: crypto.randomUUID(), body }
     const operationId = operation.current.id
+    // До відправлення: якщо телефон закриє вкладку, повтор піде з тим самим номером — без другого замовлення.
+    saveWebOrderDraft(draftKey, { form, rows, cars, operation: operation.current })
     setBusy(true)
     try {
       const sent = await api.post<{ data: { status: string; till_online?: boolean } }>('/api/v1/till-commands', { operation_id: operationId, command: appendTo ? 'order.append' : 'order.save', payload }, undefined, { silent: true, timeoutMs: 15_000 })
@@ -271,7 +288,7 @@ export default function WebOrderFormPage({ appendTo }: { appendTo?: { id: string
 
   if (done && appendTo) return (
     <Layout title="Позиції додано" onBack={() => navigate(back)}>
-      <Card>
+      <Card padding="sm">
         <div className="space-y-3 p-4 text-center">
           <p className="text-lg font-semibold text-gray-900">Позиції додано до замовлення{done.number ? ` № ${done.number}` : ''}</p>
           <p className="text-sm text-gray-600">Нова сума замовлення: {formatMoney(done.total)}. Доплату й видачу оформлюють на касі.</p>
@@ -283,7 +300,7 @@ export default function WebOrderFormPage({ appendTo }: { appendTo?: { id: string
   )
   if (done) return (
     <Layout title="Замовлення створено" onBack={() => navigate('/orders')}>
-      <Card>
+      <Card padding="sm">
         <div className="space-y-3 p-4 text-center">
           {done.queued ? (
             <>
@@ -299,7 +316,7 @@ export default function WebOrderFormPage({ appendTo }: { appendTo?: { id: string
             </>
           )}
           <div className="flex gap-2">
-            <Button className="flex-1" onClick={() => { operation.current = null; setDone(null); setRows([emptyRow(nextKey.current++)]); setCars([]); setForm({ phone: '', name: '', make: '', model: '', year: '', vin: '', comment: '' }) }}>Ще одне</Button>
+            <Button className="flex-1" onClick={clearForm}>Ще одне</Button>
             <Button className="flex-1" variant="secondary" onClick={() => navigate('/orders')}>До списку</Button>
           </div>
         </div>
@@ -317,16 +334,22 @@ export default function WebOrderFormPage({ appendTo }: { appendTo?: { id: string
             : till?.online ? 'Каса в мережі. Замовлення створить програма на касі; гроші приймає тільки каса.'
               : 'Каса не в мережі. Бланк можна надіслати зараз: він почекає на сервері до 12 годин, і каса створить замовлення, щойно з’явиться в мережі.'}
         </p>
+        {restored && <div role="status" data-web-order-restored className="flex items-center justify-between gap-2 rounded-lg bg-blue-50 px-3 text-sm text-blue-900">
+          <span className="py-2">Продовжуєте незавершений бланк.</span>
+          <button type="button" disabled={busy} onClick={clearForm} className="min-h-11 shrink-0 px-2 font-semibold underline">Почати нове</button>
+        </div>}
         {appendTo ? (
-          <Card><div className="p-4"><Input label="Примітка для каси" value={form.comment} disabled={busy} onChange={setField('comment')} /></div></Card>
-        ) : <Card>
-          <div className="grid gap-3 p-4 sm:grid-cols-2">
+          <Card padding="sm"><div><Input label="Примітка для каси" value={form.comment} disabled={busy} onChange={setField('comment')} /></div></Card>
+        ) : <Card padding="sm">
+          <div className="grid gap-3 sm:grid-cols-2">
             <Input label="Телефон клієнта" inputMode="tel" value={form.phone} disabled={busy} onChange={setField('phone')} placeholder="0671234567" />
             <Input label="Ім’я клієнта" value={form.name} disabled={busy} onChange={setField('name')} />
+            {/* 23.12.2026: VIN — перед маркою: з нього марка, модель і рік підставляються самі. */}
+            <div className="sm:col-span-2"><Input label="VIN" value={form.vin} disabled={busy} onChange={setField('vin')}
+              onBlur={() => setValue('vin')(cleanVin(form.vin))} autoCapitalize="characters" className="font-mono" /></div>
             <CarSuggestInput label="Марка авто" value={form.make} disabled={busy} suggest={brandSuggestions} onValueChange={setValue('make')} />
             <CarSuggestInput label="Модель" value={form.model} disabled={busy} suggest={value => modelSuggestions(form.make, value)} onValueChange={setValue('model')} />
             <Input label="Рік" inputMode="numeric" value={form.year} disabled={busy} onChange={setField('year')} />
-            <Input label="VIN" value={form.vin} disabled={busy} onChange={setField('vin')} />
             <div className="sm:col-span-2"><Input label="Коментар" value={form.comment} disabled={busy} onChange={setField('comment')} /></div>
           </div>
         </Card>}
@@ -337,19 +360,19 @@ export default function WebOrderFormPage({ appendTo }: { appendTo?: { id: string
           )
           const { row, index } = entry
           return (
-          <Card key={row.key}>
-            <div className="space-y-2 p-4">
+          <Card key={row.key} padding="sm">
+            <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-semibold text-gray-700">Позиція {index + 1}</span>
                 {rows.length > 1 && (
-                  <button type="button" aria-label={`Прибрати позицію ${index + 1}`} disabled={busy} className="p-2 text-gray-400 hover:text-red-600"
+                  <button type="button" aria-label={`Прибрати позицію ${index + 1}`} disabled={busy} className="grid size-11 place-items-center text-gray-500 hover:text-red-600"
                     onClick={() => setRows(prev => prev.filter(item => item.key !== row.key))}><Trash2 size={18} /></button>
                 )}
               </div>
               <Input id={`order-row-${row.key}-name`} aria-label={`Назва, позиція ${index + 1}`} label="Назва" value={row.name} disabled={busy} onChange={event => setRow(row.key, 'name', event.target.value)} />
               {row.productId
                 ? <p className="text-xs text-green-700">Товар зі складу{Number.isFinite(row.stock) ? ` · залишок за копією: ${row.stock}` : ''}. Назву, артикул і закупку каса візьме зі своєї картки.</p>
-                : <button type="button" disabled={busy} onClick={() => { void findInStock(row) }} className="text-sm font-medium text-blue-700 underline">Знайти на складі</button>}
+                : <button type="button" disabled={busy} onClick={() => { void findInStock(row) }} className="min-h-11 rounded-lg border border-gray-200 px-3 text-sm font-medium text-blue-700 md:min-h-9">Знайти на складі</button>}
               {search?.key === row.key && (
                 <div className="rounded-lg border border-gray-200 bg-gray-50 p-2 text-sm">
                   {search.state === 'loading' && <p className="text-gray-500">Шукаю…</p>}

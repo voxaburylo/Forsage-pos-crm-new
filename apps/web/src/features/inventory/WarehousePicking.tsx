@@ -9,6 +9,7 @@ import { LiveCameraButton } from '@/components/LiveCameraButton'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { useSearchParams } from 'react-router-dom'
 import { Printer, CheckCircle, Clock, Barcode, Search } from 'lucide-react'
+import { CopyValue } from '@/components/CopyValue'
 import { Layout } from '@/components/Layout'
 import { Button, Card, Badge, Modal, Input } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
@@ -436,7 +437,7 @@ export default function WarehousePicking() {
                 </p>
                 {currentOrder.customer && (
                   <p className="text-sm text-gray-700 mt-2 font-medium">
-                    Клієнт: {currentOrder.customer.full_name || 'Невідомо'} ({currentOrder.customer.phone})
+                    Клієнт: {currentOrder.customer.full_name || 'Невідомо'} {currentOrder.customer.phone && <CopyValue value={currentOrder.customer.phone} label="Телефон" className="tabular-nums" />}
                   </p>
                 )}
                 {currentOrder.pickup_cell && (
@@ -520,7 +521,7 @@ export default function WarehousePicking() {
                       <div className="min-w-0 pr-4">
                         <div className="font-medium text-gray-800">{item.name}</div>
                         <div className="flex gap-4 mt-1.5 text-xs text-gray-400 flex-wrap">
-                          {item.sku && <span>Арт: <strong className="font-mono">{item.sku}</strong></span>}
+                          {item.sku && <CopyValue value={item.sku} label="Артикул" className="-my-3 md:-my-2">Арт: <strong className="font-mono text-gray-700">{item.sku}</strong></CopyValue>}
                           <span>Кількість: <strong>{item.qty} шт</strong></span>
                           {!arrived && item.expected_date && <span>Очікуємо: <strong>{formatDate(item.expected_date)}</strong></span>}
                           {!toggle && <span>Статус: <Badge color={arrived ? 'green' : canceled ? 'gray' : 'yellow'}>{getItemStatusLabel(item.item_status)}</Badge></span>}
@@ -715,7 +716,7 @@ export default function WarehousePicking() {
                         <span>Створено: {formatDate(order.created_at)}</span>
                         {order.customer && (
                           <span className="min-w-0 break-words text-gray-600 font-medium">
-                            Клієнт: {order.customer.full_name || 'Невідомо'} ({order.customer.phone})
+                            Клієнт: {order.customer.full_name || 'Невідомо'} {order.customer.phone && <CopyValue value={order.customer.phone} label="Телефон" className="-my-2 tabular-nums" />}
                           </span>
                         )}
                       </div>

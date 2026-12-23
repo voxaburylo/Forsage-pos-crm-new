@@ -30,7 +30,7 @@ export function canIssuePart(order:Order) {
   const items = openLines(order)
   return items.some(i => receivedUnits(i) || (hasIssueProduct(i) && itemReadyToHandOver(i, order.status) && (items.length > 1 || divisible(i))))
 }
-const methods = { cash:'Готівка', card:'Термінал', transfer:'Переказ', account:'З рахунку клієнта' }
+const methods = { transfer:'Переказ', cash:'Готівка', card:'Термінал', account:'З рахунку клієнта' }
 type Method = keyof typeof methods
 type Plan = Awaited<ReturnType<typeof issue>>['plan']
 type Props = {
@@ -41,7 +41,7 @@ export function PartialIssueDialog({order,shiftId,close,done}:Props) {
   const available = (i:Line) => !!receivedUnits(i) || (hasIssueProduct(i) && itemReadyToHandOver(i,order.status))
   const [quantities,setQuantities] = useState<Record<string,string>>(() =>
     Object.fromEntries(items.filter(i=>available(i) && !receivedUnits(i)).map(i => [i.id,String(i.qty)])))
-  const [method,setMethod] = useState<Method>('cash')
+  const [method,setMethod] = useState<Method>('transfer')
   const [credit,setCredit] = useState(false)
   const [received,setReceived] = useState('0')
   const [quote,setQuote] = useState<{key:string;plan?:Plan;error?:string}>()
@@ -98,9 +98,10 @@ export function PartialIssueDialog({order,shiftId,close,done}:Props) {
   async function submit() {
     if (!valid || !plan || amount == null || changeDue.blocked || busy.current || recheck || stale) return
     const shelf = items.some(i => quantities[i.id] !== undefined && i.source_type === 'warehouse' && i.item_status === 'pending')
+    // 23.12.2026: сума боргу вже видна у вікні й на кнопці — вдруге питаємо лише понад ліміт.
     const confirmation = [shelf ? 'Взяли вибрані товари з полиці та звірили кількість?' : '',
-      debt ? 'Видати в борг клієнту ' + (order.customer?.full_name || order.customer?.phone) + ' на ' + formatMoney(debt) + '?' : '',
-      debt ? 'Загальний борг стане ' + formatMoney(after) + (overLimit ? ' — перевищення ліміту ' + formatMoney(plan.debtLimit!) : '') : ''].filter(Boolean).join('\n')
+      overLimit ? 'Видати в борг клієнту ' + (order.customer?.full_name || order.customer?.phone) + ' на ' + formatMoney(debt) + '?' : '',
+      overLimit ? 'Загальний борг стане ' + formatMoney(after) + ' — перевищення ліміту ' + formatMoney(plan.debtLimit!) : ''].filter(Boolean).join('\n')
     if (confirmation && !window.confirm(confirmation)) return
     busy.current = true
     setSaving(true)

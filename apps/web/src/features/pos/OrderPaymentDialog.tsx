@@ -2,7 +2,7 @@ import { useId, type ReactNode } from 'react'
 import { formatMoney } from '@/lib/utils'
 import { useOrderCashChange } from '@/features/orders/useOrderCashChange'
 
-export const orderPaymentMethods = { cash: 'Готівка', card: 'Термінал', transfer: 'Переказ', account: 'З рахунку', bonus: 'Бонуси' }
+export const orderPaymentMethods = { transfer: 'Переказ', cash: 'Готівка', card: 'Термінал', account: 'З рахунку', bonus: 'Бонуси' }
 type Method = keyof typeof orderPaymentMethods
 type Props = {
   number: number | string; name: string; total: number; paid: number; due: number; breakdown: ReactNode

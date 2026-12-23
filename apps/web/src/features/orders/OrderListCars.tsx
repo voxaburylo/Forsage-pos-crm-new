@@ -3,6 +3,7 @@
 // рядок «+ Авто 2: VW Golf 2008 · WVW…» для кожного наступного. Блок першого авто картки на телефоні винесено сюди
 // з OrdersPage.tsx без змін (правило великих файлів).
 import { Car, Copy } from 'lucide-react'
+import { CopyValue } from '@/components/CopyValue'
 import { toast } from '@/components/ui/Toast'
 import { carsFromVehicleInfo, visibleOrderCars } from './orderCars'
 
@@ -31,7 +32,7 @@ export function OrderListExtraCars({ info, items, className = '' }: { info: unkn
           <Car size={12} className="mt-0.5 shrink-0 text-gray-400" />
           <span className="min-w-0">
             + Авто {car.number}:{car.car ? ' ' + car.car : ''}
-            {car.vin && <>{car.car ? ' · ' : ' '}<span className="whitespace-nowrap font-mono text-sm text-gray-500">{car.vin}</span></>}
+            {car.vin && <> <CopyValue value={car.vin} label="VIN" className="-my-3 whitespace-nowrap font-mono text-sm text-gray-600 md:-my-2" /></>}
           </span>
         </div>
       ))}

@@ -96,6 +96,7 @@ export function OrderPhoneCard(props: Props) {
       {preview.total>0 && <div className="my-0.5 flex flex-wrap items-center gap-x-2 text-slate-700" data-order-preview>
         {preview.items.map(item=><span key={item.id} className={'min-w-0 max-w-full [overflow-wrap:anywhere] '+(item.item_status==='canceled'?'text-slate-500 line-through':'')}>
           {item.name}{item.sku && !item.name.includes(item.sku) ? ' · '+item.sku : ''}{item.qty!==1?' × '+item.qty:''}
+          {item.item_status==='arrived' && !o.items.every(i=>['arrived','canceled','returned','handed'].includes(i.item_status)) && <b className="font-medium text-emerald-800"> · Приїхало</b>}
           {item.item_status==='canceled' ? ' · Скасовано' : item.item_status==='returned' ? ' · Повернено' : ''}
         </span>)}
         {preview.total>2 && <button type="button" data-order-more-items aria-expanded={showAll} className="relative px-1 font-semibold text-blue-700 after:absolute after:-inset-x-1 after:-inset-y-2"

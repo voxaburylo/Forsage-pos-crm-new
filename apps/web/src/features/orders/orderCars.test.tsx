@@ -100,8 +100,8 @@ describe('cars of an order: stored inside vehicle_info, no database change', () 
     const items = [{ id: 'i1' }, { id: 'i2' }, { id: 'i3' }]
     expect(itemsByCar(items, { make: 'Renault', vin: 'VF1' })).toEqual([{ key: null, number: 1, title: null, items }])
     expect(itemsByCar(items, { make: 'Renault', model: 'Megane', year: 2012, vin: 'VF1', cars: [{ key: 'car-2', car: 'VW Golf', item_ids: ['i2'] }] } as never)).toEqual([
-      { key: null, number: 1, title: 'Renault Megane 2012 · VF1', items: [{ id: 'i1' }, { id: 'i3' }] },
-      { key: 'car-2', number: 2, title: 'VW Golf', items: [{ id: 'i2' }] },
+      { key: null, number: 1, title: 'Renault Megane 2012 · VF1', car: 'Renault Megane 2012', vin: 'VF1', items: [{ id: 'i1' }, { id: 'i3' }] },
+      { key: 'car-2', number: 2, title: 'VW Golf', car: 'VW Golf', vin: '', items: [{ id: 'i2' }] },
     ])
     expect(itemsByCar(items, { cars: [{ key: 'car-2', vin: 'WVW', item_ids: ['i3'] }] } as never)[0].title).toBe('авто не вказано')
   })
@@ -112,7 +112,7 @@ describe('cars of an order: stored inside vehicle_info, no database change', () 
     // Клієнт забрав деталі VW — у залишку лише Renault: один блок без заголовка, як у звичайному замовленні.
     expect(itemsByCar([{ id: 'i1' }], info as never)).toEqual([{ key: null, number: 1, title: null, items: [{ id: 'i1' }] }])
     // Видане замовлення — лише VW: його блок зі своїм заголовком і номером.
-    expect(itemsByCar([{ id: 'i2' }, { id: 'i3' }], info as never)).toEqual([{ key: 'car-2', number: 2, title: 'VW Golf · WVW', items: [{ id: 'i2' }, { id: 'i3' }] }])
+    expect(itemsByCar([{ id: 'i2' }, { id: 'i3' }], info as never)).toEqual([{ key: 'car-2', number: 2, title: 'VW Golf · WVW', car: 'VW Golf', vin: 'WVW', items: [{ id: 'i2' }, { id: 'i3' }] }])
     expect(itemsByCar([], info as never)).toEqual([{ key: null, number: 1, title: null, items: [] }])
     expect(visibleOrderCars(info, [{ id: 'i1' }])).toEqual({ main: true, extras: [] })
     expect(visibleOrderCars(info, [{ id: 'i2' }])).toEqual({ main: false, extras: [{ key: 'car-2', car: 'VW Golf', vin: 'WVW', number: 2 }] })
@@ -238,8 +238,11 @@ describe('the form on screen', () => {
 
   it('several cars — a heading per car with its own «Для Вайбера», the chosen car is marked', () => {
     const html = renderToStaticMarkup(<OrderCarSections {...props} activeCar="car-2" rows={[{}, { car_key: 'car-2' }]} cars={[CAR2, CAR3]} />)
-    expect(html).toContain('Авто 1: <span class="font-normal" data-order-car-title="true">Renault Megane (2012) · <span class="whitespace-nowrap font-mono text-sm" data-order-car-vin="true">VF1ABC</span></span>')
-    expect(html).toContain('Авто 2: <span class="font-normal" data-order-car-title="true">VW Golf 2008 · <span class="whitespace-nowrap font-mono text-sm" data-order-car-vin="true">WVWZZZ1KZSW000123</span></span>')
+    expect(html).toContain('Авто 1: <span class="font-normal" data-order-car-title="true">Renault Megane (2012)</span>')
+    expect(html).toContain('Авто 2: <span class="font-normal" data-order-car-title="true">VW Golf 2008</span>')
+    // 23.12.2026: VIN кожного авто — окрема кнопка копіювання.
+    expect(html).toContain('aria-label="Скопіювати VIN: VF1ABC"')
+    expect(html).toContain('aria-label="Скопіювати VIN: WVWZZZ1KZSW000123"')
     expect(html).toContain('Авто 3: <span class="font-normal" data-order-car-title="true">Skoda Fabia</span>')
     expect(html.match(/data-order-car-viber/g)).toHaveLength(3)
     expect(html.match(/data-order-car-active/g)).toHaveLength(1)

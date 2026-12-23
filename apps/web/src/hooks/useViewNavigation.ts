@@ -1,4 +1,4 @@
-import { useCallback, useState, type SetStateAction } from 'react'
+import { useCallback, useMemo, useState, type SetStateAction } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '@/stores/authStore'
 
@@ -33,12 +33,14 @@ export function useViewNavigation(fallback: string) {
   const navigate = useNavigate()
   const location = useLocation()
   const returnTarget = safeReturnTarget(location.state, fallback)
-  const open = useCallback((to: string) => navigate(to, { state: {
+  // Той самий стан — і для звичайного посилання (<Link state>): «Назад» веде туди, звідки прийшли.
+  const returnState = useMemo(() => ({
     returnView: { to: location.pathname + location.search, state: location.state },
-  } }), [navigate, location.pathname, location.search, location.state])
+  }), [location.pathname, location.search, location.state])
+  const open = useCallback((to: string) => navigate(to, { state: returnState }), [navigate, returnState])
   const back = useCallback(() => {
     const target = safeReturnTarget(location.state, fallback)
     navigate(target.to, { state: target.state })
   }, [navigate, location.state, fallback])
-  return { open, back, returnTo: returnTarget.to }
+  return { open, back, returnState, returnTo: returnTarget.to }
 }

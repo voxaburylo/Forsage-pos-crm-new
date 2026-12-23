@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, X } from 'lucide-react'
+import { CopyValue } from '@/components/CopyValue'
 import type { CustomerOrder } from './orderApi'
 import { orderContact, quickDraftChecked, quickDraftList } from './quickDraft'
 
@@ -69,10 +70,10 @@ export function DraftChecklist({draft,onChange,onAdd}:Props) {
         <div className="min-w-0 py-1.5">
           <p className="flex flex-wrap gap-x-2">
             {name && <span className="truncate font-semibold">{name}</span>}
-            {phone && <span className="break-all tabular-nums">{phone}</span>}
+            {phone && <CopyValue value={phone} label="Телефон" className="break-all tabular-nums" />}
             {!name && !phone && !vin && <span className="font-semibold">Запчастини</span>}
           </p>
-          {vin && <div className="break-all font-mono text-slate-600">{vin}</div>}
+          {vin && <CopyValue value={vin} label="VIN" className="break-all font-mono text-slate-600" />}
         </div>
         <button type="button" aria-label="Згорнути чернетку" className="grid size-10 shrink-0 place-items-center rounded-lg text-slate-600 hover:bg-slate-100"
           onClick={close}><X size={17}/></button>

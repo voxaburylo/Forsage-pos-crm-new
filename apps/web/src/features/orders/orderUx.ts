@@ -7,6 +7,9 @@ export const READY_ORDER_STATUSES = ['ready', 'arrived', 'called', 'no_answer']
 export const WORK_ORDER_STATUSES = ['new', 'in_progress', 'ordered']
 export const isReadyOrderStatus = (status: string) => READY_ORDER_STATUSES.includes(status)
 export const isWorkOrderStatus = (status: string) => WORK_ORDER_STATUSES.includes(status)
+/** «До видачі»: усе готове або частина вже приїхала і лежить (23.12.2026 — раніше такі були лише в «В роботі»). */
+export const inReadyList = (order: { status: string; items?: ReadonlyArray<{ item_status?: string | null }> }) => isReadyOrderStatus(order.status)
+  || (isWorkOrderStatus(order.status) && Boolean(order.items?.some(item => item.item_status === 'arrived')))
 export const canUseOrderCash = (role: string | undefined) => ['owner', 'admin', 'cashier'].includes(role ?? '')
 
 export function orderEditPath(order: DraftCandidate & { id: string }): string {

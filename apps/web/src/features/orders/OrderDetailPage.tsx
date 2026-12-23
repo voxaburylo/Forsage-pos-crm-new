@@ -16,6 +16,7 @@ import { customerName } from './customerLabel'
 import { ViberCopyButton } from './ViberCopyButton'
 import { copyViberText, orderCarViberText, orderViberText } from './orderViberText'
 import { itemsByCar } from './orderCars'
+import { CopyValue } from '@/components/CopyValue'
 import { OrderItemActions, useSupplierNames } from './OrderItemActions'
 import { formatOrderNo, startRepeatOrder } from './orderActions'
 import { Layout } from '@/components/Layout'
@@ -106,12 +107,12 @@ function getErrorMessage(error: unknown, fallback: string) {
 type BadgeColor = 'green' | 'orange' | 'red' | 'blue' | 'gray' | 'yellow'
 
 const STATUS_CONFIG: Record<CustomerOrderStatus, { label: string; color: BadgeColor }> = {
-  lead:       { label: 'Лід',        color: 'blue'   },
+  lead:       { label: 'Чернетка',   color: 'blue'   },
   quoted:     { label: 'Чернетка',   color: 'gray'   },
   new:        { label: 'Нове',       color: 'gray'   },
   in_progress:{ label: 'В роботі',   color: 'yellow' },
   ordered:    { label: 'Замовлено',  color: 'yellow' },
-  arrived:    { label: 'Прибуло',    color: 'green'  },
+  arrived:    { label: 'Приїхало',    color: 'green'  },
   called:     { label: 'Дозвін',     color: 'green'  },
   no_answer:  { label: 'Недозвін',   color: 'orange' },
   ready:      { label: 'До видачі',  color: 'green'  },
@@ -123,7 +124,7 @@ const STATUS_CONFIG: Record<CustomerOrderStatus, { label: string; color: BadgeCo
 const ITEM_STATUS_LABEL: Record<ItemStatus, string> = {
   pending:  'Очікує',
   ordered:  'Замовлено',
-  arrived:  'Прийшло',
+  arrived:  'Приїхало',
   handed:   'Видано',
   canceled: 'Скасовано',
   returned: 'Повернуто',
@@ -145,7 +146,7 @@ function itemStatusLabel(item: CustomerOrder['items'][number], localState?: Cust
   if (item.item_status === 'pending' && item.source_type === 'supplier') return 'Під замовлення'
   // 30.11.2026 (пакет А): складський товар оформленого замовлення заброньований і готовий до видачі; чернетка броні не тримає.
   if (item.item_status === 'pending' && item.source_type === 'warehouse') return itemReadyToHandOver(item, orderStatus) ? 'На складі · заброньовано' : 'Є на складі'
-  // 05.12.2026 (огляд зручності): зібраний зі складу товар — «Зібрано», а не «Прийшло» (то для постачальника).
+  // 05.12.2026 (огляд зручності): зібраний зі складу товар — «Зібрано», а не «Приїхало» (то для постачальника).
   if (isPickedStock(item)) return 'Зібрано'
   return ITEM_STATUS_LABEL[item.item_status]
 }
@@ -182,8 +183,8 @@ function OrderCustomerMessages({ order: initial }: { order: CustomerOrder }) {
       toast.error('Не вдалося скопіювати повідомлення.')
       return
     }
+    // 23.12.2026: вікно лишається — після копіювання ще треба «Відкрити чат у Viber».
     toast.success('Текст скопійовано')
-    setOpen(false)
   }
   if (!hasPrices && !notice) return null
   return <>
@@ -209,12 +210,26 @@ function OrderCustomerMessages({ order: initial }: { order: CustomerOrder }) {
   </>
 }
 
+/** Телефон у картці: подзвонити або скопіювати. Однаково для клієнта з картки й контакту без неї. */
+function PhoneLine({ phone }: { phone: string }) {
+  return <span className="inline-flex items-center gap-1">
+    <a href={`tel:${phone}`} className="inline-flex min-h-11 items-center gap-1 font-mono text-gray-700 hover:text-gray-900 md:min-h-9">
+      <Phone size={13} /> {phone}
+    </a>
+    <button type="button" onClick={() => {
+      navigator.clipboard.writeText(phone).then(() => toast.success('Телефон скопійовано'), () => toast.error('Не вдалося скопіювати телефон'))
+    }} className="inline-flex size-11 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 md:size-9" aria-label="Скопіювати телефон" title="Скопіювати телефон">
+      <Copy size={15} />
+    </button>
+  </span>
+}
+
 export default function OrderDetailPage() {
   // Перехід до POS залишаємо тільки для старої локальної збірки без оплати в картці.
   const atTill = isDesktopRuntime()
   const canUseCash = useAuthStore((state) => canUseOrderCash(state.session?.user.app_metadata?.role)) && atTill && !desktopBridge()?.orders?.addPayment
   const navigate = useNavigate()
-  const { open, back } = useViewNavigation('/orders')
+  const { open, back, returnState } = useViewNavigation('/orders')
   const { id } = useParams<{ id: string }>()
   const connected = useWritesToMainPc()
   const arrival = useOrderArrival()
@@ -327,7 +342,7 @@ export default function OrderDetailPage() {
     statusLock.current = true
     setStatusBusy(true)
     try {
-      // 12.12.2026: «Замовлено» / «Прибуло» відмічають усі позиції разом (orderStatusItems.ts).
+      // 12.12.2026: «Замовлено» / «Приїхало» відмічають усі позиції разом (orderStatusItems.ts).
       const itemsResult = await applyStatusToItems(order, status, {
         updateItemStatus: (orderId, itemId, itemStatus) => orderApi.updateItemStatus(orderId, itemId, itemStatus, { silent: true }),
         bulkArrival: itemIds => arriveAll(order,itemIds),
@@ -432,7 +447,7 @@ export default function OrderDetailPage() {
     : STATUS_CONFIG[order.status] ?? { label: order.status, color: 'gray' as const }
   const progress = mixedOrderProgress(order)
   const summary = orderStage(order)
-  const stage = (unlinked && summary?.color==='green') || (progress && summary && /^Прибуло \d+ з \d+$/.test(summary.label)) ? null : summary
+  const stage = (unlinked && summary?.color==='green') || (progress && summary && /^Приїхало \d+ з \d+$/.test(summary.label)) ? null : summary
   // 07.12.2026: одне правило з касою — знижка віднімається (orderMoney.ts). Було «сума − сплачено»: повністю
   // оплачене замовлення зі знижкою показувало «Залишок» на суму знижки. Скасоване нічого не винне.
   const totalPaid = orderPaidAmount(order)
@@ -495,12 +510,6 @@ export default function OrderDetailPage() {
               {remaining > 0 ? <><span className="sm:hidden">Оплата</span><span className="hidden sm:inline">Оплата / видача в касі</span></> : <span>Видати товар</span>}
             </Button>
           )}
-          {serverActionsReady && hasPendingWarehouseItems && !terminal && !isDraft && (
-            <Button variant="secondary" disabled={workBusy || statusBusy} aria-expanded={workOpen} data-order-pick
-              onClick={() => setPickingId(workOpen ? undefined : order.id)}>
-              {workOpen ? 'Згорнути' : <span>Звірити товар</span>}
-            </Button>
-          )}
 
           <OrderCustomerMessages key={order.id} order={order} />
           {/* 11.12.2026 («Так, усі 9»): усі документи — однією кнопкою «Документи» (OrderDocumentButtons.tsx). */}
@@ -513,6 +522,14 @@ export default function OrderDetailPage() {
               toast.error('Не вдалося надрукувати бланк. Перевірте, чи не заблоковані спливаючі вікна.')
             }
           }} />
+
+          {/* 23.12.2026: після документів — щоб «Клієнту» й «Документи» стояли на одному місці в кожній картці. */}
+          {serverActionsReady && hasPendingWarehouseItems && !terminal && !isDraft && (
+            <Button variant="secondary" disabled={workBusy || statusBusy} aria-expanded={workOpen} data-order-pick
+              onClick={() => setPickingId(workOpen ? undefined : order.id)}>
+              {workOpen ? 'Згорнути' : <span>Звірити товар</span>}
+            </Button>
+          )}
 
           {/* Випадаюче меню для другорядних дій */}
           <div className="md:relative"
@@ -638,7 +655,7 @@ export default function OrderDetailPage() {
                     ))}
                   </select>
                 ) : <Badge color={conf.color}>{conf.label}</Badge>}
-                {/* 30.11.2026 (пакет А): що з замовленням зараз — з позицій («Замовлено 1 з 2», «Прибуло — подзвонити»). */}
+                {/* 30.11.2026 (пакет А): що з замовленням зараз — з позицій («Замовлено 1 з 2», «Приїхало — подзвонити»). */}
                 {/* 05.12.2026 (огляд зручності): той самий напис двічі поруч не показуємо. */}
                 {stage && !stageRepeatsStatus(stage.label, conf.label) && <span title={stage.hint} data-order-stage><Badge color={stage.color}>{stage.label}</Badge></span>}
                 {progress && <span className="w-full text-sm font-medium text-gray-800" data-order-progress>{progress}</span>}
@@ -656,22 +673,13 @@ export default function OrderDetailPage() {
                       <Pencil size={14} aria-hidden className="shrink-0 text-gray-500"/>
                     </button>
                     {order.customer.phone && (
-                      <span className="inline-flex items-center gap-1">
-                        <a href={`tel:${order.customer.phone}`} className="inline-flex min-h-11 items-center gap-1 font-mono text-gray-700 hover:text-gray-900 md:min-h-9">
-                          <Phone size={13} /> {order.customer.phone}
-                        </a>
-                        <button type="button" onClick={() => {
-                          navigator.clipboard.writeText(order.customer?.phone ?? '').then(() => toast.success('Телефон скопійовано'), () => toast.error('Не вдалося скопіювати телефон'))
-                        }} className="inline-flex size-11 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 md:size-9" aria-label="Скопіювати телефон" title="Скопіювати телефон">
-                          <Copy size={15} />
-                        </button>
-                      </span>
+                      <PhoneLine phone={order.customer.phone} />
                     )}
                   </div>
                 ) : contact.name || contact.phone ? (
-                  <div className="flex flex-wrap gap-x-2 [overflow-wrap:anywhere]">
+                  <div className="flex flex-wrap items-center gap-x-2 [overflow-wrap:anywhere]">
                     {contact.name && <span className="font-medium text-gray-900">{contact.name}</span>}
-                    {contact.phone && <span className="tabular-nums">{contact.phone}</span>}
+                    {contact.phone && <PhoneLine phone={contact.phone} />}
                   </div>
                 ) : (
                   <div className="text-gray-400">Клієнт не вказаний</div>
@@ -762,7 +770,8 @@ export default function OrderDetailPage() {
               <div key={group.key ?? 'main'} className="divide-y divide-slate-100" data-order-car={group.title ? group.number : undefined}>
               {group.title && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pb-1.5 pt-1 [&>button]:min-h-11 md:[&>button]:min-h-9 [&>button]:text-sm">
-                  <span className="min-w-0 flex-1 text-sm font-semibold text-gray-900">Авто {group.number}: <span className="font-normal break-words">{group.title}</span></span>
+                  <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-sm font-semibold text-gray-900">Авто {group.number}: <span className="font-normal break-words">{group.vin ? group.car : group.title}</span>
+                    {group.vin && <CopyValue value={group.vin} label="VIN" className="font-mono font-normal" />}</span>
                   <ViberCopyButton size="sm" compact car={group.number} text={() => orderCarViberText(order, group.key)} />
                 </div>
               )}
@@ -776,12 +785,12 @@ export default function OrderDetailPage() {
                       <div className="flex items-start gap-2 flex-wrap">
                         {itemPhotos[item.id] && <img src={itemPhotos[item.id]} alt="" loading="lazy" draggable={false} data-order-item-photo className="h-10 w-10 shrink-0 rounded border border-gray-100 bg-white object-contain" />}
                         {item.product_id
-                          ? <Link to={`/products/${item.product_id}`} title="Відкрити картку товару" data-order-item-product-link className="min-w-0 break-words font-semibold text-gray-900 leading-snug underline decoration-gray-300 underline-offset-2 hover:decoration-gray-700">{item.name}</Link>
+                          ? <Link to={`/products/${item.product_id}`} state={returnState} title="Відкрити картку товару" data-order-item-product-link className="min-w-0 break-words font-semibold text-gray-900 leading-snug underline decoration-gray-300 underline-offset-2 hover:decoration-gray-700">{item.name}</Link>
                           : <span className="min-w-0 break-words font-semibold text-gray-900 leading-snug">{item.name}</span>}
-                        {item.sku && !item.name.includes(item.sku) && <span className="break-all text-gray-700 text-sm font-mono bg-white px-1.5 py-0.5 rounded border border-gray-100">{item.sku}</span>}
+                        {item.sku && <CopyValue value={item.sku} label="Артикул" className="-my-2.5 break-all font-mono text-sm text-gray-700 md:-my-2">{item.name.includes(item.sku) ? <></> : undefined}</CopyValue>}
                       </div>
                       <div className="flex items-center gap-2 mt-1 md:mt-1.5 flex-wrap">
-                        {item.partial_received_qty ? <Badge color="blue">Прибуло {item.partial_received_qty} з {item.qty} шт.</Badge> : toggleArrival
+                        {item.partial_received_qty ? <Badge color="blue">Приїхало {item.partial_received_qty} з {item.qty} шт.</Badge> : toggleArrival
                           ? <SupplierArrivalToggle item={item} disabled={arrival.busy || loading}
                             onChange={status=>void arrival.change(order,item,status,load)} />
                           : <Badge color={!order.lan_sync && item.item_status === 'pending' && itemReadyToHandOver(item, order.status) ? 'green' : ITEM_STATUS_COLOR[item.item_status]}>{itemStatusLabel(item, order.lan_sync, order.status)}</Badge>}

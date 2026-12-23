@@ -136,7 +136,7 @@ export default function SupplierOrderPage() {
             // краєм згорнутої групи. Кути шапки заокруглюємо самі.
             <section key={bucket.key} className="rounded-xl border border-gray-100 bg-white shadow-sm" data-supplier-group={bucket.key}>
               <div className={`flex flex-wrap items-center gap-2 rounded-t-xl bg-gray-50 px-3 py-2.5 sm:px-4 ${expanded || bucket.key === NO_SUPPLIER_KEY ? 'border-b border-gray-100' : 'rounded-b-xl'}`}>
-                <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={expanded} onClick={() => setOpen(current => { const next = new Set(current); if (next.has(bucket.key)) next.delete(bucket.key); else next.add(bucket.key); return next })}>
+                <button type="button" className="flex min-h-11 min-w-0 flex-1 basis-full items-center gap-2 text-left sm:min-h-9 sm:basis-0" aria-expanded={expanded} onClick={() => setOpen(current => { const next = new Set(current); if (next.has(bucket.key)) next.delete(bucket.key); else next.add(bucket.key); return next })}>
                   <ChevronDown size={16} className={`shrink-0 text-gray-400 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
                   <span className="min-w-0">
                     <span className="block font-semibold text-gray-900">{bucket.title}</span>
@@ -148,8 +148,8 @@ export default function SupplierOrderPage() {
                     <Button size="sm" variant="secondary" icon={<Copy size={14} />} onClick={() => void copy(bucket)}>Скопіювати</Button>
                     {/* 05.12.2026 (пакет 170): Excel, PDF і друк — у «Ще», на виду одна кнопка листа. */}
                     <details className="relative" data-supplier-more>
-                      <summary className="cursor-pointer list-none rounded-lg border border-gray-200 bg-white px-3 py-1 text-sm font-medium">Ще</summary>
-                      <div className="absolute right-0 z-30 mt-1 flex min-w-40 flex-col gap-1 rounded-xl border border-gray-200 bg-white p-2 shadow-lg">
+                      <summary className="flex min-h-10 cursor-pointer list-none items-center rounded-lg border border-gray-200 bg-white px-3 text-sm font-medium md:min-h-8">Ще</summary>
+                      <div className="absolute left-0 z-30 mt-1 flex sm:left-auto sm:right-0 min-w-40 flex-col gap-1 rounded-xl border border-gray-200 bg-white p-2 shadow-lg">
                         <Button size="sm" variant="secondary" icon={<FileSpreadsheet size={14} />} onClick={() => void excel(bucket)}>Excel</Button>
                         <Button size="sm" variant="secondary" icon={<FileText size={14} />} onClick={() => print(bucket, true)}>PDF</Button>
                         <Button size="sm" variant="secondary" icon={<Printer size={14} />} onClick={() => print(bucket, false)}>Друк</Button>
@@ -169,14 +169,14 @@ export default function SupplierOrderPage() {
                         <span className="text-gray-900">{row.name}</span>
                         <span className="mt-0.5 block text-xs text-gray-500">
                           {row.client_qty > 0 && <>клієнтам {show(row.client_qty)}{' '}</>}
-                          {row.refs.map(ref => <Link key={ref.item_id} to={`/orders/${ref.order_id}`} className="mr-2 text-blue-700 hover:underline">№ {ref.order_number}{ref.customer_name ? ' · ' + ref.customer_name : ''}</Link>)}
+                          {row.refs.map(ref => <Link key={ref.item_id} to={`/orders/${ref.order_id}`} className="mr-2 inline-flex items-center text-sm text-blue-700 hover:underline max-md:min-h-10">№ {ref.order_number}{ref.customer_name ? ' · ' + ref.customer_name : ''}</Link>)}
                           {row.stock_qty > 0 && <span className="mr-2">на склад {show(row.stock_qty)}{row.qty_on_hand !== null ? ` (залишок ${show(row.qty_on_hand)}, продано за 30 дн. ${show(row.sold_30 ?? 0)})` : ''}</span>}
                           {row.guessed && <span className="text-amber-700">постачальник — за останнім приходом</span>}
                         </span>
                       </span>
                       {bucket.key === NO_SUPPLIER_KEY || overrides.has(row.key)
                         ? <select aria-label={'Постачальник: ' + row.name} value={overrides.get(row.key) ?? ''} onChange={event => chooseSupplier(row.key, event.target.value)}
-                            className="max-w-[12rem] rounded-lg border border-gray-200 px-2 py-1.5 text-sm">
+                            className="max-w-[12rem] rounded-lg border border-gray-200 px-2 py-1.5 text-sm max-md:min-h-11">
                             <option value="">Вибрати постачальника…</option>
                             {suppliers.map(supplier => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
                           </select>
@@ -184,7 +184,8 @@ export default function SupplierOrderPage() {
                       <label className="flex items-center gap-1.5 text-xs text-gray-500">Замовити
                         <input inputMode="decimal" aria-label={'Замовити: ' + row.name} defaultValue={show(pickedQty(row, edits))} key={row.key + ':' + bucket.key + ':' + round}
                           onChange={event => setQty(row.key, event.target.value)}
-                          className="w-20 rounded-lg border border-gray-200 px-2 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-accent" />
+                          onFocus={event => event.target.select()}
+                          className="w-20 rounded-lg border border-gray-200 px-2 py-1.5 text-sm text-gray-900 max-md:min-h-11 focus:outline-none focus:ring-2 focus:ring-accent" />
                       </label>
                     </li>
                   ))}

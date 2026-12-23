@@ -108,7 +108,7 @@ export function carTitle(car: string | null | undefined, vin: string | null | un
   return [car?.trim(), vin?.trim()].filter(Boolean).join(' · ') || 'авто не вказано'
 }
 
-export interface ItemsCarGroup<T> { key: string | null; number: number; title: string | null; items: T[] }
+export interface ItemsCarGroup<T> { key: string | null; number: number; title: string | null; car?: string; vin?: string; items: T[] }
 
 /**
  * Позиції збереженого замовлення по авто для картки. Одне авто — одна група без заголовка (title null).
@@ -125,10 +125,11 @@ export function itemsByCar<T extends { id: string }>(items: readonly T[],
   const groups = carGroups(items.map(item => ({ id: item.id, car_key: carOf.get(item.id) })), cars).map(group => {
     const car = cars.find(item => item.key === group.key)
     const main = [info?.make, info?.model, info?.year].filter(part => part !== undefined && part !== null && String(part).trim()).join(' ')
-    return { key: group.key, number: group.number, title: car ? carTitle(car.car, car.vin) : carTitle(main, info?.vin), items: group.indexes.map(index => items[index]) }
+    return { key: group.key, number: group.number, title: car ? carTitle(car.car, car.vin) : carTitle(main, info?.vin),
+      car: car ? car.car : main, vin: (car ? car.vin : info?.vin) || '', items: group.indexes.map(index => items[index]) }
   }).filter(group => group.items.length > 0)
   if (!groups.length) return [{ key: null, number: 1, title: null, items: [] }]
-  if (groups.length === 1 && groups[0].key === null) return [{ ...groups[0], title: null }]
+  if (groups.length === 1 && groups[0].key === null) return [{ key: null, number: groups[0].number, title: null, items: groups[0].items }]
   return groups
 }
 

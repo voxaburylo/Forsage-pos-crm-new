@@ -152,6 +152,13 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
   // 10.12.2026: кілька авто в замовленні — позицію можна перенести до іншого авто (OrderLineCarChoice.tsx).
   const car = <OrderLineCarSelect value={row.car_key} index={index} onChange={key => onPatch({ car_key: key })} />
 
+  // Стара кількість виділяється, як закупка й продаж: клік біля «1» і «4» давали «14» чи «41» (23.12.2026).
+  const quantity = <label className={compact ? '-order-1' : 'lg:order-2 lg:w-20'}>
+    <span className={caption}>Кількість</span>
+    <input data-order-line-qty type="number" min="0" step="1" value={row.qty} onChange={(event) => onPatch({ qty: event.target.value })}
+      onFocus={(event) => event.target.select()} className={numeric} aria-invalid={shortage} />
+  </label>
+
   return (
     <div className={compact ? 'bg-white pb-5' : (outOfTotal ? 'bg-gray-50 opacity-60 ' : '') + 'py-2 sm:px-3'} data-order-line={backorder ? 'supplier' : 'warehouse'} data-order-line-key={row.id || row.local_key}>
       {/* Рядок 1: номер, назва на всю ширину, джерело й дії. */}
@@ -184,7 +191,7 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
         </label>
         <div className="hidden shrink-0 items-center gap-2 lg:flex">{desktop && source}{stock}{car}{replace}</div>
         {outOfTotal && <span className="shrink-0 lg:hidden">{source}</span>}
-        {!compact && <button type="button" onClick={onRemove} title="Видалити рядок" aria-label={`Видалити позицію ${index + 1}`} className="grid size-11 shrink-0 place-items-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-red-700 lg:size-9"><Trash2 size={16} /></button>}
+        {!compact && <button type="button" onClick={onRemove} title="Видалити рядок" aria-label={`Видалити позицію ${index + 1}`} className="ml-2 grid size-11 shrink-0 place-items-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-red-700 lg:size-9"><Trash2 size={16} /></button>}
       </div>
       {heading && <button type="button" aria-label={'Деталі позиції ' + (index + 1) + ', ' + row.name} onClick={() => setMore(true)} data-order-line-more
         className="mt-2 flex min-h-12 w-full items-start justify-between gap-2 py-1.5 text-left">
@@ -210,6 +217,8 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
             onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onSkuCommitted?.(committed('sku', row.sku)) } }} />
         </label>
         {/* 05.12.2026 (пакет 169, власник: «менеджер має бачити ціну закупки й ціну продажу»): закупка видна й на телефоні. */}
+        {/* 23.12.2026: на ПК Tab іде так, як на екрані: артикул → кількість → закупка → продаж (було: кількість після закупки). */}
+        {desktop && quantity}
         {showPurchase && <div className="flex items-end gap-1 lg:order-3" data-order-line-buy-block>
           <label className={compact ? 'min-w-0' : 'w-24 sm:w-28'}>
               <span className={caption}>Закупка, грн</span>
@@ -229,10 +238,7 @@ export function OrderLineRow({ cardPct, row, index, suppliers, markupOptions, on
               </select>}
         </div>}
         </div>
-        <label className={compact ? '-order-1' : 'lg:order-2 lg:w-20'}>
-          <span className={caption}>Кількість</span>
-          <input data-order-line-qty type="number" min="0" step="1" value={row.qty} onChange={(event) => onPatch({ qty: event.target.value })} className={numeric} aria-invalid={shortage} />
-        </label>
+        {!desktop && quantity}
         <div className="relative lg:order-4 lg:w-36"><label>
           <span className={caption + ' lg:whitespace-nowrap'}>Продаж, грн{row.sell_auto && !compact ? <span className="text-xs text-gray-500" data-sell-auto> · за сіткою</span> : null}</span>
           <input data-order-line-sell inputMode="decimal" value={row.sell_price} onChange={(event) => onPatch(manualOrderPrice(event.target.value))}
