@@ -33,7 +33,9 @@ describe('the full product card in a receiving row', () => {
 
   it('both row layouts (PC table and phone cards) have the card button; saving it updates the row through the same binding', () => {
     const form = read('./InvoiceFormPage.tsx')
-    expect(form.match(/<InvoiceRowCard (compact )?item=\{item\} disabled=\{saving \|\| !canEditDraft\} onSaved=\{product => applyCardSaved\(item\.client_key, product\)\} \/>/g)).toHaveLength(2)
+    for (const row of ['./InvoiceTableRow.tsx', './InvoicePhoneRow.tsx'])
+      expect(read(row)).toMatch(/<InvoiceRowCard (compact )?item=\{item\} disabled=\{api\.saving \|\| !api\.canEdit\} onSaved=\{product => api\.cardSaved\(item\.client_key, product\)\} \/>/)
+    expect(form).toContain('cardSaved: applyCardSaved')
     expect(form).toContain('rowAfterCardSaved(row, product, bindProductToRow)')
   })
 

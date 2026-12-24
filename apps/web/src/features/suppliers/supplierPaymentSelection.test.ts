@@ -20,8 +20,13 @@ describe('supplier payment selections', () => {
     expect(methodForPaymentSource('owner_funds', 'card')).toBe('card')
     expect(methodForPaymentSource('owner_funds', 'transfer')).toBe('transfer')
   })
-  it.each(['InvoiceDetailPage.tsx', 'InvoiceFormPage.tsx'])('wires both existing fields in %s', file => {
-    const source = readFileSync(new URL(file, import.meta.url), 'utf8')
+  it('wires both existing fields in the new-invoice payment card', () => {
+    const source = readFileSync(new URL('InvoicePaymentCard.tsx', import.meta.url), 'utf8')
+    expect(source).toContain('fundSource: sourceForPaymentMethod(next, fundSource)')
+    expect(source).toContain('paymentMethod: methodForPaymentSource(next, paymentMethod)')
+  })
+  it('wires both existing fields in the invoice view', () => {
+    const source = readFileSync(new URL('InvoiceDetailPage.tsx', import.meta.url), 'utf8')
     expect(source).toContain('setFundSource(sourceForPaymentMethod(next, fundSource))')
     expect(source).toContain('setPaymentMethod(methodForPaymentSource(next, paymentMethod))')
   })

@@ -22,7 +22,9 @@ export function MenuButton({ label, icon, items, className = '', ...data }: { la
     const rect = ref.current?.getBoundingClientRect()
     if (!rect) return
     const width = 200
-    setStyle({ top: Math.min(window.innerHeight - 8, rect.bottom + 4), left: Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width)), width })
+    // Кнопка біля нижнього краю (панель «Вибрано» в «Товарах») — меню відкривається вгору, а не за екран.
+    const up = rect.bottom + 16 + items.length * 40 > window.innerHeight && rect.top > window.innerHeight / 2
+    setStyle({ ...(up ? { bottom: window.innerHeight - rect.top + 4 } : { top: Math.min(window.innerHeight - 8, rect.bottom + 4) }), left: Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width)), width })
   }
 
   useEffect(() => {

@@ -22,7 +22,7 @@ const mocks={
 '@/features/ai/OrderConfirmModal':'export const OrderConfirmModal=()=>null',
 '@/lib/processingUploads':'export const dataUrlToBlob=()=>({type:"image/jpeg"});export const uploadProcessingBlob=async()=>({path:"test-user/ai/photo.jpg",mimeType:"image/jpeg"});export const removeProcessingUploads=async()=>{}',
 '@/components/Layout':'export function Layout({children,title,onBack}){return <div className="flex h-screen overflow-hidden"><aside className="hidden w-60 shrink-0 md:block"/><div className="flex min-w-0 flex-1 flex-col"><h1>{title}</h1>{onBack&&<button onClick={onBack}>Назад тест</button>}<main id="test-scroll" className="min-h-0 min-w-0 flex-1 overflow-auto p-4">{children}</main></div></div>}',
-'@/components/ui/Toast':'export const toast={error:m=>fixture.errors.push(m),warning:m=>fixture.warnings.push(m),success:m=>fixture.messages.push(m)};export const ToastContainer=()=>null',
+'@/components/ui/Toast':'export const toast=Object.assign((m,type,action)=>{fixture.messages.push(m);fixture.toastAction=action},{error:m=>fixture.errors.push(m),warning:m=>fixture.warnings.push(m),success:m=>fixture.messages.push(m)});export const ToastContainer=()=>null',
 }
 const entry=String.raw`import React from 'react';import {createRoot} from 'react-dom/client';import {MemoryRouter,Routes,Route,useLocation} from 'react-router-dom';
 import AiAssistantPage from '/src/features/ai/AiAssistantPage.tsx';import InvoiceFormPage from '/src/features/suppliers/InvoiceFormPage.tsx';import '/src/index.css';

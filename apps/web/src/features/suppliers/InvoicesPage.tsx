@@ -80,33 +80,41 @@ export default function InvoicesPage() {
     {
       key: 'num', header: '№',
       render: (inv: SupplyInvoice) => (
-        <button aria-label={inv.invoice_number || formatDate(inv.created_at) + ', ' + formatMoney(inv.total)} onClick={() => openInvoice(inv)} className="text-left hover:text-yellow-600 font-mono text-sm">
-          {inv.invoice_number || 'Без №'}<span className="block font-sans text-xs text-gray-500 md:hidden">{formatDate(inv.created_at)}</span>
+        <button aria-label={inv.invoice_number || formatDate(inv.created_at) + ', ' + formatMoney(inv.total)} onClick={() => openInvoice(inv)} className="min-h-11 w-full text-left text-sm hover:text-yellow-600 md:min-h-0">
+          {/* Телефон (24.12.2026): дата, постачальник, номер і стан — в одному стовпці, сума з боргом — поруч, без прокрутки вбік. */}
+          <span className="block font-semibold md:hidden">{formatDate(inv.created_at)}</span>
+          <span className="block [overflow-wrap:anywhere] md:hidden">{inv.supplier?.name ?? 'Постачальника не вказано'}</span>
+          {inv.invoice_number ? <span className="font-mono [overflow-wrap:anywhere]">{inv.invoice_number}</span> : <span className="hidden text-gray-400 md:inline">Без №</span>}
+          {inv.status !== 'posted' && <span className="mt-1 block md:hidden"><Badge color={STATUS_BADGE[inv.status] ?? 'gray'}>{STATUS_LABEL[inv.status] ?? inv.status}</Badge></span>}
         </button>
       ),
     },
     {
-      key: 'supplier', header: 'Постачальник',
+      key: 'supplier', header: 'Постачальник', className: 'hidden md:table-cell',
       render: (inv: SupplyInvoice) => (
         <span className="text-sm">{inv.supplier?.name ?? '—'}</span>
       ),
     },
     {
-      key: 'status', header: 'Статус', className: 'w-24',
+      key: 'status', header: 'Статус', className: 'hidden md:table-cell w-24',
       render: (inv: SupplyInvoice) => (
         <Badge color={STATUS_BADGE[inv.status] ?? 'gray'}>{STATUS_LABEL[inv.status] ?? inv.status}</Badge>
       ),
     },
     {
       key: 'total', header: 'Сума', className: 'w-32 text-right',
-      render: (inv: SupplyInvoice) => <span className="font-mono text-sm whitespace-nowrap">{formatMoney(inv.total)}</span>,
+      render: (inv: SupplyInvoice) => {
+        const debt = inv.status === 'posted' ? inv.total - (inv.paid_amount ?? 0) : 0
+        return <span className="text-sm tabular-nums whitespace-nowrap">{formatMoney(inv.total)}
+          {debt > 0 && <span className="block text-xs font-semibold text-red-700">Борг {formatMoney(debt)}</span>}</span>
+      },
     },
     {
       key: 'date', header: 'Дата', className: 'hidden md:table-cell w-32 text-sm text-gray-500',
       render: (inv: SupplyInvoice) => formatDate(inv.created_at),
     },
     {
-      key: 'actions', header: '', className: 'w-16 text-right',
+      key: 'actions', header: '', className: 'hidden md:table-cell w-16 text-right',
       render: (inv: SupplyInvoice) => (
         <button onClick={() => openInvoice(inv, true)} title={inv.status === 'draft' ? 'Редагувати чернетку' : 'Переглянути накладну'}
           className="text-xs text-gray-400 hover:text-gray-600 px-2 py-1">{inv.status === 'draft' ? '✎' : 'Перегляд'}</button>

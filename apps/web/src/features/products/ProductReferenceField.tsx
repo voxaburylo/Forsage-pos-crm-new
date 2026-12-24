@@ -72,14 +72,14 @@ export function ProductReferenceField({ label, emptyLabel, value, options, draft
         if (event.key === 'Tab' && draft !== null) commitExact()
       }}
       className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent" />
-    {open && <div id={`${id}-list`} role="listbox" aria-label={label} className="absolute z-10 mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
-      {filtered.map((option, index) => <button key={option.id} id={`${id}-option-${index}`} type="button" role="option" aria-selected={value === option.id}
+    {open && <div id={`${id}-list`} role="listbox" tabIndex={-1} aria-label={label} className={`absolute z-10 w-full bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto ${moveEmptyId ? 'bottom-full mb-1' : 'mt-1'}`}>
+      {filtered.map((option, index) => <button key={option.id} id={`${id}-option-${index}`} type="button" tabIndex={-1} role="option" aria-selected={value === option.id}
         onMouseDown={event => event.preventDefault()} onClick={() => choose(option.id)}
         className={`w-full text-left px-3 py-2 text-sm hover:bg-yellow-50 ${active === index ? 'bg-yellow-50' : ''}`}>{option.name}</button>)}
-      <button id={`${id}-option-${filtered.length}`} type="button" role="option" aria-selected={value === (moveEmptyId ?? '')}
+      <button id={`${id}-option-${filtered.length}`} type="button" tabIndex={-1} role="option" aria-selected={value === (moveEmptyId ?? '')}
         onMouseDown={event => event.preventDefault()} onClick={() => choose(moveEmptyId ?? '')}
         className={`w-full text-left px-3 py-2 text-sm text-gray-500 hover:bg-yellow-50 ${active === filtered.length ? 'bg-yellow-50' : ''}`}>{emptyLabel}</button>
-      {canCreate && <button id={`${id}-option-${filtered.length + 1}`} type="button" role="option" aria-selected={false}
+      {canCreate && <button id={`${id}-option-${filtered.length + 1}`} type="button" tabIndex={-1} role="option" aria-selected={false}
         onMouseDown={event => event.preventDefault()} onClick={onCreate}
         className={`w-full text-left px-3 py-2 text-sm text-yellow-700 hover:bg-yellow-50 font-medium ${active === filtered.length + 1 ? 'bg-yellow-50' : ''}`}>+ Створити "{draft?.trim()}"</button>}
     </div>}

@@ -121,7 +121,7 @@ export function BulkEditModal({ open, productIds, onClose, onUpdated }: Props) {
 
         {/* Роздрібна ціна */}
         <div className="space-y-1.5">
-          <label className="block text-sm font-medium text-gray-700">Роздрібна ціна</label>
+          <label className="block text-sm font-medium text-gray-700">Ціна продажу</label>
           <select value={retailMode} onChange={(e) => { setRetailMode(e.target.value as RetailMode); setRetailPrice('') }}
             className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white">
             <option value="none">— Не змінювати —</option>

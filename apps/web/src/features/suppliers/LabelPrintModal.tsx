@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { CountInput } from '@/components/CountInput'
+import { visibleSku } from '@/features/products/visibleSku'
 import { useNavigate } from 'react-router-dom'
 import type { SupplyInvoice } from '@/types/supplier'
 import { Modal, Button } from '@/components/ui'
@@ -133,7 +135,6 @@ export function LabelPrintModal({ open, onClose, invoice }: Props) {
                 </p>
                 <p className="text-xs text-amber-700 mt-0.5">
                   Для наступних товарів ціна продажу не встановлена або менша / рівна закупівельній.
-                  Можливо, не була натиснута кнопка «Зробити націнку».
                 </p>
                 <ul className="mt-1.5 space-y-0.5">
                   {suspiciousItems.map((item) => (
@@ -181,15 +182,10 @@ export function LabelPrintModal({ open, onClose, invoice }: Props) {
                   <tr key={item.id} className={isSuspicious ? 'bg-amber-50' : undefined}>
                     <td className="px-4 py-2">
                       <p className="font-medium text-gray-900 text-sm">{item.product!.name}</p>
-                      <p className="text-xs text-gray-400">{item.product!.sku}</p>
+                      <p className="text-xs text-gray-400">{visibleSku(item.product!.sku)}</p>
                     </td>
                     <td className="px-3 py-2">
-                      <input
-                        type="number"
-                        min={0}
-                        max={999}
-                        value={getQty(item.id)}
-                        onChange={(e) => setQty(item.id, parseInt(e.target.value) || 0)}
+                      <CountInput label={'Етикеток: ' + item.product!.name} value={getQty(item.id)} onChange={(qty) => setQty(item.id, qty)}
                         className="w-full text-center border border-gray-300 rounded-lg px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300"
                       />
                     </td>

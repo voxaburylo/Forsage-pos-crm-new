@@ -23,6 +23,7 @@ it('keeps one explicit posting action and does not restore the obsolete stock ch
   expect(form).not.toContain('manualQtyOverridesRef')
   expect(form).toContain('captureInvoiceQuantities(itemsRef.current, visibleQuantities)')
   expect(form).toContain('input.getClientRects().length > 0')
-  expect(form.match(/data-invoice-quantity=\{item.client_key\}/g)).toHaveLength(2)
+  // Рядок ПК і картка телефона — окремі файли, поле кількості з ключем рядка в них одне (InvoiceQuantityInput).
+  for (const row of ['./InvoiceTableRow.tsx', './InvoicePhoneRow.tsx']) expect(readFileSync(new URL(row, import.meta.url), 'utf8').match(/<InvoiceQuantityInput rowKey=\{item.client_key\}/g)).toHaveLength(1)
   expect(form).toContain('<fieldset disabled={saving || !canEditDraft}')
 })

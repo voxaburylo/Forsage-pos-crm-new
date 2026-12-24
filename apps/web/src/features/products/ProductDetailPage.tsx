@@ -1,3 +1,6 @@
+import { CopyValue } from '@/components/CopyValue'
+import { CountInput } from '@/components/CountInput'
+import { visibleSku } from './visibleSku'
 import { useEffect, useState, useCallback } from 'react'
 import { useStaffRights } from '@/lib/staffRights'
 import { useLatestRequest } from '@/hooks/useLatestRequest'
@@ -353,7 +356,7 @@ function ProductDetail() {
             </div>
             <div className="flex-1">
               <p className="text-xs text-gray-400 mb-1">Артикул</p>
-              <p className="font-mono font-semibold text-gray-800">{product.sku}</p>
+              {visibleSku(product.sku) ? <CopyValue value={product.sku} label="Артикул" className="-ml-1 font-mono font-semibold text-gray-800" /> : <p className="text-sm text-gray-400">—</p>}
             </div>
           </div>
 
@@ -370,7 +373,7 @@ function ProductDetail() {
             <div>
               <p className="text-xs text-gray-400 mb-0.5">Штрихкод</p>
               {product.barcode
-                ? <p className="font-mono font-semibold text-gray-900 tracking-wider select-all">{product.barcode}</p>
+                ? <CopyValue value={product.barcode} label="Штрихкод" className="-ml-1 font-mono font-semibold tracking-wider text-gray-900" />
                 : <p className="text-gray-400 text-sm italic">Не вказано</p>}
             </div>
             <div>
@@ -378,7 +381,7 @@ function ProductDetail() {
               <p className="text-sm text-gray-800">{product.unit}</p>
             </div>
             <div>
-              <p className="text-xs text-gray-400 mb-0.5">Місце зберігання</p>
+              <p className="text-xs text-gray-400 mb-0.5">Комірка</p>
               <p className="text-sm font-mono text-gray-800">{product.storage_bin ?? '—'}</p>
             </div>
           </div>
@@ -528,12 +531,7 @@ function ProductDetail() {
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Кількість копій
             </label>
-            <input
-              type="number"
-              min={1}
-              max={999}
-              value={printCopies}
-              onChange={(e) => setPrintCopies(Math.max(1, parseInt(e.target.value) || 1))}
+            <CountInput label="Кількість копій" min={1} value={printCopies} onChange={setPrintCopies} autoFocus
               className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent"
             />
           </div>

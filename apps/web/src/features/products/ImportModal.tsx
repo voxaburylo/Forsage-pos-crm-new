@@ -76,11 +76,11 @@ type Step = 'source' | 'mapping' | 'preview' | 'success'
 const TEMPLATE_TSV = 'Артикул\tНазва\tКатегорія\tЗакупівельнаЦіна\tРоздрібнаЦіна\tЗалишок\tШтрихкод\tКомірка\nW712\tФільтр оливний Mann\tФільтри\t220.00\t380.00\t15\t4011558737604\tA-12\nB005\tМасло моторне 5W-40\tМастила\t450.00\t720.00\t8\t4047024367612\tB-03'
 
 const MAPPING_OPTIONS: Array<{ field: keyof ColumnMapping; label: string; required?: boolean }> = [
-  { field: 'sku', label: 'Артикул (SKU)' },
+  { field: 'sku', label: 'Артикул' },
   { field: 'name', label: 'Назва товару', required: true },
   { field: 'category', label: 'Категорія / папка' },
   { field: 'price', label: 'Ціна закупівлі', required: true },
-  { field: 'retail_price', label: 'Роздрібна ціна' },
+  { field: 'retail_price', label: 'Ціна продажу' },
   { field: 'qty', label: 'Залишок' },
   { field: 'barcode', label: 'Штрихкод' },
   { field: 'storage_bin', label: 'Комірка' },
@@ -817,7 +817,7 @@ export function ImportModal({ onClose, onImported }: Props) {
                           <thead className="bg-gray-50 border-b border-gray-100 sticky top-0 font-bold text-gray-600">
                             <tr>
                               <th className="px-4 py-2 w-12 text-center">Рядок</th>
-                              <th className="px-4 py-2 w-40">Артикул (SKU)</th>
+                              <th className="px-4 py-2 w-40">Артикул</th>
                               <th className="px-4 py-2">Назва</th>
                               <th className="px-4 py-2 w-32 text-right">Закупка</th>
                               <th className="px-4 py-2 w-32 text-right">Роздріб (імпорт)</th>
@@ -875,7 +875,7 @@ export function ImportModal({ onClose, onImported }: Props) {
                               <th className="px-4 py-2 w-32">Артикул</th>
                               <th className="px-4 py-2">Назва (Співпадіння)</th>
                               <th className="px-4 py-2 w-32 text-right">Собівартість</th>
-                              <th className="px-4 py-2 w-36 text-right">Роздрібна ціна</th>
+                              <th className="px-4 py-2 w-36 text-right">Ціна продажу</th>
                               <th className="px-4 py-2 w-32 text-right">Залишок на складі</th>
                               <th className="px-4 py-2 w-28">Тип збігу</th>
                             </tr>

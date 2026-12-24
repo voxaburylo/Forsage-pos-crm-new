@@ -348,7 +348,7 @@ export default function ReservesList() {
             </span>
             <input
               type="text"
-              placeholder="Пошук за товаром, SKU, клієнтом чи замовленням..."
+              placeholder="Пошук за товаром, артикулом, клієнтом чи замовленням..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-9 pr-4 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 transition-all bg-white"
@@ -417,7 +417,7 @@ export default function ReservesList() {
                     type="text"
                     value={productSearch}
                     onChange={(e) => setProductSearch(e.target.value)}
-                    placeholder="Введіть назву або SKU товару..."
+                    placeholder="Введіть назву або артикул товару..."
                     className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>

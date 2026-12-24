@@ -13,9 +13,11 @@ export function invoiceActions(invoice: Pick<SupplyInvoice, 'status' | 'paid_amo
     canPay: hasSupplier && !cancelled && debt > 0 && canReceive,
     canPost: hasSupplier && invoice?.status === 'draft' && canReceive,
     canCancel: invoice?.status === 'posted' && paid <= 0 && canReverse,
+    /** Проведена й оплачена: кнопок скасування немає — екран пояснює чому (24.12.2026). */
+    paidLocked: invoice?.status === 'posted' && paid > 0 && canReverse,
   }
 }
 export function invoiceActionError(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : ''
-  return message.replace(/^Error invoking remote method ['"][^'"]+['"]:\s*/i, '').replace(/^Error:\s*/i, '').trim() || fallback
+  return message.replace(/^Error invoking remote method ['"][^'"]+['"]:\s*/i, '').replace(/^Error:\s*/i, '').replace(/DOCUMENT_CONFLICT:\s*/, '').trim() || fallback
 }

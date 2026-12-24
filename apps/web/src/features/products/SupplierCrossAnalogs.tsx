@@ -1,3 +1,4 @@
+import { CopyValue } from '@/components/CopyValue'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '@/lib/api'
@@ -57,7 +58,7 @@ export function SupplierCrossAnalogs({ sku, onLeave }: { sku: string | null | un
           {answer.crosses.map(cross => (
             <li key={cross.code + '|' + cross.brand} className="py-2 text-sm" data-supplier-cross={cross.code}>
               <p className="flex flex-wrap items-center gap-x-2">
-                <span className="font-mono font-semibold text-gray-900">{cross.code}</span>
+                <CopyValue value={cross.code} label="Артикул" className="!min-h-7 font-mono font-semibold text-gray-900" />
                 {cross.brand && <span className="text-gray-600">{cross.brand}</span>}
                 {cross.replacement_type && <span className="text-xs text-gray-400">{cross.replacement_type}</span>}
               </p>

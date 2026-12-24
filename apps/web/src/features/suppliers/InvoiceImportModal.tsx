@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Modal } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
+import { formatMoney } from '@/lib/utils'
 import { EMPTY_INVOICE_IMPORT_MAPPING, INVOICE_IMPORT_FIELDS, cleanImportCell, guessInvoiceImport, type InvoiceImportField, type InvoiceImportMapping, type LineItem } from './invoiceFormModel'
 import { buildCheckedInvoiceImport, guessEndRow, rememberInvoiceLayout, restoredInvoiceLayout } from './invoiceImportInput'
 import { columnCurrency, lastRate, rateInRows, rememberRate } from './invoiceImportCurrency'
@@ -40,8 +41,11 @@ export function InvoiceImportModal({ file, busy, onClose, onConfirm }: {
     setStartRow(detected.startRow)
     setHeaderRow(detected.headerRow)
   }
+  // Курс підставляємо один раз на файл і валюту: стертий рукою не повертається сам (24.12.2026).
+  const rateFilled = useRef<string | null>(null)
   useEffect(() => {
     if (!file) return
+    rateFilled.current = null
     setRateText(''); setRateHint('')
     openSheet(bestSheetIndex(file.sheets))
     // Новий файл — нове зіставлення (openSheet читає лише file).
@@ -54,12 +58,13 @@ export function InvoiceImportModal({ file, busy, onClose, onConfirm }: {
     ?? buildCheckedInvoiceImport(rows, mapping, startRow, headerRow, sheet?.numericRows, { rate: 1, endRow }).currency ?? null,
   [rows, mapping, headerRow, startRow, sheet, endRow])
   useEffect(() => {
-    if (!currency || rateText) return
+    if (!currency || rateFilled.current === currency) return
+    rateFilled.current = currency
     const fromFile = rateInRows(rows)
     const previous = lastRate(currency)
     const rate = fromFile ?? previous
     if (rate) { setRateText(String(rate)); setRateHint(fromFile ? 'курс з файла — перевірте' : 'ваш минулий курс') }
-  }, [currency, rows, rateText])
+  }, [currency, rows])
   const rate = Number(rateText.replace(',', '.'))
   const preview = useMemo(
     () => buildCheckedInvoiceImport(rows, mapping, startRow, headerRow, sheet?.numericRows, { rate: rate > 0 ? rate : null, endRow }),
@@ -86,7 +91,7 @@ export function InvoiceImportModal({ file, busy, onClose, onConfirm }: {
   }
 
   return (
-    <Modal open={file !== null} onClose={onClose} title="Розбір файла накладної" size="xl">
+    <Modal open={file !== null} onClose={onClose} title="Розбір файла накладної" size="xl" explicitClose>
       {file && sheet && (
         <div className="space-y-3 max-h-[80vh] overflow-y-auto pr-1">
           <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -136,6 +141,7 @@ export function InvoiceImportModal({ file, busy, onClose, onConfirm }: {
               <span className="mb-1 block text-xs font-semibold text-gray-500">Результат</span>
               <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm">
                 Додасться: <b>{preview.items.length}</b>{preview.skipped ? <>, пропущено: <b>{preview.skipped}</b></> : null}
+                {preview.items.length > 0 && <>, разом <b className="whitespace-nowrap">{formatMoney(preview.items.reduce((sum, item) => sum + item.total, 0))}</b></>}
               </div>
             </div>
           </div>

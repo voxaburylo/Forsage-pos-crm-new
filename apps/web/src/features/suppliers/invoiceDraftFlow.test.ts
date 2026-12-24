@@ -18,7 +18,7 @@ it('keeps a manually selected category when revalidating the same product', () =
   expect(readFileSync(new URL('./invoiceRowBinding.ts', import.meta.url), 'utf8')).toContain('category_id: item.product_id === product.id ? item.category_id ?? null : product.category_id ?? item.category_id ?? null')
   // 03.12.2026: папка рядка винесена в InvoiceCategorySelect (ПК і телефон), у формі лишився список для вибраних рядків.
   expect(form.match(/<option value="__create_category__">/g)).toHaveLength(1)
-  expect(form.match(/<InvoiceCategorySelect item=\{item\}/g)).toHaveLength(2)
+  for (const row of ['./InvoiceTableRow.tsx', './InvoicePhoneRow.tsx']) expect(readFileSync(new URL(row, import.meta.url), 'utf8')).toContain('<InvoiceCategorySelect item={item}')
   expect(readFileSync(new URL('./InvoiceCategorySelect.tsx', import.meta.url), 'utf8')).toContain('<option value="__create_category__">')
 })
 it('clears the draft only after cancellation has succeeded', () => {

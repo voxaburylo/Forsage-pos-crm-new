@@ -135,7 +135,7 @@ function parseLines(body: PreviewBody): { items: ImportItem[]; conflicts: Previe
       : []
     if (rawRetail && (!Number.isFinite(parsedRetail) || parsedRetail < 0)) warnings.push('Роздрібну ціну не розпізнано. Перевірте суму в гривнях.')
     if (rawRetail && parsedRetail >= 0 && parsedRetail < parsedPrice) {
-      warnings.push('Роздрібна ціна нижча за закупку. Перевірте одиницю виміру й роздільник тисяч до проведення.')
+      warnings.push('Ціна продажу нижча за закупку. Перевірте одиницю виміру й роздільник тисяч до проведення.')
     }
     items.push({
       row, sku, name,

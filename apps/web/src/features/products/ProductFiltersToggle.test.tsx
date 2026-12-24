@@ -26,13 +26,13 @@ describe('products on the phone: filters under one button, a shorter card', () =
     expect(html).toContain('bg-yellow-50')
   })
 
-  it('the phone card has no «Картка товару» button, no bin, no «Є» and no zero cross count; the PC table is unchanged', () => {
+  it('the phone card has no «Картка товару» button, no bin, no «Є» and no zero cross count — on the PC either', () => {
     const page = readFileSync(new URL('./ProductsPage.tsx', import.meta.url), 'utf8')
     expect(page).not.toContain('>Картка товару</Button>')
     expect(page).not.toContain('aria-label={`Видалити ${p.name}`}')
     expect(page).toContain("{stock !== 'ok' && <Badge color={STATUS_COLOR[stock]}>{STATUS_LABEL[stock]}</Badge>}")
     expect(page).toContain('{(p.cross_numbers_count ?? 0) > 0 && <CrossNumberBadge')
-    expect(page).toContain('<td className="px-1 py-3 text-center"><CrossNumberBadge count={p.cross_numbers_count}')
+    expect(page.split('{(p.cross_numbers_count ?? 0) > 0 && <CrossNumberBadge').length - 1).toBe(2)
     // Бренд і всі чотири відбори — усередині «Відбори».
     const inside = page.slice(page.indexOf('<ProductFiltersToggle'), page.indexOf('</ProductFiltersToggle>'))
     for (const text of ['aria-label="Фільтр за брендом"', 'Мало на складі', '✓ В наявності', '− Мінуси', '₴0 Без ціни']) {

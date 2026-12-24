@@ -54,7 +54,9 @@ export async function openAiInvoiceDraft(action: AiPendingAction, scope: string,
   saveSupplyInvoiceDraft(key, {
     supplierId: action.payload.supplier_id || (supplierMatches.length === 1 ? supplierMatches[0].id : ''),
     invoiceNumber: action.payload.invoice_number || '',
-    notes: action.payload.notes || 'Підготовлено з розбору ШІ. Перевірте підсвічені рядки.',
+    // Постачальника з фото немає серед наших — назву не губимо: вона в нотатках, поки його не вибрано (24.12.2026).
+    notes: [!action.payload.supplier_id && supplierMatches.length !== 1 && action.payload.supplier_name ? `Постачальник у документі: ${action.payload.supplier_name}.` : '',
+      action.payload.notes || 'Підготовлено з розбору ШІ. Перевірте підсвічені рядки.'].filter(Boolean).join(' '),
     items, paidAmount: '', cashboxPaidAmount: '', payFullNow: false, paymentMethod: 'cash', fundSource: 'cashbox',
     commitInvoiceId: invoiceId,
   })

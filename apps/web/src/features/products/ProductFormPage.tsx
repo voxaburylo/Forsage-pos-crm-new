@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useStaffRights } from '@/lib/staffRights'
 import { useScopedAction } from '@/hooks/useScopedAction'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Save, Wand2 } from 'lucide-react'
 import { productApi } from './productApi'
 import { pricingApi } from '@/features/admin/pricingApi'
@@ -52,6 +52,7 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
   crossesInCard?: boolean
 }) {
   const navigate = useNavigate()
+  const location = useLocation()
   const { back } = useViewNavigation('/products')
   const routeId = useParams<{ id: string }>().id
   const id = productId ?? routeId
@@ -318,6 +319,12 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
         toast.success(`Товар "${data.name}" створено`)
         // 03.12.2026: картка, створена з рядка накладної, одразу привʼязується до цього рядка.
         if (embedded) { setBaseline(JSON.stringify(form)); onSaved?.(data) }
+        else {
+          // 24.12.2026: після створення — сама картка (етикетка, крос-номери), а не список. «Назад» — туди, звідки прийшли.
+          guard.allowLeave()
+          navigate(`/products/${data.id}`, { replace: true, state: location.state })
+          return
+        }
       }
       if (!embedded) { guard.allowLeave(); back() }
     } catch (err) {
@@ -344,7 +351,10 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
           {referencesError ?? 'Завантаження категорій і брендів...'}
           {referencesError && <Button type="button" variant="secondary" onClick={() => setReferenceReload((value) => value + 1)}>Повторити завантаження</Button>}
         </div>}
-        <form onSubmit={handleSubmit}>
+        {/* Enter у полі (сканер теж натискає Enter) картку не зберігає — лише кнопка «Зберегти» / «Створити». */}
+        <form onSubmit={handleSubmit} onKeyDown={event => {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing && !event.defaultPrevented && event.target instanceof HTMLInputElement) event.preventDefault()
+        }}>
           <fieldset disabled={disabled || saving || !referencesReady} className="min-w-0" aria-busy={saving}>
           <Card className={!wide ? 'space-y-5' : 'space-y-5 lg:grid lg:grid-cols-[17rem_minmax(0,1fr)] lg:items-start lg:gap-6 lg:space-y-0'} data-product-form-wide={wide ? '' : undefined}>
 
@@ -365,7 +375,8 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
 
             <div className="min-w-0 space-y-5">
             <Input
-              label="Артикул (SKU) *"
+              label="Артикул *"
+              autoFocus={!isEdit && !embedded && window.matchMedia('(pointer: fine)').matches}
               value={form.sku}
               onChange={(e) => set('sku', e.target.value)}
               placeholder="W712, 04465-33471..."
@@ -379,10 +390,13 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
                   type="text"
                   value={form.barcode}
                   onChange={(e) => set('barcode', e.target.value)}
+                  onFocus={(e) => e.currentTarget.select()}
+                  aria-label="Штрихкод"
                   placeholder="4006633364515 або відскануйте..."
                   className="flex-1 border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent min-w-0"
                 />
-                <Button
+                {/* Є штрихкод — генерувати нічого: кнопка замінювала заводський код внутрішнім (24.12.2026). */}
+                {!form.barcode?.trim() && <Button
                   type="button"
                   variant="secondary"
                   onClick={handleGenerateBarcode}
@@ -391,7 +405,7 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
                   className="shrink-0"
                 >
                   Генерувати
-                </Button>
+                </Button>}
               </div>
             </div>
 
@@ -422,7 +436,7 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
                 />
               )}
               <Input
-                label="Роздрібна ціна (₴) *"
+                label="Ціна продажу (₴) *"
                 type="text" inputMode="decimal"
                 value={form.retail_price}
                 onChange={(e) => set('retail_price', e.target.value)}
@@ -450,7 +464,7 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
             {canSeeMargin && productHasNegativeMargin(form.purchase_price, form.retail_price) && (
               <div className="flex items-center gap-1 text-xs text-yellow-700 bg-yellow-50 border border-yellow-200 rounded-md px-2 py-1">
                 <span>⚠</span>
-                <span>Увага: ціна закупівлі вища за роздрібну — каса заблокує продаж за цією ціною.</span>
+                <span>Увага: ціна закупівлі вища за ціну продажу — каса заблокує продаж за цією ціною.</span>
               </div>
             )}
 
@@ -464,7 +478,7 @@ export function ProductEditor({ embedded = false, disabled = false, onSaved, onB
                 title="При залишку ≤ цього значення — попередження"
               />
               <Input
-                label="Місце зберігання"
+                label="Комірка"
                 value={form.storage_bin}
                 onChange={(e) => set('storage_bin', e.target.value)}
                 placeholder="Стелаж A1 / Полиця 3"

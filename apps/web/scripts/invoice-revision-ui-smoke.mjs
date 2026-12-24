@@ -82,7 +82,7 @@ try {
   // Final input + two synchronous submissions: one invoice update and one posting.
   await qty.fill('99')
   await page.locator('form[data-supply-invoice-form]').evaluate(form=>{form.requestSubmit();form.requestSubmit()})
-  await page.waitForFunction(()=>document.querySelector('[data-testid=location]').textContent==='/suppliers/invoices')
+  await page.waitForFunction(()=>document.querySelector('[data-testid=location]').textContent==='/suppliers/invoices/i')
   assert.deepEqual(await page.evaluate(()=>({writes:fixture.writes.length,qty:fixture.writes[0].items[0].qty,base:fixture.writes[0].expected_revision,posts:fixture.posts})),{writes:1,qty:99,base:'r2',posts:['r2']})
   assert.equal(await page.evaluate(()=>fixture.productWrites.length),0)
   assert.equal(await page.evaluate(()=>localStorage.getItem('forsage:supply-invoice:edit-i:draft:v2')),null)
@@ -129,7 +129,7 @@ try {
   await failure.reload()
   assert.equal(await failure.locator('input[data-invoice-quantity]:visible').inputValue(),'98')
   await failure.getByRole('button',{name:'Провести',exact:true}).click()
-  await failure.waitForFunction(()=>document.querySelector('[data-testid=location]').textContent==='/suppliers/invoices')
+  await failure.waitForFunction(()=>document.querySelector('[data-testid=location]').textContent==='/suppliers/invoices/i')
   assert.equal(await failure.evaluate(()=>fixture.writes[0].invoice_id),'i')
   await failure.close()
   const scan=await setup()
