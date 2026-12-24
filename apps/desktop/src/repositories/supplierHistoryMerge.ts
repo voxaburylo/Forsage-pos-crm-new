@@ -38,11 +38,11 @@ export function prepareSupplierHistory(db: LocalDatabase, tenant: string, source
     for (const p of documentPayments) {
       if (p.tenant_id !== tenant || p.supplier_id !== source || p.deleted_at || money(p.amount) <= 0
         || !['cash','card','transfer'].includes(p.payment_method)
-        || !['cashbox','owner_funds','bank_account','business_card'].includes(p.fund_source)) throw conflict()
+        || !['cashbox','owner_funds','bank_account','business_card','supplier_advance'].includes(p.fund_source)) throw conflict()
       paid += p.amount
       expectedPaymentIds.add(p.id)
     }
-    if (money(paid) !== invoice.paid_amount || paid > total || (invoice.status === 'cancelled' && paid !== 0)
+    if (money(paid) !== invoice.paid_amount || paid > total || (invoice.status === 'cancelled' && paid !== 0 && !invoice.posted_at)
       || (paid === 0 ? invoice.payment_method !== null : !['cash','card','transfer'].includes(invoice.payment_method))) throw conflict()
     // Legacy incomplete events still need their original identities for enrichment.
     // Wait for those to copy before moving; do not mutate old queue payloads.

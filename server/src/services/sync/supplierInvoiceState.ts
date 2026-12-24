@@ -70,7 +70,7 @@ export async function readInvoiceState(client: PoolClient, tenantId: string, inv
     || !Number.isSafeInteger(Number(p.amount)) || Number(p.amount) <= 0)
     || !Number.isSafeInteger(invoice.paid_amount) || !Number.isSafeInteger(paid) || paid !== invoice.paid_amount || paid > snapshot.total
     || (paid === 0 ? invoice.payment_method !== null : !['cash', 'card', 'transfer'].includes(invoice.payment_method))
-    || (invoice.status === 'cancelled' && paid > 0)) invoiceConflict()
+    || (invoice.status === 'cancelled' && paid > 0 && !(invoice.supplier_id && invoice.posted_at))) invoiceConflict()
   return snapshot
 }
 export async function checkInvoiceReferences(client: PoolClient, tenantId: string, snapshot: InvoiceSnapshot) {

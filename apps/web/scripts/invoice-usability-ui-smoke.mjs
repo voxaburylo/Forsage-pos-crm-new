@@ -108,6 +108,30 @@ scenario('keyboard', async () => {
 })
 
 // 24.12.2026, огляд приходу (пакет 253): два скани поспіль, ціна після Enter, набір кількості, повернення рядка, незнайдений код.
+// 24.12.2026: оплата скасованої накладної лежить авансом — нова накладна закривається з нього, решта грошей окремо.
+scenario('advance', async () => {
+  await reset()
+  await page.evaluate(() => { sessionStorage.setItem('advance', JSON.stringify([{ supplier_id: 'supplier', amount: 200000 }])); sessionStorage.setItem('start-route', '/suppliers/invoices/new?fresh=advance') })
+  await page.reload()
+  const search = page.getByPlaceholder('Знайти існуючий товар за назвою, артикулом або штрихкодом...')
+  await search.waitFor()
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Постачальник')
+  await page.keyboard.type('тест'); await page.getByRole('option', { name: /Постачальник тест/ }).waitFor(); await page.keyboard.press('Enter')
+  await page.evaluate(() => { fixture.searchResults = [{ id: 'a', name: 'Фільтр', sku: 'FS-1', barcode: '4820000000017', unit: 'шт', retail_price: 30000, purchase_price: 20000 }] })
+  await search.focus(); await page.keyboard.type('4820000000017'); await page.keyboard.press('Enter')
+  const qty = page.locator('input[data-invoice-quantity]:visible').first()
+  await qty.waitFor(); await qty.focus(); await page.keyboard.type('8'); await page.keyboard.press('Enter')
+  const bar = page.locator('[data-invoice-bar-total]'), tick = page.getByRole('checkbox', { name: /Зарахувати аванс/ })
+  await page.waitForFunction(() => /з авансу/.test(document.querySelector('[data-invoice-bar-total]')?.innerText ?? ''))
+  assert.doesNotMatch(await bar.innerText(), /у борг/)
+  await tick.uncheck(); assert.match(await bar.innerText(), /у борг/); assert.doesNotMatch(await bar.innerText(), /з авансу/)
+  await tick.check()
+  await page.getByRole('button', { name: 'Провести', exact: true }).click()
+  await page.waitForFunction(() => fixture.writes.length === 1)
+  assert.deepEqual(await page.evaluate(() => fixture.writes[0].payments.map(({ amount, fund_source, payment_method, shift_id }) => ({ amount, fund_source, payment_method, shift_id }))),
+    [{ amount: 160000, fund_source: 'supplier_advance', payment_method: 'transfer', shift_id: null }])
+  await page.evaluate(() => sessionStorage.removeItem('advance'))
+})
 scenario('receiving', async () => {
   await reset()
   await page.evaluate(() => sessionStorage.setItem('start-route', '/suppliers/invoices/new?fresh=receiving'))

@@ -4,6 +4,7 @@ import { gridRetailPrice } from './supply/gridRetail'
 import { isDeepStrictEqual } from 'node:util'
 import { readSupplierMergeReceipt, supplierMergeReceiptKey, recordInvoiceSupplierChange, invoiceSupplierChangeCount } from './supplierMergeSafety'
 import { advanceSupplyTerminalSupplier } from './supplyTerminalState'
+import { SUPPLIER_ADVANCE, assertSupplierAdvance, listSupplierAdvances, supplierAdvance } from './supplierAdvance'
 import { moveDeletedSupplierHistory } from './deletedSupplierHistory'
 import { prepareSupplierHistory, applySupplierHistory } from './supplierHistoryMerge'
 import { readSupplierPaymentState, verifySupplierPaymentCash, verifySupplierPaymentRows, verifySupplierPaymentState, supplierPaymentConflict } from './supplierPaymentSafety'
@@ -85,7 +86,7 @@ interface PaymentInput {
   tenant_id?: string
   amount: number
   payment_method: 'cash' | 'card' | 'transfer'
-  fund_source: 'cashbox' | 'owner_funds' | 'bank_account' | 'business_card'
+  fund_source: 'cashbox' | 'owner_funds' | 'bank_account' | 'business_card' | 'supplier_advance'
   shift_id?: string | null
   note?: string | null
   user_id?: string | null
@@ -199,6 +200,8 @@ export class LocalSupplyRepository {
         const reason = open.status === 'posted' ? 'незакритий розрахунок' : open.paid_amount ? 'чернетка з оплатою' : 'відкрита чернетка'
         throw new Error(`Постачальника не видалено. Є ${reason}${open.invoice_number ? ' №' + open.invoice_number : ''}. Перевірте накладну.`)
       }
+      const advance = supplierAdvance(this.db, tenantId, id)
+      if (advance !== 0) throw new Error('Постачальника не видалено. За ним є аванс ' + (advance / 100).toFixed(2) + ' грн.')
       const order = this.db.prepare(`
         SELECT o.order_number FROM customer_order_items i
         JOIN customer_orders o ON o.id=i.order_id AND o.tenant_id=i.tenant_id
@@ -317,6 +320,7 @@ export class LocalSupplyRepository {
       suppliers,
       total_debt: suppliers.reduce((sum, row) => sum + Math.max(0, row.balance), 0),
       total_credit: suppliers.reduce((sum, row) => sum + Math.max(0, -row.balance), 0),
+      advances: listSupplierAdvances(this.db, tenantId),
     }
   }
   listInvoices(filters: {
@@ -617,6 +621,7 @@ export class LocalSupplyRepository {
     if (paidAmount > total) throw new Error('Сума оплати перевищує суму накладної')
     const paymentMethod = paidAmount > 0 ? (input.payment_method ?? 'cash') : null
     const fundSource = input.fund_source ?? (paymentMethod === 'cash' ? 'cashbox' : 'bank_account')
+    if (paidAmount > 0 && (fundSource as string) === SUPPLIER_ADVANCE) throw new Error('Аванс зараховується окремою оплатою накладної.')
     const userId = input.user_id ?? null
     let initialPaymentId: string | null = null
     let verifyInitialPayment: (() => void) | null = null
@@ -912,12 +917,13 @@ export class LocalSupplyRepository {
     return this.getInvoice(id, tenantId)
   }
 
-  cancelInvoice(id: string, tenantId = DEFAULT_TENANT_ID, expectedRevision?: string): any {
+  /** allowPaid — лише для власника (роль перевіряє main.ts). */
+  cancelInvoice(id: string, tenantId = DEFAULT_TENANT_ID, expectedRevision?: string, allowPaid = false): any {
     const timestamp = nowIso()
     this.db.transaction(() => {
       const invoice = this.getInvoice(id, tenantId)
       const receipt = readSupplyTerminalReceipt(this.db, tenantId, id)
-      assertUnpaidSupplyTerminal(this.db, tenantId, invoice)
+      assertUnpaidSupplyTerminal(this.db, tenantId, invoice, allowPaid)
       if (receipt) {
         assertSupplyTerminalRetry(receipt, 'cancelled', expectedRevision, invoice)
         assertSupplyTerminalMovements(this.db, id, receipt)
@@ -935,7 +941,8 @@ export class LocalSupplyRepository {
       const productCopies: ReturnType<typeof queueProductCatalogSnapshot>[] = []
       let priceReview: string[] = []
       const payload = { id, created_at: timestamp, previous_invoice: invoiceCopySnapshot(invoice),
-        previous_status: invoice.status, posted_by: invoice.posted_by, posted_at: invoice.posted_at }
+        previous_status: invoice.status, posted_by: invoice.posted_by, posted_at: invoice.posted_at,
+        ...(invoice.paid_amount > 0 ? { paid_amount: invoice.paid_amount } : {}) }
       const items = this.db.prepare(`
         SELECT ii.product_id, ii.qty, ii.purchase_price,
                p.id AS product_exists, p.name AS product_name, p.deleted_at AS product_deleted_at
@@ -1145,7 +1152,8 @@ export class LocalSupplyRepository {
     const paymentId = input.payment_id ?? randomUUID()
     const amount = checkedMoney(input.amount, 'Сума оплати')
     if (amount <= 0 || !['cash','card','transfer'].includes(input.payment_method)
-      || !['cashbox','owner_funds','bank_account','business_card'].includes(input.fund_source)) throw supplierPaymentConflict()
+      || !['cashbox','owner_funds','bank_account','business_card',SUPPLIER_ADVANCE].includes(input.fund_source)) throw supplierPaymentConflict()
+    if (input.fund_source === SUPPLIER_ADVANCE) assertSupplierAdvance(this.db, tenantId, supplierId, amount)
     this.ensureCashboxPaymentAllowed(tenantId, input, amount)
     const payment = {
       id: paymentId, tenant_id: tenantId, invoice_id: invoiceId, supplier_id: supplierId,

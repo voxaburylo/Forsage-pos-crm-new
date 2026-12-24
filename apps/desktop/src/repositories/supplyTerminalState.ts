@@ -1,6 +1,7 @@
 import type { LocalDatabase } from '../db/localDatabase'
 import { documentRevision } from './documentRevision'
 import { normalizeSupplyItem, checkedSupplyMoney } from './supplyValidation'
+import { readSupplierPaymentState } from './supplierPaymentSafety'
 
 export interface SupplyTerminalReceipt {
   kind: 'cancelled' | 'deleted'
@@ -80,11 +81,16 @@ export function assertSupplyTerminalRetry(receipt: SupplyTerminalReceipt, kind: 
     || (kind === 'cancelled' && (invoice?.status !== 'cancelled' || supplyTerminalFingerprint(invoice) !== receipt.after_fingerprint))) throw conflict()
 }
 
-/** Never remove payment history just because a damaged header says zero. */
-export function assertUnpaidSupplyTerminal(db: LocalDatabase, tenant: string, invoice: any) {
+/** Never remove payment history just because a damaged header says zero.
+ * 24.12.2026: власник може скасувати проведену оплачену накладну — оплата лишається на ній і стає авансом (supplierAdvance.ts). */
+export function assertUnpaidSupplyTerminal(db: LocalDatabase, tenant: string, invoice: any, allowPaid = false) {
   const payments = db.prepare('SELECT id FROM supplier_payments WHERE invoice_id = ? LIMIT 1').get(invoice.id)
-  if (invoice.paid_amount !== 0 || invoice.payment_method !== null || payments)
-    throw new Error('Не можна скасувати або видалити накладну з оплатою. Спочатку звірте оплату.')
+  if (invoice.paid_amount !== 0 || invoice.payment_method !== null || payments) {
+    if (invoice.status === 'draft') throw new Error('Не можна скасувати або видалити накладну з оплатою. Спочатку звірте оплату.')
+    if (!allowPaid) throw new Error('Скасувати накладну з оплатою може лише власник.')
+    if (!invoice.supplier_id) throw new Error('У накладній не вказано постачальника, тому аванс нема за ким лишити. Скасування зупинено.')
+    readSupplierPaymentState(db, invoice.id, tenant)
+  }
   const lines = db.prepare('SELECT * FROM supply_invoice_items WHERE invoice_id = ?').all(invoice.id) as any[]
   if (!lines.length || lines.length !== invoice.items.length || lines.some(item => item.tenant_id !== tenant || item.deleted_at))
     throw conflict()

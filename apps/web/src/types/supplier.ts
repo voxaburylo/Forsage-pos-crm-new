@@ -67,6 +67,8 @@ export interface SupplierDebtsResult {
   suppliers: SupplierDebt[]
   total_debt: number
   total_credit: number
+  /** Оплати скасованих накладних, ще не зараховані в інші (24.12.2026). */
+  advances?: Array<{ supplier_id: string; amount: number }>
 }
 
 export interface PaginatedSuppliers {

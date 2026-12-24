@@ -58,6 +58,10 @@ beforeAll(async () => {
   await state.db.exec(readFileSync(new URL('../../../../supabase/migrations/20261006081852_supplier_empty_merge_receipts.sql', import.meta.url), 'utf8'))
   await state.db.exec(readFileSync(new URL('../../../../supabase/migrations/20261006060854_supplier_invoice_terminal_receipts.sql', import.meta.url), 'utf8'))
   await state.db.exec(readFileSync(new URL('../../../../supabase/migrations/20261006091417_supplier_history_merge_receipts.sql', import.meta.url), 'utf8'))
+  // Та сама заборона, що в робочій хмарі, і її зміна від 24.12.2026.
+  await state.db.exec('CREATE TRIGGER trg_prevent_paid_invoice_cancellation BEFORE UPDATE OF status ON public.supply_invoices FOR EACH ROW WHEN (false) EXECUTE FUNCTION suppress_redundant_updates_trigger()')
+  await state.db.exec(readFileSync(new URL('../../../../supabase/migrations/20261224120000_supplier_advance.sql', import.meta.url), 'utf8'))
+  await state.db.exec('DROP TRIGGER trg_prevent_paid_invoice_cancellation ON public.supply_invoices; CREATE TRIGGER trg_prevent_paid_invoice_cancellation BEFORE UPDATE OF status ON public.supply_invoices FOR EACH ROW EXECUTE FUNCTION public.prevent_paid_invoice_cancellation()')
 })
 afterAll(async () => state.db.close())
 beforeEach(async () => {
@@ -104,6 +108,50 @@ function terminal(a: any, kind: 'cancelled' | 'deleted' = 'cancelled', posted = 
 const finish = (op: any) => op.operation_type === 'supplier_invoice.deleted'
   ? applySupplierInvoiceDeleted(tenant, op) : applySupplierInvoiceCancelled(tenant, op)
 
+describe('supplier advance (24.12.2026)', () => {
+  const invoice = async (id: string) => (await rows('SELECT * FROM supply_invoices WHERE id=$1', [id]))[0]
+  const paidPosted = async (paid = 200) => {
+    const a = operation(paid); await apply(a); const p = post(a); await posting(p)
+    const c = terminal(p, 'cancelled', true); c.payload.paid_amount = paid
+    return { a, p, c }
+  }
+  it('copies the owner cancellation of a paid invoice once and keeps the payment', async () => {
+    const { a, c } = await paidPosted()
+    await finish(c); await finish(c)
+    expect(await invoice(a.aggregate_id)).toMatchObject({ status: 'cancelled', paid_amount: 200 })
+    expect(await rows('SELECT amount FROM supplier_payments')).toEqual([{ amount: 200 }])
+  })
+  it.each(['no amount', 'other amount'])('refuses a paid cancellation with %s', async kind => {
+    const { a, c } = await paidPosted()
+    if (kind === 'no amount') delete c.payload.paid_amount; else c.payload.paid_amount = 150
+    await expect(finish(c)).rejects.toBeDefined()
+    expect((await invoice(a.aggregate_id)).status).toBe('posted')
+  })
+  it('refuses to cancel a paid draft and an amount on an unpaid invoice', async () => {
+    const draft = operation(50); await apply(draft)
+    const c = terminal(draft); c.payload.paid_amount = 50
+    await expect(finish(c)).rejects.toBeDefined()
+    const free = operation(); await apply(free)
+    const d = terminal(free); d.payload.paid_amount = 50
+    await expect(finish(d)).rejects.toBeDefined()
+  })
+  it('the database still forbids it outside the till copy', async () => {
+    const { a } = await paidPosted()
+    await expect(state.db.query("UPDATE supply_invoices SET status='cancelled' WHERE id=$1", [a.aggregate_id])).rejects.toThrow(/PAID_INVOICE/)
+  })
+  it('a payment from the advance takes no cash; a merge moves the cancelled paid invoice', async () => {
+    const { a, c } = await paidPosted(); await finish(c)
+    const next = operation(); await apply(next)
+    const cashBefore = await rows('SELECT id FROM cash_operations')
+    const op = paymentOperation(next, 75)
+    Object.assign(op.payload, { payment_method: 'transfer', fund_source: 'supplier_advance', shift_id: null })
+    await pay(op); await pay(op)
+    expect((await invoice(next.aggregate_id)).paid_amount).toBe(75)
+    expect(await rows('SELECT id FROM cash_operations')).toEqual(cashBefore)
+    const m = await historyMerge([a.aggregate_id, next.aggregate_id]); await mergeApply(m)
+    expect(await invoice(a.aggregate_id)).toMatchObject({ status: 'cancelled', paid_amount: 200, supplier_id: m.aggregate_id })
+  })
+})
 const mergeApply = (op: any) => applySupplierMerged(tenant, op)
 
 it('rejects coherent line changes during a supplier transfer', async () => {
@@ -328,7 +376,7 @@ describe('draft and cancelled supplier history transfer', () => {
     const a=operation(kind==='paid cancelled'?50:0);await apply(a)
     if(kind==='deleted without proof') {await finish(terminal(a,'deleted'));await state.db.exec('DELETE FROM supplier_invoice_copy_receipts')}
     if(kind==='changed cancelled') await finish(terminal(a))
-    if(kind==='paid cancelled') await state.db.exec("UPDATE supply_invoices SET status='cancelled'")
+    if(kind==='paid cancelled') await state.db.exec("ALTER TABLE supply_invoices DISABLE TRIGGER USER; UPDATE supply_invoices SET status='cancelled'; ALTER TABLE supply_invoices ENABLE TRIGGER USER")
     if(kind==='posted draft') await state.db.query('UPDATE supply_invoices SET posted_at=$1,posted_by=$2',[at,actor])
     if(kind==='changed cancelled') await state.db.exec("UPDATE supply_invoices SET notes='damaged'")
     const m=await historyMerge([a.aggregate_id]),before=await mergeState()

@@ -146,7 +146,7 @@ export function readSupplierMergeReceipt(db: LocalDatabase, tenant: string, sour
         destination = current.supplier_id
         if (terminal) {
           const invoice = getInvoice(before.id)
-          assertUnpaidSupplyTerminal(db,tenant,invoice)
+          assertUnpaidSupplyTerminal(db,tenant,invoice,true)
           assertSupplyTerminalRetry(terminal,'cancelled',undefined,invoice)
           assertSupplyTerminalMovements(db,before.id,terminal)
         }

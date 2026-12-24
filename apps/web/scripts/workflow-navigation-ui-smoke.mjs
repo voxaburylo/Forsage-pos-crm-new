@@ -49,7 +49,7 @@ fixture.page=(data,page=1,pages=2)=>({data,pagination:{page,total:21,total_pages
 fixture.suppliers={
  list:async params=>{fixture.reads.push({kind:'suppliers',...params});return fixture.page([fixture.supplier],params.page)},
  get:async()=>({data:fixture.supplier}),update:async(id,body)=>{fixture.writes.push({kind:'supplier-update',id,body});Object.assign(fixture.supplier,body);return{data:fixture.supplier}},
- listInvoices:async params=>{fixture.reads.push({kind:'invoices',...params});return fixture.page(['draft','posted','cancelled'].map(fixture.invoice),params.page,1)},getInvoice:async id=>({data:fixture.invoice(id)}),
+ listInvoices:async params=>{fixture.reads.push({kind:'invoices',...params});return fixture.page(['draft','posted','cancelled'].map(fixture.invoice),params.page,1)},getDebts:async()=>({data:{advances:[]}}),getInvoice:async id=>({data:fixture.invoice(id)}),
 };
 fixture.order={id:'order-a',order_number:77,status:'completed',source:'walk_in',total_amount:10000,total_paid:10000,prepayment:0,created_at:'2026-10-12T08:00:00Z',updated_at:'v1',items:[],customer:{id:'customer-a',full_name:'Target customer',phone:'000'},vehicle_info:null,comment:null};
 fixture.queueOrders=[{id:'walk',status:'lead',source:'walk_in',items:[]},{id:'mobile',status:'lead',source:'mobile_draft',items:[]},{id:'quote',status:'quoted',items:[]},{id:'ready',status:'ready',items:[]},{id:'arrived',status:'arrived',items:[]},{id:'called',status:'called',items:[]},{id:'noanswer',status:'no_answer',items:[]}];

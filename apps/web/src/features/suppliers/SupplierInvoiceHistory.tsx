@@ -3,6 +3,7 @@ import { Badge, Card } from '@/components/ui'
 import { formatDate, formatMoney } from '@/lib/utils'
 import type { SupplyInvoice } from '@/types/supplier'
 import { supplierApi } from './supplierApi'
+import { useSupplierAdvance } from './supplierAdvance'
 
 const labels = { draft: 'Чернетка', posted: 'Проведено', cancelled: 'Скасовано' } as const
 const colors = { draft: 'yellow', posted: 'green', cancelled: 'red' } as const
@@ -13,6 +14,7 @@ export function SupplierInvoiceHistory({ supplierId, open }: { supplierId: strin
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
+  const advance = useSupplierAdvance(supplierId, retry).amount
   useEffect(() => {
     let cancelled = false
     setLoading(true)
@@ -39,6 +41,7 @@ export function SupplierInvoiceHistory({ supplierId, open }: { supplierId: strin
   }, [supplierId, retry])
 
   return <Card padding="none">
+    {advance > 0 && <p className="border-b bg-green-50 px-3 py-2 text-sm text-green-900">Аванс у постачальника <strong className="whitespace-nowrap">{formatMoney(advance)}</strong>. Зарахується в наступну накладну.</p>}
     <div className="border-b px-3 py-2 text-sm text-gray-600" role="status">
       {failed ? <button onClick={() => setRetry(x => x + 1)} className="font-semibold text-red-700">Завантажено не все ({rows.length} з {total}). Повторити</button>
         : loading ? 'Завантаження… ' + rows.length + (total ? ' з ' + total : '') : rows.length ? 'Усього накладних: ' + rows.length : 'Накладних поки немає'}

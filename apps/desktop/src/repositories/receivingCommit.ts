@@ -31,7 +31,7 @@ export interface ReceivingCommitInput {
   tenant_id?: string; user_id?: string | null; supplier_id: string
   invoice_number?: string | null; notes?: string | null; items: ReceivingLine[]
   payments: Array<{ amount: number; payment_method: 'cash' | 'card' | 'transfer'
-    fund_source: 'cashbox' | 'owner_funds' | 'bank_account' | 'business_card'
+    fund_source: 'cashbox' | 'owner_funds' | 'bank_account' | 'business_card' | 'supplier_advance'
     shift_id?: string | null; note?: string | null }>
 }
 const clean = (value: unknown) => String(value ?? '').trim()
@@ -184,7 +184,7 @@ export function commitReceiving(db: LocalDatabase, input: ReceivingCommitInput):
     for (const payment of input.payments) {
       if (checkedSupplyMoney(payment.amount, 'Сума оплати') <= 0
         || !['cash', 'card', 'transfer'].includes(payment.payment_method)
-        || !['cashbox', 'owner_funds', 'bank_account', 'business_card'].includes(payment.fund_source)) throw new Error('Некоректна оплата постачальнику')
+        || !['cashbox', 'owner_funds', 'bank_account', 'business_card', 'supplier_advance'].includes(payment.fund_source)) throw new Error('Некоректна оплата постачальнику')
     }
     const catalog = new LocalCatalogRepository(db)
     // Exact indexes: no fuzzy search, deleted-card bridges or result limits.

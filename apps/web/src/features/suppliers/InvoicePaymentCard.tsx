@@ -8,8 +8,10 @@ import { methodForPaymentSource, sourceForPaymentMethod } from './supplierPaymen
 const FIELD = 'w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400'
 
 /** Оплата в новій накладній. Винесено з InvoiceFormPage.tsx 24.12.2026; рахує й записує, як і раніше, сама форма. */
-export function InvoicePaymentCard({ total, value, onChange, preview }: {
+export function InvoicePaymentCard({ total, value, onChange, preview, advance }: {
+  /** Скільки лишилось оплатити після авансу. */
   total: number
+  advance?: { used: number; left: number; enabled: boolean; failed: boolean; onToggle: (enabled: boolean) => void }
   value: { paidAmount: string; payFullNow: boolean; cashboxPaidAmount: string; paymentMethod: InvoicePaymentMethod; fundSource: InvoiceFundSource }
   onChange: (next: Partial<typeof value>) => void
   preview: ReturnType<typeof invoicePaymentPlan>
@@ -23,6 +25,14 @@ export function InvoicePaymentCard({ total, value, onChange, preview }: {
         <span className="text-sm font-bold text-gray-800">💵 Оплата постачальнику</span>
         <span className="text-xs text-gray-500">скільки заплатили зараз — решта піде в борг</span>
       </div>
+      {advance && (advance.used > 0 || advance.left > 0) && (
+        <label className="mb-3 flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-900">
+          <input type="checkbox" className="h-5 w-5 shrink-0" checked={advance.enabled} onChange={event => advance.onToggle(event.target.checked)} />
+          <span>Зарахувати аванс постачальника <strong className="whitespace-nowrap">{formatMoney(advance.enabled ? advance.used : advance.left)}</strong>
+            {advance.enabled && advance.left > 0 && <> · залишиться <span className="whitespace-nowrap">{formatMoney(advance.left)}</span></>}</span>
+        </label>
+      )}
+      {advance?.failed && <p role="alert" className="mb-3 text-sm text-red-700">Не вдалося перевірити аванс постачальника. Перевірте його перед оплатою.</p>}
       {/* 24.12.2026: дві готові відповіді — поруч і однакові, а не розкидані за полями. */}
       <div className="mb-3 grid grid-cols-2 gap-2 sm:flex">
         <Button type="button" variant="outline" onClick={() => onChange({ payFullNow: true, paidAmount: full,
@@ -78,7 +88,7 @@ export function InvoicePaymentCard({ total, value, onChange, preview }: {
         ? <p role="alert" className="mt-2 text-sm font-medium text-red-700">{preview.error}</p>
         : debt > 0
           ? <p className="mt-2.5 text-sm font-semibold text-orange-600">Залишок боргу постачальнику: <span className="whitespace-nowrap">{formatMoney(debt)}</span></p>
-          : total > 0 ? <p className="mt-2.5 text-sm font-semibold text-green-600">Оплачено повністю — боргу немає</p> : null}
+          : total > 0 || (advance?.used ?? 0) > 0 ? <p className="mt-2.5 text-sm font-semibold text-green-600">Оплачено повністю — боргу немає</p> : null}
     </Card>
   )
 }

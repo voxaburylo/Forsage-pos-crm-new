@@ -19,6 +19,8 @@ import { formatMoney, formatDate } from '@/lib/utils'
 import { LabelPrintModal } from './LabelPrintModal'
 import { useAuthStore } from '@/stores/authStore'
 import { Modal, Input } from '@/components/ui'
+import { ADVANCE_NOTE, useSupplierAdvance } from './supplierAdvance'
+import type { InvoicePaymentSource } from './invoiceFormModel'
 import { shiftApi } from '@/features/pos/shiftApi'
 
 const STATUS_BADGE: Record<string, 'yellow' | 'green' | 'red'> = {
@@ -41,12 +43,15 @@ export default function InvoiceDetailPage() {
   const [paymentError, setPaymentError] = useState('')
   const [paymentAmount, setPaymentAmount] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'transfer'>('cash')
-  const [fundSource, setFundSource] = useState<'cashbox' | 'owner_funds' | 'bank_account' | 'business_card'>('cashbox')
+  const [fundSource, setFundSource] = useState<InvoicePaymentSource>('cashbox')
   const [paymentNote, setPaymentNote] = useState('')
 
   const userRole = useAuthStore((s) => s.session?.user?.app_metadata?.role as string | undefined)
   const actions = invoiceActions(invoice, userRole)
   const canDelete = actions.canDelete
+  const advance = useSupplierAdvance(actions.canPay ? invoice?.supplier_id : null, invoice?.edit_revision).amount
+  const paidBefore = Number(invoice?.paid_amount ?? 0)
+  const advanceText = paidBefore > 0 ? '\n\nОплата ' + formatMoney(paidBefore) + ' лишиться за постачальником як аванс і зарахується в наступну накладну.' : ''
 
   function reportActionError(error: unknown, fallback: string) {
     toast.error(invoiceActionError(error, fallback))
@@ -108,7 +113,7 @@ export default function InvoiceDetailPage() {
 
   async function handleCancel() {
     if (!actions.canCancel || actionLock.current) return
-    if (!confirm('Скасувати накладну? Товари будуть списані зі складу.')) return
+    if (!confirm('Скасувати накладну? Товари будуть списані зі складу.' + advanceText)) return
     actionLock.current = true
     setActionLoading(true)
     try {
@@ -127,7 +132,7 @@ export default function InvoiceDetailPage() {
   // + відкриття копії-чернетки з тими самими позиціями. Далі правиш і проводиш заново.
   async function handleEditPosted() {
     if (!actions.canCancel || actionLock.current) return
-    if (!confirm('Щоб редагувати проведену накладну, її буде СКАСОВАНО (залишки повернуться зі складу), і відкриється копія для правок.\n\nПотім потрібно буде провести її заново. Продовжити?')) return
+    if (!confirm('Щоб редагувати проведену накладну, її буде СКАСОВАНО (залишки повернуться зі складу), і відкриється копія для правок.\n\nПотім потрібно буде провести її заново.' + advanceText + '\n\nПродовжити?')) return
     actionLock.current = true
     setActionLoading(true)
     try {
@@ -149,6 +154,10 @@ export default function InvoiceDetailPage() {
       setPaymentError('Сума має бути більшою за нуль і не перевищувати ' + formatMoney(debt))
       return
     }
+    if (fundSource === 'supplier_advance' && amount > advance) {
+      setPaymentError('Авансу лише ' + formatMoney(advance) + '. Зменште суму.')
+      return
+    }
     actionLock.current = true
     setPaymentError('')
     setActionLoading(true)
@@ -167,7 +176,7 @@ export default function InvoiceDetailPage() {
         payment_method: paymentMethod,
         fund_source: fundSource,
         shift_id: shiftId,
-        note: paymentNote.trim() || null,
+        note: paymentNote.trim() || (fundSource === 'supplier_advance' ? ADVANCE_NOTE : null),
       })
       toast.success('Оплату постачальнику записано')
       setPaymentOpen(false)
@@ -265,7 +274,9 @@ export default function InvoiceDetailPage() {
         {(() => {
           const paid = invoice.paid_amount ?? 0
           const debt = actions.debt
-          if (actions.cancelled) return null
+          if (actions.cancelled) return paid > 0
+            ? <p className="mt-4 border-t border-gray-100 pt-4 text-sm text-gray-700">За накладною було сплачено <strong className="whitespace-nowrap">{formatMoney(paid)}</strong>. Ця сума пішла в аванс постачальника.</p>
+            : null
           return (
             <div className="mt-4 pt-4 border-t border-gray-100 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
               <span className="text-gray-600">Оплачено: <strong className="whitespace-nowrap text-green-600">{formatMoney(paid)}</strong></span>
@@ -275,7 +286,9 @@ export default function InvoiceDetailPage() {
                   {actions.canPay && <Button variant="outline" disabled={actionLoading}
                     onClick={() => {
                       setPaymentError('')
-                      setPaymentAmount((debt / 100).toFixed(2))
+                      setPaymentAmount(((advance > 0 ? Math.min(advance, debt) : debt) / 100).toFixed(2))
+                      if (advance > 0) { setFundSource('supplier_advance'); setPaymentMethod('transfer') }
+                      else if (fundSource === 'supplier_advance') { setFundSource('cashbox'); setPaymentMethod('cash') }
                       setPaymentOpen(true)
                     }}>
                     Доплатити
@@ -284,7 +297,7 @@ export default function InvoiceDetailPage() {
               ) : (
                 <span className="text-green-600 font-semibold">✓ Оплачено повністю</span>
               )}
-              {actions.paidLocked && <p className="w-full text-sm text-gray-600">Накладну вже оплачено, тому скасувати чи переробити її не можна. Помилку в кількості виправляйте ревізією, у ціні — в картці товару.</p>}
+              {actions.paidLocked && <p className="w-full text-sm text-gray-600">Накладну вже оплачено, тому скасувати чи переробити її може лише власник.</p>}
             </div>
           )
         })()}
@@ -348,7 +361,7 @@ export default function InvoiceDetailPage() {
       <fieldset className="min-w-0 space-y-4" disabled={actionLoading} onChange={() => setPaymentError('')}>
         <Input label="Сума, грн" error={paymentError} inputMode="decimal" autoFocus
           value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)} />
-        <div>
+        {fundSource !== 'supplier_advance' && <div>
           <label className="mb-1 block text-sm font-medium text-gray-700">Спосіб оплати</label>
           <select value={paymentMethod} onChange={(e) => {
             const next = e.target.value as typeof paymentMethod
@@ -360,15 +373,17 @@ export default function InvoiceDetailPage() {
             <option value="card">Картка / термінал</option>
             <option value="transfer">Банківський переказ</option>
           </select>
-        </div>
+        </div>}
         <div>
           <label className="mb-1 block text-sm font-medium text-gray-700">Звідки взяті гроші</label>
           <select value={fundSource} onChange={(e) => {
             const next = e.target.value as typeof fundSource
             setFundSource(next)
             setPaymentMethod(methodForPaymentSource(next, paymentMethod))
+            if (invoice) setPaymentAmount(((next === 'supplier_advance' ? Math.min(advance, actions.debt) : actions.debt) / 100).toFixed(2))
           }}
             className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm">
+            {advance > 0 && <option value="supplier_advance">Аванс постачальника ({formatMoney(advance)})</option>}
             <option value="cashbox">З каси магазину</option>
             <option value="owner_funds">Власні кошти власника</option>
             <option value="bank_account">Розрахунковий рахунок</option>

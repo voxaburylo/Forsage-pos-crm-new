@@ -11,6 +11,8 @@ import { useAiInvoiceMatching } from './useAiInvoiceMatching'
 import { bindInvoiceCandidate, invoiceMatchProblems, type InvoiceCandidate } from './aiInvoiceMatching'
 import { parseMoneyInput, moneyFormatHint } from '@/lib/parseMoneyInput'
 import { invoicePaymentPlan, invalidInvoicePrice } from './invoiceMoney'
+import { ADVANCE_NOTE, advanceSplit, useSupplierAdvance } from './supplierAdvance'
+import { InvoiceSubmitBar } from './InvoiceSubmitBar'
 import type { InvoiceFundSource, InvoicePaymentMethod, LineItem, SupplyInvoiceDraftData, SupplyInvoiceLocalDraft } from './invoiceFormModel'
 import { orderedPartToInvoiceItem, InvoiceImportMatchError, supplyInvoiceDraftKey, cleanImportCell, clearSupplyInvoiceDraft, draftFromServerInvoice, duplicateProductMessage, findExactProductForQuery, hasSupplyInvoiceDraftContent, invoiceItemsToLineItems, isDuplicateProductError, kopecksForForm, loadSupplyInvoiceDraft, makeDraftItem, makeLineKey, newestSupplyInvoiceDraft, normalizeBarcodeValue, normalizeExactInvoiceProductName, normalizeInvoiceUnit, normalizeSkuValue, parseDecimalInput, parseMoneyToKopecks, persistSupplyInvoiceDraft, retailFromLocalGrid } from './invoiceFormModel'
 import { useState, useEffect, useRef, useMemo } from 'react'
@@ -1112,7 +1114,11 @@ export default function InvoiceFormPage() {
 
   const total = items.reduce((sum, i) => sum + i.total, 0)
 
-  const paymentPreview = invoicePaymentPlan(total, payFullNow, paidAmount, fundSource, cashboxPaidAmount)
+  // 24.12.2026: оплата скасованої накладної вже в постачальника — спершу вона, потім нові гроші.
+  const [useAdvance, setUseAdvance] = useState(true)
+  const supplierAdvance = useSupplierAdvance(initialPaymentAvailable ? supplierId : null)
+  const advance = advanceSplit(total, supplierAdvance.amount, useAdvance)
+  const paymentPreview = invoicePaymentPlan(advance.payable, payFullNow, paidAmount, fundSource, cashboxPaidAmount)
 
   async function requireCashboxFunds(amount: number): Promise<string | null> {
     if (amount <= 0) return null
@@ -1331,7 +1337,8 @@ export default function InvoiceFormPage() {
     try {
       // All writes are owned by one local transaction. No card writes in the renderer.
       const submittedTotal = submittedItems.reduce((sum, item) => sum + item.total, 0)
-      const payment = invoicePaymentPlan(submittedTotal, payFullNow, paidAmount, fundSource, cashboxPaidAmount)
+      const advancePart = initialPaymentAvailable ? advanceSplit(submittedTotal, supplierAdvance.amount, useAdvance).used : 0
+      const payment = invoicePaymentPlan(submittedTotal - advancePart, payFullNow, paidAmount, fundSource, cashboxPaidAmount)
       if (initialPaymentAvailable && payment.error) { toast.error(payment.error); return }
       const paymentParts = initialPaymentAvailable ? payment.parts : []
       const cashboxPart = paymentParts.find(part => part.fund_source === 'cashbox')?.amount ?? 0
@@ -1346,7 +1353,10 @@ export default function InvoiceFormPage() {
         invoice_id: invoiceId, expected_revision: baseRevisionRef.current,
         supplier_id: supplierId, invoice_number: invoiceNumber.trim() || null, notes: notes.trim() || null,
         items: submittedItems,
-        payments: paymentParts.map(part => ({ ...part, payment_method: paymentMethod, shift_id: part.fund_source === 'cashbox' ? shiftId : null })),
+        payments: [
+          ...(advancePart > 0 ? [{ amount: advancePart, fund_source: 'supplier_advance' as const, payment_method: 'transfer' as const, shift_id: null, note: ADVANCE_NOTE }] : []),
+          ...paymentParts.map(part => ({ ...part, payment_method: paymentMethod, shift_id: part.fund_source === 'cashbox' ? shiftId : null })),
+        ],
       })
       if (result.data.status !== 'posted') {
         setVersionConflict(result.data)
@@ -1734,7 +1744,8 @@ export default function InvoiceFormPage() {
         </Card>
 
         {/* Початкова оплата доступна при створенні та для ще не оплаченого чернетника. */}
-        {initialPaymentAvailable && <InvoicePaymentCard total={total} preview={paymentPreview}
+        {initialPaymentAvailable && <InvoicePaymentCard total={advance.payable} preview={paymentPreview}
+          advance={{ ...advance, enabled: useAdvance, failed: supplierAdvance.failed, onToggle: setUseAdvance }}
           value={{ paidAmount, payFullNow, cashboxPaidAmount, paymentMethod, fundSource }}
           onChange={next => {
             if (next.payFullNow !== undefined) setPayFullNow(next.payFullNow)
@@ -1744,13 +1755,8 @@ export default function InvoiceFormPage() {
             if (next.fundSource !== undefined) setFundSource(next.fundSource)
           }} />}
 
-        <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-xl border-t border-gray-200 bg-white px-3 py-3 shadow-lg">
-          {items.length > 0 && (
-            <p className="w-full text-sm text-gray-700 sm:w-auto" data-invoice-bar-total>
-              Разом <strong className="whitespace-nowrap text-base text-gray-950">{formatMoney(total)}</strong>
-              {initialPaymentAvailable && !paymentPreview.error && total > paymentPreview.paid && <> · у борг <strong className="whitespace-nowrap text-orange-700">{formatMoney(total - paymentPreview.paid)}</strong></>}
-            </p>
-          )}
+        <InvoiceSubmitBar total={items.length > 0 ? total : null} advance={advance.used}
+          debt={initialPaymentAvailable && !paymentPreview.error ? advance.payable - paymentPreview.paid : 0}>
           {aiMatching.pending && <span role="status" className="text-sm text-gray-500">Перевіряю товари…</span>}
           {aiMatching.error && <p role="alert" className="text-sm text-red-700">{aiMatching.error}</p>}
           {aiMatching.problemCount > 0 && <span className="text-sm text-red-700">Перевірте червоні рядки: {aiMatching.problemCount}</span>}
@@ -1758,7 +1764,7 @@ export default function InvoiceFormPage() {
             {saving ? 'Проводимо...' : recalculatingPrices ? 'Розрахунок цін...' : aiMatching.error ? 'Повторити перевірку' : aiMatching.problemCount ? `Перевірити рядки (${aiMatching.problemCount})` : 'Провести'}
           </Button>
           <Button type="button" variant="danger-outline" className="ml-auto" onClick={() => void cancelInvoiceForm()}>Видалити чернетку</Button>
-        </div>
+        </InvoiceSubmitBar>
         </fieldset>
       </form>
 

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { runTransaction } from '../../db/pg.js'
 import { AppError } from '../../middleware/errorHandler.js'
 import type { SyncOutboxOperation } from './syncCore.js'
-import { invoiceId, invoiceDate, invoiceSnapshot, parseInvoiceSnapshot, snapshotHash,
+import { invoiceId, invoiceDate, invoiceMoney, invoiceSnapshot, parseInvoiceSnapshot, snapshotHash,
   invoiceInvalid, invoiceConflict, lockInvoiceCopy, checkInvoiceReceipt, readInvoiceState,
   saveInvoiceReceipt } from './supplierInvoiceState.js'
 
@@ -10,6 +10,7 @@ const schema = z.object({
   id: invoiceId, created_at: invoiceDate, previous_invoice: invoiceSnapshot.optional(),
   previous_status: z.enum(['draft', 'posted']).optional(),
   posted_by: invoiceId.nullable().optional(), posted_at: invoiceDate.nullable().optional(),
+  paid_amount: invoiceMoney.positive().optional(),
 })
 const iso = (value: any) => value == null ? null : new Date(value).toISOString()
 
@@ -32,7 +33,11 @@ async function finishCopy(tenantId: string, operation: SyncOutboxOperation, kind
     if (await checkInvoiceReceipt(client, tenantId, operation, copy, invoice, full)) return
     const current = await readInvoiceState(client, tenantId, invoice)
     if (invoice.status === 'cancelled') invoiceConflict()
-    if (invoice.paid_amount !== 0) throw new AppError('PAID_INVOICE_CANNOT_BE_CANCELLED', 'Не можна скасувати або видалити оплачену накладну.', 409)
+    // 24.12.2026: каса власника скасувала оплачену проведену накладну — оплата лишається на ній як аванс постачальника.
+    const keepsAdvance = kind === 'cancelled' && full && invoice.status === 'posted' && !!invoice.supplier_id
+      && copy.paid_amount !== undefined
+    if (keepsAdvance ? copy.paid_amount !== invoice.paid_amount : copy.paid_amount !== undefined) invoiceConflict()
+    if (invoice.paid_amount !== 0 && !keepsAdvance) throw new AppError('PAID_INVOICE_CANNOT_BE_CANCELLED', 'Не можна скасувати або видалити оплачену накладну.', 409)
     if (kind === 'deleted' && invoice.status !== 'draft')
       throw new AppError('INVOICE_DELETE_FORBIDDEN', 'Видалити можна лише неоплачену чернетку накладної.', 409)
     if (full && (snapshotHash(copy.previous_invoice!) !== snapshotHash(current) || copy.previous_status !== invoice.status

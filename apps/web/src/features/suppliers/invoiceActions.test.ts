@@ -11,7 +11,10 @@ it('only unpaid drafts can be deleted; posted and paid documents keep their hist
   expect(invoiceActions({ supplier_id: 'v', status: 'draft', total: 100, paid_amount: 0 }, 'owner').canDelete).toBe(true)
   expect(invoiceActions({ supplier_id: 'v', status: 'draft', total: 100, paid_amount: 50 }, 'owner').canDelete).toBe(false)
   expect(invoiceActions({ supplier_id: 'v', status: 'posted', total: 100, paid_amount: 0 }, 'owner').canDelete).toBe(false)
-  expect(invoiceActions({ supplier_id: 'v', status: 'posted', total: 100, paid_amount: 50 }, 'owner').canCancel).toBe(false)
+  expect(invoiceActions({ supplier_id: 'v', status: 'posted', total: 100, paid_amount: 50 }, 'manager').canCancel).toBe(false)
+  // Рішення власника 24.12.2026: оплачену скасовує лише він; оплата стає авансом.
+  expect(invoiceActions({ supplier_id: 'v', status: 'posted', total: 100, paid_amount: 50 }, 'owner').canCancel).toBe(true)
+  expect(invoiceActions({ supplier_id: null, status: 'posted', total: 100, paid_amount: 50 }, 'owner').canCancel).toBe(false)
 })
 it('supports cashier invoice payments without offering forbidden reversals', () => {
   const actions = invoiceActions({ supplier_id: 'v', status: 'posted', total: 100, paid_amount: 20 }, 'cashier')

@@ -16,7 +16,7 @@ import {
 const paymentSchema = z.object({
   id: invoiceId, invoice_id: invoiceId, supplier_id: invoiceId,
   amount: invoiceMoney.positive(), payment_method: z.enum(['cash','card','transfer']),
-  fund_source: z.enum(['cashbox','owner_funds','bank_account','business_card']),
+  fund_source: z.enum(['cashbox','owner_funds','bank_account','business_card','supplier_advance']),
   shift_id: invoiceId.nullable(), note: z.string().nullable(), created_by: invoiceId.nullable(), created_at: invoiceDate,
 }).strict()
 const historySchema = z.object({
@@ -53,7 +53,7 @@ function parseHistory(value: unknown): History {
     parseInvoiceSnapshot(i.snapshot)
     if (i.snapshot.supplier_id !== copy.duplicate_supplier_id || i.paid_amount > i.snapshot.total
       || (['draft','deleted'].includes(i.status) && (i.posted_by !== null || i.posted_at !== null))
-      || (['cancelled','deleted'].includes(i.status) && i.paid_amount !== 0)
+      || (i.paid_amount !== 0 && (i.status === 'deleted' || (i.status === 'cancelled' && !i.posted_at)))
       || (i.status === 'deleted' ? i.deleted_at === undefined : i.deleted_at !== undefined)
       || i.payments.reduce((s,p) => s+p.amount,0) !== i.paid_amount
       || (i.paid_amount === 0 ? i.payment_method !== null : !i.payment_method)) invoiceInvalid()

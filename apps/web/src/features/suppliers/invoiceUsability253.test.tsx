@@ -57,6 +57,8 @@ describe('receiving usability, package 253', () => {
   it('a paid posted invoice explains why it cannot be cancelled; service marks are not shown', () => {
     const posted = { status: 'posted', total: 1000, paid_amount: 1000, supplier_id: 's' } as never
     expect(invoiceActions(posted, 'manager')).toMatchObject({ canCancel: false, paidLocked: true })
+    expect(invoiceActions(posted, 'owner')).toMatchObject({ canCancel: true, paidLocked: false })
+    expect(invoiceActions(posted, 'admin')).toMatchObject({ canCancel: false, paidLocked: true })
     expect(invoiceActions({ status: 'posted', total: 1000, paid_amount: 0, supplier_id: 's' } as never, 'manager')).toMatchObject({ canCancel: true, paidLocked: false })
     expect(invoiceActionError(new Error('DOCUMENT_CONFLICT: Стан змінився'), 'x')).toBe('Стан змінився')
     expect(receivingErrorText('DOCUMENT_CONFLICT: Стан змінився').text).toBe('Стан змінився')

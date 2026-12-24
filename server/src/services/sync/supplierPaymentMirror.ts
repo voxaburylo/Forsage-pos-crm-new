@@ -14,7 +14,7 @@ const paymentCopy = z.object({
   id: invoiceId, payment_id: invoiceId, supplier_id: invoiceId.nullable(),
   amount: invoiceMoney.refine(value => value > 0),
   payment_method: z.enum(['cash', 'card', 'transfer']),
-  fund_source: z.enum(['cashbox', 'owner_funds', 'bank_account', 'business_card']),
+  fund_source: z.enum(['cashbox', 'owner_funds', 'bank_account', 'business_card', 'supplier_advance']),
   shift_id: invoiceId.nullable().default(null), note: z.string().nullable().default(null),
   user_id: invoiceId, created_at: invoiceDate,
 })

@@ -2562,7 +2562,8 @@ app.whenReady().then(async () => {
     requireLocalSupply().postInvoice(id, { ...(input ?? {}), user_id: requireDesktopSession().id, expected_revision: requireDocumentRevision(input?.expected_revision) }),
   )
   handleDesktopIpc('desktop:supply:cancel-invoice', (_event, id: string, tenantId?: string, expectedRevision?: string) =>
-    requireLocalSupply().cancelInvoice(id, tenantId, requireDocumentRevision(expectedRevision)),
+    // Оплачену накладну скасовує лише власник (24.12.2026); оплата лишається авансом постачальника.
+    requireLocalSupply().cancelInvoice(id, tenantId, requireDocumentRevision(expectedRevision), requireDesktopSession().role === 'owner'),
   )
   handleDesktopIpc('desktop:supply:delete-invoice', (_event, id: string, tenantId?: string, expectedRevision?: string) =>
     requireLocalSupply().deleteInvoice(id, tenantId, requireDocumentRevision(expectedRevision)),
