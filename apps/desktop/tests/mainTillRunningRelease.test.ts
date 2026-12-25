@@ -43,6 +43,15 @@ describe('the running till build is found in any part of the current session', (
     expect(runningRelease(root)).toBeNull()
   })
 
+  it('a session that went past midnight keeps its build: later parts carry the next date', () => {
+    const root = box([
+      ['blackbox-2026-12-24-980c49b4-66ce-000000.jsonl', [build('20261223T211947-888e01f4baf4')], 600],
+      ['blackbox-2026-12-24-f7cc50fe-1f47-000000.jsonl', [build('20261201T000000-old')], 700],
+      ['blackbox-2026-12-25-980c49b4-66ce-000004.jsonl', [noise], 1],
+    ])
+    expect(runningRelease(root)).toBe('20261223T211947-888e01f4baf4')
+  })
+
   it('a single part with the build still works; no box — null', () => {
     expect(runningRelease(box([['blackbox-2026-12-03-run-000000.jsonl', [noise, build('20261203T131304-e1150ff9a4b1')], 1]]))).toBe('20261203T131304-e1150ff9a4b1')
     expect(runningRelease(path.join(tmpdir(), 'forsage-no-such-root-' + Date.now()))).toBeNull()

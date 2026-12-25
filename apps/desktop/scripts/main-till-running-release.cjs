@@ -5,7 +5,8 @@
 const fs = require('node:fs')
 const path = require('node:path')
 
-const PART = /^(.*)-(\d{6})\.jsonl$/
+// 25.12.2026: дата в назві частини — день запису, тож після півночі той самий сеанс має іншу дату. Сеанс — лише за номером.
+const PART = /^blackbox-\d{4}-\d{2}-\d{2}-(.+)-(\d{6})\.jsonl$/
 
 function buildIn(file) {
   try {
