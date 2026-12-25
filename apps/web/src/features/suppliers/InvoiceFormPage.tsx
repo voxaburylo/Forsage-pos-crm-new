@@ -1,28 +1,30 @@
-import { automaticInvoicePrice, hasManualPrice, manualInvoicePrice, manualPriceProblem } from './invoiceManualPrice'
+import { automaticInvoicePrice, bulkInvoicePrice, hasManualPrice, manualInvoicePrice, manualPriceProblem } from './invoiceManualPrice'
 import { invoicePriceProblem, unsafeUnitPrice } from './receivingReview'
 import { announceInvoiceArrival } from '@/features/orders/OrderArrivalModal'
-import { RowPhotoCell } from './RowPhotoCell'
-import { InvoiceRowCard } from './InvoiceRowCard'
-import { InvoiceCategorySelect } from './InvoiceCategorySelect'
+import { InvoiceTableHead, InvoiceTableRow } from './InvoiceTableRow'
+import { InvoicePhoneRow } from './InvoicePhoneRow'
+import { InvoicePaymentCard } from './InvoicePaymentCard'
+import type { InvoiceRowApi } from './invoiceRowApi'
+import { appendInvoiceRows, draftFromSearch } from './invoiceRowsAppend'
 import { rowAfterCardSaved } from './invoiceRowCardModel'
-import { AiInvoiceLineMatch } from './AiInvoiceLineMatch'
 import { useAiInvoiceMatching } from './useAiInvoiceMatching'
 import { bindInvoiceCandidate, invoiceMatchProblems, type InvoiceCandidate } from './aiInvoiceMatching'
 import { parseMoneyInput, moneyFormatHint } from '@/lib/parseMoneyInput'
 import { invoicePaymentPlan, invalidInvoicePrice } from './invoiceMoney'
+import { ADVANCE_NOTE, advanceSplit, useSupplierAdvance } from './supplierAdvance'
+import { InvoiceSubmitBar } from './InvoiceSubmitBar'
 import type { InvoiceFundSource, InvoicePaymentMethod, LineItem, SupplyInvoiceDraftData, SupplyInvoiceLocalDraft } from './invoiceFormModel'
 import { orderedPartToInvoiceItem, InvoiceImportMatchError, supplyInvoiceDraftKey, cleanImportCell, clearSupplyInvoiceDraft, draftFromServerInvoice, duplicateProductMessage, findExactProductForQuery, hasSupplyInvoiceDraftContent, invoiceItemsToLineItems, isDuplicateProductError, kopecksForForm, loadSupplyInvoiceDraft, makeDraftItem, makeLineKey, newestSupplyInvoiceDraft, normalizeBarcodeValue, normalizeExactInvoiceProductName, normalizeInvoiceUnit, normalizeSkuValue, parseDecimalInput, parseMoneyToKopecks, persistSupplyInvoiceDraft, retailFromLocalGrid } from './invoiceFormModel'
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
-import { Trash2, Barcode } from 'lucide-react'
 import { supplierApi } from './supplierApi'
-import { sourceForPaymentMethod, methodForPaymentSource } from './supplierPaymentSelection'
 import { invoiceProductBase, invoiceLineRetailProblem, invoiceProblemQuestion, invoicePurchaseJump } from './invoiceFormModel'
 import { findInvoiceIdentifierConflicts, receivingErrorText } from './invoiceIdentifierConflicts'
 import { isMissingInvoiceError } from './invoiceDraftStore'
 import { cancelStoredInvoiceDraft } from './invoiceDraftCancellation'
 import { InvoiceSupplierPicker } from './InvoiceSupplierPicker'
+import { supplierNameKey } from './supplierKeyboardChoice'
 import { InvoiceVersionConflict } from './InvoiceVersionConflict'
 import { InvoicePriceGuard } from './invoicePriceGuard'
 import type { SupplyInvoice } from '@/types/supplier'
@@ -34,15 +36,15 @@ import { Layout } from '@/components/Layout'
 import { Button, Input, Card, Modal } from '@/components/ui'
 import { AddLineButton } from '@/components/ui/AddLineButton'
 import { toast } from '@/components/ui/Toast'
+import { visibleSku } from '@/features/products/visibleSku'
 import { shiftApi } from '@/features/pos/shiftApi'
 import { formatMoney } from '@/lib/utils'
 import { desktopBridge, desktopProductToProduct } from '@/lib/desktopBridge'
 import { resolveCachedInvoiceProduct } from './invoiceProductCache'
-import { InvoiceLineProblem } from './InvoiceLineProblem'
 // 03.12.2026: привʼязка рядка до картки — окремим модулем (її бере й червона плашка рядка).
 import { bindProductToRow } from './invoiceRowBinding'
 import { captureInvoiceQuantities, nextInvoiceItems } from './invoiceQuantityGuard'
-import { focusInvoiceLine } from './invoiceLineFocus'
+import { focusInvoiceLine, type InvoiceRowField } from './invoiceLineFocus'
 import { OrderPartSuggestions } from '@/features/orders/OrderPartSuggestions'
 import { prepareInvoiceClipboard, supplyRowsToInvoiceItems } from './invoiceImportInput'
 import { INVOICE_FILE_ACCEPT, readInvoiceFile, type InvoiceFile } from './invoiceFileRead'
@@ -60,6 +62,8 @@ export default function InvoiceFormPage() {
   const isEdit = Boolean(id)
   const preSelectedSupplier = searchParams.get('supplier_id') ?? ''
   const cloneId = searchParams.get('clone')
+  // «Скасувати і редагувати копію»: це та сама накладна постачальника — номер і нотатки лишаються (24.12.2026).
+  const cloneKeepsHeader = searchParams.get('edit') === '1'
   const freshToken = searchParams.get('fresh') ?? ''
   const requestedResumeKey = searchParams.get('resume') ?? ''
   const resumeDraftKey = requestedResumeKey.startsWith('forsage:supply-invoice:')
@@ -103,6 +107,7 @@ export default function InvoiceFormPage() {
   const [quickPercents, setQuickPercents] = useState<number[]>([])
   const [supplierModal, setSupplierModal] = useState(false)
   const [newSupplierName, setNewSupplierName] = useState('')
+  const [supplierQuery, setSupplierQuery] = useState('')
   const [newSupplierPhone, setNewSupplierPhone] = useState('')
   const [creatingSupplier, setCreatingSupplier] = useState(false)
   const [categoryTargets, setCategoryTargets] = useState<string[] | null>(null)
@@ -348,13 +353,16 @@ export default function InvoiceFormPage() {
 
   function beginMoneyEdit(index: number, field: 'purchase_price' | 'retail_price', kopecks: number, target: HTMLInputElement) {
     moneyOriginalRef.current[moneyKey(index, field)] = kopecks
-    if (field === 'retail_price' && itemsRef.current[index]) priceGuardRef.current.invalidate(itemsRef.current[index].client_key)
+    // 24.12.2026: самого входу в «Продаж» замало, щоб скасувати розрахунок за сіткою (ціна лишалась 0,00) — його скасовує набір.
     const key = moneyKey(index, field)
     setMoneyDrafts((prev) => ({ ...prev, [key]: prev[key] ?? kopecksForForm(kopecks) }))
-    window.setTimeout(() => target.select(), 0)
+    // Одразу, а не через setTimeout: запізніле виділення стирало перші цифри, набрані одразу після кліку («200» ставало «00»).
+    target.select()
   }
 
   function changeMoney(index: number, field: 'purchase_price' | 'retail_price', raw: string) {
+    const row = itemsRef.current[index]
+    if (row) priceGuardRef.current.invalidate(row.client_key)
     setMoneyDrafts((prev) => ({ ...prev, [moneyKey(index, field)]: raw }))
     if (!invalidInvoicePrice(raw)) updateItem(index, field, parseMoneyInput(raw) ?? 0)
   }
@@ -458,8 +466,8 @@ export default function InvoiceFormPage() {
       setVersionConflict(null)
       setServerDraftId(null)
       setSupplierId(inv.supplier_id ?? '')
-      setInvoiceNumber('')
-      setNotes('')
+      setInvoiceNumber(cloneKeepsHeader ? inv.invoice_number ?? '' : '')
+      setNotes(cloneKeepsHeader ? inv.notes ?? '' : '')
       setCashboxPaidAmount('')
       setPayFullNow(false)
       setInitialPaymentAvailable(true)
@@ -469,7 +477,7 @@ export default function InvoiceFormPage() {
 
       setItems(loadedItems.map((item) => ({ ...item, client_key: makeLineKey() })))
       if (inv.price_review?.length) toast.warning('Перед проведенням копії звірте ціни. ' + inv.price_review.join(', '))
-      else toast.success('Накладну скопійовано — вкажіть новий номер і проведіть')
+      else toast.success(cloneKeepsHeader ? 'Виправте накладну й проведіть заново' : 'Накладну скопійовано — вкажіть новий номер і проведіть')
     }).catch(() => { if (!cancelled) toast.error('Не вдалось завантажити накладну для копіювання') })
       .finally(() => {
         if (cancelled) return
@@ -477,7 +485,7 @@ export default function InvoiceFormPage() {
         invoiceDraftReadyRef.current = true
       })
     return () => { cancelled = true }
-  }, [cloneId, id, invoiceDraftKey])
+  }, [cloneId, cloneKeepsHeader, id, invoiceDraftKey])
 
   const [productSearchFailed, setProductSearchFailed] = useState(false)
   // Пошук товарів. Ігноруємо запізнілу відповідь попереднього запиту,
@@ -505,6 +513,10 @@ export default function InvoiceFormPage() {
   }, [productSearch])
   const productSearchCommitRef = useRef(false)
   const productResultListRef = useRef<HTMLDivElement>(null)
+  const barcodeOf = (product: Product, query: string) => {
+    const code = normalizeBarcodeValue(query)
+    return Boolean(code) && [product.barcode, ...(product.additional_barcodes ?? [])].map(normalizeBarcodeValue).includes(code)
+  }
   async function handleProductSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing) return
     if (e.key === 'ArrowDown' && productResults.length) {
@@ -519,31 +531,55 @@ export default function InvoiceFormPage() {
     }
     if (e.key !== 'Enter') return
     e.preventDefault()
-    const query = productSearch.trim()
-    if (!query || productSearchCommitRef.current) return
     const input = e.currentTarget
+    await addBySearch(productSearch.trim(), () => input.value.trim())
+  }
+  /** Знайти й додати товар за набраним або відсканованим. Скан лишає курсор у пошуку: далі — наступний товар (24.12.2026). */
+  async function addBySearch(query: string, currentText: () => string) {
+    if (!query || productSearchCommitRef.current) return
     productSearchCommitRef.current = true
+    const add = (product: Product) => addItem(product, barcodeOf(product, query) ? 'search' : 'qty')
     try {
       const existingResult = findExactProductForQuery(query, productResults)
-      if (existingResult) { addItem(existingResult); return }
+      if (existingResult) { add(existingResult); return }
       const res = await productApi.search(query, 200)
-      if (input.value.trim() !== query) return
+      if (currentText() !== query) return
       setProductSearchFailed(false)
       const exactResult = findExactProductForQuery(query, res.data)
-      if (exactResult) {
-        addItem(exactResult)
-        return
-      }
+      if (exactResult) { add(exactResult); return }
       setProductResults(res.data)
-      toast.warning('Виберіть потрібний товар зі списку. Новий товар додається через «+ Новий рядок».')
+      if (res.data.length) toast.warning('Виберіть потрібний товар зі списку. Новий товар додається через «+ Новий рядок».')
+      else toast.warning(`«${query}» не знайдено. Новий товар — «+ Новий рядок»: набране перейде в рядок.`)
+      focusProductSearch()
     } catch {
-      if (input.value.trim() === query) setProductSearchFailed(true)
+      if (currentText() === query) setProductSearchFailed(true)
     } finally {
       productSearchCommitRef.current = false
     }
   }
+  function focusProductSearch() {
+    setImportTab('manual')
+    window.setTimeout(() => {
+      const input = invoiceFormRef.current?.querySelector<HTMLInputElement>('input[data-invoice-search]')
+      input?.focus()
+      input?.select()
+    }, 0)
+  }
+  // 24.12.2026: курсор одразу стоїть там, де починається робота, — постачальник, а коли він уже є — пошук товару.
+  // Лише за комп'ютером: на телефоні курсор одразу відкривав би клавіатуру.
+  const initialFocusRef = useRef(false)
+  useEffect(() => {
+    if (loading || initialFocusRef.current || isEdit || !window.matchMedia('(min-width: 768px) and (pointer: fine)').matches) return
+    initialFocusRef.current = true
+    const timer = window.setTimeout(() => {
+      if (document.activeElement && document.activeElement !== document.body) return
+      const form = invoiceFormRef.current
+      const supplier = invoiceDraftSnapshotRef.current.supplierId ? null : form?.querySelector<HTMLInputElement>('input[aria-label="Постачальник"]')
+      ;(supplier ?? form?.querySelector<HTMLInputElement>('input[data-invoice-search]'))?.focus()
+    }, 50)
+    return () => window.clearTimeout(timer)
+  }, [loading, isEdit])
   // Швидке сканування штрихкодів: реф на кожен інпут ШК + режим-гід «по черзі»
-  const barcodeRefs = useRef<(HTMLInputElement | null)[]>([])
   const barcodeLookupTimers = useRef<Record<string, number>>({})
   const [scanGuide, setScanGuide] = useState(false)
   const staffRights = useStaffRights()
@@ -557,26 +593,10 @@ export default function InvoiceFormPage() {
     barcodeLookupTimers.current = {}
   }, [])
 
-  type RowField = 'name' | 'sku' | 'barcode' | 'qty' | 'purchase' | 'retail'
-  const rowNameRefs = useRef<(HTMLInputElement | null)[]>([])
-  const skuRefs = useRef<(HTMLInputElement | null)[]>([])
-  const qtyRefs = useRef<(HTMLInputElement | null)[]>([])
-  const purchaseRefs = useRef<(HTMLInputElement | null)[]>([])
-  const retailRefs = useRef<(HTMLInputElement | null)[]>([])
-
-  function refsForField(field: RowField) {
-    if (field === 'name') return rowNameRefs
-    if (field === 'sku') return skuRefs
-    if (field === 'barcode') return barcodeRefs
-    if (field === 'qty') return qtyRefs
-    if (field === 'purchase') return purchaseRefs
-    return retailRefs
-  }
-
-  function focusRowField(index: number, field: RowField = 'name') {
+  function focusRowField(index: number, field: InvoiceRowField = 'name') {
     window.setTimeout(() => {
-      const el = refsForField(field).current[index]
-      if (el) { el.focus(); el.select() }
+      const row = itemsRef.current[index]
+      if (row) focusInvoiceLine(invoiceFormRef.current, row.client_key, field)
     }, 0)
   }
 
@@ -588,41 +608,31 @@ export default function InvoiceFormPage() {
     navigate('/ai-assistant', { state: { ask: invoiceProblemQuestion(item, problemLineMessage) } })
   }
 
-  function raiseInvoiceLineProblem(rowKey: string, message: string, _fallbackItem?: LineItem, field: RowField = 'sku') {
+  function raiseInvoiceLineProblem(rowKey: string, message: string, _fallbackItem?: LineItem, field: InvoiceRowField = 'sku') {
     setProblemLineKey(rowKey)
     setProblemLineMessage(message)
     toast.error(message)
-    window.setTimeout(() => {
-      if (focusInvoiceLine(invoiceFormRef.current, rowKey, field)) return
-      const index = itemsRef.current.findIndex((candidate) => candidate.client_key === rowKey)
-      if (index >= 0) {
-        const el = refsForField(field).current[index] ?? rowNameRefs.current[index]
-        el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-        focusRowField(index, field)
-      }
-    }, 0)
+    window.setTimeout(() => { focusInvoiceLine(invoiceFormRef.current, rowKey, field) }, 0)
   }
 
-  function handleRowFieldKeyDown(e: React.KeyboardEvent<HTMLInputElement>, index: number, field: RowField) {
+  function handleRowFieldKeyDown(e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>, index: number, field: InvoiceRowField) {
     if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
     e.preventDefault()
-    const order: RowField[] = ['name', 'sku', 'barcode', 'qty', 'purchase', 'retail']
+    const order: InvoiceRowField[] = ['name', 'sku', 'barcode', 'qty', 'purchase', 'retail']
     const pos = order.indexOf(field)
     if (pos >= 0 && pos < order.length - 1) {
       focusRowField(index, order[pos + 1])
       return
     }
-    if (canEditDraft && index >= items.length - 1) {
-      addDraftItem()
-    } else {
-      focusRowField(index + 1, 'name')
-    }
+    if (index < itemsRef.current.length - 1) { focusRowField(index + 1, 'name'); return }
+    if (!canEditDraft) return
+    const last = itemsRef.current[index]
+    // Останній рядок завершено: наступний товар шукаємо або скануємо. Новий порожній рядок — лише після нового товару.
+    if (last?.product_id || !last?.product_name.trim()) focusProductSearch()
+    else addDraftItem()
   }
 
-  function focusBarcodeRow(idx: number) {
-    const el = barcodeRefs.current[idx]
-    if (el) { el.focus(); el.select() }
-  }
+  function focusBarcodeRow(idx: number) { focusRowField(idx, 'barcode') }
 
   // Старт гіда: фокус на перший рядок без ШК (або перший)
   function startScanGuide() {
@@ -645,6 +655,21 @@ export default function InvoiceFormPage() {
       void bindRowToExistingProductByBarcode(key, code, false)
     }, 250)
   }
+
+  /** Артикул у новому рядку — той самий пошук картки, що й за штрихкодом: про наявну картку дізнаємось одразу, а не при проведенні. */
+  async function bindNewRowBySku(rowKey: string, rawSku: string) {
+    const sku = rawSku.trim()
+    const row = itemsRef.current.find(item => item.client_key === rowKey)
+    if (!row || row.product_id || row.ai_review || sku.length < 3 || checkedSkuRef.current[rowKey] === sku) return
+    checkedSkuRef.current[rowKey] = sku
+    try {
+      const match = await findExistingProductForItem({ ...row, sku, barcode: '', product_name: '' })
+      if (!match) return
+      setItems(prev => prev.map(item => item.client_key === rowKey && !item.product_id && item.sku.trim() === sku ? bindProductToRow(item, match) : item))
+      toast.success(`Підтягнуто з бази: ${match.name}`)
+    } catch { delete checkedSkuRef.current[rowKey] /* Не звірили зараз — звірить проведення. */ }
+  }
+  const checkedSkuRef = useRef<Record<string, string>>({})
 
   async function bindRowToExistingProductByBarcode(rowKey: string, rawBarcode?: string, showMiss = false) {
     const current = items.find((candidate) => candidate.client_key === rowKey)
@@ -687,18 +712,15 @@ export default function InvoiceFormPage() {
   function onBarcodeKeyDown(e: React.KeyboardEvent<HTMLInputElement>, i: number) {
     if (e.nativeEvent.isComposing) return
     if (e.key === 'Escape' && scanGuide) {
-      e.preventDefault(); setScanGuide(false); barcodeRefs.current[i]?.blur(); return
+      e.preventDefault(); setScanGuide(false); e.currentTarget.blur(); return
     }
     if (e.key !== 'Enter') return
     e.preventDefault()
     void bindRowToExistingProductByBarcode(items[i]?.client_key ?? '', e.currentTarget.value, false)
-    let next = -1
-    for (let k = i + 1; k < barcodeRefs.current.length; k++) {
-      if (!barcodeRefs.current[k]?.value) { next = k; break }
-    }
+    const next = itemsRef.current.findIndex((row, k) => k > i && !row.barcode)
     if (next === -1) {
       if (scanGuide) { setScanGuide(false); toast.success('Штрихкоди прописано') }
-      barcodeRefs.current[i]?.blur()
+      e.currentTarget.blur()
     } else {
       focusBarcodeRow(next)
     }
@@ -714,17 +736,18 @@ export default function InvoiceFormPage() {
     }
   }
 
-  function addItem(product: Product, focusField: RowField = 'purchase') {
-    const existingIndex = items.findIndex((i) => i.product_id === product.id)
+  function addItem(product: Product, focusField: InvoiceRowField | 'search' = 'qty') {
+    const existingIndex = itemsRef.current.findIndex((i) => i.product_id === product.id)
     if (existingIndex !== -1) {
       setItems((prev) => prev.map((it, idx) => idx === existingIndex ? { ...it, qty: it.qty + 1, total: Math.round((it.qty + 1) * it.purchase_price) } : it))
       setProductSearch('')
       setProductResults([])
-      focusRowField(existingIndex, 'qty')
-      toast.success('Товар вже був у накладній — кількість збільшено на 1')
+      if (focusField === 'search') focusProductSearch()
+      else focusRowField(existingIndex, 'qty')
+      toast.success(`${product.name}: вже був у накладній — кількість збільшено на 1`)
       return
     }
-    const nextIndex = items.length
+    const nextIndex = itemsRef.current.length
     setItems((prev) => [...prev, {
       client_key: makeLineKey(),
       product_id: product.id,
@@ -741,10 +764,10 @@ export default function InvoiceFormPage() {
       barcode: product.barcode ?? '',
       unit: normalizeInvoiceUnit(product.unit),
     }])
-    focusRowField(nextIndex, focusField)
+    if (focusField === 'search') focusProductSearch()
+    else focusRowField(nextIndex, focusField)
     setProductSearch('')
     setProductResults([])
-
 
     // Підтягуємо порівняння цін постачальників (закупник бачить «у кого дешевше»)
     productApi.getSupplierPrices(product.id)
@@ -752,8 +775,8 @@ export default function InvoiceFormPage() {
       .catch(() => {})
   }
 
-  function addDraftItem(overrides: Partial<LineItem> = {}, focusField: RowField = 'name') {
-    const nextIndex = items.length
+  function addDraftItem(overrides: Partial<LineItem> = {}, focusField: InvoiceRowField = 'name') {
+    const nextIndex = itemsRef.current.length
     setItems((prev) => [...prev, makeDraftItem(overrides)])
     setProductSearch('')
     setProductResults([])
@@ -785,10 +808,6 @@ export default function InvoiceFormPage() {
       next[index] = item
       return next
     })
-  }
-
-  function updateManualQuantity(index: number, value: string | number) {
-    updateItem(index, 'qty', value)
   }
 
   // Сетка цен (ORD P2): авто-розрахунок роздрібної з закупівельної по наценці категорії або сітці
@@ -825,11 +844,13 @@ export default function InvoiceFormPage() {
       const next = priceGuardRef.current.apply(before, valid).map((line, index) => {
         if (line === before[index]) return line
         if (isSingle && forceUseGrid) return { ...line, retail_price: Math.max(line.product_base?.retail_price ?? 0, line.retail_price), manual_retail: undefined }
-        const price = automaticInvoicePrice(before[index], line.retail_price)
+        // Групова «За таблицею» — теж свідома дія: виправляє й завищену попередню групову націнку (але не нижче картки).
+        const price = forceUseGrid ? bulkInvoicePrice(before[index], line.retail_price) : automaticInvoicePrice(before[index], line.retail_price)
         return price === before[index].retail_price ? before[index] : { ...line, retail_price: price }
       })
       const applied = next.filter((item, index) => item !== before[index]).length
       setItems(next)
+      showCalculatedPrices(next.filter((item, index) => item !== before[index]))
       if (isSingle && valid.length === 0) toast.warning('Не вдалося розрахувати націнку. Перевірте роздрібну ціну вручну перед проведенням.')
       if (!isSingle) {
         if (applied) toast.success(`Роздрібні ціни перераховано для ${applied} позицій`)
@@ -839,6 +860,16 @@ export default function InvoiceFormPage() {
       pendingPriceRef.current -= 1
       setRecalculatingPrices(pendingPriceRef.current > 0)
     }
+  }
+  /** Курсор уже в «Продаж», коли прийшла ціна за сіткою: показати її (ще не набране «0,00» прибрати) і виділити. */
+  function showCalculatedPrices(rows: LineItem[]) {
+    const keys = new Set(rows.map(row => row.client_key + ':retail_price'))
+    if (!keys.size) return
+    setMoneyDrafts(prev => Object.fromEntries(Object.entries(prev).filter(([key]) => !keys.has(key))))
+    window.setTimeout(() => {
+      const active = document.activeElement
+      if (active instanceof HTMLInputElement && active.dataset.invoicePrice === 'retail') active.select()
+    }, 0)
   }
   function applyCustomPct() {
     const pct = parseFloat(String(customPctValue).replace(',', '.'))
@@ -858,11 +889,11 @@ export default function InvoiceFormPage() {
       prev.map((it) => {
         if (scope && !scope.has(it.client_key)) return it
         if (it.purchase_price <= 0) return it
-        return { ...it, retail_price: automaticInvoicePrice(it, Math.round(it.purchase_price * (1 + pct / 100))) }
+        return { ...it, retail_price: bulkInvoicePrice(it, Math.round(it.purchase_price * (1 + pct / 100))) }
       })
     )
     setSelectedLineKeys([])
-    toast.success(`Націнка ${pct}% · ручні ціни збережено, решту цін не знижено`)
+    toast.success(`Націнка ${pct}% · ручні ціни збережено, ціни карток не знижено`)
   }
 
   function applySingleQuickPercent(index: number, pct: number) {
@@ -915,21 +946,24 @@ export default function InvoiceFormPage() {
     if (targets.length) await recalcRetail(targets, true)
   }
 
+  function reportImport(resolved: { items: LineItem[]; matched: number; problems: InvoiceImportMatchError[] }, merged: number, skipped: number) {
+    toast.success([`Додано рядків: ${resolved.items.length - merged}`, resolved.matched ? `знайдено в базі ${resolved.matched}` : '', skipped ? `пропущено ${skipped} зайвих` : ''].filter(Boolean).join(', '))
+    if (merged) toast.warning(`${merged} поз. вже були в накладній — їхню кількість збільшено. Якщо файл додано вдруге, перевірте кількість.`)
+    const [first, ...rest] = resolved.problems
+    // Одна незрозуміла позиція не скасовує зіставлення решти: позначаємо лише її.
+    if (first) raiseInvoiceLineProblem(first.item.client_key, first.message + (rest.length ? ` Ще таких рядків: ${rest.length}.` : ''), first.item)
+  }
   async function confirmInvoiceImport(importItems: LineItem[], skipped: number) {
     if (invoiceImportBusyRef.current) return
     invoiceImportBusyRef.current = true
     setResolvingImportedProducts(true)
     try {
       const resolved = await resolveExistingProductsForItems(importItems)
-      appendLineItems(resolved.items)
+      const merged = appendLineItems(resolved.items)
       await priceImportedByGrid(resolved.items)
-      toast.success(`Імпортовано ${resolved.items.length} товарів${resolved.matched ? `, знайдено в базі ${resolved.matched}` : ''}${skipped ? `, пропущено ${skipped} зайвих рядків` : ''}`)
+      reportImport(resolved, merged, skipped)
     } catch (error) {
-      const matchError = error instanceof InvoiceImportMatchError
-        ? error
-        : new InvoiceImportMatchError(importItems[0], error)
-      appendLineItems(importItems)
-      raiseInvoiceLineProblem(matchError.item.client_key, matchError.message, matchError.item)
+      toast.error(error instanceof Error ? error.message : 'Не вдалося додати рядки')
     } finally {
       invoiceImportBusyRef.current = false
       setResolvingImportedProducts(false)
@@ -953,18 +987,10 @@ export default function InvoiceFormPage() {
       }
       if (!parsed.products) { openInvoiceImportRows(parsed.rows ?? [], 'Буфер'); return }
       const newItems = supplyRowsToInvoiceItems(parsed.products)
-      try {
-        const resolved = await resolveExistingProductsForItems(newItems)
-        appendLineItems(resolved.items)
-        await priceImportedByGrid(resolved.items)
-        toast.success(`Імпортовано ${resolved.items.length} товарів з буфера${resolved.matched ? `, знайдено в базі ${resolved.matched}` : ''}`)
-      } catch (error) {
-        const matchError = error instanceof InvoiceImportMatchError
-          ? error
-          : new InvoiceImportMatchError(newItems[0], error)
-        appendLineItems(newItems)
-        raiseInvoiceLineProblem(matchError.item.client_key, matchError.message, matchError.item)
-      }
+      const resolved = await resolveExistingProductsForItems(newItems)
+      const merged = appendLineItems(resolved.items)
+      await priceImportedByGrid(resolved.items)
+      reportImport(resolved, merged, 0)
       setClipboardText('')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Не вдалося прочитати буфер. Введений текст збережено.')
@@ -981,6 +1007,14 @@ export default function InvoiceFormPage() {
     }
     setCreatingSupplier(true)
     try {
+      const key = supplierNameKey(newSupplierName)
+      const same = (await supplierApi.list({ search: newSupplierName.trim(), is_active: 'true', page: 1, per_page: 50 }).catch(() => null))?.data.find(row => supplierNameKey(row.name) === key)
+      if (same) {
+        setSupplierId(same.id)
+        setSupplierModal(false)
+        toast.success(`«${same.name}» вже є — вибрано`)
+        return
+      }
       const res = await supplierApi.create({
         name: newSupplierName.trim(),
         phone: newSupplierPhone.trim() || null
@@ -1000,11 +1034,20 @@ export default function InvoiceFormPage() {
       setCreatingSupplier(false)
     }
   }
+  const mountedRef = useRef(true)
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false } }, [])
   function removeItem(index: number) {
     setMoneyDrafts({})
-    const key = items[index]?.client_key
-    if (key) setSelectedLineKeys((prev) => prev.filter((k) => k !== key))
+    const row = itemsRef.current[index]
+    if (!row) return
+    setSelectedLineKeys((prev) => prev.filter((k) => k !== row.client_key))
     setItems((prev) => prev.filter((_, i) => i !== index))
+    if (!row.product_name.trim() && !row.sku.trim() && !row.barcode) return
+    // 24.12.2026: кошик стоїть поруч із сумою — випадковий натиск можна повернути одразу.
+    toast(`Рядок прибрано: ${row.product_name || visibleSku(row.sku) || row.barcode}`, 'success', { label: 'Повернути', onClick: () => {
+      if (!mountedRef.current || invoiceDraftPersistenceDisabledRef.current) { toast.warning('Накладну вже закрито — рядок не повернуто'); return }
+      setItems(prev => prev.some(item => item.client_key === row.client_key) ? prev : [...prev.slice(0, index), row, ...prev.slice(index)])
+    } })
   }
 
   function toggleLineSelection(key: string, checked: boolean) {
@@ -1042,14 +1085,14 @@ export default function InvoiceFormPage() {
         const result = await adminApi.createCategory(name) as { data: { id: string; name: string; sort_order: number } }
         category = result.data
       }
-      if (!category?.id) throw new Error('Не вдалося отримати створену папку')
+      if (!category?.id) throw new Error('Не вдалося отримати створену категорію')
       setCategories([...latest.filter(c => c.id !== category!.id), category].sort((a, b) => a.name.localeCompare(b.name, 'uk')))
       selectInvoiceCategory(category.id, categoryTargets)
       setBulkCategoryId(category.id)
       setCategoryTargets(null)
-      toast.success('Папку вибрано')
+      toast.success('Категорію вибрано')
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Не вдалося створити папку')
+      toast.error(error instanceof Error ? error.message : 'Не вдалося створити категорію')
     } finally { categoryBusyRef.current = false; setCreatingCategory(false) }
   }
 
@@ -1062,39 +1105,20 @@ export default function InvoiceFormPage() {
     setSelectedLineKeys([]) // галочки знімаються автоматично після застосування
   }
 
-  function appendLineItems(newItems: LineItem[]) {
-    setItems((prev) => {
-      const next = [...prev]
-      for (const incoming of newItems) {
-        const existingIndex = incoming.product_id
-          ? next.findIndex((item) => item.product_id === incoming.product_id)
-          : -1
-        if (existingIndex >= 0) {
-          const current = next[existingIndex]
-          const qty = current.qty + incoming.qty
-          const purchase = incoming.purchase_price > 0 ? incoming.purchase_price : current.purchase_price
-          next[existingIndex] = {
-            ...current,
-            ...incoming,
-            client_key: current.client_key,
-            qty,
-            purchase_price: purchase,
-            retail_price: automaticInvoicePrice(current, incoming.retail_price || 0),
-            manual_retail: current.manual_retail,
-            product_base: hasManualPrice(current) ? current.product_base : incoming.product_base ?? current.product_base,
-            total: Math.round(qty * purchase),
-          }
-        } else {
-          next.push(incoming)
-        }
-      }
-      return next
-    })
+  /** Скільки рядків додано до наявних (решта — нові рядки). */
+  function appendLineItems(newItems: LineItem[]): number {
+    const result = appendInvoiceRows(itemsRef.current, newItems)
+    setItems(result.items)
+    return result.merged
   }
 
   const total = items.reduce((sum, i) => sum + i.total, 0)
 
-  const paymentPreview = invoicePaymentPlan(total, payFullNow, paidAmount, fundSource, cashboxPaidAmount)
+  // 24.12.2026: оплата скасованої накладної вже в постачальника — спершу вона, потім нові гроші.
+  const [useAdvance, setUseAdvance] = useState(true)
+  const supplierAdvance = useSupplierAdvance(initialPaymentAvailable ? supplierId : null)
+  const advance = advanceSplit(total, supplierAdvance.amount, useAdvance)
+  const paymentPreview = invoicePaymentPlan(advance.payable, payFullNow, paidAmount, fundSource, cashboxPaidAmount)
 
   async function requireCashboxFunds(amount: number): Promise<string | null> {
     if (amount <= 0) return null
@@ -1121,7 +1145,7 @@ export default function InvoiceFormPage() {
     if (problemLineKey === rowKey) setProblemLineKey(null)
   }
 
-  async function resolveExistingProductsForItems(rawItems: LineItem[]): Promise<{ items: LineItem[]; matched: number }> {
+  async function resolveExistingProductsForItems(rawItems: LineItem[]): Promise<{ items: LineItem[]; matched: number; problems: InvoiceImportMatchError[] }> {
     const cache = new Map<string, Product>()
     const remember = (product: Product) => {
       const sku = (product.sku || '').trim()
@@ -1144,6 +1168,7 @@ export default function InvoiceFormPage() {
       )
     }
     const result: LineItem[] = []
+    const problems: InvoiceImportMatchError[] = []
     let matched = 0
     const batchSize = 8
     for (let offset = 0; offset < rawItems.length; offset += batchSize) {
@@ -1153,7 +1178,8 @@ export default function InvoiceFormPage() {
           const cached = fromCache(item)
           return cached ?? await findExistingProductForItem(item)
         } catch (error) {
-          throw new InvoiceImportMatchError(item, error)
+          problems.push(new InvoiceImportMatchError(item, error))
+          return null
         }
       }))
       for (let index = 0; index < batch.length; index += 1) {
@@ -1168,7 +1194,7 @@ export default function InvoiceFormPage() {
         }
       }
     }
-    return { items: result, matched }
+    return { items: result, matched, problems }
   }
 
   async function findExistingProductForItem(item: LineItem): Promise<Product | null> {
@@ -1311,7 +1337,8 @@ export default function InvoiceFormPage() {
     try {
       // All writes are owned by one local transaction. No card writes in the renderer.
       const submittedTotal = submittedItems.reduce((sum, item) => sum + item.total, 0)
-      const payment = invoicePaymentPlan(submittedTotal, payFullNow, paidAmount, fundSource, cashboxPaidAmount)
+      const advancePart = initialPaymentAvailable ? advanceSplit(submittedTotal, supplierAdvance.amount, useAdvance).used : 0
+      const payment = invoicePaymentPlan(submittedTotal - advancePart, payFullNow, paidAmount, fundSource, cashboxPaidAmount)
       if (initialPaymentAvailable && payment.error) { toast.error(payment.error); return }
       const paymentParts = initialPaymentAvailable ? payment.parts : []
       const cashboxPart = paymentParts.find(part => part.fund_source === 'cashbox')?.amount ?? 0
@@ -1326,7 +1353,10 @@ export default function InvoiceFormPage() {
         invoice_id: invoiceId, expected_revision: baseRevisionRef.current,
         supplier_id: supplierId, invoice_number: invoiceNumber.trim() || null, notes: notes.trim() || null,
         items: submittedItems,
-        payments: paymentParts.map(part => ({ ...part, payment_method: paymentMethod, shift_id: part.fund_source === 'cashbox' ? shiftId : null })),
+        payments: [
+          ...(advancePart > 0 ? [{ amount: advancePart, fund_source: 'supplier_advance' as const, payment_method: 'transfer' as const, shift_id: null, note: ADVANCE_NOTE }] : []),
+          ...paymentParts.map(part => ({ ...part, payment_method: paymentMethod, shift_id: part.fund_source === 'cashbox' ? shiftId : null })),
+        ],
       })
       if (result.data.status !== 'posted') {
         setVersionConflict(result.data)
@@ -1340,7 +1370,10 @@ export default function InvoiceFormPage() {
       void announceInvoiceArrival(result.data.id)
       invoiceDraftPersistenceDisabledRef.current = true
       clearSupplyInvoiceDraft(invoiceDraftKey, serverDraftIdRef.current)
-      back()
+      // 24.12.2026: після проведення — сама накладна (етикетки, оплата, перевірка), а не список.
+      const posted = `/suppliers/invoices/${result.data.id}`
+      if (returnTo.split('?')[0] === posted) back()
+      else navigate(posted, { replace: true, state: location.state })
     } catch (err) {
       const failedId = serverDraftIdRef.current || commitInvoiceIdRef.current
       if (err instanceof Error && err.message.includes('DOCUMENT_CONFLICT') && failedId) {
@@ -1375,7 +1408,7 @@ export default function InvoiceFormPage() {
   async function cancelInvoiceForm() {
     if (invoiceSubmitRef.current) return
     const hasContent = items.length > 0 || invoiceNumber.trim().length > 0 || notes.trim().length > 0
-    if (hasContent && !confirm('Скасувати накладну?\n\nЧернетку буде видалено без зміни залишків.')) return
+    if (hasContent && !confirm('Видалити чернетку?\n\nУсі її рядки зникнуть. Залишки на складі не зміняться.')) return
     invoiceSubmitRef.current = true
     setSaving(true)
     invoiceDraftPersistenceDisabledRef.current = true
@@ -1417,9 +1450,40 @@ export default function InvoiceFormPage() {
   }
   if (loading) return <Layout title="Завантаження..."><div className="text-gray-400 text-sm">Завантаження...</div></Layout>
 
+  const rowApi: InvoiceRowApi = {
+    saving, canEdit: canEditDraft, scanGuide, supplierId, categories, quickPercents,
+    selected: key => selectedLineKeys.includes(key),
+    toggle: toggleLineSelection,
+    problem: { key: problemLineKey, message: problemLineMessage },
+    clearProblem: () => setProblemLineKey(null),
+    askAssistant: askAssistantAboutLine,
+    chooseCard: (key, product) => { setItems(current => current.map(row => row.client_key === key ? bindProductToRow(row, product) : row)); setProblemLineKey(null) },
+    cardSaved: applyCardSaved,
+    chooseAi: chooseAiProduct,
+    setAiUnit: setAiRowUnit,
+    setPhoto: (key, url) => setItems(prev => prev.map(row => row.client_key === key ? { ...row, photo_url: url } : row)),
+    selectCategory: (value, key) => selectInvoiceCategory(value, [key]),
+    update: updateItem,
+    bindBySku: (key, raw) => { void bindNewRowBySku(key, raw) },
+    bindByBarcode: (key, raw) => { void bindRowToExistingProductByBarcode(key, raw, false) },
+    changeBarcode: handleBarcodeInputChange,
+    generateBarcode: index => { void generateBarcodeForRow(index) },
+    scanKeyDown: onBarcodeKeyDown,
+    keyDown: handleRowFieldKeyDown,
+    scanned: code => { void addBySearch(code, () => code) },
+    recalcByGrid: index => { void recalcRetail(index, true) },
+    quickPercent: applySingleQuickPercent,
+    remove: removeItem,
+    money: {
+      value: moneyValue,
+      invalid: (index, field) => invalidInvoicePrice(moneyDrafts[moneyKey(index, field)]),
+      begin: beginMoneyEdit, paste: pasteMoney, change: changeMoney, finish: finishMoneyEdit,
+    },
+  }
+
   return (
     <Layout
-      title={isEdit ? 'Редагувати накладну' : 'Нова приходна накладна'}
+      title={isEdit ? 'Редагувати накладну' : 'Нова накладна'}
       onBack={closeInvoiceForm}
     >
       <form ref={invoiceFormRef} data-supply-invoice-form="true" onSubmit={handleSubmit} onKeyDown={event => {
@@ -1454,11 +1518,11 @@ export default function InvoiceFormPage() {
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Постачальник *</label>
                 <div className="flex gap-2">
-                  <InvoiceSupplierPicker value={supplierId} onChange={setSupplierId} />
+                  <InvoiceSupplierPicker value={supplierId} onChange={setSupplierId} onQuery={setSupplierQuery} />
                   {canEditDraft && (
-                    <button type="button" onClick={() => setSupplierModal(true)}
-                      className="px-3.5 py-2 bg-yellow-500 hover:bg-yellow-600 text-white font-bold text-sm rounded-lg transition-colors"
-                      title="Швидке створення постачальника">
+                    <button type="button" onClick={() => { setNewSupplierName(supplierId ? '' : supplierQuery.trim()); setSupplierModal(true) }}
+                      className="min-w-11 px-3.5 py-2 bg-yellow-500 hover:bg-yellow-600 text-white font-bold text-sm rounded-lg transition-colors"
+                      title="Швидке створення постачальника" aria-label="Новий постачальник">
                       +
                     </button>
                   )}
@@ -1471,8 +1535,8 @@ export default function InvoiceFormPage() {
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Нотатки</label>
               <textarea value={notes} onChange={(e) => setNotes(e.target.value)}
-                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
-                rows={4} placeholder="Коментар до накладної..." />
+                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 md:min-h-[6.5rem]"
+                rows={2} placeholder="Коментар до накладної..." />
             </div>
           </Card>
         </div>
@@ -1487,7 +1551,7 @@ export default function InvoiceFormPage() {
               </button>
               <button type="button" onClick={() => setImportTab('file')}
                 className={`px-2 py-2 text-xs font-semibold rounded-lg transition-colors ${importTab === 'file' ? 'bg-yellow-400 text-black' : 'bg-gray-50 text-gray-600 hover:bg-gray-100'}`}>
-                Excel
+                Файл
               </button>
               <button type="button" onClick={() => setImportTab('clipboard')}
                 className={`px-2 py-2 text-xs font-semibold rounded-lg transition-colors ${importTab === 'clipboard' ? 'bg-yellow-400 text-black' : 'bg-gray-50 text-gray-600 hover:bg-gray-100'}`}>
@@ -1497,10 +1561,8 @@ export default function InvoiceFormPage() {
 
             {importTab === 'manual' && (
               <div className="space-y-2">
-                <Input value={productSearch} error={productSearchFailed ? 'Не вдалося перевірити товар. Натисніть Enter для повторного пошуку.' : undefined} onChange={(e) => { setProductResults([]); setProductSearch(e.target.value) }} onKeyDown={handleProductSearchKeyDown} placeholder="Знайти існуючий товар за назвою, артикулом або штрихкодом..." className="w-full" />
+                <Input data-invoice-search="" aria-label="Знайти товар" value={productSearch} error={productSearchFailed ? 'Не вдалося перевірити товар. Натисніть Enter для повторного пошуку.' : undefined} onChange={(e) => { setProductResults([]); setProductSearch(e.target.value) }} onKeyDown={handleProductSearchKeyDown} placeholder="Знайти існуючий товар за назвою, артикулом або штрихкодом..." className="w-full" />
                 <p className="text-xs text-gray-400">Enter додає лише однозначний точний збіг. ↓ — вибрати зі списку; новий товар — «+ Новий рядок».</p>
-                {/* Запчастина, яку вже замовляли клієнтам без картки: «Додати» створює новий рядок із назвою, артикулом і цінами. */}
-                <OrderPartSuggestions query={productSearch} onPick={part => addDraftItem(orderedPartToInvoiceItem(part), 'qty')} />
               </div>
             )}
 
@@ -1532,16 +1594,20 @@ export default function InvoiceFormPage() {
                   <button key={p.id} type="button" onClick={() => addItem(p)}
                     className="w-full px-3 py-2 text-left text-sm hover:bg-yellow-50 flex items-center justify-between gap-3">
                     <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                    <span className="shrink-0 text-gray-400 text-xs font-mono">{p.sku} — {formatMoney(p.retail_price)}</span>
+                    <span className="shrink-0 text-gray-400 text-xs font-mono">{[visibleSku(p.sku), formatMoney(p.retail_price)].filter(Boolean).join(' — ')}</span>
                   </button>
                 ))}
-                {productResults.length >= 50 && (
+                {productResults.length >= 200 && (
                   <p className="px-3 py-1.5 text-center text-[11px] text-gray-400 border-t border-gray-100">
-                    Показано перші 50 — уточніть запит, якщо не знайшли
+                    Показано перші 200 — уточніть запит, якщо не знайшли
                   </p>
                 )}
               </div>
             )}
+            {importTab === 'manual' && <div className="mt-2">
+                {/* Запчастина, яку вже замовляли клієнтам без картки: «Додати» створює новий рядок із назвою, артикулом і цінами. */}
+                <OrderPartSuggestions query={productSearch} onPick={part => addDraftItem(orderedPartToInvoiceItem(part), 'qty')} />
+            </div>}
           </Card>
         )}
 
@@ -1605,7 +1671,7 @@ export default function InvoiceFormPage() {
                     >
                       <option value="">Вибрати категорію</option>
                       {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      <option value="__create_category__">+ Створити папку</option>
+                      <option value="__create_category__">+ Створити категорію</option>
                     </select>
                     <button type="button" onClick={applyBulkCategory} className="px-2.5 py-1 rounded bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700">
                       Застосувати
@@ -1623,7 +1689,7 @@ export default function InvoiceFormPage() {
 
 
           {canEditDraft && items.length > 0 && (
-            <div className="flex items-center gap-2 mb-2">
+            <div className="flex flex-wrap items-center gap-2 mb-2 px-4 pt-2">
               <button type="button" onClick={startScanGuide}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${scanGuide ? 'bg-yellow-400 text-black' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>
                 ▶ Прописати ШК по черзі
@@ -1636,223 +1702,18 @@ export default function InvoiceFormPage() {
 
           <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-sm">
-            <thead>
-              <tr className="text-xs text-gray-500 uppercase border-b border-gray-100">
-                <th className="w-10 px-2 py-2 text-center">
-  <input
-    type="checkbox"
-    aria-label="Вибрати всі товари"
-    checked={items.length > 0 && selectedLineKeys.length === items.length}
-    onChange={(e) => toggleAllLineSelection(e.target.checked)}
-    className="w-4 h-4 accent-yellow-400"
-  />
-</th>
-                <th className="w-12 px-2 py-2">Фото</th>
-                <th className="text-left px-4 py-2">Товар</th>
-                <th className="text-left px-2 py-2 w-44">Папка</th>
-                <th className="text-left px-2 py-2 w-40">Штрихкод</th>
-                <th className="text-left px-2 py-2 w-28">Комірка</th>
-                <th className="text-right px-2 py-2 w-20">К-сть</th>
-                <th className="text-left px-2 py-2 w-24">Од.</th>
-                <th className="text-right px-2 py-2 w-24">Закупка, грн</th>
-                <th className="text-right px-2 py-2 w-24 text-right">Націнка</th>
-                <th className="text-right px-2 py-2 w-28">Розн. ціна, грн</th>
-                <th className="text-right px-4 py-2 w-24">Сума</th>
-                <th className="w-10 px-2 py-2"></th>
-              </tr>
-            </thead>
+            <InvoiceTableHead allSelected={items.length > 0 && selectedLineKeys.length === items.length} onToggleAll={toggleAllLineSelection} />
             <tbody>
-              {items.map((item, i) => {
-                const prices = item.product_id ? (supplierPrices[item.product_id] ?? []) : []
-                const best = prices[0]
-                const cheaperElsewhere = best && supplierId && best.supplier_id !== supplierId && best.price < item.purchase_price
-                const hasProblem = invoiceMatchProblems(item).length > 0 || problemLineKey === item.client_key
-                const noMarkup = item.purchase_price > 0 && invoiceLineRetailProblem(item) !== null
-                return (
-                <tr key={item.client_key} data-invoice-row={item.client_key} className={hasProblem ? 'border-b border-red-200 bg-red-50/80 ring-2 ring-red-200' : 'border-b border-gray-50 hover:bg-gray-50/50'}>
-                  <td className="px-2 py-2 text-center">
-                    <input
-                      type="checkbox"
-                      checked={selectedLineKeys.includes(item.client_key)}
-                      onChange={(e) => toggleLineSelection(item.client_key, e.target.checked)}
-
-                      className="w-4 h-4 accent-yellow-400"
-                    />
-                  </td>
-                  <td className="px-2 py-2 w-12 text-center">
-                    <RowPhotoCell
-                      photoUrl={item.photo_url ?? null}
-                      productId={item.product_id || 'new_' + i}
-                      onPhotoUpdated={(newUrl) => {
-                        setItems((prev) => prev.map((it, idx) => idx === i ? { ...it, photo_url: newUrl } : it))
-                      }}
-                    />
-                  </td>
-                  <td className="px-4 py-2 font-medium min-w-[200px]">
-                    <AiInvoiceLineMatch item={item} disabled={saving} choose={product => chooseAiProduct(item.client_key, product)} setUnit={unit => setAiRowUnit(item.client_key, unit)} />
-                    {(() => { const jump = invoicePurchaseJump(item); return jump ? <p role="note" className="mt-1 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-900">Закупка в картці {(jump.before / 100).toFixed(2)} грн, стане {(jump.after / 100).toFixed(2)} грн — перевірте, що це той самий товар.</p> : null })()}
-                    <input ref={(el) => { rowNameRefs.current[i] = el }} type="text" value={item.product_name}
-                      onChange={(e) => updateItem(i, 'product_name', e.target.value)}
-                      onKeyDown={(e) => handleRowFieldKeyDown(e, i, 'name')}
-
-                      placeholder="Назва товару"
-                      className="w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm font-medium outline-none hover:border-gray-200 focus:border-yellow-400 focus:bg-white focus:ring-2 focus:ring-yellow-100 disabled:bg-gray-50 disabled:text-gray-400" />
-                    {problemLineKey === item.client_key && (
-                      <InvoiceLineProblem name={item.product_name} item={item} onResolved={() => setProblemLineKey(null)} message={problemLineMessage} onAsk={() => askAssistantAboutLine(item)}
-                        onChoose={product => { setItems(current => current.map(row => row.client_key === item.client_key ? bindProductToRow(row, product) : row)); setProblemLineKey(null) }} />
-                    )}
-                    <div className="flex items-center gap-1.5 mt-1 px-2 text-xs">
-                      <span className="text-gray-400 font-semibold uppercase text-[10px]">SKU:</span>
-                      <input ref={(el) => { skuRefs.current[i] = el }} type="text" value={item.sku}
-                        onChange={(e) => updateItem(i, 'sku', e.target.value)}
-                        onKeyDown={(e) => handleRowFieldKeyDown(e, i, 'sku')}
-
-                        placeholder="Артикул"
-                        className="w-32 border border-transparent hover:border-gray-200 focus:border-yellow-400 rounded px-1.5 py-0.5 text-xs bg-transparent focus:bg-white font-mono" />
-                      <InvoiceRowCard item={item} disabled={saving || !canEditDraft} onSaved={product => applyCardSaved(item.client_key, product)} />
-                    </div>
-                    {best && (
-                      <div className={`text-[11px] mt-0.5 font-normal ${cheaperElsewhere ? 'text-orange-600 font-semibold' : 'text-gray-400'}`}
-                        title={prices.slice(0, 5).map((p: any) => `${p.supplier_name}: ${(p.price / 100).toFixed(2)} грн`).join('\n')}>
-                        🏷 найдешевше: {(best.price / 100).toFixed(2)} грн — {best.supplier_name}
-                        {cheaperElsewhere && ` (дешевше за поточну на ${((item.purchase_price - best.price) / 100).toFixed(2)} грн)`}
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-2 py-2">
-                    <InvoiceCategorySelect item={item} categories={categories} onSelect={value => selectInvoiceCategory(value, [item.client_key])} title="Папка/категорія товару"
-                      className="w-40 border border-gray-200 rounded px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400 bg-white" />
-                  </td>
-                  <td className="px-2 py-2">
-                    <div className="flex items-center gap-1">
-                      <input
-                        ref={(el) => { barcodeRefs.current[i] = el }}
-                        type="text" value={item.barcode ?? ''}
-                        onChange={(e) => handleBarcodeInputChange(i, e.target.value)}
-                        onBlur={(e) => { void bindRowToExistingProductByBarcode(item.client_key, e.currentTarget.value, false) }}
-                        onKeyDown={(e) => scanGuide ? onBarcodeKeyDown(e, i) : handleRowFieldKeyDown(e, i, 'barcode')}
-
-                        placeholder="скан / ввід"
-                        autoComplete="off"
-                        className={`w-28 border rounded px-2 py-1 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400 ${item.barcode ? 'border-gray-200' : 'border-orange-300 bg-orange-50'}`} />
-                      <button type="button"  onClick={() => generateBarcodeForRow(i)}
-                        title="Згенерувати штрихкод"
-                        className="shrink-0 p-1.5 rounded border border-gray-200 text-gray-500 hover:bg-gray-100 hover:text-gray-700 disabled:opacity-40">
-                        <Barcode size={14} />
-                      </button>
-                    </div>
-                  </td>
-                  <td className="px-2 py-2">
-                    <input type="text" value={item.storage_bin ?? ''}
-                      onChange={(e) => updateItem(i, 'storage_bin', e.target.value)}
-
-                      placeholder="Немає"
-                      className="w-full border border-gray-200 rounded px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400" />
-                  </td>
-                  <td className="px-2 py-2">
-                    <input ref={(el) => { qtyRefs.current[i] = el }} data-invoice-quantity={item.client_key} type="number" step="1" min="0" value={item.qty}
-                      onChange={(e) => updateManualQuantity(i, e.target.value)}
-                      onKeyDown={(e) => handleRowFieldKeyDown(e, i, 'qty')}
-
-                      className="w-full min-w-[72px] text-right border border-gray-200 rounded px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400" />
-                  </td>
-                  <td className="px-2 py-2">
-                    <select
-                      value={item.ai_review ? item.unit || 'шт' : normalizeInvoiceUnit(item.unit)}
-                      onChange={(e) => updateItem(i, 'unit', e.target.value)}
-
-                      className="w-20 border border-gray-200 rounded px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400 bg-white"
-                    >
-                      {item.ai_review && item.unit && !['шт','кг','л','м','компл'].includes(item.unit) && <option value={item.unit}>{item.unit}</option>}
-                      <option value="шт">шт</option>
-                      <option value="кг">кг</option>
-                      <option value="компл">компл</option>
-                      <option value="л">л</option>
-                      <option value="м">м</option>
-                    </select>
-                  </td>
-                  <td className="px-2 py-2">
-                    <input ref={(el) => { purchaseRefs.current[i] = el }} type="text" inputMode="decimal"
-                      value={moneyValue(i, 'purchase_price', item.purchase_price)}
-                      data-invoice-price="purchase" aria-invalid={invalidInvoicePrice(moneyDrafts[moneyKey(i, 'purchase_price')])}
-                      onFocus={(e) => beginMoneyEdit(i, 'purchase_price', item.purchase_price, e.currentTarget)}
-                      onPaste={(e) => { e.preventDefault(); pasteMoney(i, 'purchase_price', e.clipboardData.getData('text')) }}
-                      onChange={(e) => changeMoney(i, 'purchase_price', e.target.value)}
-                      onKeyDown={(e) => handleRowFieldKeyDown(e, i, 'purchase')}
-                      onBlur={() => finishMoneyEdit(i, 'purchase_price')}
-                      className="w-full text-right border border-gray-200 rounded px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400" />
-                    {!!item.product_base?.purchase_price && item.product_base.purchase_price !== item.purchase_price && !invoicePurchaseJump(item) && <p className="mt-1 text-right text-sm text-gray-600">Було {formatMoney(item.product_base.purchase_price)}</p>}
-                  </td>
-                  <td className="px-2 py-2">
-                    <div className="flex items-center justify-end gap-1">
-                      <input
-                        type="number"
-                        min="-100"
-                        value={item.purchase_price > 0 ? Math.round((item.retail_price / item.purchase_price - 1) * 100) : 0}
-                        onChange={(e) => {
-                          const pct = Number(e.target.value) || 0
-                          const retail = Math.round(item.purchase_price * (1 + pct / 100))
-                          updateItem(i, 'retail_price', retail)
-                        }}
-                        disabled={item.purchase_price <= 0}
-                        placeholder="0"
-                        className="w-16 text-right border border-gray-200 rounded px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400 bg-white"
-                      />
-                      <span className="text-gray-400 text-xs font-semibold">%</span>
-                    </div>
-                  </td>
-                  <td className="px-2 py-2">
-                    <div className="flex items-center justify-end gap-1">
-                      <input ref={(el) => { retailRefs.current[i] = el }} type="text" inputMode="decimal"
-                        value={moneyValue(i, 'retail_price', item.retail_price)}
-                        data-invoice-price="retail" aria-invalid={invalidInvoicePrice(moneyDrafts[moneyKey(i, 'retail_price')])}
-                        onFocus={(e) => beginMoneyEdit(i, 'retail_price', item.retail_price, e.currentTarget)}
-                        onPaste={(e) => { e.preventDefault(); pasteMoney(i, 'retail_price', e.clipboardData.getData('text')) }}
-                        onChange={(e) => changeMoney(i, 'retail_price', e.target.value)}
-                        onKeyDown={(e) => handleRowFieldKeyDown(e, i, 'retail')}
-                        onBlur={() => finishMoneyEdit(i, 'retail_price')}
-                        title={noMarkup ? 'Ціна продажу не вища за закупівельну — зробіть націнку' : undefined}
-                        className={`w-full min-w-[80px] text-right border rounded px-2 py-1 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400 ${noMarkup ? 'border-amber-400 bg-amber-50 text-amber-900' : 'border-gray-200 bg-white'}`} />
-                      {canEditDraft && (
-                        <select
-                          value=""
-                          title="Націнка: за таблицею або швидкий відсоток"
-                          onChange={(e) => {
-                            const val = e.target.value
-                            if (val === 'grid') recalcRetail(i, true)
-                            else if (val) applySingleQuickPercent(i, parseFloat(val))
-                            e.target.value = ''
-                          }}
-                          className="shrink-0 border border-gray-200 rounded px-1 py-1 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-yellow-400"
-                        >
-                          <option value="">▾</option>
-                          <option value="grid">За таблицею</option>
-                          {quickPercents.map((pct) => (
-                            <option key={pct} value={pct}>{pct}%</option>
-                          ))}
-                        </select>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-4 py-2 text-right font-mono">{formatMoney(item.total)}</td>
-                  <td className="px-2 py-2">
-                    {canEditDraft && (
-                      <button type="button" onClick={() => removeItem(i)}
-                        className="text-red-300 hover:text-red-500 p-1" aria-label="Видалити рядок"><Trash2 size={14} /></button>
-                    )}
-                  </td>
-                </tr>
-                )
-              })}
+              {items.map((item, i) => <InvoiceTableRow key={item.client_key} item={item} index={i} api={rowApi} prices={item.product_id ? supplierPrices[item.product_id] : undefined} />)}
               {items.length === 0 && (
-                <tr><td colSpan={13} className="text-center text-gray-400 text-sm py-6">Позицій немає. Додайте товари.</td></tr>
+                <tr><td colSpan={12} className="text-center text-gray-400 text-sm py-6">Позицій немає. Додайте товари.</td></tr>
               )}
             </tbody>
             <tfoot>
               <tr className="font-semibold bg-gray-50">
-                <td colSpan={11} className="px-4 py-2 text-right">Всього:</td>
-                <td className="px-4 py-2 text-right font-mono">{formatMoney(total)}</td>
-                <td></td>
+                <td colSpan={8} className="px-4 py-2 text-right">Всього:</td>
+                <td className="whitespace-nowrap px-2 py-2 text-right font-mono">{formatMoney(total)}</td>
+                <td colSpan={3}></td>
               </tr>
             </tfoot>
           </table>
@@ -1860,178 +1721,7 @@ export default function InvoiceFormPage() {
 
           {/* Мобільний вигляд позицій — картки замість широкої таблиці */}
           <div className="md:hidden divide-y divide-gray-100">
-            {items.map((item, i) => {
-              const hasProblem = invoiceMatchProblems(item).length > 0 || problemLineKey === item.client_key
-              const noMarkup = item.purchase_price > 0 && invoiceLineRetailProblem(item) !== null
-              return (
-              <div key={item.client_key} data-invoice-row={item.client_key} className={hasProblem ? 'p-3 space-y-3 bg-red-50 ring-2 ring-red-200' : 'p-3 space-y-3'}>
-                <div className="flex items-start gap-2">
-                  <input
-                    type="checkbox"
-                    checked={selectedLineKeys.includes(item.client_key)}
-                    onChange={(e) => toggleLineSelection(item.client_key, e.target.checked)}
-
-                    className="mt-3 w-4 h-4 accent-yellow-400"
-                  />
-                  <RowPhotoCell
-                    photoUrl={item.photo_url ?? null}
-                    productId={item.product_id || 'new_' + i}
-                    onPhotoUpdated={(newUrl) => {
-                      setItems((prev) => prev.map((it, idx) => idx === i ? { ...it, photo_url: newUrl } : it))
-                    }}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <AiInvoiceLineMatch item={item} disabled={saving} choose={product => chooseAiProduct(item.client_key, product)} setUnit={unit => setAiRowUnit(item.client_key, unit)} />
-                    {(() => { const jump = invoicePurchaseJump(item); return jump ? <p role="note" className="mt-1 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-900">Закупка в картці {(jump.before / 100).toFixed(2)} грн, стане {(jump.after / 100).toFixed(2)} грн — перевірте, що це той самий товар.</p> : null })()}
-                    <label className="block text-[10px] font-semibold text-gray-400 uppercase mb-0.5">Назва</label>
-                    <input type="text" value={item.product_name}
-                      onChange={(e) => updateItem(i, 'product_name', e.target.value)}
-
-                      placeholder="Назва товару"
-                      className="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm font-medium outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400" />
-                    {problemLineKey === item.client_key && (
-                      <InvoiceLineProblem name={item.product_name} item={item} onResolved={() => setProblemLineKey(null)} message={problemLineMessage} onAsk={() => askAssistantAboutLine(item)}
-                        onChoose={product => { setItems(current => current.map(row => row.client_key === item.client_key ? bindProductToRow(row, product) : row)); setProblemLineKey(null) }} />
-                    )}
-                  </div>
-                  {canEditDraft && (
-                    <button type="button" onClick={() => removeItem(i)}
-                      className="shrink-0 p-2 text-red-300 hover:text-red-500" aria-label="Видалити рядок"><Trash2 size={16} /></button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 gap-2">
-                  <div>
-                    <label className="block text-[10px] font-semibold text-gray-400 uppercase mb-0.5">Артикул</label>
-                    <div className="flex items-center gap-2">
-                      <input type="text" value={item.sku}
-                        onChange={(e) => updateItem(i, 'sku', e.target.value)}
-
-                        placeholder="Артикул"
-                        className="min-w-0 flex-1 border border-gray-200 rounded-lg px-2.5 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400" />
-                      <InvoiceRowCard compact item={item} disabled={saving || !canEditDraft} onSaved={product => applyCardSaved(item.client_key, product)} />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold text-gray-400 uppercase mb-0.5">Папка</label>
-                    <InvoiceCategorySelect item={item} categories={categories} onSelect={value => selectInvoiceCategory(value, [item.client_key])}
-                      className="w-full border border-gray-200 rounded-lg px-2.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400 bg-white" />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold text-gray-400 uppercase mb-0.5">Од. виміру</label>
-                    <select
-                      value={item.ai_review ? item.unit || 'шт' : normalizeInvoiceUnit(item.unit)}
-                      onChange={(e) => updateItem(i, 'unit', e.target.value)}
-
-                      className="w-full border border-gray-200 rounded-lg px-2.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400 bg-white"
-                    >
-                      {item.ai_review && item.unit && !['шт','кг','л','м','компл'].includes(item.unit) && <option value={item.unit}>{item.unit}</option>}
-                      <option value="шт">шт</option>
-                      <option value="кг">кг</option>
-                      <option value="компл">компл</option>
-                      <option value="л">л</option>
-                      <option value="м">м</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold text-gray-400 uppercase mb-0.5">Штрихкод</label>
-                    <div className="flex gap-1">
-                      <input type="text" value={item.barcode ?? ''}
-                        onChange={(e) => handleBarcodeInputChange(i, e.target.value)}
-                        onBlur={(e) => { void bindRowToExistingProductByBarcode(item.client_key, e.currentTarget.value, false) }}
-
-                        placeholder="Сканувати або вписати"
-                        autoComplete="off"
-                        className={`flex-1 min-w-0 border rounded-lg px-2.5 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 disabled:text-gray-400 ${item.barcode ? 'border-gray-200' : 'border-orange-300 bg-orange-50'}`} />
-                      <button type="button"  onClick={() => generateBarcodeForRow(i)}
-                        title="Згенерувати штрихкод"
-                        className="shrink-0 px-3 rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-100 disabled:opacity-40">
-                        <Barcode size={15} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[10px] font-semibold text-gray-400 uppercase mb-0.5">К-сть</label>
-                    <div className="flex items-center gap-1">
-                      <button type="button" disabled={item.qty <= 1}
-                        onClick={() => updateManualQuantity(i, Math.max(1, item.qty - 1))}
-                        className="shrink-0 w-9 h-10 rounded-lg border border-gray-200 text-gray-600 font-bold disabled:opacity-40">−</button>
-                      <input data-invoice-quantity={item.client_key} type="number" step="1" min="0" value={item.qty}
-                        onChange={(e) => updateManualQuantity(i, e.target.value)}
-
-                        className="w-full min-w-[64px] text-center border border-gray-200 rounded-lg px-2 py-2 text-base focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50" />
-                      <button type="button"
-                        onClick={() => updateManualQuantity(i, item.qty + 1)}
-                        className="shrink-0 w-9 h-10 rounded-lg border border-gray-200 text-gray-600 font-bold disabled:opacity-40">+</button>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold text-gray-400 uppercase mb-0.5">Націнка %</label>
-                    <input type="number" min="-100"
-                      value={item.purchase_price > 0 ? Math.round((item.retail_price / item.purchase_price - 1) * 100) : 0}
-                      onChange={(e) => {
-                        const pct = Number(e.target.value) || 0
-                        const retail = Math.round(item.purchase_price * (1 + pct / 100))
-                        updateItem(i, 'retail_price', retail)
-                      }}
-                      disabled={item.purchase_price <= 0}
-                      className="w-full text-right border border-gray-200 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50" />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[10px] font-semibold text-gray-400 uppercase mb-0.5">Закупка, грн</label>
-                    <input type="text" inputMode="decimal"
-                      value={moneyValue(i, 'purchase_price', item.purchase_price)}
-                      data-invoice-price="purchase" aria-invalid={invalidInvoicePrice(moneyDrafts[moneyKey(i, 'purchase_price')])}
-                      onFocus={(e) => beginMoneyEdit(i, 'purchase_price', item.purchase_price, e.currentTarget)}
-                      onPaste={(e) => { e.preventDefault(); pasteMoney(i, 'purchase_price', e.clipboardData.getData('text')) }}
-                      onChange={(e) => changeMoney(i, 'purchase_price', e.target.value)}
-                      onBlur={() => finishMoneyEdit(i, 'purchase_price')}
-                      className="w-full text-right border border-gray-200 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50" />
-                    {!!item.product_base?.purchase_price && item.product_base.purchase_price !== item.purchase_price && !invoicePurchaseJump(item) && <p className="mt-1 text-right text-sm text-gray-600">Було {formatMoney(item.product_base.purchase_price)}</p>}
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold text-gray-400 uppercase mb-0.5">Продаж, грн</label>
-                    <input type="text" inputMode="decimal"
-                      value={moneyValue(i, 'retail_price', item.retail_price)}
-                      data-invoice-price="retail" aria-invalid={invalidInvoicePrice(moneyDrafts[moneyKey(i, 'retail_price')])}
-                      onFocus={(e) => beginMoneyEdit(i, 'retail_price', item.retail_price, e.currentTarget)}
-                      onPaste={(e) => { e.preventDefault(); pasteMoney(i, 'retail_price', e.clipboardData.getData('text')) }}
-                      onChange={(e) => changeMoney(i, 'retail_price', e.target.value)}
-                      onBlur={() => finishMoneyEdit(i, 'retail_price')}
-                      title={noMarkup ? 'Ціна продажу не вища за закупівельну — зробіть націнку' : undefined}
-                      className={`w-full text-right border rounded-lg px-2 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:bg-gray-50 ${noMarkup ? 'border-amber-400 bg-amber-50 text-amber-900' : 'border-gray-200'}`} />
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 rounded-lg bg-gray-50 px-2.5 py-2">
-                  {canEditDraft ? (
-                    <select
-                      value=""
-                      onChange={(e) => {
-                        const val = e.target.value
-                        if (val === 'grid') recalcRetail(i, true)
-                        else if (val) applySingleQuickPercent(i, parseFloat(val))
-                        e.target.value = ''
-                      }}
-                      className="border border-gray-200 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-yellow-400 bg-white">
-                      <option value="">Націнка ▾</option>
-                      <option value="grid">За таблицею</option>
-                      {quickPercents.map((pct) => (
-                        <option key={pct} value={pct}>{pct}%</option>
-                      ))}
-                    </select>
-                  ) : <span />}
-                  <span className="text-sm font-semibold font-mono">Сума: {formatMoney(item.total)}</span>
-                </div>
-              </div>
-              )
-            })}
+            {items.map((item, i) => <InvoicePhoneRow key={item.client_key} item={item} index={i} api={rowApi} />)}
             {items.length === 0 && (
               <div className="text-center text-gray-400 text-sm py-6">Позицій немає. Додайте перший рядок кнопкою нижче.</div>
             )}
@@ -2045,121 +1735,44 @@ export default function InvoiceFormPage() {
 
           {canEditDraft && (
             <div className="p-3 border-t border-gray-100 bg-white">
-              <AddLineButton onClick={() => addDraftItem()}>+ Новий рядок</AddLineButton>
+              <AddLineButton onClick={() => {
+                const typed = draftFromSearch(productSearch)
+                addDraftItem(typed, typed.product_name ? 'sku' : 'name')
+              }}>+ Новий рядок</AddLineButton>
             </div>
           )}
         </Card>
 
         {/* Початкова оплата доступна при створенні та для ще не оплаченого чернетника. */}
-        {initialPaymentAvailable && (
-          <Card className="mb-6">
-            <div className="flex items-center gap-2 mb-3">
-              <span className="text-sm font-bold text-gray-800">💵 Оплата постачальнику</span>
-              <span className="text-xs text-gray-400">скільки заплатили зараз — решта піде в борг</span>
-            </div>
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="w-44">
-                <label className="block text-xs font-medium text-gray-500 mb-1">Сума оплати, грн</label>
-                <input
-                  type="text" inputMode="decimal"
-                  value={payFullNow ? (total / 100).toFixed(2) : paidAmount}
-                  aria-label="Сума оплати, грн"
-                  onChange={(e) => { setPayFullNow(false); setPaidAmount(e.target.value) }}
-                  placeholder="0.00"
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold text-right focus:outline-none focus:ring-2 focus:ring-yellow-400"
-                />
-              </div>
-              <div className="w-36">
-                <label className="block text-xs font-medium text-gray-500 mb-1">Спосіб</label>
-                <select value={paymentMethod} onChange={(e) => {
-                    const next = e.target.value as InvoicePaymentMethod
-                    setPaymentMethod(next)
-                    setFundSource(sourceForPaymentMethod(next, fundSource))
-                  }}
-                  className="w-full border border-gray-200 rounded-lg px-2.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
-                  <option value="cash">Готівка</option>
-                  <option value="card">Картка</option>
-                  <option value="transfer">Переказ</option>
-                </select>
-              </div>
-              <div className="w-52">
-                <label className="block text-xs font-medium text-gray-500 mb-1">Звідки гроші</label>
-                <select value={fundSource} onChange={(e) => {
-                    const next = e.target.value as InvoiceFundSource
-                    setFundSource(next)
-                    setPaymentMethod(methodForPaymentSource(next, paymentMethod))
-                  }}
-                  className="w-full border border-gray-200 rounded-lg px-2.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
-                  <option value="cashbox">З каси магазину</option>
-                  <option value="split_cashbox_owner">Частково: каса + власні кошти</option>
-                  <option value="owner_funds">Власні кошти власника</option>
-                  <option value="bank_account">Розрахунковий рахунок</option>
-                  <option value="business_card">Картка підприємства</option>
-                </select>
-              </div>
-              <Button type="button" variant="outline" size="sm" onClick={() => { setPayFullNow(true); setPaidAmount((total / 100).toFixed(2)); if (fundSource === 'split_cashbox_owner' && !cashboxPaidAmount) setCashboxPaidAmount((total / 100).toFixed(2)) }}>
-                Оплатити повністю
-              </Button>
-              <Button type="button" variant="outline" size="sm" onClick={() => { setPayFullNow(false); setPaidAmount('0'); setCashboxPaidAmount('') }}>
-                Без оплати (в борг)
-              </Button>
-            </div>
-            {fundSource === 'split_cashbox_owner' && (
-              <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-yellow-200 bg-yellow-50 p-3">
-                <div>
-                  <label className="block text-xs font-medium text-yellow-800 mb-1">З каси, грн</label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={cashboxPaidAmount}
-                    aria-label="З каси, грн"
-                    onChange={(e) => setCashboxPaidAmount(e.target.value)}
-                    placeholder="0.00"
-                    className="w-full border border-yellow-200 rounded-lg px-3 py-2 text-sm font-semibold text-right focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-yellow-800 mb-1">Власні кошти, грн</label>
-                  <div className="w-full border border-yellow-100 rounded-lg px-3 py-2 text-sm font-semibold text-right bg-white text-gray-700">
-                    {paymentPreview.error ? '—' : kopecksForForm(paymentPreview.owner)}
-                  </div>
-                </div>
-                <div className="text-xs text-yellow-800 leading-relaxed flex items-center">
-                  Якщо в касі не вистачає грошей — впишіть скільки реально берете з каси, решта піде як власні кошти.
-                </div>
-              </div>
-            )}
-            {(() => {
-              if (paymentPreview.error) return <p role="alert" className="mt-2 text-sm font-medium text-red-700">{paymentPreview.error}</p>
-              const debt = total - paymentPreview.paid
-              if (debt > 0) return (
-                <p className="text-xs text-orange-600 font-semibold mt-2.5">
-                  Залишок боргу постачальнику: {formatMoney(debt)}
-                </p>
-              )
-              if (total > 0) return <p className="text-xs text-green-600 font-semibold mt-2.5">Оплачено повністю — боргу немає</p>
-              return null
-            })()}
-          </Card>
-        )}
+        {initialPaymentAvailable && <InvoicePaymentCard total={advance.payable} preview={paymentPreview}
+          advance={{ ...advance, enabled: useAdvance, failed: supplierAdvance.failed, onToggle: setUseAdvance }}
+          value={{ paidAmount, payFullNow, cashboxPaidAmount, paymentMethod, fundSource }}
+          onChange={next => {
+            if (next.payFullNow !== undefined) setPayFullNow(next.payFullNow)
+            if (next.paidAmount !== undefined) setPaidAmount(next.paidAmount)
+            if (next.cashboxPaidAmount !== undefined) setCashboxPaidAmount(next.cashboxPaidAmount)
+            if (next.paymentMethod !== undefined) setPaymentMethod(next.paymentMethod)
+            if (next.fundSource !== undefined) setFundSource(next.fundSource)
+          }} />}
 
-        <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-xl border-t border-gray-200 bg-white px-3 py-3 shadow-lg">
+        <InvoiceSubmitBar total={items.length > 0 ? total : null} advance={advance.used}
+          debt={initialPaymentAvailable && !paymentPreview.error ? advance.payable - paymentPreview.paid : 0}>
           {aiMatching.pending && <span role="status" className="text-sm text-gray-500">Перевіряю товари…</span>}
           {aiMatching.error && <p role="alert" className="text-sm text-red-700">{aiMatching.error}</p>}
           {aiMatching.problemCount > 0 && <span className="text-sm text-red-700">Перевірте червоні рядки: {aiMatching.problemCount}</span>}
           <Button type="submit" disabled={saving || resolvingImportedProducts || recalculatingPrices || aiMatching.pending || Boolean(versionConflict)}>
             {saving ? 'Проводимо...' : recalculatingPrices ? 'Розрахунок цін...' : aiMatching.error ? 'Повторити перевірку' : aiMatching.problemCount ? `Перевірити рядки (${aiMatching.problemCount})` : 'Провести'}
           </Button>
-          <Button type="button" variant="outline" onClick={() => void cancelInvoiceForm()}>Скасувати</Button>
-        </div>
+          <Button type="button" variant="danger-outline" className="ml-auto" onClick={() => void cancelInvoiceForm()}>Видалити чернетку</Button>
+        </InvoiceSubmitBar>
         </fieldset>
       </form>
 
       <InvoiceImportModal file={invoiceImportFile} busy={resolvingImportedProducts} onClose={() => setInvoiceImportFile(null)} onConfirm={confirmInvoiceImport} />
       {/* Швидке створення постачальника */}
-      <Modal open={categoryTargets !== null} onClose={() => { if (!creatingCategory) setCategoryTargets(null) }} title="Нова папка товарів" size="sm">
+      <Modal open={categoryTargets !== null} onClose={() => { if (!creatingCategory) setCategoryTargets(null) }} title="Нова категорія товарів" size="sm">
         <div className="space-y-4">
-          <Input autoFocus label="Назва папки" value={newCategoryName} maxLength={120}
+          <Input autoFocus label="Назва категорії" value={newCategoryName} maxLength={120}
             onChange={e => setNewCategoryName(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void createInvoiceCategory() } }} />
           <div className="flex justify-end gap-2">
@@ -2172,7 +1785,7 @@ export default function InvoiceFormPage() {
       </Modal>
       <Modal open={supplierModal} onClose={() => setSupplierModal(false)} title="Швидке створення постачальника" size="sm">
         <div className="space-y-4">
-          <Input label="Назва постачальника *" value={newSupplierName} onChange={(e) => setNewSupplierName(e.target.value)} placeholder="ТОВ Запчастини..." required />
+          <Input autoFocus label="Назва постачальника *" onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void handleCreateSupplier() } }} value={newSupplierName} onChange={(e) => setNewSupplierName(e.target.value)} placeholder="ТОВ Запчастини..." required />
           <Input label="Телефон" value={newSupplierPhone} onChange={(e) => setNewSupplierPhone(e.target.value)} placeholder="+380..." />
           <div className="flex gap-3">
             <Button loading={creatingSupplier} onClick={handleCreateSupplier} className="flex-1">

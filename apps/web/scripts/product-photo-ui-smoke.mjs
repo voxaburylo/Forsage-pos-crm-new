@@ -55,7 +55,7 @@ fixture.api={
  delete:async id=>{fixture.detailWrites.push({kind:'delete',id});await fixture.wait('delete')},
  generateBarcode:async id=>{fixture.detailWrites.push({kind:'barcode',id});await fixture.wait('detail-barcode');return {data:{...fixture.products[id],barcode:'2000000000123'}}},
  update:async(id,patch)=>{fixture.writes.push({id,patch});await fixture.wait('commit-'+id);Object.assign(fixture.products[id],patch);return {data:structuredClone(fixture.products[id])}},
- create:async patch=>{fixture.writes.push({id:'new',patch});await fixture.wait('commit-new');return {data:{id:'new',...patch}}},
+ create:async patch=>{fixture.writes.push({id:'new',patch});await fixture.wait('commit-new');return {data:{id:'b',...patch}}},
  generateBarcodeOnly:async()=>{fixture.barcodeCalls++;await fixture.wait('barcode');return {data:{barcode:'2000000000123'}}},
 };
 fixture.warehouse={pendingOperations:()=>[],resolveOperation:async()=>({status:'not_committed'}),createReserve:async input=>{fixture.detailWrites.push({kind:'reserve',input});await fixture.wait('reserve');fixture.products[input.product_id].qty_available=2-input.qty;fixture.products[input.product_id].qty_reserved=input.qty}};
@@ -287,15 +287,19 @@ try{
 
   await reset('form');await page.evaluate(()=>fixture.nav('/products/new'))
   await page.getByRole('heading',{name:'Новий товар',exact:true}).waitFor()
-  await page.getByLabel('Артикул (SKU) *').fill('NEW')
+  await page.getByLabel('Артикул *').fill('NEW')
   await page.getByLabel('Назва товару *').fill('New product');await retail().fill('120,50')
   await page.evaluate(()=>{fixture.hold['commit-new']=true;const f=document.querySelector('form');f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))})
   await pending('commit-new');assert.equal(await page.evaluate(()=>fixture.writes.length),1)
   assert.equal(await page.evaluate(()=>Object.hasOwn(fixture.writes[0].patch,'qty_on_hand')),false)
-  await settle('commit-new');await page.getByText('List',{exact:true}).waitFor()
+  await settle('commit-new')
+  // 24.12.2026: після створення відкривається сама картка, а не список.
+  await page.getByRole('heading',{name:'Product b',exact:true}).waitFor()
   console.log('PASS: a new product is created once; its card does not set stock')
 
-  await reset('form');await page.evaluate(()=>fixture.hold.barcode=true)
+  await reset('form');await code().fill('4820147864190')
+  assert.equal(await page.getByRole('button',{name:'Генерувати',exact:true}).count(),0,'An existing barcode cannot be replaced by a generated one')
+  await code().fill('');await page.evaluate(()=>fixture.hold.barcode=true)
   await page.getByRole('button',{name:'Генерувати',exact:true}).evaluate(b=>{b.click();b.click()});await pending('barcode')
   assert.equal(await page.evaluate(()=>fixture.barcodeCalls),1)
   await submit();assert.equal(await page.evaluate(()=>fixture.writes.length),0)
@@ -303,6 +307,8 @@ try{
   await settle('barcode');await page.waitForTimeout(40)
   assert.equal(await code().inputValue(),'0012345678')
   assert.equal(await page.evaluate(()=>fixture.success.length),0)
+  await code().press('Enter');assert.equal(await page.evaluate(()=>fixture.writes.length),0,'A scanner Enter does not save the card')
+  await code().fill('')
   await page.getByRole('button',{name:'Генерувати',exact:true}).click()
   await page.waitForFunction(()=>document.querySelector('input[placeholder^="400663"]')?.value==='2000000000123')
   console.log('PASS: barcode generation is single-flight; manual barcode supersedes its late reply; next request works')
@@ -310,7 +316,7 @@ try{
   await reset('form');await page.evaluate(()=>fixture.hold.price=true)
   await page.getByLabel('Закупівельна ціна (₴)').fill('1 000,50')
   await retail().fill('999,99')
-  assert.equal(await page.getByText(/Увага: ціна закупівлі вища за роздрібну/).count(),1)
+  assert.equal(await page.getByText(/Увага: ціна закупівлі вища за ціну продажу/).count(),1)
   await markup().click();await pending('price')
   assert.equal(await page.evaluate(()=>fixture.priceCalls[0][0]),100050)
   await submit();assert.equal(await page.evaluate(()=>fixture.writes.length),0)

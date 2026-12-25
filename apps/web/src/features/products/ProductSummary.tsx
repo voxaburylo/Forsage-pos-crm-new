@@ -3,6 +3,8 @@ import { AlertTriangle, CheckCircle, XCircle } from 'lucide-react'
 import type { Product } from '@/types/product'
 import { availableStock, kopecksToHryvnia, stockStatus } from '@/types/product'
 import { Badge, Card } from '@/components/ui'
+import { CopyValue } from '@/components/CopyValue'
+import { visibleSku } from './visibleSku'
 
 /**
  * 09.12.2026 (власник: «у картці товару навести порядок, вирівняти, зручно й приємно»): головне — одразу під назвою,
@@ -60,9 +62,13 @@ export function ProductSummary({ product, canSeeMargin, actions, note }: {
   return (
     <Card padding="sm">
       <div className="space-y-3" data-product-summary>
+      {/* У шапці телефона назва обрізана — тут вона повністю (24.12.2026). */}
+      <p className="text-base font-semibold leading-snug text-gray-950 [overflow-wrap:anywhere] md:hidden">{product.name}</p>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-gray-700">
-        <span className="min-w-0 break-words">Артикул <strong className="select-all font-mono text-base text-gray-950">{product.sku || '—'}</strong></span>
-        {product.storage_bin && <span className="min-w-0 break-words">Полиця <strong className="font-mono text-base text-gray-950">{product.storage_bin}</strong></span>}
+        <span className="inline-flex min-w-0 items-center gap-1">Артикул {visibleSku(product.sku)
+          ? <CopyValue value={product.sku} label="Артикул"><strong className="min-w-0 break-words font-mono text-base text-gray-950">{product.sku}</strong></CopyValue>
+          : <strong className="text-gray-950">—</strong>}</span>
+        {product.storage_bin && <span className="min-w-0 break-words">Комірка <strong className="font-mono text-base text-gray-950">{product.storage_bin}</strong></span>}
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <StockBadge product={product} />

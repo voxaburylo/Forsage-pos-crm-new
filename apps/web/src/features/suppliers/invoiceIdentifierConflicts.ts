@@ -63,5 +63,5 @@ export function findInvoiceIdentifierConflicts(items: Pick<LineItem, 'product_id
 export function receivingErrorText(message: string): { line: number | null; text: string } {
   const line = message.match(/RECEIVING_LINE:(\d+):(?:[a-z-]+:)?\s*([\s\S]*)/)
   if (line) return { line: Number(line[1]), text: line[2] }
-  return { line: null, text: message.replace(/RECEIVING_STEP:[a-z-]+:\s*/, '') }
+  return { line: null, text: message.replace(/^Error invoking remote method .*?:\s*Error:\s*/i, '').replace(/RECEIVING_STEP:[a-z-]+:\s*/, '').replace(/DOCUMENT_CONFLICT:\s*/, '') }
 }

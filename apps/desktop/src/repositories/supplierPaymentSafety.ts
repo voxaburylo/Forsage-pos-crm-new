@@ -10,12 +10,12 @@ export function readSupplierPaymentState(db: LocalDatabase, id: string, tenant: 
   const payments = db.prepare('SELECT * FROM supplier_payments WHERE invoice_id=? ORDER BY id').all(id) as any[]
   if (!header || header.tenant_id !== tenant || header.deleted_at || !['draft','posted','cancelled'].includes(header.status)
     || !Number.isSafeInteger(header.total) || header.total < 0 || !Number.isSafeInteger(header.paid_amount) || header.paid_amount < 0
-    || header.paid_amount > header.total || (header.status === 'cancelled' && header.paid_amount > 0)
+    || header.paid_amount > header.total || (header.status === 'cancelled' && header.paid_amount > 0 && !(header.supplier_id && header.posted_at))
     || !lines.length || lines.some(row => row.tenant_id !== tenant || row.deleted_at)
     || payments.some(row => row.tenant_id !== tenant || row.deleted_at || row.supplier_id !== header.supplier_id
       || !Number.isSafeInteger(row.amount) || row.amount <= 0
       || !['cash','card','transfer'].includes(row.payment_method)
-      || !['cashbox','owner_funds','bank_account','business_card'].includes(row.fund_source))
+      || !['cashbox','owner_funds','bank_account','business_card','supplier_advance'].includes(row.fund_source))
     || payments.reduce((sum,row)=>sum+row.amount,0) !== header.paid_amount) throw supplierPaymentConflict()
   let total = 0
   for (const row of lines) {

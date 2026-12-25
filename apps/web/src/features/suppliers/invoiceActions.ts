@@ -12,10 +12,13 @@ export function invoiceActions(invoice: Pick<SupplyInvoice, 'status' | 'paid_amo
     canDelete: !!invoice && invoice.status === 'draft' && paid <= 0 && ['owner', 'admin'].includes(role ?? ''),
     canPay: hasSupplier && !cancelled && debt > 0 && canReceive,
     canPost: hasSupplier && invoice?.status === 'draft' && canReceive,
-    canCancel: invoice?.status === 'posted' && paid <= 0 && canReverse,
+    /** Оплачену скасовує лише власник: оплата лишається авансом постачальника (рішення власника 24.12.2026). */
+    canCancel: invoice?.status === 'posted' && (paid > 0 ? role === 'owner' && hasSupplier : canReverse),
+    /** Проведена й оплачена: іншим працівникам екран пояснює, чому кнопок скасування немає. */
+    paidLocked: invoice?.status === 'posted' && paid > 0 && canReverse && role !== 'owner',
   }
 }
 export function invoiceActionError(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : ''
-  return message.replace(/^Error invoking remote method ['"][^'"]+['"]:\s*/i, '').replace(/^Error:\s*/i, '').trim() || fallback
+  return message.replace(/^Error invoking remote method ['"][^'"]+['"]:\s*/i, '').replace(/^Error:\s*/i, '').replace(/DOCUMENT_CONFLICT:\s*/, '').trim() || fallback
 }

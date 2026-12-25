@@ -28,7 +28,7 @@ await page.waitForFunction(()=>document.querySelector('button[type=submit]').tex
 assert.equal(await page.locator('[data-ai-issue]:visible').count(),0)
 // A barcode scan of another existing product keeps quantity/purchase and replaces identity.
 const fourth=page.locator('tbody tr').nth(3)
-const bar=fourth.locator('td').nth(4).locator('input')
+const bar=fourth.getByPlaceholder('скан / ввід',{exact:true})
 await bar.fill('2000000000002');await bar.press('Tab')
 await page.waitForFunction(()=>fixture.previewCalls.some(rows=>rows[3]?.match_choice==='two'))
 const qty=page.locator('input[data-invoice-quantity]:visible').first()

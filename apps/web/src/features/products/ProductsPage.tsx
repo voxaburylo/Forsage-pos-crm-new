@@ -46,6 +46,8 @@ import { areAllDisplayedProductsSelected, toggleDisplayedProductsSelection } fro
 import { canDeleteCatalog } from './catalogDeletePermissions'
 import { API_BASE_URL } from '@/lib/apiBaseUrl'
 import { catalogSearchScope } from './catalogSearchScope'
+import { CopyValue } from '@/components/CopyValue'
+import { CountInput } from '@/components/CountInput'
 import { visibleSku } from './visibleSku'
 
 // ─── Типи ────────────────────────────────────────────────────────────────────
@@ -153,10 +155,16 @@ export default function ProductsPage() {
   const [binDraft, setBinDraft]       = useState('')
   const [savingBin, setSavingBin]     = useState(false)
 
+  // Курсор одразу в пошуку — лише за комп'ютером: на телефоні відкривалась би клавіатура (24.12.2026).
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (window.matchMedia('(min-width: 768px) and (pointer: fine)').matches && document.activeElement === document.body) searchInputRef.current?.focus()
+  }, [])
+
   function copyBarcode(barcode: string) {
     navigator.clipboard.writeText(barcode)
       .then(() => toast.success('Штрихкод скопійовано'))
-      .catch(() => {})
+      .catch(() => toast.error('Не вдалося скопіювати — виділіть і натисніть Ctrl+C'))
   }
 
   function updateSearchScope(source: 'text' | 'scan', value: string) {
@@ -624,6 +632,16 @@ export default function ProductsPage() {
   ]
   const total       = result?.pagination.total ?? 0
 
+  const activeFilters = activeProductFilterCount({ brandFilter, lowStock, stockFilter }) + Number(Boolean(categoryFilter))
+  const emptyResult = (
+    <>
+      <p className="text-sm text-gray-500">Товарів не знайдено</p>
+      {activeFilters > 0
+        ? <p className="mt-1 text-sm font-medium text-amber-700">Увімкнено відборів: {activeFilters} — товар може бути прихований ними (категорія, бренд, залишок).</p>
+        : search && <p className="mt-1 text-xs text-gray-500">Спробуйте інший запит</p>}
+    </>
+  )
+
   return (
     <Layout
       title={`Товари${total ? ` (${total})` : ''}`}
@@ -635,8 +653,8 @@ export default function ProductsPage() {
               { label: 'Імпорт', icon: <Upload size={14} />, onClick: () => setImportOpen(true) },
               // 03.12.2026: лише категорія з таблиці (розкладка Claude), без залишків і цін — CategoryMovesModal.tsx.
               ...(canEditCatalog && ['owner', 'admin'].includes(role) ? [{ label: 'Категорії з файлу', icon: <Upload size={14} />, onClick: () => setMovesOpen(true) }] : []),
-              { label: 'Експорт Excel', icon: <Download size={14} />, onClick: handleExportExcel },
-              { label: 'Експорт CSV', icon: <Download size={14} />, onClick: handleExportCsv },
+              { label: 'Експорт усіх товарів (Excel)', icon: <Download size={14} />, onClick: handleExportExcel },
+              { label: 'Експорт усіх товарів (CSV)', icon: <Download size={14} />, onClick: handleExportCsv },
             ]} />
           </span>
           {/* 09.12.2026 (слово власника «сверху убери кнопки довідник прихід фото ші, це непотрібно»): у шапці лише «Файли» й «Товар».
@@ -709,12 +727,15 @@ export default function ProductsPage() {
 
           {/* Панель пошуку */}
           {/* 29.11.2026: на телефоні чотири відбори — два в рядку, а не кожен на всю ширину (займали пів екрана). */}
-          <div className="grid grid-cols-2 gap-2 md:flex md:flex-row md:items-center" data-products-filters>
-            <div className="relative col-span-2 flex-1 min-w-0">
+          {/* 24.12.2026: пошук — окремим рядком на всю ширину, відбори під ним: поруч із ними поле стискалось до кількох слів. */}
+          <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-center [&_button]:whitespace-nowrap" data-products-filters>
+            <div className="relative col-span-2 min-w-0 md:w-full">
               <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
               <input
-                value={search} onChange={(e) => handleSearchChange(e.target.value)} data-scan-field
-                placeholder="Пошук за артикулом, назвою, штрихкодом, аналогом... (oem: для OEM)"
+                ref={searchInputRef} value={search} onChange={(e) => handleSearchChange(e.target.value)} data-scan-field
+                onFocus={(e) => e.currentTarget.select()}
+                aria-label="Пошук товару" title="oem: на початку — лише за номером OEM"
+                placeholder="Назва, артикул, штрихкод або крос-номер"
                 className="w-full pl-9 pr-20 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:border-transparent bg-white"
               />
               <ClearFieldButton visible={search !== ''} onClear={() => handleSearchChange('')} size={16}
@@ -766,7 +787,7 @@ export default function ProductsPage() {
               − Мінуси
             </button>
             <button onClick={() => { setStockFilter(stockFilter === 'no_price' ? '' : 'no_price'); setPage(1) }}
-              title="Товари з роздрібною ціною 0 грн (ціну не розпізнано при імпорті) — впишіть ціну"
+              title="Товари з ціною продажу 0 грн (ціну не розпізнано при імпорті) — впишіть ціну"
               className={`w-full md:w-auto justify-center flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-medium border transition-colors ${
                 stockFilter === 'no_price' ? 'bg-amber-100 border-amber-300 text-amber-700' : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'
               }`}>
@@ -781,36 +802,6 @@ export default function ProductsPage() {
             <ul className="max-h-32 overflow-auto">{bulkErrors.map((reason, i) => <li key={i}>{reason}</li>)}</ul>
             <button type="button" className="underline" onClick={() => setBulkErrors([])}>Закрити</button>
           </div>}
-          {selectedIds.size > 0 && (
-            <div className="flex flex-col gap-2 rounded-xl border border-yellow-200 bg-yellow-50 px-4 py-2 lg:flex-row lg:items-center lg:justify-between">
-              <span className="shrink-0 text-sm font-medium text-yellow-800">Вибрано · {selectedIds.size}</span>
-              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
-                {canEditCatalog && <div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-yellow-200 bg-white px-2 py-1">
-                  <div className="relative z-30 min-w-0 flex-1 sm:w-60">
-                    <ProductReferenceField label="Категорія призначення" emptyLabel="Без категорії"
-                      options={categories} value={bulkMoveCategoryId} onChange={setBulkMoveCategoryId}
-                      draft={moveQuery} onDraft={setMoveQuery} disabled={bulkMoving || !canEditCatalog}
-                      moveEmptyId={UNCATEGORIZED_CATEGORY_ID} />
-                  </div>
-                  <button
-                    type="button"
-                    disabled={!bulkMoveCategoryId || moveQuery !== null || bulkMoving || !canEditCatalog}
-                    onClick={askBulkMoveCategory}
-                    className="rounded-lg bg-yellow-400 px-3 py-2 text-sm font-bold text-black hover:bg-yellow-300 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {bulkMoving ? 'Обробка…' : 'Перемістити ' + selectedIds.size}
-                  </button>
-                </div>}
-                <div className="flex flex-wrap items-center gap-2">
-                  {canEditCatalog && <Button size="sm" disabled={bulkMoving} onClick={() => setBulkOpen(true)}>Редагувати</Button>}
-                  <Button size="sm" variant="secondary" className="hidden sm:inline-flex" disabled={bulkMoving} onClick={() => setBulkPrintOpen(true)}>Друк етикеток</Button>
-                  {!bulkMoving && bulkMenu.length > 0 && <MenuButton label="Ще" className="!text-sm" items={bulkMenu} />}
-                  <Button size="sm" variant="secondary" disabled={bulkMoving} onClick={clearSelection}>Зняти вибір</Button>
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* Список */}
           <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
             {!desktopLayout && <div className="divide-y divide-gray-100">
@@ -825,8 +816,7 @@ export default function ProductsPage() {
               ) : products.length === 0 ? (
                 <div className="text-center py-12">
                   <Package size={36} className="mx-auto text-gray-200 mb-3" />
-                  <p className="text-gray-400 text-sm">Товарів не знайдено</p>
-                  {search && <p className="text-gray-300 text-xs mt-1">Спробуйте інший запит</p>}
+                  {emptyResult}
                 </div>
               ) : catalogChunks(products).map((chunk) => <CatalogChunk key={chunk[0].id}>{() => chunk.map((p) => {
                 const stock = stockStatus(p)
@@ -853,7 +843,7 @@ export default function ProductsPage() {
                           {p.name}
                         </button>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          {visibleSku(p.sku) && <span className="font-mono text-[11px] text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded">{visibleSku(p.sku)}</span>}
+                          {visibleSku(p.sku) && <CopyValue value={visibleSku(p.sku)} label="Артикул" className="bg-gray-100 font-mono text-xs text-gray-700" />}
                           {/* 09.12.2026 («Так, спрощуй»): на телефоні число кросів — лише коли вони є (червоне «0» на кожній картці заважало). */}
                           {(p.cross_numbers_count ?? 0) > 0 && <CrossNumberBadge count={p.cross_numbers_count} onEdit={() => open(`/products/${p.id}`)} />}
                           <AnalogsButton productId={p.id} name={p.name} sku={p.sku} />
@@ -907,18 +897,18 @@ export default function ProductsPage() {
                         aria-label="Обрати всі товари"
                         className="accent-yellow-500 cursor-pointer" />
                     </th>
-                    <SortTh field="sku"          label="Артикул"  className="w-32"         sort={sort} onSort={toggleSort} />
-                    <th className="w-40 px-3 py-3 text-left text-xs font-bold uppercase tracking-wide text-gray-500">Штрихкод</th>
+                    <SortTh field="sku"          label="Артикул"  className="hidden w-32 xl:table-cell"         sort={sort} onSort={toggleSort} />
+                    <th className="hidden w-40 px-3 py-3 text-left text-xs font-bold uppercase tracking-wide text-gray-500 2xl:table-cell">Штрихкод</th>
                     <SortTh field="name"         label="Назва"                             sort={sort} onSort={toggleSort} />
                     {/* 17.12.2026: ціна й залишок одразу після назви — на екрані 1366–1440 px їх видно без прокрутки вбік. */}
-                    <SortTh field="retail_price" label="Ціна"    className="w-28 text-right" sort={sort} onSort={toggleSort} />
-                    <SortTh field="qty_on_hand"  label="Залишок" className="w-28 text-right" sort={sort} onSort={toggleSort} />
+                    <SortTh field="retail_price" label="Ціна"    className="w-28 text-right max-xl:w-20 max-xl:px-1.5" sort={sort} onSort={toggleSort} />
+                    <SortTh field="qty_on_hand"  label="Залишок" className="w-28 text-right max-xl:w-20 max-xl:px-1.5" sort={sort} onSort={toggleSort} />
                     <th className="w-16 px-1 py-3 text-center text-[10px] font-semibold text-gray-500" title="Заповнення аналогів: кількість записаних крос-номерів">Кроси</th>
-                    <SortTh field="brand"        label="Бренд"    className="w-32"         sort={sort} onSort={toggleSort} />
-                    <th className="px-3 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wide w-24">Місце</th>
-                    <th className="px-3 py-3 w-20 text-center text-xs font-bold text-gray-500 uppercase tracking-wide">Статус</th>
+                    <SortTh field="brand"        label="Бренд"    className="hidden w-32 2xl:table-cell"         sort={sort} onSort={toggleSort} />
+                    <th className="px-1.5 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wide w-24">Комірка</th>
+                    <th className="hidden px-3 py-3 w-20 text-center text-xs font-bold text-gray-500 uppercase tracking-wide 2xl:table-cell">Статус</th>
                     {/* 17.12.2026: «Ред.» закріплена праворуч лише на широких екранах — на 1366–1440 px вона закривала залишок. */}
-                    <th className="px-3 py-3 w-28 bg-gray-50 2xl:sticky 2xl:right-0 2xl:z-20" />
+                    <th className="px-1.5 py-3 w-24 bg-gray-50 2xl:sticky 2xl:right-0 2xl:z-20" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
@@ -934,8 +924,7 @@ export default function ProductsPage() {
                     <tr>
                       <td colSpan={11} className="text-center py-16">
                         <Package size={40} className="mx-auto text-gray-200 mb-3" />
-                        <p className="text-gray-400 text-sm">Товарів не знайдено</p>
-                        {search && <p className="text-gray-300 text-xs mt-1">Спробуйте інший запит</p>}
+                        {emptyResult}
                       </td>
                     </tr>
                   ) : null}
@@ -954,12 +943,12 @@ export default function ProductsPage() {
                             aria-label={`Обрати товар ${p.name}`}
                             className="accent-yellow-500 cursor-pointer" />
                         </td>
-                        <td className="px-3 py-3">
+                        <td className="hidden px-3 py-3 xl:table-cell">
                           {visibleSku(p.sku)
-                            ? <span className="font-mono text-xs text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">{visibleSku(p.sku)}</span>
+                            ? <CopyValue value={visibleSku(p.sku)} label="Артикул" className="!min-h-7 max-w-40 bg-gray-100 font-mono text-xs text-gray-600"><span className="min-w-0 [overflow-wrap:anywhere]">{visibleSku(p.sku)}</span></CopyValue>
                             : <span className="text-xs text-gray-300">—</span>}
                         </td>
-                        <td className="px-3 py-3">
+                        <td className="hidden px-3 py-3 2xl:table-cell">
                           {barcodes.length > 0 ? (
                             <div className="flex max-w-44 flex-wrap gap-1">
                               {barcodes.slice(0, 2).map((barcode) => (
@@ -982,8 +971,8 @@ export default function ProductsPage() {
                             <span className="text-xs text-gray-300">—</span>
                           )}
                         </td>
-                        <td className="px-3 py-3">
-                          <div className="flex min-w-44 items-center gap-2">
+                        <td className="px-3 py-3 max-xl:px-1.5">
+                          <div className="flex min-w-36 items-center gap-2">
                             {p.photo_url ? (
                               <img src={p.photo_url} alt=""
                                 className="w-9 h-9 object-cover rounded-lg border border-gray-200 shrink-0" />
@@ -997,13 +986,15 @@ export default function ProductsPage() {
                                 className="font-medium text-gray-900 hover:text-yellow-700 text-left transition-colors text-sm leading-snug">
                                 {p.name}
                               </button>
-                              {p.category && (
-                                <p className="text-xs text-gray-400 mt-0.5">{p.category.name}</p>
-                              )}
+                              <p className="mt-0.5 text-xs text-gray-500">{p.category?.name}<span className="2xl:hidden">{p.category && p.brand ? ' · ' : ''}{p.brand?.name}</span></p>
+                              {visibleSku(p.sku) && <CopyValue value={visibleSku(p.sku)} label="Артикул" className="!min-h-6 font-mono text-xs text-gray-600 xl:hidden">{visibleSku(p.sku)}</CopyValue>}
+                              {/* До 1536 px окремих колонок «Штрихкод», «Бренд» і «Статус» немає — ціна, залишок і комірка мають вміститись. */}
+                              {barcodes[0] && <button type="button" onClick={() => copyBarcode(barcodes[0])} title="Клік — копіювати штрихкод"
+                                className="inline-flex items-center gap-1 rounded font-mono text-xs text-gray-500 hover:bg-yellow-50 2xl:hidden">{barcodes[0]}<Copy size={10} className="shrink-0 opacity-40" /></button>}
                             </div>
                           </div>
                         </td>
-                        <td className="whitespace-nowrap px-3 py-3 text-right font-bold text-sm text-gray-800 nums-tabular">
+                        <td className="whitespace-nowrap px-3 py-3 max-xl:px-1.5 text-right font-bold text-sm text-gray-800 nums-tabular">
                           {editPriceId === p.id ? (
                             <input
                               type="text" inputMode="decimal" autoFocus
@@ -1022,7 +1013,7 @@ export default function ProductsPage() {
                             </button>
                           )}
                         </td>
-                        <td className="px-3 py-3 text-right text-sm nums-tabular">
+                        <td className="px-3 py-3 max-xl:px-1.5 text-right text-sm nums-tabular">
                           <div className="flex flex-col items-end">
                             <div className="flex items-center gap-1">
                               {stock === 'low' && <AlertTriangle size={12} className="text-orange-500 shrink-0" />}
@@ -1037,9 +1028,9 @@ export default function ProductsPage() {
                             )}
                           </div>
                         </td>
-                        <td className="px-1 py-3 text-center"><CrossNumberBadge count={p.cross_numbers_count} onEdit={() => open(`/products/${p.id}`)} /><AnalogsButton productId={p.id} name={p.name} sku={p.sku} /></td>
-                        <td className="px-3 py-3 text-sm text-gray-500">{p.brand?.name ?? '—'}</td>
-                        <td className="px-3 py-3">
+                        <td className="px-1 py-3 text-center">{(p.cross_numbers_count ?? 0) > 0 && <CrossNumberBadge count={p.cross_numbers_count} onEdit={() => open(`/products/${p.id}`)} />}<AnalogsButton productId={p.id} name={p.name} sku={p.sku} /></td>
+                        <td className="hidden px-3 py-3 text-sm text-gray-500 2xl:table-cell">{p.brand?.name ?? '—'}</td>
+                        <td className="px-1.5 py-3">
                           {editBinId === p.id ? (
                             <input
                               type="text" autoFocus
@@ -1057,14 +1048,14 @@ export default function ProductsPage() {
                               className="hover:bg-yellow-50 rounded transition-colors cursor-text">
                               {p.storage_bin
                                 ? <span className="inline-block max-w-28 truncate align-middle text-sm text-gray-700 font-mono bg-gray-50 px-1.5 py-0.5 rounded border border-gray-200" title={p.storage_bin}>{p.storage_bin}</span>
-                                : <span className="text-gray-300 text-xs px-1.5 py-0.5">+ комірка</span>}
+                                : <span className="whitespace-nowrap text-gray-300 text-xs px-1 py-0.5">+ комірка</span>}
                             </button>
                           )}
                         </td>
-                        <td className="px-3 py-3 text-center">
+                        <td className="hidden px-3 py-3 text-center 2xl:table-cell">
                           <Badge color={STATUS_COLOR[stock]}>{STATUS_LABEL[stock]}</Badge>
                         </td>
-                        <td className="px-3 py-3 bg-white group-hover:bg-gray-50 border-l border-gray-100 2xl:sticky 2xl:right-0 2xl:z-10">
+                        <td className="px-1.5 py-3 bg-white group-hover:bg-gray-50 border-l border-gray-100 2xl:sticky 2xl:right-0 2xl:z-10">
                           <div className="flex items-center justify-end whitespace-nowrap">
                             {isAdmin ? (
                               <SplitButton
@@ -1105,6 +1096,37 @@ export default function ProductsPage() {
               </div>
             )}
           </div>
+
+          {/* 24.12.2026: панель вибраних — знизу екрана. Над списком вона зсувала рядки, і друга галочка потрапляла не в той товар. */}
+          {selectedIds.size > 0 && (
+            <div data-products-selected className="sticky bottom-0 z-30 flex flex-col gap-2 rounded-xl border border-yellow-200 bg-yellow-50 px-4 py-2 shadow-lg lg:flex-row lg:items-center lg:justify-between">
+              <span className="shrink-0 text-sm font-medium text-yellow-800">Вибрано · {selectedIds.size}</span>
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+                {canEditCatalog && <div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-yellow-200 bg-white px-2 py-1">
+                  <div className="relative z-30 min-w-0 flex-1 sm:w-60">
+                    <ProductReferenceField label="Категорія призначення" emptyLabel="Без категорії"
+                      options={categories} value={bulkMoveCategoryId} onChange={setBulkMoveCategoryId}
+                      draft={moveQuery} onDraft={setMoveQuery} disabled={bulkMoving || !canEditCatalog}
+                      moveEmptyId={UNCATEGORIZED_CATEGORY_ID} />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!bulkMoveCategoryId || moveQuery !== null || bulkMoving || !canEditCatalog}
+                    onClick={askBulkMoveCategory}
+                    className="rounded-lg bg-yellow-400 px-3 py-2 text-sm font-bold text-black hover:bg-yellow-300 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {bulkMoving ? 'Обробка…' : 'Перемістити ' + selectedIds.size}
+                  </button>
+                </div>}
+                <div className="flex flex-wrap items-center gap-2">
+                  {canEditCatalog && <Button size="sm" disabled={bulkMoving} onClick={() => setBulkOpen(true)}>Редагувати</Button>}
+                  <Button size="sm" variant="secondary" className="hidden sm:inline-flex" disabled={bulkMoving} onClick={() => setBulkPrintOpen(true)}>Друк етикеток</Button>
+                  {!bulkMoving && bulkMenu.length > 0 && <MenuButton label="Ще" className="!text-sm" items={bulkMenu} />}
+                  <Button size="sm" variant="secondary" disabled={bulkMoving} onClick={clearSelection}>Зняти вибір</Button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -1147,18 +1169,11 @@ export default function ProductsPage() {
                     <tr key={p.id}>
                       <td className="px-4 py-2">
                         <p className="font-medium text-gray-900 text-sm">{p.name}</p>
-                        <p className="text-xs text-gray-400">{p.sku}</p>
+                        <p className="text-xs text-gray-400">{visibleSku(p.sku)}</p>
                       </td>
                       <td className="px-3 py-2">
-                        <input
-                          type="number"
-                          min={0}
-                          max={999}
-                          value={bulkQtys[p.id] ?? 0}
-                          onChange={(e) => {
-                            const val = Math.max(0, parseInt(e.target.value) || 0)
-                            setBulkQtys((prev) => ({ ...prev, [p.id]: val }))
-                          }}
+                        <CountInput label={'Копій: ' + p.name} value={bulkQtys[p.id] ?? 0}
+                          onChange={(val) => setBulkQtys((prev) => ({ ...prev, [p.id]: val }))}
                           className="w-full text-center border border-gray-300 rounded-lg px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300"
                         />
                       </td>

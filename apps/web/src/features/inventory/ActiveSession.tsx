@@ -1464,10 +1464,10 @@ export default function ActiveSession() {
                   className="w-full rounded-xl border border-gray-300 px-3 py-3 text-base outline-none focus:border-yellow-500" />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-gray-500">Папка</label>
+                <label className="mb-1 block text-xs font-semibold text-gray-500">Категорія</label>
                 <select value={quickProduct.category_id} onChange={(event) => updateQuickProduct({ category_id: event.target.value })}
                   className="w-full rounded-xl border border-gray-300 bg-white px-3 py-3 text-base outline-none focus:border-yellow-500">
-                  <option value="">Без папки</option>
+                  <option value="">Без категорії</option>
                   {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
                 </select>
               </div>

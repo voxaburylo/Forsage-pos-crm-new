@@ -71,6 +71,8 @@ export function invoiceLineRetailProblem(item: Pick<LineItem, 'purchase_price' |
 export type InvoicePaymentMethod = 'cash' | 'card' | 'transfer'
 export type SupplierPaymentFundSource = 'cashbox' | 'owner_funds' | 'bank_account' | 'business_card'
 export type InvoiceFundSource = SupplierPaymentFundSource | 'split_cashbox_owner'
+/** Аванс зараховується лише оплатою на головному ПК; у виборі «Звідки гроші» його немає. */
+export type InvoicePaymentSource = SupplierPaymentFundSource | 'supplier_advance'
 
 export interface SupplyInvoiceLocalDraft {
   supplierId: string

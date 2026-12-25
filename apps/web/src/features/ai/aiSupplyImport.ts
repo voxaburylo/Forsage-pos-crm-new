@@ -272,8 +272,8 @@ export function isSupplyCoverSheet(name: string, rows: unknown[][]): boolean {
 export function supplyImportAction(products: AiSupplyRow[], source: string): AiPendingAction {
   return {
     id: `supply-table-${crypto.randomUUID()}`, tool: 'create_supply_invoice_bulk', title: 'Перевірте товари для приходу', changes: [], count: products.length,
-    columns: ['Артикул', 'Назва', 'Кількість', 'Закупка', 'Штрихкод', 'Папка'],
-    items: products.map(p => ({ 'Артикул': p.sku || '—', 'Назва': p.name, 'Кількість': String(p.qty), 'Закупка': `${p.purchase_price_uah.toFixed(2)} грн`, 'Штрихкод': p.barcode || '—', 'Папка': p.category_name || 'Автоматично / перевірити' })),
+    columns: ['Артикул', 'Назва', 'Кількість', 'Закупка', 'Штрихкод', 'Категорія'],
+    items: products.map(p => ({ 'Артикул': p.sku || '—', 'Назва': p.name, 'Кількість': String(p.qty), 'Закупка': `${p.purchase_price_uah.toFixed(2)} грн`, 'Штрихкод': p.barcode || '—', 'Категорія': p.category_name || 'Автоматично / перевірити' })),
     payload: { products, notes: `Розібрано в AI-помічнику: ${source}. Перевірте нові товари та проскануйте штрихкоди. Ціна продажу — за таблицею націнок.` + products.flatMap((p,index) => p.purchase_price_note ? [`\n${index+1}. ${p.name}: ${p.purchase_price_note}`] : []).join('') },
   }
 }

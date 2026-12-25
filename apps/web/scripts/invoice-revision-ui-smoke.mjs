@@ -31,7 +31,7 @@ const product={id:'p',sku:'CIRCLE',name:'Круг тестовий',barcode:'200
 fixture.invoice={id:'i',invoice_number:'TEST',supplier_id:'s',supplier:{id:'s',name:'Тестовий постачальник'},status:'draft',total:46000,paid_amount:0,notes:'',edit_revision:'r1',updated_at:'2026-09-23T12:00:00Z',items:[{id:'line',product_id:'p',qty:46,purchase_price:1000,total:46000,product}]};
 if(sessionStorage.getItem('latest-invoice'))fixture.invoice=JSON.parse(sessionStorage.getItem('latest-invoice'));
 fixture.next=()=>fixture.invoice.edit_revision='r'+(Number(fixture.invoice.edit_revision.slice(1))+1);
-fixture.api={getInvoice:async()=>({data:structuredClone(fixture.invoice)}),get:async()=>({data:fixture.invoice.supplier}),list:async()=>({data:[fixture.invoice.supplier],pagination:{page:1,total_pages:1}}),
+fixture.api={getDebts:async()=>({data:{advances:[]}}),getInvoice:async()=>({data:structuredClone(fixture.invoice)}),get:async()=>({data:fixture.invoice.supplier}),list:async()=>({data:[fixture.invoice.supplier],pagination:{page:1,total_pages:1}}),
 commitReceiving:async(body)=>{if(body.expected_revision!==fixture.invoice.edit_revision)throw Error('DOCUMENT_CONFLICT: changed');fixture.writes.push(body);await new Promise(r=>setTimeout(r,40));Object.assign(fixture.invoice,body);fixture.posts.push(body.expected_revision);fixture.invoice.status='posted';fixture.next();return {data:structuredClone(fixture.invoice)}},
 updateInvoice:async(id,body)=>{if(body.expected_revision!==fixture.invoice.edit_revision)throw Error('DOCUMENT_CONFLICT: changed');fixture.writes.push(body);await new Promise(r=>setTimeout(r,40));Object.assign(fixture.invoice,body);fixture.next();return {data:structuredClone(fixture.invoice)}},
 postInvoice:async(id,revision)=>{fixture.posts.push(revision);if(revision!==fixture.invoice.edit_revision)throw Error('DOCUMENT_CONFLICT: changed');fixture.invoice.status='posted';fixture.next();return {data:structuredClone(fixture.invoice)}},
@@ -82,7 +82,7 @@ try {
   // Final input + two synchronous submissions: one invoice update and one posting.
   await qty.fill('99')
   await page.locator('form[data-supply-invoice-form]').evaluate(form=>{form.requestSubmit();form.requestSubmit()})
-  await page.waitForFunction(()=>document.querySelector('[data-testid=location]').textContent==='/suppliers/invoices')
+  await page.waitForFunction(()=>document.querySelector('[data-testid=location]').textContent==='/suppliers/invoices/i')
   assert.deepEqual(await page.evaluate(()=>({writes:fixture.writes.length,qty:fixture.writes[0].items[0].qty,base:fixture.writes[0].expected_revision,posts:fixture.posts})),{writes:1,qty:99,base:'r2',posts:['r2']})
   assert.equal(await page.evaluate(()=>fixture.productWrites.length),0)
   assert.equal(await page.evaluate(()=>localStorage.getItem('forsage:supply-invoice:edit-i:draft:v2')),null)
@@ -129,7 +129,7 @@ try {
   await failure.reload()
   assert.equal(await failure.locator('input[data-invoice-quantity]:visible').inputValue(),'98')
   await failure.getByRole('button',{name:'Провести',exact:true}).click()
-  await failure.waitForFunction(()=>document.querySelector('[data-testid=location]').textContent==='/suppliers/invoices')
+  await failure.waitForFunction(()=>document.querySelector('[data-testid=location]').textContent==='/suppliers/invoices/i')
   assert.equal(await failure.evaluate(()=>fixture.writes[0].invoice_id),'i')
   await failure.close()
   const scan=await setup()

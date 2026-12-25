@@ -6,7 +6,7 @@ import { desktopBridge } from '@/lib/desktopBridge'
 import { requestDesktopSync } from '@/features/products/productApi'
 import { useAuthStore } from '@/stores/authStore'
 import { durableLocalRequest } from '@/lib/durableLocalRequest'
-import type { LineItem, SupplierPaymentFundSource, InvoicePaymentMethod } from './invoiceFormModel'
+import type { LineItem, InvoicePaymentSource, InvoicePaymentMethod } from './invoiceFormModel'
 import type {
   Supplier, PaginatedSuppliers,
   SupplyInvoice, PaginatedInvoices, SupplierDebtsResult,
@@ -111,7 +111,7 @@ export const supplierApi = {
   commitReceiving: async (body: {
     invoice_id: string; expected_revision?: string; supplier_id: string
     invoice_number: string | null; notes: string | null; items: LineItem[]
-    payments: Array<{ amount: number; payment_method: InvoicePaymentMethod; fund_source: SupplierPaymentFundSource; shift_id?: string | null; note?: string | null }>
+    payments: Array<{ amount: number; payment_method: InvoicePaymentMethod; fund_source: InvoicePaymentSource; shift_id?: string | null; note?: string | null }>
   }) => {
     const local = localSupply()
     if (!local?.commitReceiving) throw new Error('Для безпечного приймання оновіть локальну програму на головному ПК. Дані не записано.')
@@ -180,7 +180,7 @@ export const supplierApi = {
     expected_revision?: string
     amount: number
     payment_method: 'cash' | 'card' | 'transfer'
-    fund_source: 'cashbox' | 'owner_funds' | 'bank_account' | 'business_card'
+    fund_source: InvoicePaymentSource
     shift_id?: string | null
     note?: string | null
   }) => {

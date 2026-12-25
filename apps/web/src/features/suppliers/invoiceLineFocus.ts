@@ -1,9 +1,9 @@
 export type InvoiceRowField = 'name' | 'sku' | 'barcode' | 'qty' | 'purchase' | 'retail'
 
 const fields: Record<InvoiceRowField, string> = {
-  name: 'input[placeholder="Назва товару"]',
+  name: '[placeholder="Назва товару"]',
   sku: 'input[placeholder="Артикул"]',
-  barcode: 'input[placeholder="скан / ввід"]',
+  barcode: 'input[aria-label="Штрихкод"]',
   qty: 'input[data-invoice-quantity]',
   purchase: 'input[data-invoice-price="purchase"]',
   retail: 'input[data-invoice-price="retail"]',
@@ -20,6 +20,6 @@ export function focusInvoiceLine(form: HTMLFormElement | null, rowKey: string, f
   if (!target) return false
   target.scrollIntoView({ block: 'center', inline: 'nearest' })
   target.focus({ preventScroll: true })
-  if (target instanceof HTMLInputElement) target.select()
+  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) target.select()
   return true
 }

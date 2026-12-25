@@ -1,4 +1,5 @@
 ﻿import { useState, useEffect } from 'react'
+import { CopyValue } from '@/components/CopyValue'
 import { useParams } from 'react-router-dom'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
 import { Edit3, Plus } from 'lucide-react'
@@ -48,7 +49,7 @@ export default function SupplierDetailPage() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
           <div>
             <p className="text-gray-500 text-xs mb-1">Телефон</p>
-            <p className="font-medium">{supplier.phone ?? '—'}</p>
+            {supplier.phone ? <CopyValue value={supplier.phone} label="Телефон" className="-ml-1 font-medium" /> : <p className="font-medium">—</p>}
           </div>
           <div>
             <p className="text-gray-500 text-xs mb-1">Email</p>

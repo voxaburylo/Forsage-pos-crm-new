@@ -1,3 +1,5 @@
+import { CopyValue } from '@/components/CopyValue'
+import { visibleSku } from './visibleSku'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ClipboardList, Link2, MapPin, ShoppingCart } from 'lucide-react'
@@ -46,7 +48,7 @@ function AnalogRows({ rows, error, reload, onLeave }: State & { reload: () => vo
             <div className="min-w-0 flex-1 basis-48">
               <button type="button" onClick={() => go('/products/' + product.id)} className="text-left text-sm font-medium text-blue-700 hover:text-blue-900">{product.name}</button>
               <p className="flex flex-wrap items-center gap-x-2 text-xs text-gray-500">
-                <span className="font-mono">{product.sku}</span>
+                {visibleSku(product.sku) && <CopyValue value={product.sku} label="Артикул" className="!min-h-7 font-mono" />}
                 {product.brand?.name && <span>{product.brand.name}</span>}
                 {product.storage_bin && <span className="inline-flex items-center gap-0.5"><MapPin size={11} aria-hidden="true" />{product.storage_bin}</span>}
               </p>

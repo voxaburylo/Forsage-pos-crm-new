@@ -7,7 +7,7 @@ export function productMoneyInput(value: string | undefined, label: string): num
 
 export function productHasNegativeMargin(purchase: string, retail: string): boolean {
   if (!purchase.trim() || !retail.trim()) return false
-  try { return productMoneyInput(purchase, 'Закупівельна ціна') > productMoneyInput(retail, 'Роздрібна ціна') }
+  try { return productMoneyInput(purchase, 'Закупівельна ціна') > productMoneyInput(retail, 'Ціна продажу') }
   catch { return false } // Field validation explains incomplete/invalid input on save.
 }
 
@@ -56,7 +56,7 @@ export function productEditorPayload(form: ProductFormData, canSeeMargin: boolea
   if (!payload.sku) throw new Error('Артикул обов’язковий')
   if (payload.name.length < 2) throw new Error('Назва мінімум 2 символи')
   if (!form.retail_price.trim()) throw new Error('Вкажіть роздрібну ціну')
-  payload.retail_price = kopecksToHryvnia(productMoneyInput(form.retail_price, 'Роздрібна ціна'))
+  payload.retail_price = kopecksToHryvnia(productMoneyInput(form.retail_price, 'Ціна продажу'))
   if (canSeeMargin) {
     payload.purchase_price = kopecksToHryvnia(productMoneyInput(form.purchase_price, 'Закупівельна ціна'))
   } else {

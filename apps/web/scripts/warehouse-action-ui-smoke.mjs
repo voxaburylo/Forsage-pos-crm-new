@@ -111,7 +111,7 @@ try {
   // Reserve: available stock, strict comma input, synchronous double submit, close guard.
   await reset('/reserves')
   await page.getByRole('button',{name:'Створити резерв',exact:true}).click()
-  await choose('Введіть назву або SKU товару...')
+  await choose('Введіть назву або артикул товару...')
   await dialog().getByText('Арт.: OIL | Доступно: 5 л',{exact:true}).waitFor()
   await dialog().getByLabel('Кількість *',{exact:true}).fill('1e2')
   await dialog().locator('form').evaluate(e=>e.requestSubmit())
@@ -202,7 +202,7 @@ try {
 
   // Old create results for every form must not emit success or reload after leaving.
   for(const [route,open,placeholder,key,submit] of [
-    ['/reserves','Створити резерв','Введіть назву або SKU товару...','reserve','Створити резерв'],
+    ['/reserves','Створити резерв','Введіть назву або артикул товару...','reserve','Створити резерв'],
     ['/movements','Нове переміщення','Назва або артикул...','movement','Перемістити товар'],
     ['/consumptions','Видати товар','Пошук товару по назві або артикулу...','consumption','Зберегти та списати зі складу'],
   ]){
