@@ -238,6 +238,7 @@ scenario('barcode', async () => {
   await warned('A0001107077, R0001107077')
   await scan('9999999999994')
   await warned('9999999999994» не знайдено')
+  await page.waitForFunction(() => document.querySelector('input[data-invoice-search]').value === '9999999999994') // набране перейде в новий рядок
   assert.equal(await rows.count(), 2)
   // Поки чекаємо відповідь, сканують далі: жоден скан не губиться, а однакові складаються.
   await page.evaluate(() => { fixture.slow = 400 })
@@ -245,7 +246,16 @@ scenario('barcode', async () => {
   await scan('4041248999844')
   await scan('5012759380048')
   await count(3)
+  const quantities = expected => page.waitForFunction(want => JSON.stringify([...document.querySelectorAll('tbody [data-invoice-row] input[data-invoice-quantity]')].map(input => input.value)) === want, JSON.stringify(expected))
+  await quantities(['3', '1', '2'])
   assert.deepEqual(await qty(), ['3', '1', '2'])
+  // Повільний пошук і сканер без пауз: код забирається з поля одразу, кількість не губиться.
+  await page.evaluate(() => { fixture.slowSearch = 250 })
+  for (const code of ['4041248999844', '4059923115243', '4041248999844', '5012759380048', '4059923115243']) await scan(code)
+  await quantities(['5', '3', '3'])
+  assert.equal(await rows.count(), 3)
+  assert.equal(await search.inputValue(), '')
+  await page.evaluate(() => { fixture.slowSearch = 0 })
   // Закупку цьому працівникові не показують — рядок є, ціну вписують з накладної.
   await warned('впишіть закупку')
   assert.equal(await value(2, '[placeholder="Назва товару"]'), 'Тяга рульова DELPHI TA2092')

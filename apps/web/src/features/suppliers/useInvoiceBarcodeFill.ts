@@ -11,10 +11,10 @@ interface Deps {
   setItems: (update: SetStateAction<LineItem[]>) => void
   /** Додати нашу картку рядком (або +1 до наявного), курсора й пошуку не чіпаючи. */
   addCard: (product: Product) => void
-  /** Скан опрацьовано: очистити пошук і чекати наступний. */
-  done: () => void
+  /** Товару за кодом не додано: код повертається в пошук, якщо там ще не сканують наступний. */
+  missed: (code: string) => void
   /** Кілька наших карток — показати список для вибору. */
-  choose: (products: Product[]) => void
+  choose: (code: string, products: Product[]) => void
 }
 
 /** Наші картки для знайденого товару: привʼязані до нього або з тим самим номером і виробником. */
@@ -32,7 +32,7 @@ const warnSimilar = (card: Product | null) => {
 }
 
 /** Заводський штрихкод у приході → рядок із назвою й ціною Автотехнікса (правила — invoiceBarcodeFill.ts). */
-export function useInvoiceBarcodeFill({ itemsRef, setItems, addCard, done, choose }: Deps) {
+export function useInvoiceBarcodeFill({ itemsRef, setItems, addCard, missed, choose }: Deps) {
   // Код, який зараз шукаємо → скільки разів його вже відсканували (друга така сама коробка, поки чекали відповідь).
   const pending = useRef(new Map<string, number>())
 
@@ -50,10 +50,9 @@ export function useInvoiceBarcodeFill({ itemsRef, setItems, addCard, done, choos
     else if (itemsRef.current.some(item => item.client_key === rowKey && !item.purchase_price)) toast.warning('Ціну Автотехнікса не отримано — впишіть закупку з накладної.')
   }
 
-  /** Скан у пошуку товару. same() — у полі досі цей код: якщо вже сканують наступний, поле не чіпаємо. */
-  async function scan(code: string, same: () => boolean): Promise<void> {
-    const finish = () => { if (same()) done() }
-    if (bump(code)) { finish(); return }
+  /** Скан у пошуку товару, якого немає в наших картках. */
+  async function scan(code: string): Promise<void> {
+    if (bump(code)) return
     const waiting = pending.current.get(code)
     if (waiting) { pending.current.set(code, waiting + 1); return }
     pending.current.set(code, 1)
@@ -61,33 +60,34 @@ export function useInvoiceBarcodeFill({ itemsRef, setItems, addCard, done, choos
       const found = await findBarcodeItem(code)
       if (found.kind === 'many') {
         toast.warning(`Штрихкод ${code} в Автотехнікса мають кілька товарів: ${found.numbers.join(', ')}. Знайдіть потрібний за артикулом.`)
+        missed(code)
         return
       }
       if (found.kind === 'none') {
         toast.warning(`«${code}» не знайдено. Новий товар — «+ Новий рядок»: набране перейде в рядок.`)
+        missed(code)
         return
       }
       const { cards, similar } = await ownCards(found)
       const count = pending.current.get(code) ?? 1
       if (cards.length > 1) {
-        if (same()) choose(cards)
+        choose(code, cards)
         toast.warning(`Штрихкод ${code} — ${barcodeRow(found.article).product_name}. У нас кілька таких карток: виберіть потрібну.`)
         return
       }
       if (cards.length === 1) {
         for (let i = 0; i < count; i++) addCard(cards[0])
         toast.success(`За штрихкодом — наша картка: ${cards[0].name}`)
-        finish()
         return
       }
       const row = makeDraftItem({ ...barcodeRow(found.article), barcode: code, qty: count })
       setItems(prev => [...prev, row])
       toast.success(`З Автотехнікса: ${row.product_name}. Ціну звірте з накладною.`)
       warnSimilar(similar)
-      finish()
       void fillPrice(row.client_key, code)
     } catch {
       toast.warning(`Не вдалося перевірити штрихкод ${code}. Відскануйте ще раз.`)
+      missed(code)
     } finally { pending.current.delete(code) }
   }
 

@@ -8,6 +8,7 @@ import type { InvoiceRowApi } from './invoiceRowApi'
 import { appendInvoiceRows, draftFromSearch, looksLikeBarcode } from './invoiceRowsAppend'
 import { findExistingProductForItem } from './invoiceProductLookup'
 import { useInvoiceBarcodeFill } from './useInvoiceBarcodeFill'
+import { useInvoiceScanField } from './useInvoiceScanField'
 import { rowAfterCardSaved } from './invoiceRowCardModel'
 import { useAiInvoiceMatching } from './useAiInvoiceMatching'
 import { bindInvoiceCandidate, invoiceMatchProblems, type InvoiceCandidate } from './aiInvoiceMatching'
@@ -492,9 +493,12 @@ export default function InvoiceFormPage() {
   const [productSearchFailed, setProductSearchFailed] = useState(false)
   // Пошук товарів. Ігноруємо запізнілу відповідь попереднього запиту,
   // щоб старі підказки не поверталися після зміни або очищення поля.
+  const chosenForRef = useRef('') // за цим кодом уже показано картки на вибір — новий пошук їх не стирає
   useEffect(() => {
     const query = productSearch.trim()
     setProductSearchFailed(false)
+    if (query && chosenForRef.current === query) return
+    chosenForRef.current = ''
     if (!query) {
       setProductResults([])
       return
@@ -534,9 +538,11 @@ export default function InvoiceFormPage() {
     if (e.key !== 'Enter') return
     e.preventDefault()
     const input = e.currentTarget
-    await addBySearch(productSearch.trim(), () => input.value.trim())
+    const query = input.value.trim()
+    if (looksLikeBarcode(query)) { setProductResults([]); scanField.scan(query); return }
+    await addBySearch(query, () => input.value.trim())
   }
-  /** Знайти й додати товар за набраним або відсканованим. Скан лишає курсор у пошуку: далі — наступний товар (24.12.2026). */
+  /** Знайти й додати товар за набраним. */
   async function addBySearch(query: string, currentText: () => string) {
     if (!query || productSearchCommitRef.current) return
     productSearchCommitRef.current = true
@@ -550,8 +556,6 @@ export default function InvoiceFormPage() {
       const exactResult = findExactProductForQuery(query, res.data)
       if (exactResult) { add(exactResult); return }
       setProductResults(res.data)
-      // 26.12.2026: заводський штрихкод, якого немає в наших картках, шукаємо в Автотехнікса; сканувати далі можна одразу.
-      if (looksLikeBarcode(query)) { focusProductSearch(); void barcodeFill.scan(query, () => currentText() === query); return }
       if (res.data.length) toast.warning('Виберіть потрібний товар зі списку. Новий товар додається через «+ Новий рядок».')
       else toast.warning(`«${query}» не знайдено. Новий товар — «+ Новий рядок»: набране перейде в рядок.`)
       focusProductSearch()
@@ -561,8 +565,21 @@ export default function InvoiceFormPage() {
       productSearchCommitRef.current = false
     }
   }
+  /** Відскановане: спершу наші картки, далі прайс Автотехнікса. Курсор лишається в пошуку: далі — наступний товар. */
+  async function addByBarcode(code: string) {
+    try {
+      const exact = findExactProductForQuery(code, (await productApi.search(code, 200)).data)
+      if (exact) addItem(exact, barcodeOf(exact, code) ? 'none' : 'qty')
+      else void barcodeFill.scan(code)
+    } catch {
+      if (!scanField.putBack(code)) toast.warning(`Не вдалося перевірити штрихкод ${code}. Відскануйте ще раз.`)
+    }
+  }
+  const scanField = useInvoiceScanField({ setText: setProductSearch, lookup: addByBarcode,
+    field: () => invoiceFormRef.current?.querySelector<HTMLInputElement>('input[data-invoice-search]') })
   const barcodeFill = useInvoiceBarcodeFill({ itemsRef, setItems, addCard: product => addItem(product, 'none'),
-    done: () => { setProductSearch(''); setProductResults([]); focusProductSearch() }, choose: setProductResults })
+    missed: code => { scanField.putBack(code) },
+    choose: (code, products) => { if (scanField.putBack(code)) { chosenForRef.current = code; setProductResults(products) } } })
   function focusProductSearch() {
     setImportTab('manual')
     window.setTimeout(() => {
@@ -1418,7 +1435,7 @@ export default function InvoiceFormPage() {
     generateBarcode: index => { void generateBarcodeForRow(index) },
     scanKeyDown: onBarcodeKeyDown,
     keyDown: handleRowFieldKeyDown,
-    scanned: code => { void addBySearch(code, () => code) },
+    scanned: code => { focusProductSearch(); scanField.scan(code) },
     recalcByGrid: index => { void recalcRetail(index, true) },
     quickPercent: applySingleQuickPercent,
     remove: removeItem,
