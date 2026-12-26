@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Link2, MapPin, Plus } from 'lucide-react'
 import type { Product } from '@/types/product'
-import { kopecksToHryvnia } from '@/types/product'
+import { formatMoney } from '@/lib/utils'
 import { productApi } from '@/features/products/productApi'
 import { normalizeAnalogs, queueAnalogLookup } from './analogLookup'
 import { visibleSku } from '@/features/products/visibleSku'
@@ -63,7 +63,7 @@ export function AnalogProducts({ productId, onAdd }: { productId: string; onAdd:
               {p.storage_bin && <p className="flex gap-1 text-xs text-gray-400 mt-1"><MapPin size={12} />{p.storage_bin}</p>}
             </div>
             <div className="shrink-0 text-right">
-              <p className="font-bold text-white">{kopecksToHryvnia(p.retail_price)} грн</p>
+              <p className="font-bold text-white">{formatMoney(p.retail_price)}</p>
               <p className={`text-xs ${qty > 0 ? 'text-green-400' : 'text-red-400'}`}>{qty > 0 ? `${qty} ${p.unit}` : 'Немає в наявності'}</p>
               <button type="button" disabled={!p.is_service && qty <= 0} onClick={() => onAdd(p)}
                 className="mt-2 flex items-center gap-1 rounded px-2 py-1 bg-yellow-400 text-black text-xs disabled:opacity-40">

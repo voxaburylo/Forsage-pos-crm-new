@@ -31,7 +31,7 @@ describe('debt at handover and current debt', () => {
 
   it.each([false,true])('provides the same methods in either theme (dark=%s)', dark => {
     const html=renderToStaticMarkup(<DebtPaymentMethods method="transfer" dark={dark} onChange={noop}/>)
-    expect(html).toMatch(/Готівка.*Картка.*aria-pressed="true"[^>]*>Переказ/)
+    expect(html).toMatch(/Готівка.*Термінал.*aria-pressed="true"[^>]*>Переказ/)
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(1)
   })
 })

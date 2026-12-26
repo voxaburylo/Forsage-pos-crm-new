@@ -9,6 +9,7 @@ import { PrintService } from '@/lib/printService'
 import { SingleFlight } from '@/lib/singleFlight'
 import { toast } from '@/components/ui/Toast'
 import { resolveReceiptPrinter } from './receiptPrinterSettings'
+import { PAY_LABEL } from './paymentNames'
 
 // Синхронна генерація QR (SVG) — щоб був готовий одразу на момент друку
 function qrSvg(text: string): string {
@@ -25,10 +26,6 @@ interface Props {
   shopPhone?: string
   sellerName?: string
   paperWidthMm?: 58 | 80
-}
-
-const PAY_LABEL: Record<string, string> = {
-  cash: 'Готівка', card: 'Картка', debt: 'Борг', mixed: 'Змішано', transfer: 'Переказ',
 }
 
 function cached(key: string): string {

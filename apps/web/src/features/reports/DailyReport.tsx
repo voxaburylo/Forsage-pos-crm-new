@@ -46,7 +46,7 @@ const PAYMENT_COLOR: Record<string, 'green' | 'blue' | 'red'> = {
   cash: 'green', card: 'blue', debt: 'red',
 }
 const PAYMENT_LABELS: Record<string, string> = {
-  cash: 'Готівка', card: 'Картка', transfer: 'Переказ', account: 'Рахунок клієнта', debt: 'Борг', mixed: 'Змішана',
+  cash: 'Готівка', card: 'Термінал', transfer: 'Переказ', account: 'Рахунок клієнта', debt: 'Борг', mixed: 'Змішана',
 }
 
 interface WeekDay { date: string; revenue: number; sales: number; gross_revenue: number; returns_total: number }
@@ -624,7 +624,7 @@ export default function DailyReport() {
               { label: 'Сума товарів після повернень', value: soldReady ? formatMoney(soldRevenue) : '—' },
               { label: 'Прийнято оплат до повернень', value: formatMoney(report.payment_received_total) },
               { label: 'Готівка', value: formatMoney(report.by_method.cash) },
-              { label: 'Картка', value: formatMoney(report.by_method.card) },
+              { label: 'Термінал', value: formatMoney(report.by_method.card) },
               { label: 'Переказ', value: formatMoney(report.by_method.transfer) },
               { label: 'З рахунку клієнта', value: formatMoney(report.by_method.account) },
             ].map(({ label, value }) => (

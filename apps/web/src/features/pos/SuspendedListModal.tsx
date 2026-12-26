@@ -80,7 +80,7 @@ export function SuspendedListModal({ open, onClose, onResume, onChanged }: Props
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <div className="absolute inset-0 bg-black/70" onClick={safeClose} />
-      <div className="relative bg-[#1A1A1A] rounded-2xl border border-gray-700 w-full max-w-2xl mx-4 max-h-[80vh] flex flex-col">
+      <div role="dialog" aria-modal="true" aria-label="Відкладені чеки" className="relative bg-[#1A1A1A] rounded-2xl border border-gray-700 w-full max-w-2xl mx-4 max-h-[80vh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-800 shrink-0">
           <h2 className="text-white text-lg font-bold">Відкладені чеки</h2>

@@ -1,11 +1,11 @@
-const methods = { cash: 'Готівка', card: 'Картка', transfer: 'Переказ' }
+const methods = { cash: 'Готівка', card: 'Термінал', transfer: 'Переказ' }
 export type DebtMethod = keyof typeof methods
 
-type Props = { method: DebtMethod; onChange: (value: DebtMethod) => void; dark?: boolean }
+type Props = { method: DebtMethod; onChange: (value: DebtMethod) => void; dark?: boolean; label?: string }
 
 /** One set of supported methods for debt repayment from the customer's account, order and POS. */
-export function DebtPaymentMethods({ method, onChange, dark = false }: Props) {
-  return <div role="group" aria-label="Спосіб погашення боргу"
+export function DebtPaymentMethods({ method, onChange, dark = false, label = 'Спосіб погашення боргу' }: Props) {
+  return <div role="group" aria-label={label}
     className={'grid grid-cols-3 gap-1 rounded-lg p-1 ' + (dark ? 'bg-[#111]' : 'bg-slate-100')}>
     {(Object.keys(methods) as DebtMethod[]).map(key =>
       <button type="button" key={key} aria-pressed={method === key} onClick={() => onChange(key)}

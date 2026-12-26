@@ -53,7 +53,8 @@ try {
     await page.locator('input[data-bonus-max]').waitFor()
     return page
   }
-  for (const method of ['cash', 'card', 'mixed', 'transfer']) {
+  for (const method of ['cash', 'card', 'mixed', 'mixed-transfer', 'transfer']) {
+    const mixed = method.startsWith('mixed')
     const page = await setup()
     const bonus = page.locator('input[data-bonus-max]')
     // Рішення власника 20.11.2026: бонусами — весь товар (90 грн), але не застава за сердечник.
@@ -64,9 +65,10 @@ try {
     if (method === 'cash') await page.getByRole('button', { name: 'Без решти', exact: true }).click()
     if (method === 'card') await page.getByRole('button', { name: 'Термінал', exact: true }).click()
     if (method === 'transfer') await page.getByRole('button', { name: 'Переказ на карту', exact: true }).click()
-    if (method === 'mixed') {
+    if (mixed) {
       await page.getByRole('button', { name: 'Змішана оплата', exact: true }).click()
-      await page.getByPlaceholder('0.00').last().fill('100')
+      await page.getByLabel('Готівкова частина').fill('100')
+      if (method === 'mixed') await page.getByRole('button', { name: 'Решта — термінал', exact: true }).click()
     }
     await page.getByRole('button', { name: 'ОПЛАТИТИ', exact: true }).click()
     if (method === 'card' || method === 'mixed') {
@@ -83,11 +85,12 @@ try {
     }
     await page.waitForFunction(() => fixture.calls.length === 1, null, { timeout: 7000 })
     const [actual, cash, redeemed, split, fiscal, auth, print] = await page.evaluate(() => fixture.calls[0])
-    assert.equal(actual, method); assert.equal(redeemed, 9000)
+    assert.equal(actual, mixed ? 'mixed' : method); assert.equal(redeemed, 9000)
     assert.equal(fiscal, false); assert.equal(print, false)
     if (method === 'cash') assert.equal(cash, 20000)
     if (method === 'card' || method === 'mixed') assert.equal(auth, 'TEST-ONLY')
-    if (method === 'mixed') assert.deepEqual(split, { cash_amount: 10000, card_amount: 10000 })
+    if (method === 'mixed') assert.deepEqual(split, { cash_amount: 10000, card_amount: 10000, transfer_amount: 0 })
+    if (method === 'mixed-transfer') assert.deepEqual(split, { cash_amount: 10000, card_amount: 0, transfer_amount: 10000 })
     await page.evaluate(() => fixture.resolve()); await page.close()
   }
   const retry = await setup()

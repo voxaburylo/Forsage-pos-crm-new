@@ -9,6 +9,21 @@ export function initialRefundMethod(debt?: ReturnDebt, cashLeft?: number | null)
   return cashLeft === 0 ? 'terminal' : 'cash'
 }
 
+/**
+ * 26.12.2026 (огляд каси, п. 20): лише ті способи, які каса справді прийме. Чек без клієнта, сплачений переказом, пропонував
+ * і готівку, і борг, і рахунок — відмова приходила аж після «Оформити».
+ */
+export function refundMethods(input: { offset: number; bank?: ReturnDebt['bank_method']; hasCustomer: boolean; cashLeft?: number | null; total: number }): RefundMethod[] {
+  if (input.offset) return ['debt_reduction']
+  const cashOk = !input.bank && (input.cashLeft == null || (input.cashLeft > 0 && input.total <= input.cashLeft))
+  return [
+    ...(cashOk ? ['cash' as const] : []),
+    'terminal',
+    ...(input.hasCustomer && !input.bank ? ['debt_reduction' as const] : []),
+    ...(input.hasCustomer ? ['credit' as const] : []),
+  ]
+}
+
 export function fiscalRefundPayment(method: RefundMethod, bank: ReturnDebt['bank_method'], total: number) {
   return {
     cash: method === 'cash' ? total : 0,

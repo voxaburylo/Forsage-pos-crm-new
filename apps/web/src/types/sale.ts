@@ -6,6 +6,7 @@ export interface SaleItem {
   sku?: string | null
   qty: number
   unit_price: number   // копійки
+  purchase_price?: number // копійки; каса віддає для відкладеного чека
   discount: number     // копійки
   total: number        // копійки
   product?: {

@@ -29,7 +29,7 @@ describe('refund goes back the way the receipt was paid', () => {
   it('a card receipt is not paid back from the drawer and the form defaults to the terminal', () => {
     const sale = sell([{ method: 'card', amount: 50000 }])
     expect(pos.getSaleForReturn(sale.sale_id).sale.cash_refund_left).toBe(0)
-    expect(() => refund(sale.sale_id, 'cash')).toThrow('Термінал')
+    expect(() => refund(sale.sale_id, 'cash')).toThrow('на картку')
     expect(pos.getExpectedCash(cashier)?.expected_amount).toBe(100000)
     expect(refund(sale.sale_id, 'terminal').refund_kopecks).toBe(25000)
   })

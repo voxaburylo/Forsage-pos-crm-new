@@ -18,6 +18,7 @@ import { assertCheckoutPayload, assertSaleMoney } from './checkoutValidation'
 import { reserveHolders, reservedStockProblem } from './reservedStock'
 import { productHistoryTextMatch, saleHistoryFilters, type SaleHistoryFilters } from './saleHistorySearch'
 import { accrueCashback } from '../cashbackAccrual'
+import { saleSearchText } from './saleSearchText'
 
 export class LocalPosSales extends LocalPosCustomers {
   getSale(saleId: string, tenantId = DEFAULT_TENANT_ID): any {
@@ -60,7 +61,8 @@ export class LocalPosSales extends LocalPosCustomers {
       params.push(input.status)
     }
     where.push(...saleHistoryFilters(input, params))
-    const raw = String(input.search ?? '').trim()
+    // 26.12.2026 (огляд каси, п. 24): номер чека скрізь показано з «#», а пошук із «#» нічого не знаходив.
+    const raw = saleSearchText(input.search)
     if (raw) {
       const lower = raw.toLocaleLowerCase('uk-UA')
       const title = lower.replace(/(^|\s)\S/g, (char) => char.toLocaleUpperCase('uk-UA'))
@@ -161,10 +163,12 @@ export class LocalPosSales extends LocalPosCustomers {
         id: randomUUID(), product_id: product.id, description: product.name, sku: product.sku,
         qty, unit_price: unitPrice, purchase_price: product.purchase_price,
         discount, total: lineTotal(qty, unitPrice, discount),
+        // П. 19: без застави відкладений чек повертався з меншою сумою, ніж був.
+        core_deposit_amount: product.requires_core_return ? money(product.core_deposit_amount ?? 0) : 0,
       }
     })
     if (!prepared.length) throw new Error('Чек порожній')
-    const subtotal = prepared.reduce((sum: number, item: any) => sum + item.total, 0)
+    const subtotal = prepared.reduce((sum: number, item: any) => sum + item.total + money(item.core_deposit_amount * item.qty), 0)
     this.db.transaction(() => {
       this.db.prepare(`
         INSERT INTO sales (
@@ -183,12 +187,12 @@ export class LocalPosSales extends LocalPosCustomers {
         this.db.prepare(`
           INSERT INTO sale_items (
             id, tenant_id, sale_id, product_id, description, sku, qty, unit_price,
-            purchase_price, discount, total, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            purchase_price, discount, total, core_deposit_amount, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           item.id, tenantId, saleId, item.product_id, item.description, item.sku,
           item.qty, item.unit_price, item.purchase_price, item.discount, item.total,
-          timestamp, timestamp,
+          item.core_deposit_amount, timestamp, timestamp,
         )
       }
       this.addOutbox(tenantId, 'sale', saleId, 'sale.suspended', {

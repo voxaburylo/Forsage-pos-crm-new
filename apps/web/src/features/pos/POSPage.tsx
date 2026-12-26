@@ -38,7 +38,7 @@ import type { Sale } from '@/types/sale'
 import type { Shift } from '@/types/shift'
 import { formatMoney } from '@/lib/utils'
 import { toast } from '@/components/ui/Toast'
-import { initAudio, playCashRegister } from '@/lib/audioService'
+import { initAudio, playCashRegister, playErrorTone } from '@/lib/audioService'
 import { api } from '@/lib/api'
 import { adminApi } from '@/features/admin/adminApi'
 import { useAuthStore } from '@/stores/authStore'
@@ -47,6 +47,8 @@ import { useOfflineSync } from '@/hooks/useOfflineSync'
 import { cacheCurrentShift, decrementCachedStock, enqueueSale, getCachedStaff } from '@/lib/offlineDB'
 import { OfflineSalesModal } from './OfflineSalesModal'
 import { usePOSBarcodeScanner } from './usePOSBarcodeScanner'
+import './posWindows.css'
+import { posWindowOpen, scanDuringPaymentText, scanRoute } from './posScanGate'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { connectOpenReceipts } from './cartRecovery'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
@@ -84,11 +86,13 @@ function OpenShiftScreen({ onOpened, onBack }: { onOpened: (shift?: Shift) => vo
   // 17.12.2026: «Підставлено…» пишемо лише тоді, коли сума справді підставлена з минулого закриття.
   const [prefilledCash] = useState(cash)
   const [loading, setLoading] = useState(false)
-  const parsedCash = cash.trim() === '' ? 0 : parseMoneyInput(cash)
+  // 26.12.2026 (п. 10): порожнє поле мовчки ставало нулем, і ввечері каса не сходилась. Порожня каса — це введений «0».
+  const emptyCash = cash.trim() === ''
+  const parsedCash = emptyCash ? null : parseMoneyInput(cash)
   const cashValid = parsedCash !== null
 
   async function handleOpen() {
-    if (loading || !cashValid) return
+    if (loading || parsedCash === null) return
     const kopecks = parsedCash
     setLoading(true)
     try {
@@ -135,11 +139,13 @@ function OpenShiftScreen({ onOpened, onBack }: { onOpened: (shift?: Shift) => vo
           value={cash}
           onChange={(e) => setCash(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !loading && cashValid) handleOpen() }}
-          placeholder="0.00 ₴"
+          placeholder="Сума, ₴"
           aria-label="Початковий залишок готівки"
           className="w-full bg-[#1A1A1A] text-white text-2xl font-bold text-center rounded-xl px-4 py-4 border border-gray-700 focus:outline-none focus:border-yellow-400 mb-4"
         />
-        {!cashValid && <p className="text-red-400 text-xs -mt-2 mb-3">{moneyFormatHint}</p>}
+        {!cashValid && (emptyCash
+          ? <p className="text-gray-300 text-sm -mt-2 mb-3">Каса порожня? Введіть 0</p>
+          : <p className="text-red-400 text-xs -mt-2 mb-3">{moneyFormatHint}</p>)}
         <button onClick={handleOpen} disabled={loading || !cashValid} style={{ minHeight: 56 }}
           className="w-full bg-yellow-400 hover:bg-yellow-300 text-black font-bold text-lg rounded-xl py-4 disabled:opacity-50 transition-colors">
           {loading ? 'Відкриваємо...' : 'Відкрити зміну'}
@@ -191,9 +197,23 @@ export default function POSPage() {
     }).catch(() => { if (active) toast.error('Не вдалося відкрити рахунок клієнта') })
     return () => { active = false }
   }, [customerParams, setCustomerParams])
+  /** П. 16: у чеку вже стоїть клієнт із боргом — «Борги» відкриваються одразу на ньому, а не на загальному списку. */
+  async function openDebts() {
+    const customerId = usePOSStore.getState().customer?.id
+    let customer: Customer | null = null
+    if (customerId) {
+      try {
+        const { data } = await customerApi.get(customerId)
+        if (Number(data.debt_balance) > 0) customer = data
+      } catch { /* показуємо список боржників */ }
+    }
+    setDebtCustomer(customer)
+    setDebtMode('debt')
+    setDebtPayOpen(true)
+  }
   const [suspendOpen, setSuspendOpen]   = useState(false)
   const [suspendedOpen, setSuspendedOpen] = useState(false)
-  const [, setSuspendedCount] = useState(0)
+  const [suspendedCount, setSuspendedCount] = useState(0)
   const [lastSale, setLastSale]         = useState<Sale | null>(null)
   const autoPrintRef                    = useRef(false)
   const paymentPrintChoiceRef           = useRef<boolean | null>(null)
@@ -243,14 +263,19 @@ export default function POSPage() {
   const searchRef = useRef<SearchPanelHandle>(null)
   const earlyBarcodeScans = useRef<string[]>([])
   const routeBarcodeScan = useCallback((code: string) => {
-    if (payOpen) return
-    if (findReceiptOpen) {
+    const route = scanRoute({ payOpen, finderOpen: findReceiptOpen, windowOpen: posWindowOpen() })
+    if (route === 'blocked') {
+      playErrorTone()
+      toast.warning(scanDuringPaymentText(code))
+      return
+    }
+    if (route === 'finder') {
       window.dispatchEvent(new CustomEvent('forsage:receipt-finder-scan', { detail: { code } }))
       return
     }
     const panel = searchRef.current
     if (panel) {
-      panel.scanBarcode(code)
+      panel.scanBarcode(code, { customerOnly: route === 'customer' })
       return
     }
     // Перший скан може прийти між підключенням глобального HID-обробника
@@ -298,6 +323,18 @@ export default function POSPage() {
   function handleEditSelectedCustomer() {
     const customer = usePOSStore.getState().customer
     if (customer && !customerEditLoading) void openCustomerEditor(customer.id, false)
+  }
+
+  /** П. 19: відкладений чек пам'ятає лише ім'я й телефон — борг, знижку й бонусний режим беремо з картки клієнта. */
+  async function refreshReceiptCustomer(customerId: string) {
+    try {
+      const { data } = await customerApi.get(customerId)
+      const receipt = usePOSStore.getState()
+      if (receipt.customer?.id !== customerId) return
+      const customer = posCustomerFromCustomer(data)
+      receipt.setCustomer(customer)
+      receipt.setAutomaticDiscountPct(customer.tierDiscountPct)
+    } catch { toast.warning('Знижку й борг клієнта не завантажено. Виберіть клієнта в чеку ще раз') }
   }
 
   const refreshSuspendedCount = useCallback(() => {
@@ -559,7 +596,7 @@ export default function POSPage() {
     method: 'cash' | 'card' | 'debt' | 'mixed' | 'transfer',
     cashReceived?: number,
     bonusRedeemed?: number,
-    split?: { cash_amount: number; card_amount: number },
+    split?: import('./paymentNames').SplitAmounts,
     isFiscal?: boolean,
     terminalAuthCode?: string,
     printAfterPayment?: boolean,
@@ -682,7 +719,7 @@ export default function POSPage() {
           product: { id: item.productId, sku: item.sku, name: item.name, unit: item.unit },
         })),
       }
-      paymentPrintChoiceRef.current = printAfterPayment === true
+      paymentPrintChoiceRef.current = printAfterPayment === true ? true : null
       setLastSale(localReceipt)
       store.clearReceipt()
       setPayOpen(false)
@@ -701,7 +738,8 @@ export default function POSPage() {
     try {
       const sale = await completeSale(method, { cashReceived, bonusRedeemed, split, isFiscal, terminalAuthCode, debtApproval })
       if (sale) {
-        paymentPrintChoiceRef.current = printAfterPayment === true
+        // Звичайна «ОПЛАТИТИ» друкує за налаштуванням «Авто-друк чека» (п. 35: воно ні на що не впливало).
+        paymentPrintChoiceRef.current = printAfterPayment === true ? true : null
         setLastSale(sale as Sale)
         setPayOpen(false)
         playCashRegister()
@@ -757,7 +795,7 @@ export default function POSPage() {
       {crashSale && (
         <div className="bg-blue-900/20 border-b border-blue-500/30 px-4 py-2 flex items-center justify-between gap-3 shrink-0">
           <span className="text-blue-300 text-sm">
-            Знайдено продаж <strong>#{crashSale.sale_number}</strong> на {((crashSale.total ?? 0) / 100).toFixed(2)} ₴ — схоже, він пройшов після збою. Не пробивайте повторно, якщо це той самий чек.
+            Знайдено продаж <strong>#{crashSale.sale_number}</strong> на {formatMoney(crashSale.total ?? 0)} — схоже, він пройшов після збою. Не пробивайте повторно, якщо це той самий чек.
           </span>
           <div className="flex items-center gap-2 shrink-0">
             <button
@@ -800,7 +838,7 @@ export default function POSPage() {
           <ReadyOrdersPanel />
           {/* 25.11.2026 (власник не знайшов, де закрити борг): список боржників і «Розрахунки клієнта» одним кліком. */}
           {desktopRuntime && (
-            <button onClick={() => { setDebtCustomer(null); setDebtMode('debt'); setDebtPayOpen(true) }}
+            <button onClick={() => void openDebts()}
               data-pos-debts
               className="flex items-center gap-1.5 h-10 px-2.5 rounded-lg text-red-300 hover:text-red-200 hover:bg-gray-800 transition-colors text-xs font-medium"
               title="Борги клієнтів: закрити борг, замовлення, рахунок клієнта">
@@ -810,17 +848,17 @@ export default function POSPage() {
           <button onClick={() => setCashOpen(true)}
             className="flex items-center gap-1.5 h-10 px-2.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 transition-colors text-xs font-medium"
             title="Внесення та витрата готівки">
-            <ArrowLeftRight size={15} /><span className="hidden xl:inline">Каса</span>
+            <ArrowLeftRight size={15} /><span className="hidden lg:inline">Каса</span>
           </button>
-          <button onClick={() => navigate('/returns')}
+          <button onClick={() => openView('/returns')}
             className="flex items-center gap-1.5 h-10 px-2.5 rounded-lg text-orange-400 hover:text-orange-300 hover:bg-gray-800 transition-colors text-xs font-medium"
             title="Повернення товару за чеком">
-            <RotateCcw size={15} /><span className="hidden xl:inline">Повернення</span>
+            <RotateCcw size={15} /><span className="hidden lg:inline">Повернення</span>
           </button>
           <button onClick={() => setFindReceiptOpen(true)}
             className="flex items-center gap-1.5 h-10 px-2.5 rounded-lg text-blue-300 hover:text-blue-200 hover:bg-gray-800 transition-colors text-xs font-medium"
             title="Останні чеки за 14 днів, пошук і повторний друк (F9)">
-            <ReceiptText size={15} /><span className="hidden xl:inline">Чеки</span>
+            <ReceiptText size={15} /><span className="hidden lg:inline">Чеки</span>
           </button>
           <button onClick={() => setHelpOpen(true)}
             className="flex items-center gap-1.5 h-10 px-2.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 transition-colors text-xs font-medium"
@@ -836,7 +874,7 @@ export default function POSPage() {
           )}
           <div className="w-px h-7 bg-gray-800 mx-1" />
           <div className="flex items-center gap-2 mr-1">
-            <span className="text-yellow-400 font-bold text-lg tabular-nums tracking-tight">{formatMoney(store.total)}</span>
+            <span className="hidden xl:inline text-yellow-400 font-bold text-lg tabular-nums tracking-tight">{formatMoney(store.total)}</span>
             <button onClick={() => setCloseOpen(true)}
               className="flex items-center gap-2 bg-red-900/40 hover:bg-red-800/60 text-red-300 text-sm font-bold px-4 rounded-xl transition-colors h-11 border-2 border-red-900/40 hover:border-red-700/60"
               title="Закрити зміну">
@@ -869,8 +907,10 @@ export default function POSPage() {
                 { icon: '🛞', label: 'Шиномонтаж', action: () => { setQuickCharge('tire_service'); setMobileMenuOpen(false) } },
                 { icon: '💰', label: 'Вільна сума', action: () => { setQuickCharge('free_sale'); setMobileMenuOpen(false) } },
                 { icon: '↔️', label: 'Каса', action: () => { setCashOpen(true); setMobileMenuOpen(false) } },
-                { icon: '↩️', label: 'Повернення', action: () => { setMobileMenuOpen(false); navigate('/returns') } },
+                { icon: '↩️', label: 'Повернення', action: () => { setMobileMenuOpen(false); openView('/returns') } },
                 { icon: '🧾', label: 'Чеки', action: () => { setFindReceiptOpen(true); setMobileMenuOpen(false) } },
+                ...(store.items.length > 0 ? [{ icon: '⏸️', label: 'Відкласти чек', action: () => { setSuspendOpen(true); setMobileMenuOpen(false) } }] : []),
+                ...(suspendedCount > 0 ? [{ icon: '🗂️', label: 'Відкладені: ' + suspendedCount, action: () => { setSuspendedOpen(true); setMobileMenuOpen(false) } }] : []),
                 ...(cashierSwitchAvailable ? [{ icon: '👤', label: 'Змінити касира', action: () => { setMobileMenuOpen(false); openCashierSwitch() } }] : []),
               ].map(({ icon, label, action }) => (
                 <button key={label} onClick={action}
@@ -929,6 +969,8 @@ export default function POSPage() {
                 onEditCustomer={canEditCustomerCard(role) && effectiveOnline ? handleEditSelectedCustomer : undefined}
                 customerEditLoading={customerEditLoading}
                 onClear={originalClear}
+                suspendedCount={suspendedCount}
+                onShowSuspended={() => setSuspendedOpen(true)}
                 onClearCustomer={() => { store.setCustomer(null); store.setAutomaticDiscountPct(0) }}
               />
             </div>
@@ -939,11 +981,11 @@ export default function POSPage() {
       {/* Mobile tabs — тільки на телефоні (тепер знизу з відступом safe-area) */}
       <div className="md:hidden flex border-t border-gray-800 shrink-0 bg-[#0D0D0D] pb-safe">
         <button
-          disabled={mobileOrderLocked} onClick={() => { setMobileTab('search'); setQuickOpen(true); }}
+          disabled={mobileOrderLocked} onClick={() => setMobileTab('search')}
           className={`flex-1 py-2 text-[11px] font-semibold transition-all flex flex-col items-center justify-center ${mobileTab === 'search' ? 'text-yellow-400 bg-gray-900/40' : 'text-gray-500'}`}
         >
-          <span className="text-lg mb-0.5">🍔</span>
-          <span>Меню</span>
+          <span className="text-lg mb-0.5">🔍</span>
+          <span>Пошук</span>
         </button>
         
         <button
@@ -1152,12 +1194,13 @@ export default function POSPage() {
               unit: item.product?.unit ?? 'шт',
               qty: item.qty,
               unitPrice: item.unit_price,
+              purchasePrice: item.purchase_price,
               discount: item.discount,
               qtyOnHand: item.product?.qty_on_hand ?? 0,
               requiresCoreReturn: !!item.core_deposit_amount && item.core_deposit_amount > 0,
               coreDepositAmount: item.core_deposit_amount ?? 0,
             }))
-          return store.restoreReceipt({
+          const restored = store.restoreReceipt({
             items: restoredItems,
             notes: sale.notes ?? '',
             customer: sale.customer ? {
@@ -1171,6 +1214,8 @@ export default function POSPage() {
               riskProfile: 'low',
             } : null,
           })
+          if (restored && sale.customer) void refreshReceiptCustomer(sale.customer.id)
+          return restored
         }} />
 
       {/* Прихований чек для друку */}

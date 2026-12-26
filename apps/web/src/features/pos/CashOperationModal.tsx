@@ -59,7 +59,7 @@ export function CashOperationModal({ open, shiftId, onClose }: Props) {
         <div className="grid grid-cols-2 gap-3">
           <button
             type="button"
-            disabled={saving} onClick={() => { if (type !== 'in') reset() }}
+            disabled={saving} onClick={() => { if (type !== 'in') { setType('in'); setSource('change_fund') } }}
             className={
               'flex flex-col items-center gap-2 py-4 rounded-xl border-2 transition-colors ' +
               (type === 'in'
@@ -74,7 +74,7 @@ export function CashOperationModal({ open, shiftId, onClose }: Props) {
 
           <button
             type="button"
-            disabled={saving} onClick={() => { if (type !== 'out') { reset(); setType('out'); setSource('cashbox') } }}
+            disabled={saving} onClick={() => { if (type !== 'out') { setType('out'); setSource('cashbox') } }}
             className={
               'flex flex-col items-center gap-2 py-4 rounded-xl border-2 transition-colors ' +
               (type === 'out'

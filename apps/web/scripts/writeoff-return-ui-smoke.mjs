@@ -45,7 +45,7 @@ try{
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():route.abort())
   const reset=async kind=>{await page.goto(base+'stock-form-test?'+kind);await page.evaluate(()=>localStorage.clear());await page.reload()}
   await reset('return')
-  const search=page.getByPlaceholder("Номер чека, телефон, ім'я або штрихкод товару")
+  const search=page.locator('[data-return-search]')
   await page.evaluate(()=>{
     fixture.bridge.pos.getSaleForReturn=async id=>({sale:{id,total:109500,sale_number:'317'},items:[{
       id:'discount',product_id:'spark',product_name:'Свічка запалювання',sku:'K20TT',unit:'шт.',qty:3,

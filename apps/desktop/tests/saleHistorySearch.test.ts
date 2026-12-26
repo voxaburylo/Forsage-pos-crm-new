@@ -37,6 +37,13 @@ it('searches current names, snapshot names/SKU and aliases even after archive; p
   }
   expect(pos.listSales({ product_search: "' OR 1=1 --" }).pagination.total).toBe(0)
 })
+it('finds a receipt by its number with the # or № shown on screen (26.12.2026)', () => {
+  sale('numbered')
+  const number = String((db.prepare("SELECT sale_number n FROM sales WHERE id='numbered'").get() as { n: string }).n)
+  for (const query of [number, '#' + number, '№ ' + number, ' #' + number + ' ']) {
+    expect(pos.listSales({ search: query }).data.map(row => row.id)).toEqual(['numbered'])
+  }
+})
 it('uses actual instants across legacy offset dates and excludes adjacent days', () => {
   sale('start', '2026-10-04T00:00:00+03:00'); sale('end', to); sale('before', '2026-10-03T20:59:59.999Z'); sale('after', '2026-10-04T21:00:00Z')
   expect(pos.listSales({ date_from: from, date_to: to }).data.map(row => row.id)).toEqual(['end', 'start'])

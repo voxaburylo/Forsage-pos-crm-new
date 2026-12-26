@@ -11,6 +11,7 @@ import type { CreateSaleInput, CalculatePriceInput, SaleListQuery } from '../val
 import { getTerminalAdapter, getFiscalAdapter, TerminalAdapter } from './integrations/adapterFactory.js'
 import { calculateSaleAmounts, saleRequestHash } from './salePayment.js'
 import { computeCommissionMap, type CommissionItem, type ProductsMap } from './commissionCalculator.js'
+import { saleSearchText } from '../lib/saleSearchText.js'
 import { literalContainsFilter } from '../lib/postgrestLiteralSearch.js'
 
 const TABLE = 'sales'
@@ -35,7 +36,9 @@ export async function allocateSaleNumber(
 }
 
 
-export async function listSales(query: SaleListQuery, tenantId: string) {
+export async function listSales(input: SaleListQuery, tenantId: string) {
+  // Номер чека показано з «#» — шукаємо і так, і так (те саме правило на касі: pos/saleSearchText.ts).
+  const query = input.search ? { ...input, search: saleSearchText(input.search) } : input
   if (query.history_filter_version === '1' || query.product_search || query.product_id || query.seller_id || query.unit_price !== undefined || query.include_returns || query.date_to_exclusive) {
     const built = saleHistoryQuery(query, tenantId)
     const result = await pool.query(built.text, built.values)

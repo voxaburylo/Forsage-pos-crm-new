@@ -78,7 +78,7 @@ try {
     await legacyFinder.close()
 
     const returns = await setup('return', desktop, true)
-    const search = returns.getByPlaceholder("Номер чека, телефон, ім'я або штрихкод товару")
+    const search = returns.locator('[data-return-search]')
     await search.fill('REC-OLD-1001')
     await returns.getByRole('button', { name: 'Знайти', exact: true }).click()
     await returns.waitForFunction(() => fixture.requests.length > 0)

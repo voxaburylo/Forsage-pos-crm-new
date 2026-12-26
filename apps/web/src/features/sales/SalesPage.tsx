@@ -12,12 +12,12 @@ import type { LocalSaleRecord } from '@/lib/offlineDB'
 import { useLatestRequest } from '@/hooks/useLatestRequest'
 import { useAuthStore } from '@/stores/authStore'
 import { SaleDetailModal } from './SaleDetailModal'
+import { PAY_LABEL } from '@/features/pos/paymentNames'
 import { useWebDataRevision } from '@/hooks/useWebDataRevision'
 import { emptySaleHistoryView, saleHistoryLink, saleHistoryRequest, type SaleHistoryView } from './saleHistoryView'
 
 type SaleWithSync = Sale & { local_id?: string; server_id?: string | null; sync_status?: LocalSaleRecord['sync_status']; sync_error?: string | null }
 const PAY_COLOR: Record<string, 'green' | 'blue' | 'red' | 'gray'> = { cash: 'green', card: 'blue', debt: 'red', mixed: 'gray', transfer: 'blue' }
-const PAY_LABEL: Record<string, string> = { cash: 'Готівка', card: 'Картка', debt: 'Борг', mixed: 'Змішано', transfer: 'Переказ' }
 
 export default function SalesPage() {
   const { open } = useViewNavigation('/sales')

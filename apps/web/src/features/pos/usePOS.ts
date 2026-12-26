@@ -9,8 +9,12 @@ import { useAuthStore } from '@/stores/authStore'
 import { desktopBridge, desktopCheckoutToSale, type DesktopCheckoutInput } from '@/lib/desktopBridge'
 import { buildFiscalSaleItems, parseFiscalIntentUnknown, type FiscalIntentUnknown } from './fiscalSale'
 import { posCoreTotal, posLineGross } from './posMoney'
+import { saleDoneText, type SplitAmounts } from './paymentNames'
 
 const PAYMENT_ATTEMPT_KEY = 'forsage_last_payment_attempt'
+
+/** Підсумок продажу лишається на екрані довше за звичайні «Додано…»: касир ще рахує решту. */
+const SALE_DONE_MS = 8_000
 type PaymentMethod = 'cash' | 'card' | 'debt' | 'mixed' | 'transfer'
 
 export function usePOS() {
@@ -99,7 +103,7 @@ export function usePOS() {
   // Оформити продаж
   const completeSale = useCallback(async (
     method: PaymentMethod,
-    options?: { cashReceived?: number; bonusRedeemed?: number; split?: { cash_amount: number; card_amount: number }; isFiscal?: boolean; terminalAuthCode?: string; debtApproval?: import('./orderDebtApproval').DebtApproval }
+    options?: { cashReceived?: number; bonusRedeemed?: number; split?: SplitAmounts; isFiscal?: boolean; terminalAuthCode?: string; debtApproval?: import('./orderDebtApproval').DebtApproval }
   ) => {
     const { currentShift, items, customer, notes, total, totalDiscount, totalCoreDeposit, managerId, customerOrderId } = store
     const hasTireService = items.some((item) => item.sku === 'POS-TIRE-SERVICE')
@@ -153,6 +157,12 @@ export function usePOS() {
               fiscal_number: null,
               bank_auth_code: options.terminalAuthCode ?? null,
             },
+            {
+              method: 'transfer' as const,
+              amount: options.split.transfer_amount,
+              is_fiscal: shouldFiscalize,
+              fiscal_number: null,
+            },
           ].filter((payment) => payment.amount > 0)
         : null
       const payments: DesktopCheckoutInput['payments'] = splitPayments?.length
@@ -197,7 +207,9 @@ export function usePOS() {
           const cardAmount = method === 'mixed' && options?.split
             ? options.split.card_amount
             : method === 'card' ? toPay : 0
-          const bankAmount = method === 'transfer' ? toPay : 0
+          const bankAmount = method === 'mixed' && options?.split
+            ? options.split.transfer_amount
+            : method === 'transfer' ? toPay : 0
           const fiscalItems = [
             ...buildFiscalSaleItems(
               items.map((item) => ({
@@ -270,9 +282,10 @@ export function usePOS() {
 
         setFiscalRecovery(null)
         store.clearReceipt()
-        toast.success(shouldFiscalize
-          ? `Продаж #${sale.sale_number} оформлено, фіскальний чек ${fiscalNumber ?? 'зареєстровано'}`
-          : 'Локальний продаж #' + sale.sale_number + ' оформлено')
+        toast(saleDoneText({
+          number: sale.sale_number, total: toPay, method, split: options?.split,
+          change: method === 'cash' && options?.cashReceived !== undefined ? options.cashReceived - toPay : 0,
+        }) + (shouldFiscalize ? ` · фіскальний ${fiscalNumber ?? 'зареєстровано'}` : ''), 'success', undefined, false, SALE_DONE_MS)
         return sale
       } catch (error) {
         const recovery = parseFiscalIntentUnknown(error)
@@ -315,6 +328,7 @@ export function usePOS() {
       if (method === 'mixed' && options?.split) {
         salePayload.cash_amount = options.split.cash_amount
         salePayload.card_amount = options.split.card_amount
+        salePayload.transfer_amount = options.split.transfer_amount
       }
       const idempotencyKey = store.getActiveTab()?.idempotencyKey
       const { data: sale } = await saleApi.create(salePayload, idempotencyKey)

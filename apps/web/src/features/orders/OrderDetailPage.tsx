@@ -861,7 +861,7 @@ export default function OrderDetailPage() {
                     <td className="px-2 py-1.5 text-right font-semibold">{formatMoney(p.amount)}</td>
                     <td className="px-2 py-1.5 text-center">
                       <Badge color={p.method === 'cash' ? 'green' : p.method === 'card' ? 'blue' : 'yellow'}>
-                        {p.method === 'cash' ? 'Готівка' : p.method === 'card' ? 'Картка' : p.method === 'bonus' ? 'Бонуси' : p.method === 'account' ? 'З рахунку' : 'Переказ'}
+                        {p.method === 'cash' ? 'Готівка' : p.method === 'card' ? 'Термінал' : p.method === 'bonus' ? 'Бонуси' : p.method === 'account' ? 'З рахунку' : 'Переказ'}
                       </Badge>
                     </td>
                     <td className="px-2 py-1.5 text-center">{p.is_fiscal ? 'Так' : '—'}</td>
@@ -875,7 +875,7 @@ export default function OrderDetailPage() {
             <div className="mt-3 flex flex-wrap justify-between gap-x-3 border-t border-gray-100 pt-3 text-sm text-gray-600">
               <span>Тип передоплати</span>
               <span className="font-medium">
-                {order.prepayment_method === 'cash' ? 'Готівка' : order.prepayment_method === 'card' ? 'Картка' : 'Переказ'}
+                {order.prepayment_method === 'cash' ? 'Готівка' : order.prepayment_method === 'card' ? 'Термінал' : 'Переказ'}
               </span>
             </div>
           )}

@@ -8,10 +8,10 @@ import { useAuthStore } from '@/stores/authStore'
 import { formatDateTime, formatMoney } from '@/lib/utils'
 import type { Sale } from '@/types/sale'
 import { salePersonLabel } from './salePeople'
+import { PAY_LABEL as paymentNames } from '@/features/pos/paymentNames'
 import { saleLineLabel } from './saleLineLabel'
 
 type Detail = Sale & { sync_status?: 'pending' | 'failed' | 'synced' }
-const paymentNames: Record<string, string> = { cash: 'Готівка', card: 'Картка', debt: 'Борг', mixed: 'Змішано', transfer: 'Переказ' }
 
 /** Shared existing receipt view: opening is read-only, printing is an explicit action. */
 export function SaleDetailModal({ saleId, onClose, onReturn }: {

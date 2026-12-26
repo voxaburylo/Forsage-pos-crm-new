@@ -45,7 +45,7 @@ describe('customer card batches: the screen', () => {
 
   it('the till offers to bind a free card on the first scan; the card field of a new customer is prefilled', () => {
     const till = read('../pos/SearchPanel.tsx')
-    const notFound = till.indexOf("'Штрих-код не знайдено в локальній базі'")
+    const notFound = till.indexOf('не знайдено. Знайдіть')
     const free = till.indexOf('isFreeCard?.(normalizedCode)')
     // Спершу товар і картка клієнта, і лише коли код нікому не належить — «вільна картка»; потім «не знайдено».
     expect(free).toBeGreaterThan(till.indexOf('localCustomerLookup(normalizedCode)'))

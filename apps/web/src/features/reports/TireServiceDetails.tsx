@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import type { SalaryFundSource, TireServiceReport, TireServiceReportRow, TireSalaryOperation } from '@/features/staff/staffApi'
 import { formatMoney } from '@/lib/utils'
 
-const paymentNames: Record<string, string> = { cash: 'Готівка', card: 'Картка', transfer: 'Переказ', mixed: 'Змішана оплата', debt: 'Борг' }
+const paymentNames: Record<string, string> = { cash: 'Готівка', card: 'Термінал', transfer: 'Переказ', mixed: 'Змішана оплата', debt: 'Борг' }
 export function tireOperationLabel(operation: TireSalaryOperation): string {
   if (operation.source === 'commission_reversal') return 'Сторно нарахування за повернення'
   if (operation.source === 'commission') return 'Нарахування за чек'

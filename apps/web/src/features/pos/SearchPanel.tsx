@@ -5,7 +5,7 @@ import { Search, Plus, MapPin, ShoppingCart, WifiOff, Database } from 'lucide-re
 import { supplierImportsApi } from '@/features/suppliers/supplierImportsApi'
 import { api } from '@/lib/api'
 import type { Product } from '@/types/product'
-import { kopecksToHryvnia } from '@/types/product'
+import { formatMoney } from '@/lib/utils'
 import { usePOSStore } from '@/stores/posStore'
 import { toast } from '@/components/ui/Toast'
 import { posSaleBlockReason } from './posMoney'
@@ -21,30 +21,10 @@ import { codeConflictMessage, conflictingProducts, isProductCodeConflict } from 
 import { productIdFromParam } from '@/features/products/analogModel'
 import { FREE_CARD_EVENT } from '@/features/customers/cardBatchModel'
 import { useSearchParams } from 'react-router-dom'
+import { scanBehindWindowText } from './posScanGate'
 import { AnalogProducts } from './AnalogProducts'
 import { useKeyboardPick } from '@/hooks/useKeyboardPick'
 import { visibleSku } from '@/features/products/visibleSku'
-function saveRecentItem(key: string, value: string) {
-  if (!value) return
-  try {
-    const raw = localStorage.getItem(key)
-    const items: string[] = raw ? JSON.parse(raw) : []
-    const next = [value, ...items.filter(i => i !== value)].slice(0, 5)
-    localStorage.setItem(key, JSON.stringify(next))
-  } catch (err) {
-    console.error('Failed to save to localStorage:', err)
-  }
-}
-
-function getRecentItems(key: string): string[] {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? JSON.parse(raw) : []
-  } catch {
-    return []
-  }
-}
-
 function reportScannerStage(stage: 'added' | 'failed', code: string, name?: string) {
   window.dispatchEvent(new CustomEvent('forsage:pos-scanner-stage', {
     detail: { stage, code, name, at: Date.now() },
@@ -67,7 +47,8 @@ export interface SearchPanelHandle {
   search: (q: string) => void
   appendSearchText: (text: string) => void
   backspaceSearch: () => void
-  scanBarcode: (code: string) => void
+  /** customerOnly — поверх каси відкрите вікно: приймаємо лише картку клієнта, товар у чек не додаємо. */
+  scanBarcode: (code: string, options?: { customerOnly?: boolean }) => void
 }
 
 /** Пошук на касі: порція результатів і стеля (далі простіше уточнити запит, ніж гортати). */
@@ -101,7 +82,7 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
   const inputRef                = useRef<HTMLInputElement>(null)
   const timer                   = useRef<ReturnType<typeof setTimeout>>()
   const searchEpoch             = useRef(0)
-  const scanQueue               = useRef<string[]>([])
+  const scanQueue               = useRef<Array<{ code: string; customerOnly: boolean }>>([])
   const scanQueueRunning        = useRef(false)
   const [conflictingCode, setConflictingCode] = useState('')
   const [chosenFrom, setChosenFrom] = useState<Product[] | null>(null)
@@ -127,7 +108,7 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
     backspaceSearch: () => {
       setQuery((current) => current.slice(0, -1))
     },
-    scanBarcode: (code: string) => queueBarcodeScan(code),
+    scanBarcode: (code, options) => queueBarcodeScan(code, options?.customerOnly),
   }))
 
   useEffect(() => {
@@ -153,6 +134,16 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
     const epoch = ++searchEpoch.current
 
     const searchedFor = query
+    // 26.12.2026 (п. 27): без запиту каса показувала п'ятдесят найчисельніших кліпс і хомутів, а після вибору товару —
+    // «Нічого не знайдено». Порожнє поле — порожній список.
+    if (!query.trim()) {
+      setResults([])
+      setSupplierResults([])
+      setFoundTotal(0)
+      setLoading(false)
+      setSettledQuery(query)
+      return
+    }
     timer.current = setTimeout(async () => {
       setLoading(true)
       try {
@@ -170,18 +161,15 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
             setFoundTotal(localProducts.length)
           } else if (desktopCatalog.listProducts) {
             const localResult = await desktopCatalog.listProducts({
-              query: query.trim() || undefined,
-              limit: query.trim() ? shownLimit : 50,
+              query: query.trim(),
+              limit: shownLimit,
               offset: 0,
-              sortField: query.trim() ? undefined : 'qty_on_hand',
-              sortDir: query.trim() ? 'asc' : 'desc',
+              sortDir: 'asc',
             })
             localProducts = localResult.data
-            setFoundTotal(query.trim() ? Number(localResult.total) || localResult.data.length : 0)
+            setFoundTotal(Number(localResult.total) || localResult.data.length)
           } else {
-            localProducts = query.trim()
-              ? await desktopCatalog.searchProducts(query.trim(), shownLimit)
-              : await desktopCatalog.listPopular(50)
+            localProducts = await desktopCatalog.searchProducts(query.trim(), shownLimit)
           }
           if (epoch !== searchEpoch.current) return
           setResults(localProducts.map(desktopProductToProduct))
@@ -198,24 +186,10 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
           setLoading(false)
           return
         }
-        const activeQuery = query.trim()
-        if (activeQuery) {
-          const res = await productApi.search(activeQuery, 100)
-          if (epoch !== searchEpoch.current) return
-          setResults(res.data ?? [])
-          setSupplierResults([])
-        } else {
-          const res = await productApi.list({
-            search: activeQuery || undefined,
-            per_page: activeQuery ? 100 : 50,
-            is_active: 'true',
-            sort_field: activeQuery ? undefined : 'qty_on_hand',
-            sort_dir: activeQuery ? undefined : 'desc',
-          })
-          if (epoch !== searchEpoch.current) return
-          setResults(res.data ?? [])
-          setSupplierResults([])
-        }
+        const res = await productApi.search(query.trim(), 100)
+        if (epoch !== searchEpoch.current) return
+        setResults(res.data ?? [])
+        setSupplierResults([])
       } catch {
         if (conflictingCode && query === conflictingCode) {
           if (epoch === searchEpoch.current) {
@@ -259,10 +233,10 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
     }
   }
 
-  function queueBarcodeScan(code: string) {
+  function queueBarcodeScan(code: string, customerOnly = false) {
     const normalizedCode = normalizeScanCode(code)
     if (!normalizedCode) return
-    scanQueue.current.push(normalizedCode)
+    scanQueue.current.push({ code: normalizedCode, customerOnly })
     void drainBarcodeQueue()
   }
 
@@ -271,8 +245,8 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
     scanQueueRunning.current = true
     try {
       while (scanQueue.current.length > 0) {
-        const code = scanQueue.current.shift()
-        if (code) await handleBarcodeScan(code)
+        const next = scanQueue.current.shift()
+        if (next) await handleBarcodeScan(next.code, next.customerOnly)
       }
     } finally {
       scanQueueRunning.current = false
@@ -285,7 +259,6 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
     if (!customer?.id) return false
     if (!window.dispatchEvent(new CustomEvent('forsage:pos-customer-scanned', { detail: customer, cancelable: true }))) {
       playSuccessBeep()
-      saveRecentItem('recent_scans', scannedCode)
       reportScannerStage('added', scannedCode, customer.full_name ?? customer.phone)
       return true
     }
@@ -304,7 +277,6 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
     })
     store.setAutomaticDiscountPct(effectivePct)
     toast.success('Клієнт ' + (customer.full_name ?? customer.phone) + " прив'язаний до чека")
-    saveRecentItem('recent_scans', scannedCode)
     playSuccessBeep()
     reportScannerStage('added', scannedCode, customer.full_name ?? customer.phone)
     return true
@@ -322,9 +294,19 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
     reportScannerStage('failed', code)
   }
 
-  async function handleBarcodeScan(code: string) {
+  async function handleBarcodeScan(code: string, customerOnly: boolean) {
     const normalizedCode = normalizeScanCode(code)
     if (!normalizedCode) return
+    const addScanned = (product: Product) => {
+      if (customerOnly) {
+        playErrorTone()
+        toast.warning(scanBehindWindowText(product.name))
+        reportScannerStage('failed', normalizedCode, product.name)
+        return
+      }
+      addToReceipt(product)
+      reportScannerStage('added', normalizedCode, product.name)
+    }
     // Штрих-код замовлення з друкованого чека (ORD-1043) → вікно оплати
     // задатку/залишку в панелі «Видати»
     const ordMatch = normalizedCode.match(/^ORD-?(\d+)$/i)
@@ -340,10 +322,7 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
     try { desktopProduct = await desktopBridge()?.catalog.findByBarcode(normalizedCode) }
     catch (error) { scanRejected(normalizedCode, error); return }
     if (desktopProduct) {
-      const product = desktopProductToProduct(desktopProduct)
-      addToReceipt(product)
-      saveRecentItem('recent_scans', normalizedCode)
-      reportScannerStage('added', normalizedCode, product.name)
+      addScanned(desktopProductToProduct(desktopProduct))
       return
     }
 
@@ -365,7 +344,6 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
       catch (error) { scanRejected(normalizedCode, error); return }
       if (cachedProduct) {
         addToReceipt(cachedProduct as Product)
-        saveRecentItem('recent_scans', normalizedCode)
         reportScannerStage('added', normalizedCode, (cachedProduct as Product).name)
         return
       }
@@ -376,7 +354,6 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
         // вибирає клієнта там (event перехоплюється через preventDefault)
         if (!window.dispatchEvent(new CustomEvent('forsage:pos-customer-scanned', { detail: customer, cancelable: true }))) {
           playSuccessBeep()
-          saveRecentItem('recent_scans', normalizedCode)
           reportScannerStage('added', normalizedCode, customer.full_name ?? customer.phone)
           return
         }
@@ -396,7 +373,6 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
         })
         store.setAutomaticDiscountPct(effectivePct)
         toast.success(`Клієнт ${customer.full_name ?? customer.phone} прив'язаний до чека`)
-        saveRecentItem('recent_scans', normalizedCode)
         playSuccessBeep()
         reportScannerStage('added', normalizedCode, customer.full_name ?? customer.phone)
       } else if (desktopRuntime && await desktopBridge()?.pos?.isFreeCard?.(normalizedCode).catch(() => false)) {
@@ -404,7 +380,7 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
         playSuccessBeep()
         window.dispatchEvent(new CustomEvent(FREE_CARD_EVENT, { detail: { code: normalizedCode } }))
         reportScannerStage('added', normalizedCode, 'вільна картка клієнта')
-      } else if (!/^\d+$/.test(normalizedCode)) {
+      } else if (!customerOnly && !/^\d+$/.test(normalizedCode)) {
         // 27.11.2026, огляд: швидко набраний артикул («W712/52» + Enter) каса брала за скан: «W» лишалось у полі,
         // «712/52» йшло як штрихкод → «штрих-код не знайдено», а наступний Enter додавав товар за самим «W».
         // Штрихкоди магазину — лише цифри; не знайдений код зі знаками повертаємо в поле пошуку цілим.
@@ -413,8 +389,8 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
       } else {
         playErrorTone()
         toast.error(desktopRuntime
-          ? 'Штрих-код не знайдено в локальній базі'
-          : 'Штрих-код не знайдено в офлайн-кеші')
+          ? `Штрихкод ${normalizedCode} не знайдено. Знайдіть товар за назвою чи артикулом`
+          : `Штрихкод ${normalizedCode} не знайдено в офлайн-кеші`)
         reportScannerStage('failed', normalizedCode)
       }
       return
@@ -429,7 +405,6 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
         const c = result.data
         if (!window.dispatchEvent(new CustomEvent('forsage:pos-customer-scanned', { detail: c, cancelable: true }))) {
           playSuccessBeep()
-          saveRecentItem('recent_scans', normalizedCode)
           reportScannerStage('added', normalizedCode, c.full_name ?? c.phone)
           return
         }
@@ -444,16 +419,13 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
         })
         store.setAutomaticDiscountPct(effectivePct)
         toast.success(`Клієнт ${c.full_name ?? c.phone} прив'язаний до чека`)
-        saveRecentItem('recent_scans', normalizedCode)
         playSuccessBeep()
         reportScannerStage('added', normalizedCode, c.full_name ?? c.phone)
       } else if (result?.type === 'product' && result?.data) {
-        addToReceipt(result.data)
-        saveRecentItem('recent_scans', normalizedCode)
-        reportScannerStage('added', normalizedCode, result.data.name)
+        addScanned(result.data)
       } else {
         playErrorTone()
-        toast.error('Штрих-код не знайдено в базі')
+        toast.error(`Штрихкод ${normalizedCode} не знайдено. Знайдіть товар за назвою чи артикулом`)
         reportScannerStage('failed', normalizedCode)
       }
     } catch (error) {
@@ -599,24 +571,7 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
         )}
       </div>
 
-      {/* Нещодавні скани */}
       {conflict && <p role="alert" className="mb-2 px-1 text-sm font-medium text-amber-300">{codeConflictMessage} ↓↑ та Enter.</p>}
-      {query === '' && getRecentItems('recent_scans').length > 0 && (
-        <div className="flex flex-wrap gap-1.5 mb-3 px-1 items-center shrink-0">
-          <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Нещодавні скани:</span>
-          {getRecentItems('recent_scans').map(code => (
-            <button
-              key={code}
-              type="button"
-              onClick={() => { queueBarcodeScan(code) }}
-              className="text-[10px] bg-[#2C2C2C] hover:bg-[#3C3C3C] text-gray-300 border border-gray-700 px-2.5 py-1 rounded-full transition font-mono"
-            >
-              {code}
-            </button>
-          ))}
-        </div>
-      )}
-
 
       {/* Результати */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden space-y-4 pr-0.5 scrollbar-thin">
@@ -625,7 +580,7 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
         )}
 
         {!loading && results.length === 0 && supplierResults.length === 0 && (
-          <p className="text-gray-500 text-sm text-center py-8">Нічого не знайдено</p>
+          <p className="text-gray-400 text-sm text-center py-8">{query.trim() ? (settledQuery === query ? 'Нічого не знайдено' : 'Пошук...') : 'Відскануйте товар або введіть назву чи артикул'}</p>
         )}
 
         {/* Секція: На нашому складі */}
@@ -688,7 +643,7 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
                         )}
                       </div>
                       <div className="text-right shrink-0">
-                        <p className="text-white font-bold text-xl">{kopecksToHryvnia(p.retail_price)} ₴</p>
+                        <p className="text-white font-bold text-xl">{formatMoney(p.retail_price)}</p>
                         {p.is_service ? (
                           <p className="text-xs mt-0.5 text-blue-400 flex items-center gap-1 justify-end">
                             <ShoppingCart size={12} /> ∞ сервіс
@@ -765,7 +720,7 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
                   </div>
                   <div className="text-right shrink-0">
                     <p className="text-white font-bold text-xl">
-                      {(sItem.price_kopecks / 100).toFixed(2)} ₴
+                      {formatMoney(sItem.price_kopecks)}
                     </p>
                     <span className="text-[10px] text-yellow-400/80 block mt-1.5 font-medium">
                       {isImporting ? 'Імпорт...' : '➕ Замовити'}
@@ -791,7 +746,7 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
               <div>
                 <span className="block text-[10px] text-gray-500 font-semibold uppercase tracking-wider mb-1">Ціна закупівлі</span>
                 <div className="text-white text-lg font-semibold bg-[#1A1A1A] px-3 py-2 rounded-lg border border-gray-800/80">
-                  {(pricingModalItem.price_kopecks / 100).toFixed(2)} ₴
+                  {formatMoney(pricingModalItem.price_kopecks)}
                 </div>
               </div>
 
@@ -844,7 +799,7 @@ const SearchPanelComponent = forwardRef<SearchPanelHandle>((_, ref) => {
                     <div className="bg-[#2C2C2C]/50 border border-gray-800 rounded-xl p-3 flex justify-between text-xs">
                       <span className="text-gray-400">Чистий прибуток:</span>
                       <span className={`font-bold ${profit >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                        {profit.toFixed(2)} ₴ ({pct.toFixed(0)}%)
+                        {formatMoney(Math.round(profit * 100))} ({pct.toFixed(0)}%)
                       </span>
                     </div>
                   )

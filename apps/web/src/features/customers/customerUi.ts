@@ -9,7 +9,7 @@ export { parseMoneyInput as parseCustomerMoney } from '@/lib/parseMoneyInput'
 export function customerCashPath(id: string): string { return `/pos?customerMoney=${encodeURIComponent(id)}` }
 
 export function customerMoneyLabel(method?: string | null): string {
-  return ({ cash: 'Готівка', card: 'Картка', transfer: 'Переказ', cashback: 'Накопичення', order_cancel: 'Скасування замовлення', order_cancellation: 'Скасування замовлення', account: 'Рахунок клієнта' } as Record<string, string>)[method ?? ''] ?? 'Операція рахунку'
+  return ({ cash: 'Готівка', card: 'Термінал', transfer: 'Переказ', cashback: 'Накопичення', order_cancel: 'Скасування замовлення', order_cancellation: 'Скасування замовлення', account: 'Рахунок клієнта' } as Record<string, string>)[method ?? ''] ?? 'Операція рахунку'
 }
 
 /**

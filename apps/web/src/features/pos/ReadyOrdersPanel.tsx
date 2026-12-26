@@ -991,7 +991,7 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
                    bg-yellow-500 hover:bg-yellow-400 text-black transition-colors"
       >
         <Package size={15} />
-        <span>Замовлення / передоплата</span>
+        <span className="whitespace-nowrap">Замовлення<span className="hidden xl:inline"> / передоплата</span></span>
         {count > 0 && (
           <span className="bg-black/20 text-black text-[10px] font-bold rounded-full
                            px-1.5 py-0.5 leading-none min-w-[18px] text-center"
@@ -1003,8 +1003,8 @@ export function ReadyOrdersPanel({ isMobileInline: mobileInline, onCloseMobile, 
       </button>
 
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3"
-          onMouseDown={event => { if (event.target === event.currentTarget) closeList() }}>
+        // П. 17: промах повз вікно закривав його разом із набраною сумою. Закривають хрестик або Escape.
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3">
           <div className="h-[min(86dvh,820px)] w-full max-w-3xl">{list}</div>
         </div>
       )}

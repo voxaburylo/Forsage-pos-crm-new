@@ -33,7 +33,7 @@ describe('keyboard pick in product search', () => {
     expect(pos).toContain('keyboardPick.onKeyDown(e)')
     expect(pos).toContain('Enter щоб додати')
     // Швидко набраний артикул із літерами, який сканер-перехоплювач узяв за скан, — у пошук, а не «штрих-код не знайдено».
-    expect(pos).toContain('} else if (!/^\\d+$/.test(normalizedCode)) {')
+    expect(pos).toContain('} else if (!customerOnly && !/^\\d+$/.test(normalizedCode)) {')
     expect(pos).toContain('setQuery((current) => current + normalizedCode)')
     expect(form).toContain('keyboardPick.onKeyDown(e)')
     expect(form).toContain('searchInputRef.current?.focus()')

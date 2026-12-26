@@ -12,8 +12,9 @@ import type {
   SaleItemForReturn,
   CustomerReturn,
 } from '@/types/return'
-import { fiscalRefundPayment, initialRefundMethod, type ReturnDebt } from './returnPayment'
-import { parseReturnQuantity } from './returnQuantity'
+import { fiscalRefundPayment, initialRefundMethod, refundMethods, type ReturnDebt } from './returnPayment'
+import { parseReturnQuantity, scannedReturnQuantity } from './returnQuantity'
+import { ReturnCandidates, type FoundSale } from './ReturnCandidates'
 import { RefundLinePrice, selectedRefund } from './RefundLinePrice'
 import { writeoffQuantityStep } from '@/features/inventory/writeoffQuantity'
 import {
@@ -57,15 +58,6 @@ function saleAgeInDays(completedAt?: string): number | null {
 function looksLikeProductBarcode(value: string) {
   const code = normalizeBarcode(value)
   return /^\d{5,}$/.test(code) || (code.length >= 6 && /^[A-Za-z0-9._/-]+$/.test(code) && /\d/.test(code))
-}
-
-interface FoundSale {
-  id: string
-  sale_number: string
-  total: number
-  status: string
-  completed_at?: string
-  customer?: { full_name?: string | null; phone?: string } | null
 }
 
 interface SelectedItem {
@@ -114,6 +106,7 @@ export default function ReturnForm() {
   const [fiscalSale, setFiscalSale] = useState(false)
   const [reasonNote, setReasonNote] = useState('')
   const [method, setMethod] = useState<RefundMethod>('cash')
+  const [payer, setPayer] = useState<{ customer: boolean; cashLeft?: number | null }>({ customer: false })
 
   // Condition — глобальний для всіх позицій (спрощення)
   const returnAttemptRef = useRef<{ fingerprint: string; operationId: string } | null>(null)
@@ -228,6 +221,10 @@ export default function ReturnForm() {
     return sum + Math.round(item.bonus_total * after / units) - Math.round(item.bonus_total * before / units)
   }, 0)
   const hasSelection = activeItems.length > 0
+  const methods = refundMethods({ offset, bank: bankMethod, hasCustomer: payer.customer, cashLeft: payer.cashLeft, total: totalRefund })
+  const methodOk = methods.includes(method)
+  const firstMethod = methods[0]
+  useEffect(() => { if (!methodOk) setMethod(firstMethod) }, [methodOk, firstMethod])
   const selectedUnresolvedReturn = unresolvedReturns.find(
     (item) => item.operation_id === selectedUnresolvedId,
   ) ?? unresolvedReturns[0] ?? null
@@ -305,10 +302,27 @@ export default function ReturnForm() {
   usePOSBarcodeScanner({
     onScan: (code) => {
       if (submitBusy.current || pendingReturn || startupRecoveryLoading || startupRecoveryError || fiscalRecovery || unresolvedReturns.length) return
-      setSaleNumber(code)
-      searchSale(code, { preferProductBarcode: true })
+      void handleScan(code)
     },
   })
+
+  /** П. 21: скан товару з уже відкритого чека додає його до повернення, а не починає пошук заново. */
+  async function handleScan(code: string) {
+    if (found && step >= 2 && selected.length > 0) {
+      const product = await desktopBridge()?.catalog.findByBarcode(code).catch(() => null)
+      const line = product ? selected.find((item) => item.product_id === product.id && item.available_qty > 0) : undefined
+      if (line) {
+        updateQty(line.id, String(scannedReturnQuantity(line.qty, line.available_qty)))
+        return
+      }
+      if (hasSelection) {
+        toast.warning(product ? `«${product.name}» немає в чеку #${found.sale_number}` : `Штрихкод ${code} не з чека #${found.sale_number}`)
+        return
+      }
+    }
+    setSaleNumber(code)
+    searchSale(code, { preferProductBarcode: true })
+  }
 
   async function selectSale(sale: FoundSale, version = ++requestVersion.current) {
     if (submitBusy.current || pendingReturn || version !== requestVersion.current) return
@@ -325,12 +339,16 @@ export default function ReturnForm() {
       setDebt(data.sale.refund_debt ?? { balance: 0, limit: 0 })
       setFiscalSale(Boolean(data.sale.is_fiscal || data.sale.fiscal_number))
       setMethod(initialRefundMethod(data.sale.refund_debt, data.sale.cash_refund_left))
+      setPayer({ customer: Boolean(data.sale.customer_id), cashLeft: data.sale.cash_refund_left })
       setReason('')
       setReasonNote('')
       setGlobalCondition('good')
       setStockAction('return_to_stock')
       setSaleItems(data.items)
       setSaleFiscalNumber(data.sale.fiscal_number ?? null)
+      // П. 22: у чеку лишилась одна штука — повертають саме її, кількість уже стоїть.
+      const open = data.items.filter((item) => item.available_qty > 0)
+      const only = open.length === 1 && open[0].available_qty <= 1 ? open[0] : null
       const initSelected: SelectedItem[] = data.items.map((item) => ({
         id: item.id,
         product_id: item.product_id,
@@ -343,7 +361,7 @@ export default function ReturnForm() {
         bonus_total: item.bonus_total,
         refundable_total: item.refundable_total,
         available_refund: item.available_refund,
-        qty: 0,
+        qty: item === only ? item.available_qty : 0,
         condition: 'good' as ItemCondition,
       }))
       setSelected(initSelected)
@@ -378,6 +396,12 @@ export default function ReturnForm() {
       searchSale(presale)
     }
   }, [])
+
+  // П. 22: поле пошуку заблоковане, доки каса перевіряє минулі повернення, тож звичайний autoFocus губився.
+  const searchReady = !startupRecoveryLoading && !startupRecoveryError && !pendingReturn && !fiscalRecovery && unresolvedReturns.length === 0
+  useEffect(() => {
+    if (searchReady && !searchParams.get('saleId') && !searchParams.get('sale')) document.querySelector<HTMLInputElement>('[data-return-search]')?.focus()
+  }, [searchReady])
 
   function updateQty(id: string, qty: string) {
     setSelected((prev) =>
@@ -807,8 +831,9 @@ export default function ReturnForm() {
             <Input
               value={saleNumber}
               onChange={(e) => setSaleNumber(e.target.value)}
-              placeholder="Номер чека, телефон, ім'я або штрихкод товару"
+              placeholder="Чек, телефон, штрихкод"
               className="flex-1"
+              data-return-search
               autoFocus
             />
             <Button type="submit" loading={searching} variant="secondary">
@@ -817,22 +842,7 @@ export default function ReturnForm() {
             </Button>
           </form>
 
-          {candidates.length > 0 && (
-            <div className="mt-3 border border-gray-200 rounded-xl overflow-hidden divide-y divide-gray-100">
-              <p className="px-4 py-2 text-xs text-gray-500 bg-gray-50">{candidateHint || ('Знайдено ' + candidates.length + ' чеків — оберіть потрібний:')}</p>
-              {candidates.map((c) => (
-                <button key={c.id} type="button" onClick={() => selectSale(c)}
-                  className="w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-yellow-50 text-sm">
-                  <span className="min-w-0 truncate">
-                    <span className="font-mono font-semibold text-yellow-700">#{c.sale_number}</span>
-                    {c.customer?.full_name ? ` · ${c.customer.full_name}` : c.customer?.phone ? ` · ${c.customer.phone}` : ''}
-                    {c.completed_at ? ` · ${new Date(c.completed_at).toLocaleDateString('uk-UA')}` : ''}
-                  </span>
-                  <span className="font-semibold text-gray-700 shrink-0">{formatMoney(c.total)}</span>
-                </button>
-              ))}
-            </div>
-          )}
+          {candidates.length > 0 && <ReturnCandidates sales={candidates} hint={candidateHint} onSelect={(sale) => void selectSale(sale)} />}
 
           {found && (
             <div
@@ -1089,7 +1099,7 @@ export default function ReturnForm() {
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">Повернення коштів *</label>
                 <div className="grid grid-cols-2 gap-2">
-                  {METHODS.filter(([value]) => offset ? value === 'debt_reduction' : !bankMethod || value === 'terminal' || value === 'credit').map(([value, label]) => (
+                  {METHODS.filter(([value]) => methods.includes(value)).map(([value, label]) => (
                     <label
                       key={value}
                       className={

@@ -133,7 +133,7 @@ export function ShiftCloseModal({
       return
     }
     if (cashierAmountMismatch) {
-      toast.error('Сума не сходиться. Очікується ' + formatMoney(expectedCash) + ', введено ' + formatMoney(cashReceived) + '.')
+      toast.error('Сума не сходиться. Очікується ' + formatMoney(expectedCash) + ', введено ' + formatMoney(cashReceived) + '. Перерахуйте готівку й звірте внесення та виймання. Якщо різниця лишилась — зверніться до власника.')
       return
     }
     if (needsComment && !comment.trim()) {
@@ -188,7 +188,7 @@ export function ShiftCloseModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <div className="absolute inset-0 bg-black/70" onClick={() => { if (!closeInFlight.current) onClose() }} />
-      <div className="relative max-h-[92vh] overflow-y-auto bg-[#1A1A1A] rounded-2xl border border-gray-700 w-full max-w-md mx-4 p-6 space-y-5">
+      <div role="dialog" aria-modal="true" aria-label="Закрити зміну" className="relative max-h-[92vh] overflow-y-auto bg-[#1A1A1A] rounded-2xl border border-gray-700 w-full max-w-md mx-4 p-6 space-y-5">
         <h2 className="text-white text-lg font-bold">Закрити зміну</h2>
         {loadError && <p role="alert" className="text-sm text-red-300">Дані зміни не завантажено. Закрийте це вікно та відкрийте знову. Закриття зміни заблоковано.</p>}
         {((offline && !isDesktop) || pendingOfflineSales > 0) && (
@@ -258,21 +258,21 @@ export function ShiftCloseModal({
                   <p className="text-xs text-gray-300">
                     У тому числі погашення боргу · {(['cash', 'card', 'transfer'] as const)
                       .filter(key => report.debt_payments![key] > 0)
-                      .map(key => ({ cash: 'готівка', card: 'картка', transfer: 'переказ' }[key] + ' ' + formatMoney(report.debt_payments![key]))).join(' · ')}
+                      .map(key => ({ cash: 'готівка', card: 'термінал', transfer: 'переказ' }[key] + ' ' + formatMoney(report.debt_payments![key]))).join(' · ')}
                   </p>
                 )}
                 {report.deposit_topups && Object.values(report.deposit_topups).some(value => value > 0) && (
                   <p className="text-xs text-gray-300">
                     Поповнення рахунків клієнтів (не виторг) · {(['cash', 'card', 'transfer'] as const)
                       .filter(key => report.deposit_topups![key] > 0)
-                      .map(key => ({ cash: 'готівка', card: 'картка', transfer: 'переказ' }[key] + ' ' + formatMoney(report.deposit_topups![key]))).join(' · ')}
+                      .map(key => ({ cash: 'готівка', card: 'термінал', transfer: 'переказ' }[key] + ' ' + formatMoney(report.deposit_topups![key]))).join(' · ')}
                   </p>
                 )}
                 {report.deposit_payouts && Object.values(report.deposit_payouts).some(value => value > 0) && (
                   <p className="text-xs text-gray-300">
                     Видано з рахунків клієнтів · {(['cash', 'card', 'transfer'] as const)
                       .filter(key => report.deposit_payouts![key] > 0)
-                      .map(key => ({ cash: 'готівка', card: 'картка', transfer: 'переказ' }[key] + ' ' + formatMoney(report.deposit_payouts![key]))).join(' · ')}
+                      .map(key => ({ cash: 'готівка', card: 'термінал', transfer: 'переказ' }[key] + ' ' + formatMoney(report.deposit_payouts![key]))).join(' · ')}
                   </p>
                 )}
                 {(cashBreakdown?.cash_returns ?? 0) > 0 && (
