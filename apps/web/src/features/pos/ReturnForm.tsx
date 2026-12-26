@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams, useLocation } from 'react-router-dom'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
 import { RotateCcw, Search, Package, AlertTriangle, Info } from 'lucide-react'
 import { returnApi } from './returnApi'
@@ -92,6 +92,10 @@ export default function ReturnForm() {
   const [found, setFound] = useState<FoundSale | null>(null)
   const [candidates, setCandidates] = useState<FoundSale[]>([])
   const [candidateHint, setCandidateHint] = useState('')
+  /** За чим шукали й скільки знайшлось усього: показуємо лише 12 останніх і кажемо про це (п. 11). */
+  const [searched, setSearched] = useState({ query: '', total: 0 })
+  const scannedCode = useRef('')
+  const reasonRef = useRef<HTMLFormElement>(null)
   const [saleItems, setSaleItems] = useState<SaleItemForReturn[]>([])
   // Застава за стару деталь: номер видачі сталий для позиції, тож повтор після
   // невідомої відповіді не видасть гроші вдруге.
@@ -147,6 +151,8 @@ export default function ReturnForm() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const returnNavigation = useViewNavigation('/sales')
+  // Стрілка «Назад» — лише коли прийшли з чека, клієнта чи замовлення; з вкладки вона зсувала заголовок (п. 36).
+  const cameFromElsewhere = Boolean((useLocation().state as { returnView?: unknown } | null)?.returnView)
   const leaveReturn = () => {
     if (submitBusy.current || checkingReturn || resolvingFiscal || startupRecoveryBusy) {
       toast.warning('Дочекайтеся завершення поточної операції')
@@ -245,6 +251,8 @@ export default function ReturnForm() {
     if (submitBusy.current || pendingReturn) return
     const q = num.trim()
     if (!q) return
+    scannedCode.current = options.preferProductBarcode ? q : ''
+    setSearched({ query: q, total: 0 })
     const version = ++requestVersion.current
 
     setSearching(true)
@@ -276,13 +284,15 @@ export default function ReturnForm() {
         if (!req.params.product_barcode && !req.params.search) continue
         const result = await saleApi.list({ ...req.params, history_filter_version: '1' }, { silent: true })
         if (version !== requestVersion.current) return
-        sales = (result as unknown as { data: FoundSale[] }).data ?? []
+        const found = result as unknown as { data: FoundSale[]; pagination?: { total?: number } }
+        sales = found.data ?? []
+        setSearched({ query: q, total: found.pagination?.total ?? sales.length })
         hint = req.hint
         if (sales.length > 0) break
       }
 
       if (sales.length === 0) {
-        toast.error('Нічого не знайдено (чек / телефон / ім\'я / штрихкод товару)')
+        toast.error(`За «${q}» чеків не знайдено. Спробуйте номер чека, назву чи артикул товару, телефон або прізвище.`)
         return
       }
       if (sales.length > 1) {
@@ -346,6 +356,10 @@ export default function ReturnForm() {
       setStockAction('return_to_stock')
       setSaleItems(data.items)
       setSaleFiscalNumber(data.sale.fiscal_number ?? null)
+      // П. 24: чек знайшли скануванням деталі — її й повертають, одна штука вже стоїть.
+      const scanned = scannedCode.current ? await desktopBridge()?.catalog.findByBarcode(scannedCode.current).catch(() => null) : null
+      if (version !== requestVersion.current) return
+      const scannedLine = scanned ? data.items.find((item) => item.product_id === scanned.id && item.available_qty > 0) : undefined
       // П. 22: у чеку лишилась одна штука — повертають саме її, кількість уже стоїть.
       const open = data.items.filter((item) => item.available_qty > 0)
       const only = open.length === 1 && open[0].available_qty <= 1 ? open[0] : null
@@ -361,13 +375,14 @@ export default function ReturnForm() {
         bonus_total: item.bonus_total,
         refundable_total: item.refundable_total,
         available_refund: item.available_refund,
-        qty: item === only ? item.available_qty : 0,
+        qty: item === only ? item.available_qty : item === scannedLine ? scannedReturnQuantity(0, item.available_qty) : 0,
         condition: 'good' as ItemCondition,
       }))
       setSelected(initSelected)
       setStep(2)
     } catch (err) {
       if (version !== requestVersion.current) return
+      setFound(null) // чек не відкрився — картка «0 поз.» лише плутала (п. 6)
       toast.error(err instanceof Error ? err.message : 'Помилка завантаження чека')
     } finally {
       if (version === requestVersion.current) setLoadingItems(false)
@@ -813,16 +828,16 @@ export default function ReturnForm() {
 
   // ===== MAIN FORM =====
   return (
-    <Layout title="Оформити повернення" onBack={leaveReturn}>
-      {pendingReturn && <Card className="mb-4 max-w-3xl border-amber-300">
+    <Layout title="Повернення" onBack={cameFromElsewhere ? leaveReturn : undefined}>
+      {pendingReturn && <Card className="mb-4 max-w-4xl border-amber-300">
         <p role="alert" className="mb-3 text-sm text-amber-800">Є спроба повернення без підтвердженого результату. Перевірте її перед новою операцією; гроші повторно не видавайте.</p>
         <Button type="button" loading={checkingReturn} onClick={checkPendingReturn}>Перевірити повернення</Button>
       </Card>}
-      {startupRecoveryError && <Card className="mb-4 max-w-3xl border-amber-300">
+      {startupRecoveryError && <Card className="mb-4 max-w-4xl border-amber-300">
         <p role="alert" className="mb-3 text-sm text-amber-800">{startupRecoveryError}</p>
         <Button type="button" loading={startupRecoveryLoading} onClick={retryStartupRecovery}>Перевірити попередні повернення</Button>
       </Card>}
-      <fieldset disabled={submitting || pendingReturn || checkingReturn || startupRecoveryLoading || !!startupRecoveryError || !!fiscalRecovery || unresolvedReturns.length > 0} className="max-w-3xl space-y-4">
+      <fieldset disabled={submitting || pendingReturn || checkingReturn || startupRecoveryLoading || !!startupRecoveryError || !!fiscalRecovery || unresolvedReturns.length > 0} className="max-w-4xl space-y-4">
 
         {/* STEP 1: Search sale */}
         <Card>
@@ -831,7 +846,7 @@ export default function ReturnForm() {
             <Input
               value={saleNumber}
               onChange={(e) => setSaleNumber(e.target.value)}
-              placeholder="Чек, телефон, штрихкод"
+              placeholder="Чек, товар, артикул, телефон або прізвище"
               className="flex-1"
               data-return-search
               autoFocus
@@ -842,7 +857,7 @@ export default function ReturnForm() {
             </Button>
           </form>
 
-          {candidates.length > 0 && <ReturnCandidates sales={candidates} hint={candidateHint} onSelect={(sale) => void selectSale(sale)} />}
+          {candidates.length > 0 && <ReturnCandidates sales={candidates} total={searched.total} query={searched.query} hint={candidateHint} onSelect={(sale) => void selectSale(sale)} />}
 
           {found && (
             <div
@@ -854,7 +869,7 @@ export default function ReturnForm() {
               }
             >
               {found.status === 'returned'
-                ? '⛔ Цей чек вже повернуто'
+                ? '⛔ Чек #' + found.sale_number + ' вже повністю повернуто'
                 : 'Чек #' + found.sale_number + ' — сума: ' + formatMoney(found.total) + ' (' + saleItems.length + ' поз.)'}
             </div>
           )}
@@ -886,7 +901,7 @@ export default function ReturnForm() {
               <h3 className="font-semibold text-gray-800">Крок 2 — Виберіть товари для повернення</h3>
               <div className="flex gap-2">
                 <Button size="sm" variant="ghost" onClick={() => toggleSelectAll(true)}>Всі</Button>
-                <Button size="sm" variant="ghost" onClick={() => toggleSelectAll(false)}>Зняти всі</Button>
+                <Button size="sm" variant="ghost" className="whitespace-nowrap" onClick={() => toggleSelectAll(false)}>Зняти всі</Button>
               </div>
             </div>
 
@@ -898,7 +913,7 @@ export default function ReturnForm() {
                 <p className="text-sm">Всі позиції вже повернуто</p>
               </div>
             ) : (
-              <div className="space-y-2 max-h-96 overflow-y-auto">
+              <div className="space-y-2 md:max-h-96 md:overflow-y-auto">
                 {selected.map((item) => {
                   const origItem = saleItems.find((si) => si.id === item.id)
                   const alreadyReturned = origItem?.already_returned_qty ?? 0
@@ -936,6 +951,7 @@ export default function ReturnForm() {
                               max={item.available_qty}
                               value={item.qty}
                               onChange={(e) => updateQty(item.id, e.target.value)}
+                              onFocus={(e) => e.target.select()}
                               className="min-h-11 w-20 px-2 py-1 text-base text-center border border-gray-300 rounded-lg"
                             />
                             <span className="text-sm text-slate-600">{'з ' + item.available_qty+' '+item.unit}</span>
@@ -956,7 +972,7 @@ export default function ReturnForm() {
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 {/* 08.12.2026, скарга власника «повернення не виходить провести — немає кнопки»: кнопка «Далі» була без рамки й
                     фону (ghost) і виглядала як підпис. Тепер це помітна основна кнопка. */}
-                <Button variant="primary" disabled={invalidQuantity} onClick={() => setStep(3)}>
+                <Button variant="primary" disabled={invalidQuantity} onClick={() => { setStep(3); setTimeout(() => reasonRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0) }}>
                   {'Далі: Причина і оплата (' + activeItems.length + ' поз.)'}
                 </Button>
                 <span className="text-sm font-semibold text-gray-700">
@@ -969,7 +985,7 @@ export default function ReturnForm() {
 
         {/* STEP 3: Reason + condition + stock_action + method */}
         {step >= 3 && hasSelection && (
-          <form onSubmit={handleSubmit}>
+          <form ref={reasonRef} onSubmit={handleSubmit} className="scroll-mt-4">
             <Card className="space-y-5">
               <h3 className="font-semibold text-gray-800">Крок 3 — Причина та умови</h3>
 
@@ -1134,19 +1150,6 @@ export default function ReturnForm() {
                   cashRemainder ? 'Видати готівкою лише ' + formatMoney(cashRemainder) : 'Гроші не видавати'}</b>
               </div>}
               {restoredBonus > 0 && <p role="status">На бонусний баланс повернеться {formatMoney(restoredBonus)}</p>}
-              {/* Підсумок */}
-              <div className="bg-gray-50 rounded-xl p-4 text-sm space-y-1">
-                <p className="text-gray-600">
-                  {'Стан: ' + ITEM_CONDITION_LABELS[globalCondition]}
-                </p>
-                <p className="text-gray-600">
-                  {'Дія: ' + STOCK_ACTION_LABELS[stockAction]}
-                </p>
-                <p className="text-gray-600">
-                  {'Повернення: ' + (directBank ? bankLabel : REFUND_METHOD_LABELS[method])}
-                </p>
-              </div>
-
               {/* Submit */}
               <div className="flex items-center justify-between pt-2">
                 <Button type="button" variant="ghost" onClick={() => setStep(2)}>
@@ -1158,18 +1161,6 @@ export default function ReturnForm() {
               </div>
             </Card>
           </form>
-        )}
-
-        {/* Fully returned notice */}
-        {found && found.status === 'returned' && (
-          <Card padding="sm">
-            <div className="flex items-center gap-3 text-red-600">
-              <AlertTriangle size={20} />
-              <span className="text-sm font-medium">
-                Цей чек вже повністю повернуто.
-              </span>
-            </div>
-          </Card>
         )}
       </fieldset>
       {startupRecoveryLoading && unresolvedReturns.length === 0 && (

@@ -11,8 +11,6 @@ import type { CreateSaleInput, CalculatePriceInput, SaleListQuery } from '../val
 import { getTerminalAdapter, getFiscalAdapter, TerminalAdapter } from './integrations/adapterFactory.js'
 import { calculateSaleAmounts, saleRequestHash } from './salePayment.js'
 import { computeCommissionMap, type CommissionItem, type ProductsMap } from './commissionCalculator.js'
-import { saleSearchText } from '../lib/saleSearchText.js'
-import { literalContainsFilter } from '../lib/postgrestLiteralSearch.js'
 
 const TABLE = 'sales'
 
@@ -37,137 +35,19 @@ export async function allocateSaleNumber(
 
 
 export async function listSales(input: SaleListQuery, tenantId: string) {
-  // Номер чека показано з «#» — шукаємо і так, і так (те саме правило на касі: pos/saleSearchText.ts).
-  const query = input.search ? { ...input, search: saleSearchText(input.search) } : input
-  if (query.history_filter_version === '1' || query.product_search || query.product_id || query.seller_id || query.unit_price !== undefined || query.include_returns || query.date_to_exclusive) {
-    const built = saleHistoryQuery(query, tenantId)
-    const result = await pool.query(built.text, built.values)
-    const row = result.rows[0]
-    return { data: row?.data ?? [], filter_version: 1,
-      pagination: { page: query.page, per_page: query.per_page, total: row?.total ?? 0,
-        total_pages: Math.max(1, Math.ceil(Number(row?.total ?? 0) / query.per_page)) } }
-  }
-  const { shift_id, customer_id, sale_number, search, status, product_barcode, date_from, date_to, page, per_page } = query
-  const offset = (page - 1) * per_page
-
-  let productSaleIds: string[] | null = null
-  const barcode = product_barcode?.trim()
-  if (barcode) {
-    const productIds = new Set<string>()
-
-    const { data: byBarcode, error: byBarcodeError } = await db
-      .from('products')
-      .select('id')
-      .eq('tenant_id', tenantId)
-      .eq('barcode', barcode)
-      .is('deleted_at', null)
-    if (byBarcodeError) throw new AppError('DB_ERROR', byBarcodeError.message, 500)
-    byBarcode?.forEach((p: any) => productIds.add(p.id))
-
-    const { data: bySku, error: bySkuError } = await db
-      .from('products')
-      .select('id')
-      .eq('tenant_id', tenantId)
-      .eq('sku', barcode)
-      .is('deleted_at', null)
-    if (bySkuError) throw new AppError('DB_ERROR', bySkuError.message, 500)
-    bySku?.forEach((p: any) => productIds.add(p.id))
-
-    const { data: extraBarcodes, error: extraBarcodeError } = await db
-      .from('product_barcodes')
-      .select('product_id')
-      .eq('tenant_id', tenantId)
-      .eq('barcode', barcode)
-      .is('deleted_at', null)
-    if (extraBarcodeError) throw new AppError('DB_ERROR', extraBarcodeError.message, 500)
-    extraBarcodes?.forEach((p: any) => productIds.add(p.product_id))
-
-    const ids = Array.from(productIds).filter(Boolean)
-    if (ids.length === 0) {
-      return { data: [], pagination: { page, per_page, total: 0, total_pages: 0 } }
-    }
-
-    const { data: saleItems, error: saleItemsError } = await db
-      .from('sale_items')
-      .select('sale_id')
-      .eq('tenant_id', tenantId)
-      .in('product_id', ids)
-      .is('deleted_at', null)
-      .limit(1000)
-    if (saleItemsError) throw new AppError('DB_ERROR', saleItemsError.message, 500)
-    productSaleIds = Array.from(new Set((saleItems ?? []).map((item: any) => item.sale_id).filter(Boolean)))
-    if (productSaleIds.length === 0) {
-      return { data: [], pagination: { page, per_page, total: 0, total_pages: 0 } }
-    }
-  }
-
-  let q = db
-    .from(TABLE)
-    .select('*, sale_items(id,qty,product:products(id,sku,name,unit)), customer:customers(id,phone,full_name)', { count: 'exact' })
-    .eq('tenant_id', tenantId)
-    .order('completed_at', { ascending: false })
-    .range(offset, offset + per_page - 1)
-
-  if (shift_id) q = q.eq('shift_id', shift_id)
-  if (customer_id) q = q.eq('customer_id', customer_id)
-  if (sale_number) q = q.eq('sale_number', sale_number)
-  if (status) q = q.eq('status', status)
-  if (productSaleIds) q = q.in('id', productSaleIds)
-
-  if (search) {
-    // 1. Пошук клієнтів за телефоном або ім'ям
-    const { data: cust } = await db
-      .from('customers')
-      .select('id')
-      .eq('tenant_id', tenantId)
-      // 29.11.2026 (аудит): «Іванов, Петро» чи «(050)» ламали фільтр — текст пошуку екрануємо.
-      .or(literalContainsFilter(['phone', 'full_name'], search))
-
-    const customerIds: string[] = (cust || []).map((c: any) => c.id)
-
-    // 2. Пошук за VIN-кодом у обох таблицях авто
-    const { data: vehs } = await db
-      .from('customer_vehicles')
-      .select('customer_id')
-      .eq('tenant_id', tenantId)
-      .is('deleted_at', null)
-      .ilike('vin', `%${search}%`)
-    vehs?.forEach((v: any) => customerIds.push(v.customer_id))
-
-    const { data: cars } = await db
-      .from('customer_cars')
-      .select('customer_id')
-      .eq('tenant_id', tenantId)
-      .is('deleted_at', null)
-      .ilike('vin', `%${search}%`)
-    cars?.forEach((c: any) => customerIds.push(c.customer_id))
-
-    const uniqueIds = Array.from(new Set(customerIds.filter(Boolean)))
-
-    // 3. Фільтруємо продажі за номером чека або за знайденими клієнтами
-    if (uniqueIds.length > 0) {
-      q = q.or(`${literalContainsFilter(['sale_number'], search)},customer_id.in.(${uniqueIds.join(',')})`)
-    } else {
-      q = q.ilike('sale_number', `%${search}%`)
-    }
-  }
-
-  if (date_from) q = q.gte('completed_at', date_from)
-  if (date_to) q = q.lte('completed_at', date_to)
-
-  const { data, error, count } = await q
-  if (error) throw new AppError('DB_ERROR', error.message, 500)
-
-  return {
-    data: data ?? [],
-    pagination: { page, per_page, total: count ?? 0, total_pages: Math.ceil((count ?? 0) / per_page) },
-  }
+  // 26.12.2026: один запит для всього журналу. Раніше список без фільтрів ішов іншим шляхом — без товарів і повернень.
+  const built = saleHistoryQuery(input, tenantId)
+  const result = await pool.query(built.text, built.values)
+  const row = result.rows[0]
+  return { data: row?.data ?? [], filter_version: 1,
+    pagination: { page: input.page, per_page: input.per_page, total: row?.total ?? 0,
+      total_pages: Math.max(1, Math.ceil(Number(row?.total ?? 0) / input.per_page)) } }
 }
 
 export async function getSale(id: string, tenantId: string) {
   const { data, error } = await db
     .from(TABLE)
-    .select('*, sale_items(*, product:products(id,sku,name,unit)), customer:customers(id,phone,full_name), returns(id, refund_kopecks, refund_method, fiscal_number, created_at)')
+    .select('*, sale_items(*, product:products(id,sku,name,unit)), customer:customers(id,phone,full_name), returns(id, refund_kopecks, refund_method, fiscal_number, created_at, return_items(sale_item_id, quantity, total_kopecks))')
     .eq('id', id)
     .eq('tenant_id', tenantId)
     .single()
@@ -177,7 +57,9 @@ export async function getSale(id: string, tenantId: string) {
     readSalePeople((sql, params) => pool.query(sql, params), tenantId, data.cashier_id, data.manager_id),
     readSaleOrderSource((sql, params) => pool.query(sql, params), tenantId, data.id),
   ])
-  return { ...data, ...people, is_order_sale: isOrderSale }
+  // Що саме повернули — у вигляді, який віддає й каса (п. 8).
+  const returns = (data.returns ?? []).map(({ return_items: items, ...entry }: any) => ({ ...entry, items: items ?? [] }))
+  return { ...data, ...people, returns, is_order_sale: isOrderSale }
 }
 
 export async function calculatePrice(input: CalculatePriceInput, tenantId: string) {

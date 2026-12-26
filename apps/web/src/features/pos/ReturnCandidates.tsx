@@ -1,5 +1,7 @@
 import { formatDateTime, formatMoney } from '@/lib/utils'
 import { PAY_LABEL } from './paymentNames'
+import { saleGoods } from '@/features/sales/saleView'
+import type { SaleItem } from '@/types/sale'
 
 export interface FoundSale {
   id: string
@@ -9,16 +11,18 @@ export interface FoundSale {
   completed_at?: string
   payment_method?: string
   customer?: { full_name?: string | null; phone?: string } | null
-  sale_items?: Array<{ id: string; qty: number; description?: string | null; product?: { name?: string | null } | null }>
+  sale_items?: SaleItem[]
 }
 
 /** Кілька знайдених чеків: час, оплата й товари — інакше два чеки за той самий день не розрізнити (п. 23 огляду каси). */
-export function ReturnCandidates({ sales, hint, onSelect }: { sales: FoundSale[]; hint: string; onSelect: (sale: FoundSale) => void }) {
+export function ReturnCandidates({ sales, total = sales.length, hint, query, onSelect }: { sales: FoundSale[]; total?: number; hint: string; query?: string; onSelect: (sale: FoundSale) => void }) {
   return (
     <div className="mt-3 divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200" data-return-candidates>
-      <p className="bg-gray-50 px-4 py-2 text-xs text-gray-600">{hint || `Знайдено чеків: ${sales.length} — оберіть потрібний:`}</p>
+      <p className="bg-gray-50 px-4 py-2 text-xs text-gray-600">
+        {total > sales.length ? `Показано ${sales.length} останніх із ${total} — допишіть слово, номер чи телефон, щоб знайти свій:` : hint || `Знайдено чеків: ${sales.length} — оберіть потрібний:`}
+      </p>
       {sales.map((sale) => {
-        const names = (sale.sale_items ?? []).map((item) => (item.product?.name || item.description || 'Товар') + (item.qty !== 1 ? ` × ${item.qty}` : ''))
+        const goods = saleGoods(sale.sale_items, query)
         const details = [sale.completed_at ? formatDateTime(sale.completed_at) : '', sale.payment_method ? PAY_LABEL[sale.payment_method] ?? sale.payment_method : '',
           sale.customer?.full_name || sale.customer?.phone || ''].filter(Boolean)
         return (
@@ -27,7 +31,7 @@ export function ReturnCandidates({ sales, hint, onSelect }: { sales: FoundSale[]
             <span className="min-w-0">
               <span className="font-mono font-semibold text-yellow-700">#{sale.sale_number}</span>
               <span className="text-gray-600"> · {details.join(' · ')}</span>
-              {names.length > 0 && <span className="mt-0.5 line-clamp-2 text-gray-800">{names.slice(0, 2).join(', ')}{names.length > 2 ? ` + ще ${names.length - 2}` : ''}</span>}
+              {goods && <span className="mt-0.5 flex items-end gap-1.5 text-gray-800"><span className="line-clamp-2 min-w-0 break-words">{goods.first}</span>{goods.more > 0 && <span className="shrink-0 whitespace-nowrap text-gray-500">+ ще {goods.more}</span>}</span>}
             </span>
             <span className="shrink-0 font-semibold text-gray-700">{formatMoney(sale.total)}</span>
           </button>

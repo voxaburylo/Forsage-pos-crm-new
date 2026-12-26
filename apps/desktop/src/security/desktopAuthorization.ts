@@ -83,6 +83,7 @@ const EXACT_RULES = new Map<string, readonly DesktopRole[]>([
   ['desktop:orders:retry-offline', ['owner', 'admin', 'manager']],
   ['desktop:catalog:agent-scan', OWNER_ROLES],
   ['desktop:pos:list-open-shifts', ['owner', 'admin', 'manager']],
+  ['desktop:pos:list-closed-shifts', OWNER_ROLES],
   // Команда з вебу: хто б не сидів за касою, право дає власник/адмін, який її поставив (перевірка в main.ts).
   ['desktop:pos:remote-shifts', POS_ROLES],
   ['desktop:pos:remote-close-shift', POS_ROLES],

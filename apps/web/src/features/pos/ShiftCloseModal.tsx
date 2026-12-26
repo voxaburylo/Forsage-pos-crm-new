@@ -133,7 +133,7 @@ export function ShiftCloseModal({
       return
     }
     if (cashierAmountMismatch) {
-      toast.error('Сума не сходиться. Очікується ' + formatMoney(expectedCash) + ', введено ' + formatMoney(cashReceived) + '. Перерахуйте готівку й звірте внесення та виймання. Якщо різниця лишилась — зверніться до власника.')
+      toast.error('Сума не сходиться. Очікується ' + formatMoney(expectedCash) + ', введено ' + formatMoney(cashReceived) + '. Перерахуйте готівку й звірте внесення та видачі. Якщо різниця лишилась — зверніться до власника.')
       return
     }
     if (needsComment && !comment.trim()) {
@@ -283,7 +283,7 @@ export function ShiftCloseModal({
                 )}
                 {(cashBreakdown?.cash_out ?? 0) > 0 && (
                   <div className="flex justify-between text-gray-400">
-                    <span>Витрати з каси:</span>
+                    <span>Видачі з каси:</span>
                     <span className="text-red-400">−{formatMoney(cashBreakdown?.cash_out ?? 0)}</span>
                   </div>
                 )}

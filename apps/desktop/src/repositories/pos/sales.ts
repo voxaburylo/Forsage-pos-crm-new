@@ -16,9 +16,9 @@ import { checkDebt } from './debtGuard'
 import { LocalPosCustomers } from './customers'
 import { assertCheckoutPayload, assertSaleMoney } from './checkoutValidation'
 import { reserveHolders, reservedStockProblem } from './reservedStock'
-import { productHistoryTextMatch, saleHistoryFilters, type SaleHistoryFilters } from './saleHistorySearch'
+import { saleHistoryFilters, saleHistoryTextSearch, type SaleHistoryFilters } from './saleHistorySearch'
 import { accrueCashback } from '../cashbackAccrual'
-import { saleSearchText } from './saleSearchText'
+import { saleNumberEnding, saleSearchText } from './saleSearchText'
 
 export class LocalPosSales extends LocalPosCustomers {
   getSale(saleId: string, tenantId = DEFAULT_TENANT_ID): any {
@@ -42,7 +42,15 @@ export class LocalPosSales extends LocalPosCustomers {
       FROM customer_returns WHERE sale_id = ? AND tenant_id = ?
         AND deleted_at IS NULL AND status = 'completed'
       ORDER BY datetime(created_at), id
-    `).all(saleId, tenantId)
+    `).all(saleId, tenantId) as any[]
+    // Що саме повернули: позиція чека, кількість і сума (п. 8).
+    const items = this.db.prepare(`
+      SELECT ri.return_id, ri.sale_item_id, ri.quantity, ri.total_kopecks FROM customer_return_items ri
+      JOIN customer_returns r ON r.id = ri.return_id AND r.tenant_id = ri.tenant_id
+      WHERE r.sale_id = ? AND ri.tenant_id = ? AND ri.deleted_at IS NULL ORDER BY ri.created_at, ri.id
+    `).all(saleId, tenantId) as any[]
+    sale.returns = sale.returns.map((entry: any) => ({ ...entry,
+      items: items.filter(item => item.return_id === entry.id).map(({ return_id: _return, ...item }) => ({ ...item, quantity: Number(item.quantity), total_kopecks: Number(item.total_kopecks) })) }))
     return sale
   }
 
@@ -59,55 +67,39 @@ export class LocalPosSales extends LocalPosCustomers {
     if (input.status) {
       where.push('s.status = ?')
       params.push(input.status)
+    } else {
+      // 26.12.2026 (огляд чеків, п. 5–6): відкладений чек, повернутий у касу, — не продаж; у журналі й «Поверненні» йому не місце.
+      where.push("s.status NOT IN ('suspended', 'cancelled')")
     }
     where.push(...saleHistoryFilters(input, params))
     // 26.12.2026 (огляд каси, п. 24): номер чека скрізь показано з «#», а пошук із «#» нічого не знаходив.
     const raw = saleSearchText(input.search)
-    if (raw) {
-      const lower = raw.toLocaleLowerCase('uk-UA')
-      const title = lower.replace(/(^|\s)\S/g, (char) => char.toLocaleUpperCase('uk-UA'))
-      const q = `%${raw}%`
-      params.push(q, q, q, q, `%${title}%`, q)
-      const productMatch = productHistoryTextMatch('si', raw, params)
-      where.push(`(
-        s.sale_number LIKE ?
-        OR COALESCE(c.phone, '') LIKE ?
-        OR COALESCE(c.card_barcode, '') LIKE ?
-        OR COALESCE(c.full_name, '') LIKE ?
-        OR COALESCE(c.full_name, '') LIKE ?
-        OR EXISTS (
-          SELECT 1 FROM customer_vehicles v
-          WHERE v.customer_id = c.id AND v.tenant_id = s.tenant_id
-            AND v.deleted_at IS NULL AND upper(COALESCE(v.vin, '')) LIKE upper(?)
-        )
-        OR EXISTS (SELECT 1 FROM sale_items si LEFT JOIN products p ON p.id=si.product_id AND p.tenant_id=si.tenant_id
-          WHERE si.sale_id=s.id AND si.tenant_id=s.tenant_id AND si.deleted_at IS NULL AND ${productMatch})
-      )`)
-    }
+    if (raw) where.push(saleHistoryTextSearch(raw, params))
+    const ending = saleNumberEnding(input.search)
     const whereSql = where.join(' AND ')
-    const totalRow = this.db.prepare(`
-      SELECT COUNT(*) AS total
-      FROM sales s
-      LEFT JOIN customers c ON c.id = s.customer_id AND c.tenant_id = s.tenant_id
-      WHERE ${whereSql}
-    `).get(...params) as { total: number }
+    // Один прохід замість двох: пошук по тексту всіх чеків найдорожчий, а кількість рахувалась окремим таким самим запитом.
     const rows = this.db.prepare(`
-      SELECT s.*, c.phone AS customer_phone, c.full_name AS customer_name,
+      SELECT s.*, COUNT(*) OVER () AS matched_total, c.phone AS customer_phone, c.full_name AS customer_name,
              EXISTS (
                SELECT 1 FROM customer_orders o
                WHERE o.tenant_id = s.tenant_id
                  AND o.sale_id = s.id
                  AND o.deleted_at IS NULL
-             ) AS is_order_sale
+             ) AS is_order_sale,
+             (SELECT SUM(r.refund_kopecks) FROM customer_returns r WHERE r.sale_id = s.id AND r.tenant_id = s.tenant_id
+               AND r.deleted_at IS NULL AND r.status = 'completed') AS returned_total
       FROM sales s
       LEFT JOIN customers c ON c.id = s.customer_id AND c.tenant_id = s.tenant_id
       WHERE ${whereSql}
-      ORDER BY julianday(COALESCE(s.completed_at, s.created_at)) DESC, s.id DESC
+      ORDER BY ${ending ? "(s.sale_number LIKE '%' || ?) DESC, " : ''}julianday(COALESCE(s.completed_at, s.created_at)) DESC, s.id DESC
       LIMIT ? OFFSET ?
-    `).all(...params, perPage, (page - 1) * perPage) as any[]
-    const total = Number(totalRow?.total ?? 0)
+    `).all(...params, ...(ending ? [ending] : []), perPage, (page - 1) * perPage) as any[]
+    // Сторінка за кінцем списку рядків не має — тоді кількість рахуємо окремо.
+    const total = rows.length ? Number(rows[0].matched_total) : page === 1 ? 0 : Number((this.db.prepare(`
+      SELECT COUNT(*) AS total FROM sales s LEFT JOIN customers c ON c.id = s.customer_id AND c.tenant_id = s.tenant_id WHERE ${whereSql}
+    `).get(...params) as { total: number }).total)
     return {
-      data: rows.map((row) => this.decorateSale(row, tenantId)),
+      data: rows.map((row) => ({ ...this.decorateSale(row, tenantId), returned_total: Number(row.returned_total ?? 0) })),
       filter_version: 1,
       pagination: { page, per_page: perPage, total, total_pages: Math.max(1, Math.ceil(total / perPage)) },
     }

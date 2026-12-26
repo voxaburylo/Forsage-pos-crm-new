@@ -39,7 +39,7 @@ export function ShiftReminder() {
       <AlertTriangle size={18} className="mt-0.5 shrink-0" />
       <div>
         <p className="font-semibold">Зміну не закрито: {stale.map(shift => `${shift.cashier_name ?? 'касир'} — ${shift.days} дн. (з ${new Date(shift.opened_at).toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' })})`).join('; ')}</p>
-        <p className="mt-1">Поки зміну не закрито, не створюється резервна копія «при закритті зміни» і не йде копія в хмару. Касир закриває свою зміну в касі; забуту зміну власник закриває в <button type="button" onClick={() => navigate('/shifts')} className="font-semibold underline">Фінанси → Зміни</button>.
+        <p className="mt-1">Поки зміну не закрито, не створюється резервна копія «при закритті зміни» і не йде копія в хмару. Касир закриває свою зміну в касі; забуту зміну власник закриває в <button type="button" onClick={() => navigate('/shifts')} className="font-semibold underline">Чеки та касові операції → Зміни</button>.
           {lastBackup ? ` Остання копія зміни: ${new Date(lastBackup).toLocaleString('uk-UA', { timeZone: 'Europe/Kyiv' })}.` : ' Копій змін ще немає.'}</p>
       </div>
     </div>

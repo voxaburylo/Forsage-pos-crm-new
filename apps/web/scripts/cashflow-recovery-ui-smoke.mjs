@@ -22,9 +22,9 @@ const mocks={
  '@/hooks/useViewNavigation': 'export const useViewNavigation=()=>({open:route=>fixture.opened=route})',
  '@/components/Layout':'export function Layout({title,children}){return <main className="p-4"><h1>{title}</h1>{children}</main>}',
  '@/stores/authStore':'export const useAuthStore=sel=>sel({session:{user:{app_metadata:{role:fixture.role||"owner"}}}})',
- '@/lib/desktopBridge':`export const isDesktopRuntime=()=>true;export const desktopBridge=()=>({pos:{createCashOperation:async()=>{},listOpenShifts:async()=>{if(fixture.fail)throw Error("Помилка читання");return [{id:"1",cashier_id:"test",cashier_name:"Тест",opened_at:"2026-12-13T06:00:00Z",expected_cash:15000}]},closeShift:async(...args)=>{fixture.writes.push(args)}}})`,
+ '@/lib/desktopBridge':`export const isDesktopRuntime=()=>true;export const desktopBridge=()=>({pos:{createCashOperation:async()=>{},listOpenShifts:async()=>{if(fixture.fail)throw Error("Помилка читання");return [{id:"1",cashier_id:"test",cashier_name:"Тест",opened_at:"2026-12-13T06:00:00Z",expected_cash:15000}]},listClosedShifts:async()=>[{id:"c",cashier_id:"x",cashier_name:"Минулий",opened_at:"2026-12-25T06:00:00Z",closed_at:"2026-12-25T16:00:00Z",handed_over:200000,left_in_drawer:50000,variance:-5000,notes:"бракує"}],closeShift:async(...args)=>{fixture.writes.push(args)}}})`,
  '@/lib/api':'export const api={get:async()=>{if(fixture.fail)throw Error("Немає зв’язку");return {data:[{id:"1",customer:{full_name:"Тест"},product:{sku:"Q",name:"Передні колодки",retail_price:40000,qty_on_hand:2},status:"waiting",created_at:"2026-12-13"}]}}}',
- '@/features/pos/cashOperationApi':'export const cashOperationApi={list:async()=>{if(fixture.fail)throw Error("Помилка читання");return {data:[]}},summary:async()=>({data:{total_in:15000,total_out:0,net:15000}}),create:async(...args)=>{fixture.writes.push(args)}}',
+ '@/features/pos/cashOperationApi':'export const cashOperationApi={journal:async()=>{if(fixture.fail)throw Error("Помилка читання");return {scope:"day",shift_id:"1",total_in:15000,total_out:5000,drawers:[{shift_id:"1",cashier_id:"test",cashier_name:"Тест",amount:160000}],rows:[{id:"a",shift_id:"1",type:"out",kind:"salary_payout",source:"cashbox",amount:5000,note:"Виплата",created_by:"test",cashier_name:"Тест",created_at:"2026-12-26T08:00:00Z"},{id:"b",shift_id:"1",type:"in",kind:"cash_in",source:"change_fund",amount:15000,note:null,created_by:"test",cashier_name:"Тест",created_at:"2026-12-26T07:00:00Z"}]}},create:async(...args)=>{fixture.writes.push(args)}}',
  '@/features/pos/shiftApi':'export const shiftApi={current:async()=>({data:{id:"1"}})}'
 }
 const entry=`import React from 'react';import {createRoot} from 'react-dom/client';import{MemoryRouter} from 'react-router-dom';import '/src/index.css'
@@ -91,16 +91,33 @@ try {
     if (kind !== 'wait') {
       await start.click()
       const input = kind==='cash' ? page.locator('input[inputmode=decimal]') : page.getByLabel(/Готівка фактично/)
-      const save = page.getByRole('button',{name:kind==='cash'?'Зберегти':'Закрити',exact:true})
+      const save = page.getByRole('button',{name:kind==='cash'?'Внести':'Закрити',exact:true})
+      if (kind === 'cash') {
+        const text = await page.locator('body').innerText()
+        for (const part of ['У касі зараз','1 600,00','Зарплата','Розмін у касу','Операції всіх касирів за сьогодні']) assert(text.replace(/\u00a0/g,' ').includes(part), part)
+      } else {
+        const text = (await page.locator('[data-closed-shifts]').innerText()).replace(/\u00a0/g,' ')
+        for (const part of ['Минулий','здано 2 000,00','лишилось 500,00','нестача 50,00']) assert(text.includes(part), part)
+        // Сума не підставляється, а різницю видно до закриття; чужу зміну без пояснення не закрити.
+        assert.equal(await input.inputValue(), '')
+        await input.fill('100'); await page.getByLabel('Лишити на розмін, ₴').fill('40')
+        const difference = (await page.locator('[data-shift-difference]').innerText()).replace(/\u00a0/g,' ')
+        assert.match(difference, /Нестача 50,00/); assert.match(difference, /Здати власнику: 60,00/)
+        await save.click(); assert.equal(await page.evaluate(()=>fixture.writes.length),0)
+        await page.getByLabel(/Чому закриваєте замість касира/).fill('забув закрити')
+      }
       for (const v of ['1e2','24.999','0.009']) {
         await input.fill(v)
         await save.click()
         assert.equal(await page.evaluate(()=>fixture.writes.length),0)
       }
+      if (kind === 'shifts') await page.getByLabel('Лишити на розмін, ₴').fill('')
       await input.fill('10,05')
       await save.click()
       await page.waitForFunction(()=>fixture.writes.length===1)
-      assert((await page.evaluate(()=>fixture.writes[0])).includes(1005))
+      const written = await page.evaluate(()=>fixture.writes[0])
+      assert(written.includes(1005))
+      if (kind === 'shifts') assert.equal(written[4], 0, 'нічого не вказано на розмін — здати все')
     }
     await page.close()
   }

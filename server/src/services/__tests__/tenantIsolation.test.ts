@@ -317,8 +317,9 @@ describe('Multi-Tenant Data Isolation Tests', () => {
     it('should apply tenant_id query filter when listing sales', async () => {
       const tenantId = 'store-abc-tenant-id'
       await listSales({ page: 1, per_page: 20 }, tenantId)
-      expect(db.from).toHaveBeenCalledWith('sales')
-      expect((global as any).__mockEq).toHaveBeenCalledWith('tenant_id', tenantId)
+      const call = vi.mocked(pool.query).mock.calls.at(-1) as unknown as [string, unknown[]]
+      expect(call[1][0]).toBe(tenantId)
+      expect(call[0]).toContain('WHERE s.tenant_id=$1')
     })
 
     it('should apply tenant_id query filter when getting a sale', async () => {

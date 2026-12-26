@@ -1,293 +1,131 @@
-import { parseMoneyInput, moneyFormatHint } from '@/lib/parseMoneyInput'
-import { ReadFailure } from '@/components/ui/ReadFailure'
-import { useLatestRequest } from '@/hooks/useLatestRequest'
-import { useState, useEffect, useRef } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Plus, TrendingDown } from 'lucide-react'
-import { api } from '@/lib/api'
-import { desktopBridge } from '@/lib/desktopBridge'
+import { ReadFailure } from '@/components/ui/ReadFailure'
+import { useLatestRequest } from '@/hooks/useLatestRequest'
 import { cashOperationApi } from '@/features/pos/cashOperationApi'
-import { shiftApi } from '@/features/pos/shiftApi'
+import { CashOperationModal } from '@/features/pos/CashOperationModal'
 import { Layout } from '@/components/Layout'
-import { Card, Button, Modal, Input } from '@/components/ui'
-import { toast } from '@/components/ui/Toast'
+import { Card, Button } from '@/components/ui'
 import { formatMoney, formatDateTime } from '@/lib/utils'
-import { moneyOnlyAtTill } from '@/lib/moneyOnlyAtTill'
+import type { CashJournal, CashOperation, CashOperationType } from '@/types/cashOperation'
+import { cashPurpose } from './cashPurpose'
 
-interface ExpenseCategory {
-  id: string
-  name: string
-  is_active: boolean
-}
-
-interface CashOp {
-  id: string
-  type: 'in' | 'out'
-  amount: number
-  note: string | null
-  expense_category_id: string | null
-  created_at: string
-}
-
-interface CashSummary {
-  total_in: number
-  total_out: number
-  net: number
-}
-
+/**
+ * Внесення й видачі готівки. 26.12.2026 (огляд «Чеків та касових операцій», пп. 1, 2, 26–29): сюди входять і зарплата, і оплата
+ * постачальнику з каси; замість «Балансу» — готівка, що справді є в касі; власник бачить операції всіх касирів за день.
+ * Нову операцію записує те саме вікно, що й у касі.
+ */
 export default function CashflowPage() {
-  const [ops, setOps] = useState<CashOp[]>([])
-  const [categories, setCategories] = useState<ExpenseCategory[]>([])
-  const [loading, setLoading] = useState(true)
+  const [journal, setJournal] = useState<CashJournal | null>(null)
+  const [failed, setFailed] = useState(false)
   const [modalOpen, setModalOpen] = useState(false)
-  const [etype, setEtype] = useState<'in' | 'out'>('out')
-  const [amount, setAmount] = useState('')
-  const [categoryId, setCategoryId] = useState('')
-  const [note, setNote] = useState('')
-  const [saving, setSaving] = useState(false)
-  const savingRef = useRef(false)
-  const [summary, setSummary] = useState<CashSummary>({ total_in: 0, total_out: 0, net: 0 })
-  const [totalOps, setTotalOps] = useState(0)
-  const desktop = Boolean(desktopBridge()?.pos?.createCashOperation)
-  const [shiftId, setShiftId] = useState('')
-  const noOpenShift = desktop && !loading && !shiftId
+  const [type, setType] = useState<CashOperationType>('in')
+  const requests = useLatestRequest('cash-journal')
 
-  const [loadFailed, setLoadFailed] = useState(false)
-  const requests = useLatestRequest(desktop)
   async function load() {
     const current = requests.begin()
-    setLoadFailed(false)
-    setLoading(true)
+    setFailed(false)
     try {
-      if (desktop) {
-        const shiftResponse = await shiftApi.current({ silent: true })
-        if (!current()) return
-        const currentShiftId = shiftResponse.data?.id ?? ''
-        setShiftId(currentShiftId)
-        setCategories([])
-        if (!currentShiftId) {
-          setOps([])
-          setTotalOps(0)
-          setSummary({ total_in: 0, total_out: 0, net: 0 })
-          return
-        }
-        const [opsResponse, summaryResponse] = await Promise.all([
-          cashOperationApi.list(currentShiftId),
-          cashOperationApi.summary(currentShiftId),
-        ])
-        if (!current()) return
-        const localOps: CashOp[] = opsResponse.data.map((operation) => ({
-          ...operation,
-          expense_category_id: null,
-        }))
-        setOps(localOps)
-        setTotalOps(localOps.length)
-        setSummary(summaryResponse.data)
-        return
-      }
-
-      const [opsResponse, categoryResponse, summaryResponse] = await Promise.all([
-        api.get<{ data: CashOp[]; total: number }>('/api/v1/cash-operations'),
-        api.get<{ data: ExpenseCategory[] }>('/api/v1/expense-categories'),
-        api.get<{ data: CashSummary }>('/api/v1/cash-operations/summary'),
-      ])
-      if (!current()) return
-      setOps(opsResponse.data)
-      setTotalOps(opsResponse.total)
-      setCategories(categoryResponse.data)
-      setSummary(summaryResponse.data)
+      const data = await cashOperationApi.journal()
+      if (current()) setJournal(data)
     } catch {
-      if (current()) setLoadFailed(true)
-    } finally {
-      if (current()) setLoading(false)
+      if (current()) { setJournal(null); setFailed(true) }
     }
   }
+  useEffect(() => { void load() }, [])
 
-  useEffect(() => { void load() }, [desktop])
-
-  function closeCashOperation() {
-    if (savingRef.current) return
-    setModalOpen(false)
-    setAmount('')
-    setNote('')
-    setCategoryId('')
-  }
-
-  async function handleSave() {
-    if (savingRef.current || loading || loadFailed) return
-    const kopecks = parseMoneyInput(amount)
-    if (kopecks === null) { toast.error(moneyFormatHint); return }
-    if (kopecks <= 0) { toast.error('Вкажіть суму'); return }
-    if (!desktop && etype === 'out' && !categoryId) { toast.error('Виберіть категорію витрат'); return }
-    if (desktop && !shiftId) { toast.error('Спочатку відкрийте касову зміну'); return }
-    setSaving(true)
-    savingRef.current = true
-    try {
-      if (desktop) {
-        await cashOperationApi.create(
-          shiftId,
-          etype,
-          kopecks,
-          note.trim() || undefined,
-          etype === 'in' ? 'other' : 'cashbox',
-        )
-      } else {
-        await moneyOnlyAtTill()
-      }
-      toast.success('Операцію збережено')
-      setModalOpen(false)
-      setAmount('')
-      setNote('')
-      setCategoryId('')
-      await load()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Помилка')
-    } finally {
-      setSaving(false)
-      savingRef.current = false
-    }
-  }
-
-  if (loading || loadFailed) return <Layout title="Каса та витрати">
-    {loadFailed ? <ReadFailure message="Не вдалося звірити касові операції та залишок. Оновіть дані перед внесенням або витратою." retry={load} />
+  if (!journal) return <Layout title="Каса та витрати">
+    {failed ? <ReadFailure message="Не вдалося звірити касові операції та залишок. Оновіть дані перед внесенням або видачею." retry={load} />
       : <p role="status">Звіряємо касові операції…</p>}
   </Layout>
 
+  const day = journal.scope === 'day'
+  const inDrawer = journal.drawers.reduce((sum, drawer) => sum + drawer.amount, 0)
+  const start = (next: CashOperationType) => { setType(next); setModalOpen(true) }
+  const cards: Array<[string, string, string]> = [
+    ['У касі зараз', journal.drawers.length ? formatMoney(inDrawer) : '—', 'border-blue-200 bg-blue-50 text-blue-800'],
+    ['Внесено', formatMoney(journal.total_in), 'border-green-200 bg-green-50 text-green-800'],
+    ['Видано', formatMoney(journal.total_out), 'border-red-200 bg-red-50 text-red-800'],
+  ]
   return (
     <Layout title="Каса та витрати">
       <div className="max-w-4xl space-y-4">
-        {noOpenShift && (
-          <Card className="border-amber-200 bg-amber-50 text-sm text-amber-900">
-            Спочатку відкрийте касову зміну в розділі <Link to="/pos" className="font-semibold underline">«Каса»</Link>. Після цього тут будуть доступні внесення та витрати.
+        {!journal.shift_id && (
+          <Card padding="sm" className="border-amber-200 bg-amber-50 text-sm text-amber-900">
+            Щоб внести чи видати готівку, відкрийте свою зміну в розділі <Link to="/pos" className="font-semibold underline">«Каса»</Link>.
           </Card>
         )}
         <p className="text-sm text-gray-500">
-          Ручні внесення та витрати готівки. Продажі й повернення дивіться у сусідніх вкладках — вони не дублюються в цьому журналі.
+          {day ? 'Операції всіх касирів за сьогодні.' : 'Операції вашої відкритої зміни.'} Продажі й повернення — у сусідніх вкладках.
         </p>
-        {/* Картки */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Card className="bg-green-50 border-green-200">
-            <p className="text-xs text-green-700 font-medium">Надходження</p>
-            <p className="text-2xl font-bold text-green-800">{formatMoney(summary.total_in)}</p>
-          </Card>
-          <Card className="bg-red-50 border-red-200">
-            <p className="text-xs text-red-700 font-medium">Витрати</p>
-            <p className="text-2xl font-bold text-red-800">{formatMoney(summary.total_out)}</p>
-          </Card>
-          <Card className="bg-blue-50 border-blue-200">
-            <p className="text-xs text-blue-700 font-medium">Баланс</p>
-            <p className="text-2xl font-bold text-blue-800">{formatMoney(summary.net)}</p>
-          </Card>
+        <div className="grid grid-cols-3 gap-2 sm:gap-4" data-cash-cards>
+          {cards.map(([label, value, color]) => (
+            <Card key={label} padding="none" className={'min-w-0 px-2.5 py-2 sm:p-4 ' + color}>
+              <p className="text-xs font-medium">{label}</p>
+              <p className="text-sm font-bold [overflow-wrap:anywhere] sm:text-2xl">{value}</p>
+            </Card>
+          ))}
         </div>
+        {day && journal.drawers.length > 0 && (
+          <p className="text-sm text-gray-600" data-cash-drawers>
+            Відкриті зміни: {journal.drawers.map(drawer => `${drawer.cashier_name ?? 'касир'} — ${formatMoney(drawer.amount)}`).join(' · ')}
+          </p>
+        )}
 
-        {/* Кнопки */}
         <div className="flex flex-wrap gap-3">
-          <Button
-            icon={<Plus size={16} />}
-            disabled={loading || noOpenShift}
-            onClick={() => { setEtype('in'); setModalOpen(true) }}
-          >Внесення готівки</Button>
-          <Button icon={<TrendingDown size={16} />} variant="secondary"
-            disabled={loading || noOpenShift}
-            onClick={() => { setEtype('out'); setModalOpen(true) }}
-          >Витрата з каси</Button>
+          <Button icon={<Plus size={16} />} disabled={!journal.shift_id} onClick={() => start('in')}>Внесення готівки</Button>
+          <Button icon={<TrendingDown size={16} />} variant="secondary" disabled={!journal.shift_id} onClick={() => start('out')}>Видача готівки</Button>
         </div>
 
-        {/* Таблиця */}
         <Card padding="none">
-          <table className="hidden md:table w-full text-sm">
-            <thead className="bg-gray-50">
-              <tr className="text-xs text-gray-500 uppercase">
-                <th className="text-left px-4 py-3">Тип</th>
-                <th className="text-left px-4 py-3">Категорія</th>
-                <th className="text-right px-4 py-3">Сума</th>
-                <th className="text-left px-4 py-3">Примітка</th>
-                <th className="text-right px-4 py-3">Час</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-50">
-              {loading ? (
-                <tr><td colSpan={5} className="text-center text-gray-400 py-8">Завантаження...</td></tr>
-              ) : ops.length === 0 ? (
-                <tr><td colSpan={5} className="text-center text-gray-400 py-8">Немає операцій</td></tr>
-              ) : ops.map((op) => {
-                const cat = categories.find((c) => c.id === op.expense_category_id)
-                return (
-                  <tr key={op.id} className="hover:bg-gray-50">
-                    <td className="px-4 py-3">
-                      <span className={`font-medium ${op.type === 'in' ? 'text-green-600' : 'text-red-600'}`}>
-                        {op.type === 'in' ? 'Внесення' : 'Витрата'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-gray-600">{cat?.name ?? (op.expense_category_id ? '—' : '—')}</td>
-                    <td className={`px-4 py-3 text-right font-semibold ${op.type === 'in' ? 'text-green-600' : 'text-red-600'}`}>
-                      {op.type === 'in' ? '+' : '-'}{formatMoney(op.amount)}
-                    </td>
-                    <td className="px-4 py-3 text-gray-500 text-xs">{op.note ?? '—'}</td>
-                    <td className="px-4 py-3 text-right text-gray-400 text-xs">{formatDateTime(op.created_at)}</td>
+          {journal.rows.length === 0 ? <p className="py-8 text-center text-sm text-gray-500">{day ? 'Сьогодні операцій ще не було' : 'У цій зміні операцій ще не було'}</p> : <>
+            <table className="hidden w-full text-sm md:table">
+              <thead className="bg-gray-50">
+                <tr className="text-xs uppercase text-gray-500">
+                  <th className="px-4 py-3 text-left">Дія</th>
+                  <th className="px-4 py-3 text-left">Звідки / для чого</th>
+                  {day && <th className="px-4 py-3 text-left">Касир</th>}
+                  <th className="px-4 py-3 text-right">Сума</th>
+                  <th className="px-4 py-3 text-left">Примітка</th>
+                  <th className="px-4 py-3 text-right">Час</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-50">
+                {journal.rows.map(row => (
+                  <tr key={row.id} className="hover:bg-gray-50">
+                    <td className={'px-4 py-3 font-medium ' + tone(row)}>{row.type === 'in' ? 'Внесення' : 'Видача'}</td>
+                    <td className="px-4 py-3 text-gray-700">{cashPurpose(row)}</td>
+                    {day && <td className="px-4 py-3 text-gray-700">{row.cashier_name ?? '—'}</td>}
+                    <td className={'whitespace-nowrap px-4 py-3 text-right font-semibold ' + tone(row)}>{signed(row)}</td>
+                    <td className="px-4 py-3 text-xs text-gray-600">{row.note ?? '—'}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right text-xs text-gray-500">{formatDateTime(row.created_at)}</td>
                   </tr>
-                )
-              })}
-            </tbody>
-          </table>
-          <div className="md:hidden divide-y divide-gray-100">
-            {loading ? (
-              <div className="py-10 text-center text-sm text-gray-400">Завантаження...</div>
-            ) : ops.length === 0 ? (
-              <div className="py-10 text-center text-sm text-gray-400">Немає операцій</div>
-            ) : ops.map((op) => {
-              const category = categories.find((item) => item.id === op.expense_category_id)
-              return (
-                <div key={op.id} className="p-4">
+                ))}
+              </tbody>
+            </table>
+            <div className="divide-y divide-gray-100 md:hidden">
+              {journal.rows.map(row => (
+                <div key={row.id} className="p-4">
                   <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className={`text-sm font-semibold ${op.type === 'in' ? 'text-green-600' : 'text-red-600'}`}>
-                        {op.type === 'in' ? 'Внесення' : 'Витрата'}
-                      </p>
-                      <p className="mt-1 text-xs text-gray-500">{category?.name ?? 'Без категорії'}</p>
+                    <div className="min-w-0">
+                      <p className={'text-sm font-semibold ' + tone(row)}>{row.type === 'in' ? 'Внесення' : 'Видача'}</p>
+                      <p className="mt-0.5 text-xs text-gray-600">{[cashPurpose(row), day ? row.cashier_name : ''].filter(Boolean).join(' · ')}</p>
                     </div>
-                    <p className={`font-bold ${op.type === 'in' ? 'text-green-600' : 'text-red-600'}`}>
-                      {op.type === 'in' ? '+' : '-'}{formatMoney(op.amount)}
-                    </p>
+                    <p className={'shrink-0 font-bold ' + tone(row)}>{signed(row)}</p>
                   </div>
-                  {op.note && <p className="mt-2 text-xs leading-5 text-gray-600">{op.note}</p>}
-                  <p className="mt-2 text-[11px] text-gray-400">{formatDateTime(op.created_at)}</p>
+                  {row.note && <p className="mt-1.5 text-xs leading-5 text-gray-600">{row.note}</p>}
+                  <p className="mt-1.5 text-xs text-gray-500">{formatDateTime(row.created_at)}</p>
                 </div>
-              )
-            })}
-          </div>
-          {totalOps > ops.length && (
-            <p className="px-4 py-3 border-t border-gray-100 text-xs text-gray-500">
-              Показано останні {ops.length} з {totalOps} операцій. Підсумки вище враховують увесь журнал.
-            </p>
-          )}
+              ))}
+            </div>
+          </>}
         </Card>
       </div>
-
-      {/* Modal */}
-      <Modal open={modalOpen} onClose={closeCashOperation} title={etype === 'in' ? 'Внесення готівки' : 'Витрата з каси'} size="sm">
-        <fieldset disabled={saving} className="min-w-0 space-y-4">
-          <Input label="Сума (грн) *" inputMode="decimal" value={amount} error={amount && parseMoneyInput(amount) === null ? moneyFormatHint : undefined}
-            onChange={(e) => setAmount(e.target.value)} placeholder="0.00" autoFocus />
-          {!desktop && etype === 'out' && (
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Категорія витрат *</label>
-              <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}
-                className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent">
-                <option value="">— Оберіть —</option>
-                {categories.filter((c) => c.is_active).map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-            </div>
-          )}
-          <Input label="Коментар" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Оплата за інтернет..." />
-          <div className="flex gap-3">
-            <Button onClick={handleSave} loading={saving} className="flex-1">Зберегти</Button>
-            <Button variant="secondary" onClick={closeCashOperation}>Скасувати</Button>
-          </div>
-        </fieldset>
-      </Modal>
+      <CashOperationModal open={modalOpen} shiftId={journal.shift_id ?? ''} initialType={type} onClose={() => setModalOpen(false)} onSaved={load} />
     </Layout>
   )
 }
+
+const tone = (row: CashOperation) => row.type === 'in' ? 'text-green-700' : 'text-red-700'
+const signed = (row: CashOperation) => (row.type === 'in' ? '+' : '−') + formatMoney(row.amount)

@@ -2649,6 +2649,9 @@ app.whenReady().then(async () => {
   handleDesktopIpc('desktop:pos:cash-operation-summary', (_event, shiftId: string, tenantId?: string) =>
     requireLocalPos().getCashOperationSummary(shiftId, tenantId),
   )
+  // 26.12.2026: «Каса та витрати» — касиру його зміна, власнику й адміністратору операції всіх касирів за день.
+  handleDesktopIpc('desktop:pos:cash-journal', () => requireLocalPos().cashJournal(requireDesktopSession()))
+  handleDesktopIpc('desktop:pos:list-closed-shifts', (_event, limit?: number) => requireLocalPos().listClosedShifts(requireDesktopSession().tenant_id, limit))
   handleDesktopIpc('desktop:pos:expected-cash', (_event, cashierId: string) => {
     const session = requireDesktopSession()
     return requireLocalPos().getExpectedCash(session.id, session.tenant_id)

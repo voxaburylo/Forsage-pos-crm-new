@@ -325,6 +325,8 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       getOpenShift: (cashierId: string) =>
         ipcRenderer.invoke('desktop:pos:get-open-shift', cashierId),
       listOpenShifts: () => ipcRenderer.invoke('desktop:pos:list-open-shifts'),
+      listClosedShifts: (limit?: number) => ipcRenderer.invoke('desktop:pos:list-closed-shifts', limit),
+      cashJournal: () => ipcRenderer.invoke('desktop:pos:cash-journal'),
       remoteShifts: (requestedBy: string) => ipcRenderer.invoke('desktop:pos:remote-shifts', requestedBy),
       remoteCloseShift: (requestedBy: string, input: unknown) => ipcRenderer.invoke('desktop:pos:remote-close-shift', requestedBy, input),
       checkout: (input: unknown) => ipcRenderer.invoke('desktop:pos:checkout', input),

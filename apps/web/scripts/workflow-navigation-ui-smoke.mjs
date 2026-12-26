@@ -21,7 +21,7 @@ const mocks = {
   '@/features/products/productApi': 'export const productApi={get:async()=>({data:{}})};export function requestDesktopSync(){throw Error("Unexpected sync request")}',
   '@/features/pos/saleApi': 'export const saleApi=fixture.sales',
   '@/features/pos/shiftApi': 'export const shiftApi={current:async()=>({data:null})}',
-  '@/features/pos/cashOperationApi': 'export const cashOperationApi={create:()=>{throw Error("Unexpected financial write")}}',
+  '@/features/pos/cashOperationApi': 'export const cashOperationApi={journal:async()=>({scope:"shift",shift_id:null,rows:[],total_in:0,total_out:0,drawers:[]}),create:()=>{throw Error("Unexpected financial write")}}',
   '@/lib/api': 'export const api=fixture.api',
   '@/lib/desktopBridge': 'export const desktopBridge=()=>({pos:{createCashOperation:()=>{throw Error("Unexpected financial write")}}});export const isDesktopRuntime=()=>true',
   '@/stores/authStore': 'export const useAuthStore=Object.assign(select=>select(fixture.auth),{getState:()=>fixture.auth})',

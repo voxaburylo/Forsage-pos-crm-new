@@ -13,9 +13,11 @@ interface Props<T> {
   keyFn: (row: T) => string
   loading?: boolean
   empty?: React.ReactNode
+  /** Натиск будь-де в рядку. Кнопки й посилання в рядку працюють самі; виділення тексту мишею рядок не відкриває. */
+  onRowClick?: (row: T) => void
 }
 
-export function Table<T>({ columns, data, keyFn, loading, empty }: Props<T>) {
+export function Table<T>({ columns, data, keyFn, loading, empty, onRowClick }: Props<T>) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
@@ -39,7 +41,11 @@ export function Table<T>({ columns, data, keyFn, loading, empty }: Props<T>) {
             </tr>
           ) : (
             data.map((row) => (
-              <tr key={keyFn(row)} className="hover:bg-gray-50 transition-colors">
+              <tr key={keyFn(row)} className={'hover:bg-gray-50 transition-colors' + (onRowClick ? ' cursor-pointer' : '')}
+                onClick={onRowClick && (event => {
+                  if ((event.target as HTMLElement).closest('button, a, input, select') || window.getSelection()?.toString()) return
+                  onRowClick(row)
+                })}>
                 {columns.map((col) => (
                   <td key={col.key} data-label={col.header} className={`px-4 py-3 ${col.className ?? ''}`}>
                     {col.render(row)}

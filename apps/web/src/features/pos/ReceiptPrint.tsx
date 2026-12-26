@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import qrcode from 'qrcode-generator'
 import type { Sale } from '@/types/sale'
 import { saleLineLabel } from '@/features/sales/saleLineLabel'
+import { salePaymentParts } from '@/features/sales/saleView'
 import { kopecksToHryvnia } from '@/types/product'
 import { formatDateTime } from '@/lib/utils'
 import { PrintService } from '@/lib/printService'
@@ -40,7 +41,8 @@ export function ReceiptPrint({ sale, shopName, shopAddress, shopPhone, sellerNam
   const name = shopName || cached('forsage_shop_name') || 'Форсаж'
   const address = shopAddress ?? cached('forsage_shop_address')
   const phone = shopPhone ?? cached('forsage_shop_phone')
-  const seller = sellerName || sale.manager?.full_name || cached('forsage_seller_name')
+  // Порожній рядок — продавець невідомий: чуже ім'я з пам'яті каси на стару копію не ставимо.
+  const seller = sellerName ?? (sale.manager?.full_name || cached('forsage_seller_name'))
   const sidePadding = receiptWidth === 80 ? 4 : 3
   const fiscalQrUrl = typeof sale.fiscal_qr_url === 'string' ? sale.fiscal_qr_url.trim() : ''
   const fiscalQr = fiscalQrUrl ? qrSvg(fiscalQrUrl) : ''
@@ -104,7 +106,7 @@ export function ReceiptPrint({ sale, shopName, shopAddress, shopPhone, sellerNam
 
       {/* Службова інформація */}
       <div className="rp-small">
-        <div>Чек: #{sale.sale_number}</div>
+        <div data-receipt-number={sale.sale_number}>Чек: #{sale.sale_number}</div>
         <div>{formatDateTime(sale.completed_at)}</div>
       </div>
       {sale.customer && (
@@ -155,6 +157,12 @@ export function ReceiptPrint({ sale, shopName, shopAddress, shopPhone, sellerNam
       <div className="rp-row rp-small">
         <span>Оплата: {PAY_LABEL[sale.payment_method] ?? sale.payment_method}</span>
       </div>
+      {salePaymentParts(sale).map(part => (
+        <div key={part.label} className="rp-row rp-small">
+          <span>{part.label}</span>
+          <span>{kopecksToHryvnia(part.amount)} ₴</span>
+        </div>
+      ))}
 
       <hr className="rp-thin" />
 
@@ -195,6 +203,8 @@ export function printReceipt() {
   // Повторне натискання, авто-друк і ручна кнопка ділять одне живе завдання.
   if (receiptPrintFlight.isActive) return
 
+  // Відповідь принтера приходить за кілька секунд, коли відкрито вже іншу сторінку: кажемо, про який чек мова (п. 38).
+  let number = ''
   void receiptPrintFlight.run(async () => {
     try {
       const desktopPrint = typeof window !== 'undefined' ? window.forsageDesktop?.print : undefined
@@ -205,6 +215,7 @@ export function printReceipt() {
 
       const el = document.querySelector('.receipt-print')
       if (!el) throw new Error('PRINT_RECEIPT_NOT_READY')
+      number = el.querySelector('[data-receipt-number]')?.getAttribute('data-receipt-number') ?? ''
       const html = `<!DOCTYPE html><html lang="uk"><head><meta charset="utf-8">`
         + `<style>@page{margin:0}html,body{margin:0;padding:0;background:#fff}`
         + `.receipt-print{display:block !important}</style></head><body>`
@@ -226,7 +237,7 @@ export function printReceipt() {
       if (raw.includes('PRINT_CANCELLED')) return
       console.error('Native receipt print failed', error)
       const explained = receiptPrintErrorMessage(error)
-      toast.error(explained || 'Чек не надруковано. Автоматичний повторний друк не запускався.')
+      toast.error((number ? `Чек #${number}: ` : '') + (explained || 'Чек не надруковано. Автоматичний повторний друк не запускався.'))
     }
   })
 }

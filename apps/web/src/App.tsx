@@ -256,7 +256,7 @@ function Workspace() {
           <Route path="/pos"      element={<TillOnly what="Каса"><ProtectedRoute><POSPage /></ProtectedRoute></TillOnly>} />
           <Route path="/sales"     element={<ProtectedRoute><SalesPage /></ProtectedRoute>} />
           <Route path="/returns"  element={<TillOnly what="Повернення"><ProtectedRoute><ReturnForm /></ProtectedRoute></TillOnly>} />
-          <Route path="/cashflow" element={<TillOnly what="Рух коштів"><ProtectedRoute><CashflowPage /></ProtectedRoute></TillOnly>} />
+          <Route path="/cashflow" element={<TillOnly what="Каса та витрати"><ProtectedRoute><CashflowPage /></ProtectedRoute></TillOnly>} />
           <Route path="/shifts" element={<TillOnly what="Зміни"><ProtectedRoute roles={['owner', 'admin']}><OpenShiftsPage /></ProtectedRoute></TillOnly>} />
           <Route path="/reports"  element={<Navigate to="/analytics/sales" replace />} />
           <Route path="/abc"        element={<ProtectedRoute roles={ADMIN_ROLES}><ABCAnalysis /></ProtectedRoute>} />

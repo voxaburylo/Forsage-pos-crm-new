@@ -980,6 +980,9 @@ export interface ForsageDesktopBridge {
     createCashOperation?: (input: any) => Promise<any>
     listCashOperations?: (shiftId: string, tenantId?: string) => Promise<any[]>
     cashOperationSummary?: (shiftId: string, tenantId?: string) => Promise<any>
+    /** 26.12.2026: касиру — його зміна, власнику й адміністратору — операції всіх касирів за день. Старі збірки цього не мають. */
+    cashJournal?: () => Promise<import('@/types/cashOperation').CashJournal>
+    listClosedShifts?: (limit?: number) => Promise<import('@/types/shift').ClosedShift[]>
     expectedCash: (cashierId: string) => Promise<{ opening_cash: number; cash_sales: number; cash_returns: number; cash_in: number; cash_out: number; expected_amount: number } | null>
     shiftReport: (cashierId: string) => Promise<import('@/types/shift').ShiftReport | null>
     reconcile: (cashierId: string, actualAmount: number, comment: string | null) => Promise<{ ok: true }>

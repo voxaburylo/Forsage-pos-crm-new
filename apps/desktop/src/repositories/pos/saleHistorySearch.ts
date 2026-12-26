@@ -1,3 +1,5 @@
+import { saleSearchAlternatives } from './saleSearchText'
+
 export interface SaleHistoryFilters {
   product_search?: string; product_id?: string; product_barcode?: string; seller_id?: string; unit_price?: number
   include_returns?: string; date_from?: string; date_to?: string; date_to_exclusive?: string
@@ -11,15 +13,33 @@ const sourceBarcodeHistory = `CASE WHEN json_valid(p.specs_json) THEN CASE
     AND length(trim(json_extract(p.specs_json,'$.merged_into_product_id')))>0
   THEN json_extract(p.specs_json,'$.cleanup_barcodes') ELSE '[]' END ELSE '[]' END`
 
+/** Усе, за чим шукають позицію: назва й артикул на час продажу та тепер, штрихкоди. Поля — з нового рядка. */
+const lineText = (line: string) => `COALESCE(${line}.description,'') || char(10) || COALESCE(${line}.sku,'') || char(10) ||
+      COALESCE(p.name,'') || char(10) || COALESCE(p.sku,'') || char(10) || COALESCE(p.barcode,'') || char(10) ||
+      COALESCE((SELECT group_concat(pb.barcode,char(10)) FROM product_barcodes pb WHERE pb.product_id=${line}.product_id AND pb.tenant_id=s.tenant_id AND pb.deleted_at IS NULL),'') || char(10) ||
+      COALESCE((SELECT group_concat(hb.value,char(10)) FROM json_each(${sourceBarcodeHistory}) hb WHERE hb.type='text'),'')`
+
+const allWords = (words: readonly unknown[]) => 2 ** words.length - 1
+
+/** Усі слова запиту — в одній позиції чека. */
 export function productHistoryTextMatch(line: string, query: string, params: unknown[]) {
-  const tokens = query.trim().toLocaleLowerCase('uk-UA').split(/\s+/).filter(Boolean)
-  return tokens.map(token => {
-    params.push(token)
-    return `instr(forsage_lower(COALESCE(${line}.description,'') || ' ' || COALESCE(${line}.sku,'') || ' ' ||
-      COALESCE(p.name,'') || ' ' || COALESCE(p.sku,'') || ' ' || COALESCE(p.barcode,'') || ' ' ||
-      COALESCE((SELECT group_concat(pb.barcode,' ') FROM product_barcodes pb WHERE pb.product_id=${line}.product_id AND pb.tenant_id=s.tenant_id AND pb.deleted_at IS NULL),'') || ' ' ||
-      COALESCE((SELECT group_concat(hb.value,' ') FROM json_each(${sourceBarcodeHistory}) hb WHERE hb.type='text'),'')), ?) > 0`
-  }).join(' AND ') || '1=1'
+  const variants = saleSearchAlternatives(query)
+  return variants.length ? '(' + variants.map((words, index) => {
+    params.push(query, index)
+    return `forsage_receipt_line(${lineText(line)}, ?, ?) = ${allWords(words)}`
+  }).join(' OR ') + ')' : '1=1'
+}
+
+/** Загальний пошук чека: кожне слово — у номері, клієнті, авто або в тій самій позиції (псевдоніми: чек s, клієнт c). */
+export function saleHistoryTextSearch(raw: string, params: unknown[]): string {
+  return '(' + saleSearchAlternatives(raw).map((words, index) => {
+    const full = allWords(words)
+    params.push(raw, index, raw, index)
+    return `EXISTS (SELECT 1 FROM (SELECT forsage_receipt_header(s.sale_number, c.full_name, c.card_barcode, c.phone,
+        (SELECT group_concat(v.vin, char(10)) FROM customer_vehicles v WHERE v.customer_id = c.id AND v.tenant_id = s.tenant_id AND v.deleted_at IS NULL), ?, ?) AS found LIMIT 1) h
+      WHERE h.found = ${full} OR EXISTS (SELECT 1 FROM sale_items si LEFT JOIN products p ON p.id=si.product_id AND p.tenant_id=si.tenant_id
+        WHERE si.sale_id=s.id AND si.tenant_id=s.tenant_id AND si.deleted_at IS NULL AND (forsage_receipt_line(${lineText('si')}, ?, ?) | h.found) = ${full}))`
+  }).join(' OR ') + ')'
 }
 
 /** Bound parameters only; product snapshots remain searchable after rename/archive. */
