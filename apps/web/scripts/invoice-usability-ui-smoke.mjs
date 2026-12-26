@@ -265,7 +265,11 @@ scenario('barcode', async () => {
   await page.getByRole('button', { name: '+ Новий рядок', exact: true }).click()
   await count(4)
   const barcode = rows.nth(3).locator('input[aria-label="Штрихкод"]')
-  await barcode.focus(); await page.keyboard.type('4041248999844', { delay: 5 }); await page.keyboard.press('Enter')
+  await page.waitForFunction(() => document.querySelectorAll('tbody [data-invoice-row]')[3].contains(document.activeElement)) // курсор уже в новому рядку
+  // Код набирають із паузою: програма вже шукає неповний — повний код усе одно має спрацювати.
+  await page.evaluate(() => { fixture.slow = 500 })
+  await barcode.focus(); await page.keyboard.type('404124899984'); await page.waitForTimeout(400)
+  await page.keyboard.type('4'); await page.keyboard.press('Enter')
   await page.waitForFunction(() => { const row = document.querySelectorAll('tbody [data-invoice-row]')[3]
     return row.querySelector('[placeholder="Назва товару"]').value === 'Кільце гумове ELRING 218.580' && row.querySelector('input[data-invoice-price=purchase]').value === '159.20' })
   // Рядок, у якому вже є назва, штрихкод не перейменовує.

@@ -94,8 +94,8 @@ export function useInvoiceBarcodeFill({ itemsRef, setItems, addCard, missed, cho
   /** Штрихкод, вписаний у порожній рядок. true — рядок заповнено; рядок із назвою чи артикулом не чіпаємо. */
   async function fillRow(rowKey: string, code: string): Promise<boolean> {
     const blank = (item: LineItem) => item.client_key === rowKey && !item.product_id && !item.product_name.trim() && !item.sku.trim() && item.barcode === code
-    if (!itemsRef.current.some(blank) || pending.current.has(rowKey)) return false
-    pending.current.set(rowKey, 1)
+    if (!itemsRef.current.some(blank) || pending.current.has(rowKey + code)) return false
+    pending.current.set(rowKey + code, 1)
     try {
       const found = await findBarcodeItem(code)
       if (found.kind !== 'one') return false
@@ -105,7 +105,7 @@ export function useInvoiceBarcodeFill({ itemsRef, setItems, addCard, missed, cho
       toast.success(cards.length ? `За штрихкодом — наша картка: ${cards[0].name}` : `З Автотехнікса: ${barcodeRow(found.article).product_name}`)
       if (!cards.length) { warnSimilar(similar); void fillPrice(rowKey, code) }
       return true
-    } catch { return false } finally { pending.current.delete(rowKey) }
+    } catch { return false } finally { pending.current.delete(rowKey + code) }
   }
 
   return { scan, fillRow }
