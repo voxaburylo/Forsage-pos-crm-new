@@ -48,6 +48,7 @@ describe('receipt journal and window (26.12.2026)', () => {
     expect(cashPurpose({ type: 'in', kind: 'cash_in', source: 'change_fund' })).toBe('Розмін у касу')
     expect(cashPurpose({ type: 'out', kind: 'cash_out', source: 'cashbox' })).toBe('Виручка з каси')
     expect(cashPurpose({ type: 'out', kind: 'salary_payout', source: 'cashbox' })).toBe('Зарплата')
+    expect(cashPurpose({ type: 'out', kind: 'salary_payout', source: 'owner_funds' })).toBe('Зарплата коштами власника')
     expect(cashPurpose({ type: 'out', kind: 'supplier_payment', source: 'cashbox' })).toBe('Оплата постачальнику')
     expect(cashPurpose({ type: 'out' })).toBe('—')
   })

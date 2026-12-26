@@ -26,6 +26,8 @@ describe('readiness: order and payroll settlements stay atomic and replay-safe',
       db.prepare('INSERT INTO staff_users(id,tenant_id,full_name,role,is_active,base_rate,rate_period,created_at,updated_at) VALUES (?,?,?,?,1,0,?,?,?)')
         .run(id, tenant, id, role, 'day', new Date().toISOString(), new Date().toISOString())
     }
+    // Програму оновлено раніше за ці дні: «до видачі» рахується з першого запуску після оновлення.
+    vi.setSystemTime(new Date('2026-09-20T10:00:00Z')); staff.startSalaryCount(); vi.setSystemTime(new Date('2026-09-28T10:00:00Z'))
     shift = pos.openShift({ cashier_id: 'cashier', opening_cash: 1000 })
     product = new LocalCatalogRepository(db).upsertProduct({ id: randomUUID(), sku: 'SETTLEMENT-PART', name: 'Контрольний товар', qty_on_hand: 10, retail_price: 1000, purchase_price: 600 }).id
     customer = pos.saveCustomer({ full_name: 'Контрольний клієнт', phone: '0679998877' }).data.id

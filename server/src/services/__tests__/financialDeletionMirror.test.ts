@@ -104,6 +104,43 @@ describe('financial copies remain deleted despite delayed delivery', () => {
   })
 })
 
+// 26.12.2026: власник скасував на касі помилкову денну видачу (решта автоматичних нарахувань і далі незмінні).
+describe('a cancelled daily payout', () => {
+  function ownerFunds() {
+    const f = fixture(), contributionId = randomUUID()
+    for (const target of [f.payment, f.salary.payload, f.deletion.payload.deleted_payment]) target.source = 'daily_payout'
+    f.cash.payload.source = 'owner_funds'
+    f.deletion.payload.deleted_contribution_id = contributionId
+    const contribution = envelope('cash_operation.created', contributionId, { ...f.cash.payload, id: contributionId, type: 'in' })
+    return { ...f, contributionId, contribution }
+  }
+  it('removes the payout together with the owner contribution, in any delivery order', async () => {
+    const late = ownerFunds()
+    await remove(late.deletion); await cash(late.contribution); await cash(late.cash); await salary(late.salary)
+    const usual = ownerFunds()
+    await cash(usual.contribution); await cash(usual.cash); await salary(usual.salary)
+    expect(await query('SELECT * FROM cash_operations')).toHaveLength(2)
+    await remove(usual.deletion); await remove(usual.deletion); await cash(usual.contribution)
+    expect(await query('SELECT * FROM salary_payments')).toHaveLength(0)
+    expect(await query('SELECT * FROM cash_operations')).toHaveLength(0)
+    expect(await query('SELECT * FROM sync_deletions')).toHaveLength(6)
+  })
+  it('never removes a cash row that is not the matching owner contribution', async () => {
+    const f = ownerFunds()
+    f.contribution.payload.amount += 1
+    await cash(f.contribution); await cash(f.cash); await salary(f.salary)
+    await expect(remove(f.deletion)).rejects.toMatchObject({ code: 'SYNC_SALARY_COPY_CONFLICT' })
+    expect(await query('SELECT * FROM cash_operations')).toHaveLength(2)
+    expect(await query('SELECT * FROM salary_payments')).toHaveLength(1)
+  })
+  it('keeps an accrued day rate immutable', async () => {
+    const f = fixture(false)
+    for (const target of [f.payment, f.salary.payload, f.deletion.payload.deleted_payment]) Object.assign(target, { source: 'daily_rate', type: 'salary' })
+    await salary(f.salary)
+    await expect(remove(f.deletion)).rejects.toMatchObject({ code: 'SYNC_AUTOMATIC_SALARY_IMMUTABLE' })
+  })
+})
+
 describe('deletion ordering and atomicity', () => {
   it.each(['CSD', 'CDS', 'SCD', 'SDC', 'DCS', 'DSC'])('converges after delivery order %s and retries', async order => {
     const f = fixture()
@@ -164,7 +201,7 @@ describe('deletion ordering and atomicity', () => {
     await remove(f.deletion)
     expect((await query('SELECT id FROM cash_operations'))).toEqual([{ id: other.cashId }])
   })
-  it.each(['commission', 'commission_reversal', 'daily_rate', 'daily_payout'])('does not delete an automatic stored %s record', async source => {
+  it.each(['commission', 'commission_reversal', 'daily_rate'])('does not delete an automatic stored %s record', async source => {
     const f = fixture(false); await salary(f.salary)
     await query('UPDATE salary_payments SET source=$1', [source]); f.deletion.payload = { id: f.id }
     await expect(remove(f.deletion)).rejects.toMatchObject({ code: 'SYNC_AUTOMATIC_SALARY_IMMUTABLE' })

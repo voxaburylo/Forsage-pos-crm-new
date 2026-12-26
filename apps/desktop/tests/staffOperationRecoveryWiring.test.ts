@@ -31,9 +31,10 @@ it('uses the ordinary guarded IPC registration with trusted session actor and te
   expect(requireDesktopSession).toHaveBeenCalledTimes(1)
 })
 
-it('keeps owner/admin-only policy and main-PC LAN authority for resolution', () => {
-  for (const role of ['owner', 'admin']) expect(isDesktopChannelAllowed(channel, role)).toBe(true)
-  for (const role of ['manager', 'cashier', 'storekeeper', 'sto_viewer', 'tire_worker', 'unknown', '']) {
+// 26.12.2026: перевірити власну спробу може кожен, хто видає зарплату, — інакше одна відмова блокувала касиру всю видачу.
+it('lets everyone who pays salary resolve his own attempt, on the main PC only', () => {
+  for (const role of ['owner', 'admin', 'manager', 'cashier']) expect(isDesktopChannelAllowed(channel, role)).toBe(true)
+  for (const role of ['storekeeper', 'sto_viewer', 'tire_worker', 'unknown', '']) {
     expect(isDesktopChannelAllowed(channel, role)).toBe(false)
   }
   expect(isLanProxyChannel(channel)).toBe(true)

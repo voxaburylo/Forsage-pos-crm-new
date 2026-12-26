@@ -89,7 +89,8 @@ describe('paid tire-service returns across a month boundary', () => {
     expect(pos.getSale(otherSaleId).status).toBe('completed')
     expect(staff.salarySummary('2026-09', tenant).find(row => row.employee_id === OTHER_WORKER))
       .toMatchObject({ earned: 2000, paid: 0, balance: 2000 })
-    expect(staff.salarySummary('2026-10', tenant).find(row => row.employee_id === OTHER_WORKER)).toBeUndefined()
+    expect(staff.salarySummary('2026-10', tenant).find(row => row.employee_id === OTHER_WORKER))
+      .toMatchObject({ earned: 0, paid: 0, balance: 0, balance_before: 2000 })
   }
 
   function assertReports(originalReceipt: unknown, returned: Array<{ id: string; day: string; time: string }>): void {

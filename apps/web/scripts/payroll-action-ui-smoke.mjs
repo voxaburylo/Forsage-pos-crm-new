@@ -39,7 +39,7 @@ fixture.refundPayments=period=>period==='2026-10'?[
  {id:'commission-a',employee_id:'a',amount:12600,type:'bonus',source:'commission',method:'cash',created_at:'2026-09-29T09:00:00Z',note:'September work'},
  {id:'advance-a',employee_id:'a',amount:12600,type:'advance',source:'daily_payout',method:'cash',created_at:'2026-10-01T09:00:00Z',note:'October payout for September work'},
 ];
-fixture.staff={
+fixture.staff={payoutList:async()=>[],
  summary:async period=>{fixture.reads.push({kind:'summary',period});if(fixture.failRead)throw Error('Test payroll unavailable');if(fixture.delaySummary)return fixture.defer('summary',{period});return {data:fixture.rows(period)}},
  listSalary:async period=>{fixture.reads.push({kind:'salary',period});return {data:fixture.salaryPayments??(fixture.paidRefunds?fixture.refundPayments(period):[{id:'payment-a',employee_id:'a',amount:500,type:'salary',method:'cash',created_at:'2026-09-22T10:00:00Z',note:'Test operation'}])}},
  dailySummary:async date=>{fixture.reads.push({kind:'daily',date});return {data:fixture.rows()}},
@@ -109,7 +109,7 @@ try{
     assert.equal(await month.locator('.analytics-payment-row').count(),2)
     assert.equal(await operation('September work').filter({hasText:'Нарахування за чек'}).count(),1)
     const payout=operation('October payout for September work')
-    assert.equal(await payout.locator('p').first().innerText(),'Виплата / аванс')
+    assert.equal(await payout.locator('p').first().innerText(),'Видано зарплату')
     assert.match(await payout.innerText(),/01\.10\.2026/,'Actual payout date stays in October while earning period is September')
     assert.equal(await normalizedAmount(payout.locator('strong')),'−126,00 ₴')
     await month.keyboard.press('Escape');await month.getByLabel('Наступний місяць').click();await open(month)
@@ -153,13 +153,13 @@ try{
 
   for(const fund of ['cashbox','owner_funds']){
     const page=await setup();await open(page)
-    await double(page.getByRole('button',{name:fund==='cashbox'?'Видати денний заробіток з каси':'Видати коштами власника',exact:true}));await wait(page,'shift')
+    await double(page.getByRole('button',{name:fund==='cashbox'?'Видати з каси':'Видати коштами власника',exact:true}));await wait(page,'shift')
     assert.equal(await page.getByLabel('Попередній місяць').isDisabled(),true)
     await resolve(page,'shift',{data:{id:'shift-test'}});await wait(page,'payout')
     assert.equal(await page.evaluate(()=>fixture.pending.find(p=>p.kind==='payout').body.fund_source),fund)
     await page.evaluate(()=>fixture.failRead=true);await resolve(page,'payout',{data:{amount:12650}})
     await page.getByText(/Не вдалося оновити дані/).waitFor()
-    assert.equal(await page.getByRole('button',{name:'Видати денний заробіток з каси'}).isDisabled(),true)
+    assert.equal(await page.getByRole('button',{name:'Видати з каси'}).isDisabled(),true)
     await page.keyboard.press('Escape');await page.getByRole('alert').waitFor()
     await page.evaluate(()=>fixture.failRead=false);await page.getByRole('button',{name:'Повторити завантаження'}).click()
     await open(page);assert.equal(await count(page,'payout'),1,'Read retry must never repeat payment');await page.close()
@@ -179,7 +179,7 @@ try{
   await del.evaluate(()=>fixture.pending.find(p=>p.kind==='delete').reject(Error('Delete failed')))
   await del.waitForFunction(()=>fixture.errors.includes('Delete failed'));assert.equal(await del.locator('.analytics-payment-row').count(),1);await del.close()
 
-  const stale=await setup();await open(stale);await stale.getByRole('button',{name:'Видати денний заробіток з каси'}).click();await wait(stale,'shift')
+  const stale=await setup();await open(stale);await stale.getByRole('button',{name:'Видати з каси'}).click();await wait(stale,'shift')
   await stale.evaluate(()=>fixture.unmount());await stale.getByText('Test destination').waitFor()
   await resolve(stale,'shift',{data:{id:'shift-test'}});await stale.waitForTimeout(50);assert.equal(await count(stale,'payout'),0);await stale.close()
 

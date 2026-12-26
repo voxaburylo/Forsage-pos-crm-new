@@ -6,8 +6,8 @@ import { collectSalaryHistory } from './salaryHistory'
 import { submitSalaryRequest, type SalaryRequestKind } from './salaryRequest'
 import { moneyOnlyAtTill } from '@/lib/moneyOnlyAtTill'
 
-export interface EmployeeSummary { employee_id:string; employee_name:string; salary:number; bonus:number; advance:number; penalty:number; earned:number; paid:number; balance:number; total:number }
-export interface SalaryPayment { id:string; employee_id:string; employee_name:string; amount:number; type:'salary'|'bonus'|'advance'|'penalty'; source?:string|null; method:'cash'|'card'|'transfer'; period:string; note:string|null; created_at:string; work_date?:string|null }
+export interface EmployeeSummary { employee_id:string; employee_name:string; salary:number; bonus:number; advance:number; penalty:number; earned:number; paid:number; balance:number; total:number; /** Невидане за місяці до вибраного (лише каса). */ balance_before?:number }
+export interface SalaryPayment { id:string; employee_id:string; employee_name:string; amount:number; type:'salary'|'bonus'|'advance'|'penalty'; source?:string|null; method:'cash'|'card'|'transfer'; period:string; note:string|null; created_at:string; work_date?:string|null; fund_source?:string|null; /** 0 — каса не дасть скасувати; стара каса поля не надсилає. */ can_delete?:number }
 export interface DailySummary { employee_id:string; employee_name:string; earned:number; paid:number; penalty:number; balance:number }
 export interface TireServiceReportRow {
   employee_active?: boolean
@@ -63,6 +63,8 @@ export type SalaryFundSource = 'cashbox' | 'owner_funds'
 export interface DailyPayoutInput {
   employee_id: string; employee_name: string; method: 'cash' | 'card' | 'transfer'
   fund_source?: SalaryFundSource; shift_id?: string | null; work_date: string
+  /** Сума, яку підтвердив працівник: каса відмовить, якщо вона вже інша. */
+  expected_amount?: number
 }
 
 function localStaff() { return desktopBridge()?.staff }

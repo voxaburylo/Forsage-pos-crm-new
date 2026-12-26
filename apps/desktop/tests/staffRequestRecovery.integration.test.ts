@@ -42,7 +42,7 @@ beforeEach(() => {
   db = new LocalDatabase(root)
   staff = new LocalStaffRepository(db)
   pos = new LocalPosRepository(db)
-  for (const [id, role] of [[actor, 'owner'], [worker, 'cashier']]) {
+  for (const [id, role] of [[actor, 'owner'], [worker, 'storekeeper']]) {
     db.prepare(`INSERT INTO staff_users
       (id,tenant_id,full_name,role,is_active,base_rate,rate_period,created_at,updated_at)
       VALUES (?,?,?,?,1,0,'day',?,?)`).run(id, tenant, id, role,

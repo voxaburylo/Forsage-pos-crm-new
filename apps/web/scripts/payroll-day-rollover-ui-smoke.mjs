@@ -34,7 +34,7 @@ fixture.worker={id:'worker',full_name:'Test Worker',phone:'+380674444444',email:
 fixture.rows=amount=>[{employee_id:'worker',earned:amount,paid:0,penalty:0,balance:amount}];
 fixture.defer=(kind,body)=>new Promise((resolve,reject)=>fixture.pending.push({kind,body,resolve,reject}));
 fixture.admin={listUsers:async()=>({data:[fixture.worker]})};
-fixture.staff={
+fixture.staff={payoutList:async()=>[],
  summary:async period=>{fixture.reads.push({kind:'summary',period});return {data:fixture.rows(99900)}},
  listSalary:async period=>{fixture.reads.push({kind:'history',period});return {data:[]}},
  dailySummary:async date=>{fixture.reads.push({kind:'daily',date});if(fixture.holdDates.includes(date))return fixture.defer('daily',{date});return {data:fixture.rows(date===fixture.oldDate?12600:date===fixture.newDate?7300:4800)}},
@@ -111,7 +111,7 @@ try {
   }
   const today = (page, mode) => page.getByRole('dialog').getByText(mode === 'staff' ? 'Заробіток сьогодні' : 'Сьогодні', { exact: true }).locator(mode === 'staff' ? '../..' : '..')
   const payout = (page, _mode, fund = 'cashbox') => page.getByRole('button', {
-    name: fund === 'cashbox' ? 'Видати денний заробіток з каси' : 'Видати коштами власника', exact: true })
+    name: fund === 'cashbox' ? 'Видати з каси' : 'Видати коштами власника', exact: true })
   const amount = page => page.getByPlaceholder('Сума, грн')
   const note = page => page.getByPlaceholder('Примітка')
   async function showForm(page, mode) {

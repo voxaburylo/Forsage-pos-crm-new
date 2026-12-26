@@ -161,6 +161,8 @@ const EXACT_RULES = new Map<string, readonly DesktopRole[]>([
   ['desktop:maintenance:outbox-preview', OWNER_ROLES],
   ['desktop:maintenance:outbox-compact', OWNER_ROLES],
   ['desktop:staff:daily-payout', POS_ROLES],
+  // 26.12.2026: перевірка власної спроби виплати. Без неї одна відмова («бракує готівки») блокувала касиру всю видачу.
+  ['desktop:staff:resolve-operation', POS_ROLES],
   ['desktop:staff:tire-cash-handover', POS_ROLES],
   ['desktop:inventory:create-session', RECEIVING_ROLES],
   ['desktop:inventory:create-product', RECEIVING_ROLES],

@@ -436,6 +436,18 @@ function noteManagerWorkDay(userId: string, tenantId: string): void {
   }
 }
 
+/** 26.12.2026: залишок зарплати рахується з дня оновлення — його запамʼятовує перша дія на головному ПК. */
+let salaryCountStarted = false
+function noteSalaryCount(tenantId: string): void {
+  if (salaryCountStarted || !localStaff) return
+  try {
+    localStaff.startSalaryCount(tenantId)
+    salaryCountStarted = true
+  } catch (error) {
+    console.warn('[salary] початок розрахунку зарплати не записано', error instanceof Error ? error.message : error)
+  }
+}
+
 function requireLocalStaff(): LocalStaffRepository {
   if (!localStaff) throw new Error('LOCAL_STAFF_NOT_READY')
   return localStaff
@@ -819,6 +831,7 @@ async function executeDesktopCommand(
     }
     // 26.11.2026 (рішення власника): денна ставка менеджера — за день, коли він увійшов. Рахує лише головний ПК (не ПК менеджера).
     if (session.role === 'manager' && localNetwork?.getStatus().mode !== 'client') noteManagerWorkDay(session.id, session.tenant_id)
+    if (localNetwork?.getStatus().mode !== 'client') noteSalaryCount(session.tenant_id)
     // 26.11.2026: списання менеджер робить лише з перемикачем «Списує товар» у своїй картці (вмикає власник).
     // 27.11.2026: те саме касиру («на потреби магазину»), і обовʼязковий коментар — на що списано.
     if (WRITEOFF_CREATE_CHANNELS.has(channel) && localNetwork?.getStatus().mode !== 'client') {
@@ -2317,7 +2330,10 @@ app.whenReady().then(async () => {
     const session = requireDesktopSession()
     return requireLocalStaff().resolveOperation(kind, operationId, session.id, session.tenant_id)
   })
-  handleDesktopIpc('desktop:staff:delete-salary', (_event, id: string) => requireLocalStaff().deleteSalary(id))
+  handleDesktopIpc('desktop:staff:delete-salary', (_event, id: string) => {
+    const session = requireDesktopSession()
+    return requireLocalStaff().deleteSalary(id, session.tenant_id, { user_id: session.id, owner: session.role === 'owner' })
+  })
   for (const kind of ['movement', 'reserve', 'consumption'] as const) {
     handleDesktopIpc('desktop:warehouse:resolve-' + kind, (_event, operationId: string) =>
       requireLocalWarehouse().resolveOperation(kind, operationId, requireDesktopSession().id, requireDesktopSession().tenant_id),
@@ -2680,7 +2696,10 @@ app.whenReady().then(async () => {
     notes?: string | null
   }) => {
     const session = requireDesktopSession()
-    return requireLocalPos().openShift({ ...input, cashier_id: session.id, tenant_id: session.tenant_id })
+    const shiftId = requireLocalPos().openShift({ ...input, cashier_id: session.id, tenant_id: session.tenant_id })
+    // Ставка касира — за день відкриття зміни. Збій нарахування зміну не скасовує: список виплат донарахує сам.
+    try { requireLocalStaff().accrueOpenedShifts(session.tenant_id) } catch (error) { console.warn('[salary] ставку касира не нараховано', error instanceof Error ? error.message : error) }
+    return shiftId
   })
   // 21.11.2026: зміну закривають з вебу. Сервер прийняв команду лише від власника/адміна; каса ще раз
   // перевіряє, що цей працівник — активний власник або адміністратор у СВОЇЙ базі, і закриває від його імені.

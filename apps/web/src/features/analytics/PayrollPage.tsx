@@ -9,6 +9,7 @@ import { payrollTireHref, validReportMonth } from '@/features/reports/reportView
 import { isDesktopRuntime } from '@/lib/desktopBridge'
 import { staffTransactionAmount } from '@/features/staff/staffFormModel'
 import { payrollOperationLabel } from '@/features/staff/payrollOperationLabel'
+import { payoutQuestion, type PayoutRow } from '@/features/staff/salaryPayoutModel'
 import { ChevronLeft, ChevronRight, CreditCard, Trash2 } from 'lucide-react'
 import { AnalyticsLayout as Layout } from '@/features/analytics/AnalyticsLayout'
 import { Button, Card, Modal } from '@/components/ui'
@@ -19,7 +20,7 @@ import { staffApi } from '@/features/staff/staffApi'
 import type { DailySummary, EmployeeSummary, SalaryPayment, SalaryFundSource } from '@/features/staff/staffApi'
 import { shiftApi } from '@/features/pos/shiftApi'
 import { formatMoney } from '@/lib/utils'
-import { businessDateKey, formatBusinessDateTime, shiftBusinessMonth } from '@/lib/businessDate'
+import { businessDateKey, formatBusinessDate, formatBusinessDateTime, shiftBusinessMonth } from '@/lib/businessDate'
 
 type OperationType = SalaryPayment['type']
 type PaymentMethod = SalaryPayment['method']
@@ -60,6 +61,7 @@ export default function PayrollPage() {
   const [summary, setSummary] = useState<EmployeeSummary[]>([])
   const [payments, setPayments] = useState<SalaryPayment[]>([])
   const [daily, setDaily] = useState<DailySummary[]>([])
+  const [payouts, setPayouts] = useState<PayoutRow[]>([])
   const [selected, setSelected] = useState<AdminUser | null>(null)
   const [loading, setLoading] = useState(true)
   const action = useScopedAction(JSON.stringify([period, selected?.id]))
@@ -86,23 +88,25 @@ export default function PayrollPage() {
     const workDate = localDate()
     const latest = requests.begin()
     const isCurrent = () => latest() && workDate === localDate()
-    setSummary([]); setPayments([]); setDaily([])
+    setSummary([]); setPayments([]); setDaily([]); setPayouts([])
     setLoading(true)
     setLoadError('')
     setLoadedPeriod(null)
     setLoadedDailyDate(null)
     try {
-      const [usersResult, summaryResult, paymentsResult, dailyResult] = await Promise.all([
+      const [usersResult, summaryResult, paymentsResult, dailyResult, payoutRows] = await Promise.all([
         adminApi.listUsers(true),
         staffApi.summary(period),
         staffApi.listSalary(period),
         staffApi.dailySummary(workDate),
+        canWrite ? staffApi.payoutList(workDate) : [],
       ])
       if (!isCurrent()) return
       setUsers((usersResult.data ?? []).filter((user) => !user.deleted_at && user.role !== 'owner'))
       setSummary(summaryResult.data ?? [])
       setPayments(paymentsResult.data ?? [])
       setDaily(dailyResult.data ?? [])
+      setPayouts(payoutRows)
       setLoadedPeriod(period)
       setLoadedDailyDate(workDate)
     } catch (error) {
@@ -114,7 +118,7 @@ export default function PayrollPage() {
     } finally {
       if (isCurrent()) setLoading(false)
     }
-  }, [period, businessDay, requests])
+  }, [period, businessDay, requests, canWrite])
 
   useEffect(() => {
     void load()
@@ -134,6 +138,8 @@ export default function PayrollPage() {
   )
   const selectedSummary = selected ? summaryByEmployee.get(selected.id) : undefined
   const selectedDaily = selected ? daily.find((row) => row.employee_id === selected.id) : undefined
+  // Скільки видасть кнопка: усе невидане. Шиномонтажнику — лише за день робіт, його в списку видач немає.
+  const selectedPayout = selected ? payouts.find((row) => row.employee_id === selected.id) : undefined
   const selectedPayments = selected ? payments.filter((row) => row.employee_id === selected.id) : []
   const totals = summary.reduce(
     (result, row) => ({
@@ -179,7 +185,7 @@ export default function PayrollPage() {
         employee_name: selected.full_name || selected.email,
         amount,
         type: form.type,
-        method: form.method,
+        method: form.type === 'advance' ? form.method : 'cash',
         period,
         note: form.note.trim() || null,
         shift_id: shiftId,
@@ -202,9 +208,9 @@ export default function PayrollPage() {
     const attempt = action.begin()
     if (!attempt) return
     try {
-      if (fundSource === 'owner_funds' && !window.confirm('Виплатити заробіток власними коштами? Залишок каси не зміниться.')) return
       const shiftId = await currentShiftId()
       if (!attempt.isCurrent()) return
+      if (!window.confirm(payoutQuestion({ employee_name: selected.full_name || selected.email, due: selectedPayout?.due ?? selectedDaily?.balance ?? 0 }, fundSource))) return
       const result = await staffApi.dailyPayout({
         employee_id: selected.id,
         employee_name: selected.full_name || selected.email,
@@ -212,6 +218,7 @@ export default function PayrollPage() {
         fund_source: fundSource,
         shift_id: shiftId,
         work_date: workDate,
+        ...(selectedPayout ? { expected_amount: selectedPayout.due } : {}),
       })
       if (!attempt.isCurrent()) return
       toast.success('Виплачено ' + formatMoney(result.data.amount))
@@ -223,13 +230,15 @@ export default function PayrollPage() {
     }
   }
 
-  async function deleteOperation(id: string) {
+  async function deleteOperation(payment: SalaryPayment) {
     if (!canWrite || !ready || loadedDailyDate !== localDate()) return
     const attempt = action.begin()
     if (!attempt) return
     try {
-      if (!window.confirm('Скасувати цю операцію зарплати?')) return
-      await staffApi.deleteSalary(id)
+      const returnsCash = payment.type === 'advance' && payment.method === 'cash'
+      if (!window.confirm(`Скасувати: ${payment.employee_name || selected?.full_name || 'працівник'} — ${payrollOperationLabel(payment)}, ${formatMoney(payment.amount)}?`
+        + (returnsCash ? (payment.fund_source === 'owner_funds' ? '\n\nВнесок власника теж скасується, залишок каси не зміниться.' : `\n\nУ касу повернеться ${formatMoney(payment.amount)}.`) : ''))) return
+      await staffApi.deleteSalary(payment.id)
       if (!attempt.isCurrent()) return
       toast.success('Операцію скасовано')
       await load()
@@ -250,15 +259,15 @@ export default function PayrollPage() {
         <button aria-label="Наступний місяць" disabled={saving} onClick={() => shiftPeriod(1)} className="rounded-lg border border-gray-200 bg-white p-2 hover:bg-gray-50"><ChevronRight size={16} /></button>
       </div>
 
-      <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Card><p className="text-xs text-gray-500">Нараховано за {periodLabel(period)}</p><p className="mt-1 text-2xl font-bold text-gray-900">{ready ? formatMoney(totals.earned) : '—'}</p></Card>
-        <Card><p className="text-xs text-gray-500">Виплачено за {periodLabel(period)}</p><p className="mt-1 text-2xl font-bold text-blue-700">{ready ? formatMoney(totals.paid) : '—'}</p></Card>
-        <Card><p className="text-xs text-gray-500">До виплати за {periodLabel(period)}</p><p className="mt-1 text-2xl font-bold text-amber-700">{ready ? formatMoney(totals.balance) : '—'}</p></Card>
+      <div className="mb-5 grid grid-cols-3 gap-2 sm:gap-3">
+        <Card padding="none" className="min-w-0 px-2.5 py-2 sm:p-4"><p className="text-xs text-gray-500">Нараховано</p><p className="mt-1 text-sm font-bold text-gray-900 [overflow-wrap:anywhere] sm:text-2xl">{ready ? formatMoney(totals.earned) : '—'}</p></Card>
+        <Card padding="none" className="min-w-0 px-2.5 py-2 sm:p-4"><p className="text-xs text-gray-500">Виплачено</p><p className="mt-1 text-sm font-bold text-blue-700 [overflow-wrap:anywhere] sm:text-2xl">{ready ? formatMoney(totals.paid) : '—'}</p></Card>
+        <Card padding="none" className="min-w-0 px-2.5 py-2 sm:p-4"><p className="text-xs text-gray-500">До виплати</p><p className="mt-1 text-sm font-bold text-amber-700 [overflow-wrap:anywhere] sm:text-2xl">{ready ? formatMoney(totals.balance) : '—'}</p></Card>
       </div>
 
       <Card padding="none">
         <div className="overflow-auto">
-          <table className="w-full min-w-[720px] text-sm">
+          <table className="payroll-table w-full min-w-[720px] text-sm">
             <thead className="bg-gray-50 text-xs text-gray-500">
               <tr><th className="px-4 py-3 text-left">Працівник</th><th className="px-2 py-3 text-left">Роль</th><th className="px-2 py-3 text-right">Нараховано</th><th className="px-2 py-3 text-right">Виплачено</th><th className="px-2 py-3 text-right">До виплати</th><th className="px-4 py-3 text-right"></th></tr>
             </thead>
@@ -273,12 +282,14 @@ export default function PayrollPage() {
                 const row = summaryByEmployee.get(user.id)
                 return (
                   <tr key={user.id} className="hover:bg-gray-50">
-                    <td data-label="Працівник" className="px-4 py-3 font-semibold text-gray-900">{user.full_name || user.email}{!user.is_active && <span className="ml-2 text-xs font-normal text-gray-500">Неактивний</span>}</td>
-                    <td data-label="Роль" className="px-2 py-3 text-gray-500">{ROLE_LABELS[user.role as UserRole] ?? user.role}</td>
+                    <td data-label="Працівник" className="payroll-name px-4 py-3 font-semibold text-gray-900">{user.full_name || user.email}{!user.is_active && <span className="ml-2 text-xs font-normal text-gray-500">Неактивний</span>}</td>
+                    <td data-label="Роль" className="payroll-role px-2 py-3 text-gray-500">{ROLE_LABELS[user.role as UserRole] ?? user.role}</td>
                     <td data-label="Нараховано" className="px-2 py-3 text-right">{formatMoney(row?.earned ?? 0)}</td>
                     <td data-label="Виплачено" className="px-2 py-3 text-right">{formatMoney(row?.paid ?? 0)}</td>
-                    <td data-label="До виплати" className="px-2 py-3 text-right font-bold text-amber-700">{formatMoney(row?.balance ?? 0)}</td>
-                    <td data-label="" className="px-4 py-3 text-right"><Button size="sm" disabled={saving || !ready} variant="secondary" onClick={() => openEmployee(user)}><CreditCard size={14} /> Операції</Button></td>
+                    <td data-label="До виплати" className={`px-2 py-3 text-right font-bold ${row?.balance ? 'text-amber-700' : 'text-gray-400'}`}>{formatMoney(row?.balance ?? 0)}
+                      {!!row?.penalty && <span className="block text-xs font-normal text-gray-500">штраф {formatMoney(row.penalty)}</span>}
+                      {!!row?.balance_before && <span className="block text-xs font-normal text-gray-500">ще за минулі місяці {formatMoney(row.balance_before)}</span>}</td>
+                    <td data-label="" className="payroll-action px-4 py-3 text-right"><Button size="sm" disabled={saving || !ready} variant="secondary" onClick={() => openEmployee(user)}><CreditCard size={14} /> Операції</Button></td>
                   </tr>
                 )
               })}
@@ -300,21 +311,23 @@ export default function PayrollPage() {
             {ready && <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <Card><p className="text-xs text-gray-400">Нараховано</p><strong>{formatMoney(selectedSummary?.earned ?? 0)}</strong></Card>
               <Card><p className="text-xs text-gray-400">Виплачено</p><strong>{formatMoney(selectedSummary?.paid ?? 0)}</strong></Card>
-              <Card><p className="text-xs text-gray-400">До виплати</p><strong className="text-amber-700">{formatMoney(selectedSummary?.balance ?? 0)}</strong></Card>
-              <Card><p className="text-xs text-gray-400">Сьогодні</p><strong>{formatMoney(selectedDaily?.balance ?? 0)}</strong></Card>
+              <Card><p className="text-xs text-gray-400">До виплати</p><strong className={selectedSummary?.balance ? 'text-amber-700' : 'text-gray-400'}>{formatMoney(selectedSummary?.balance ?? 0)}</strong>{!!selectedSummary?.penalty && <p className="text-xs text-gray-500">штраф {formatMoney(selectedSummary.penalty)}</p>}</Card>
+              <Card>{selectedPayout
+                ? <><p className="text-xs text-gray-400">Видати зараз</p><strong>{formatMoney(selectedPayout.due)}</strong></>
+                : <><p className="text-xs text-gray-400">Сьогодні</p><strong>{formatMoney(selectedDaily?.balance ?? 0)}</strong></>}</Card>
             </div>}
             {canWrite ? <fieldset disabled={saving || !ready} className="min-w-0 space-y-3">
-            <p className="text-xs text-gray-500">Денна виплата — за сьогодні ({localDate()}). Для минулого дня шиномонтажу відкрийте «Роботи, чеки та розрахунок зарплати».</p>
+            {selected.role === 'tire_worker' && <p className="text-xs text-gray-500">За минулий день видають у звіті «Роботи, чеки та розрахунок зарплати».</p>}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <Button loading={saving} onClick={() => payDaily('cashbox')}>Видати денний заробіток з каси</Button>
-              <Button loading={saving} variant="secondary" onClick={() => payDaily('owner_funds')}>Видати коштами власника</Button>
+              <Button loading={saving} disabled={selectedPayout?.due === 0} onClick={() => payDaily('cashbox')}>Видати з каси</Button>
+              <Button loading={saving} disabled={selectedPayout?.due === 0} variant="secondary" onClick={() => payDaily('owner_funds')}>Видати коштами власника</Button>
             </div>
             <div className="grid grid-cols-1 gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4 sm:grid-cols-2">
               <select value={form.type} onChange={(event) => setForm((value) => ({ ...value, type: event.target.value as OperationType }))} className="rounded-lg border border-gray-200 bg-white px-3 py-2"><option value="salary">Нарахувати ставку</option><option value="bonus">Премія</option><option value="advance">Виплата / аванс</option><option value="penalty">Штраф</option></select>
-              <select value={form.method} onChange={(event) => setForm((value) => ({ ...value, method: event.target.value as PaymentMethod }))} className="rounded-lg border border-gray-200 bg-white px-3 py-2"><option value="cash">Готівка</option><option value="card">Картка</option><option value="transfer">Переказ</option></select>
+              {form.type === 'advance' && <select aria-label="Спосіб виплати" value={form.method} onChange={(event) => setForm((value) => ({ ...value, method: event.target.value as PaymentMethod }))} className="rounded-lg border border-gray-200 bg-white px-3 py-2"><option value="cash">Готівка</option><option value="card">Картка</option><option value="transfer">Переказ</option></select>}
               <input inputMode="decimal" value={form.amount} onChange={(event) => setForm((value) => ({ ...value, amount: event.target.value }))} placeholder="Сума, грн" className="rounded-lg border border-gray-200 bg-white px-3 py-2" />
               <input value={form.note} onChange={(event) => setForm((value) => ({ ...value, note: event.target.value }))} placeholder="Примітка" className="rounded-lg border border-gray-200 bg-white px-3 py-2" />
-              <Button loading={saving} onClick={createOperation} className="sm:col-span-2">Зберегти операцію</Button>
+              <Button loading={saving} variant="secondary" onClick={createOperation} className="sm:col-span-2">Зберегти операцію</Button>
             </div>
             </fieldset> : <p className="text-sm text-gray-500">У вебверсії доступний лише перегляд. Виплати та зміни виконуйте в локальній програмі.</p>}
             <div>
@@ -329,17 +342,17 @@ export default function PayrollPage() {
                     <div className="min-w-0">
                       <p className="font-semibold text-gray-900">{payrollOperationLabel(payment)}</p>
                       <p className="text-xs text-gray-400">
-                        {formatBusinessDateTime(payment.created_at)} · {PAYMENT_LABELS[payment.method]}
+                        {formatBusinessDateTime(payment.created_at)}{payment.type === 'advance' ? ` · ${payment.fund_source === 'owner_funds' ? 'коштами власника' : PAYMENT_LABELS[payment.method]}` : ''}
                         {payment.note ? ` · ${payment.note}` : ''}
                       </p>
                       {selected.role === 'tire_worker' && payment.work_date && <Link
                         to={payrollTireHref(selected.id, period, payment.work_date)}
                         aria-disabled={saving} onClick={event => { if (action.isBusy()) event.preventDefault() }}
-                        className="text-xs text-blue-700 underline">День робіт: {payment.work_date}</Link>}
+                        className="text-xs text-blue-700 underline">День робіт: {formatBusinessDate(payment.work_date)}</Link>}
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
                       <strong className={effect < 0 ? 'text-red-500' : 'text-green-600'}>{effect < 0 ? '−' : '+'}{formatMoney(Math.abs(effect))}</strong>
-                      {canWrite && <button type="button" disabled={saving || !ready} onClick={() => deleteOperation(payment.id)}
+                      {canWrite && payment.can_delete !== 0 && <button type="button" disabled={saving || !ready} onClick={() => deleteOperation(payment)}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-500 hover:bg-red-50"
                         title="Скасувати операцію">
                         <Trash2 size={15} />

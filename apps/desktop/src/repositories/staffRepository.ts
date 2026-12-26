@@ -7,6 +7,9 @@ import { allocateReceiptRevenue } from '../lib/receiptRevenue'
 import { stockUnits } from './stockQuantity'
 import { LocalProblemRepository } from './problemRepository'
 import { legacyCommissionDecisionKey, legacyCommissionReviewKey, planLegacyCommissionReturn } from './legacyCommissionReturn'
+import { cashierShiftOpenings, hasDayRate, salaryBalanceBefore, salaryBalances, salaryCountFrom } from './staff/salaryBalance'
+import { resolveSalaryOperation } from './staff/salaryResolve'
+import { cancellableDailyPayout, ownerContributionOf } from './staff/salaryCancel'
 import { commissionBasisKey, parseCommissionBasis, returnedCommission, type CommissionBasis, type CommissionLineBasis } from './commissionBasis'
 
 /** Хто може входити на головному ПК лише паролем (рішення власника 18.11.2026: і власник, і адміністратор теж). */
@@ -37,6 +40,7 @@ export function businessDate(value: string | Date = new Date()): string {
 }
 function currentDate(): string { return businessDate() }
 function currentPeriod(): string { return currentDate().slice(0, 7) }
+function dayText(day: string): string { return day.split('-').reverse().join('.') }
 function money(value: unknown): number {
   const parsed = Math.round(Number(value ?? 0))
   return Number.isFinite(parsed) ? parsed : 0
@@ -639,7 +643,12 @@ export class LocalStaffRepository {
     }
     return this.db.prepare(`
       SELECT id, employee_id, employee_name, amount, type, method, period, note,
-             work_date, source, shift_id, cash_operation_id, created_at
+             work_date, source, shift_id, cash_operation_id, created_at,
+             (SELECT c.source FROM cash_operations c WHERE c.id = salary_payments.cash_operation_id) AS fund_source,
+             (source IN ('manual', 'daily_payout') AND (cash_operation_id IS NULL OR EXISTS (
+               SELECT 1 FROM cash_operations c JOIN shifts s ON s.id = c.shift_id
+               WHERE c.id = salary_payments.cash_operation_id AND c.deleted_at IS NULL AND s.status = 'open' AND s.deleted_at IS NULL
+             ))) AS can_delete
       FROM salary_payments
       WHERE tenant_id = ? AND deleted_at IS NULL
         AND NOT EXISTS (
@@ -652,7 +661,15 @@ export class LocalStaffRepository {
   }
 
   salarySummary(period = currentPeriod(), tenantId = DEFAULT_TENANT_ID): any[] {
-    return this.aggregateSalary(this.listSalary({ tenant_id: tenantId, period }, true))
+    const rows = this.aggregateSalary(this.listSalary({ tenant_id: tenantId, period }, true))
+    // Невиданий заробіток попередніх місяців — окремим числом: сама відомість лишається місячною.
+    for (const before of salaryBalanceBefore(this.db, tenantId, period)) {
+      const row = rows.find(item => item.employee_id === before.employee_id)
+      if (row) row.balance_before = money(before.balance)
+      else rows.push({ employee_id: before.employee_id, employee_name: before.employee_name, salary: 0, bonus: 0, advance: 0, penalty: 0,
+        earned: 0, paid: 0, balance: 0, total: 0, balance_before: money(before.balance) })
+    }
+    return rows
   }
 
   dailySummary(workDate = currentDate(), tenantId = DEFAULT_TENANT_ID): any[] {
@@ -683,28 +700,34 @@ export class LocalStaffRepository {
   }
 
   /**
-   * 23.11.2026 (власник): касир наприкінці дня видає зарплату з каси й закриває зміну; якщо готівки бракує —
-   * власник доносить свої гроші («Видати коштами власника»). Тут — кому скільки видати сьогодні, без ставок,
-   * історії й налаштувань. Денна ставка, яку ще не нараховано, теж входить: її нарахує сама виплата.
+   * 23.11.2026 (власник): касир або менеджер наприкінці дня видає зарплату з каси й закриває зміну; якщо готівки
+   * бракує — власник доносить свої гроші («Коштами власника»). Тут — кому скільки видати: увесь невиданий заробіток з
+   * дня оновлення (staff/salaryBalance.ts). Ставка касира — за день, коли він відкрив зміну, менеджера — коли увійшов;
+   * в інших ролей такої ознаки немає, їм ставку нараховує сама виплата (pending_day_rate).
    * Шиномонтажників видають через звіт шиномонтажу — там свої умови (здана каса, день готовності).
    */
-  payoutList(workDate = currentDate(), tenantId = DEFAULT_TENANT_ID): Array<{ employee_id: string; employee_name: string; role: string; earned: number; paid: number; penalty: number; pending_day_rate: number; due: number }> {
+  payoutList(workDate = currentDate(), tenantId = DEFAULT_TENANT_ID): Array<{ employee_id: string; employee_name: string; role: string; earned: number; paid: number; penalty: number; carried: number; pending_day_rate: number; due: number }> {
+    this.accrueOpenedShifts(tenantId)
     const users = this.db.prepare(`
       SELECT id, full_name, role, base_rate, rate_period FROM staff_users
       WHERE tenant_id = ? AND deleted_at IS NULL AND COALESCE(is_active, 1) = 1 AND role NOT IN ('owner', 'tire_worker')
       ORDER BY full_name COLLATE NOCASE
     `).all(tenantId) as any[]
-    const totals = new Map(this.dailySummary(workDate, tenantId).map(row => [String(row.employee_id), row]))
-    const accrued = new Set((this.db.prepare(`
-      SELECT DISTINCT employee_id FROM salary_payments
-      WHERE tenant_id = ? AND work_date = ? AND source = 'daily_rate' AND deleted_at IS NULL
-    `).all(tenantId, workDate) as any[]).map(row => String(row.employee_id)))
+    const balances = salaryBalances(this.db, tenantId, salaryCountFrom(this.db, tenantId, currentDate()), workDate)
     return users.map(user => {
-      const row = totals.get(String(user.id))
-      const earned = money(row?.earned); const paid = money(row?.paid); const penalty = money(row?.penalty)
-      const pending = user.rate_period === 'day' && money(user.base_rate) > 0 && !accrued.has(String(user.id)) ? money(user.base_rate) : 0
-      return { employee_id: user.id, employee_name: user.full_name, role: user.role, earned, paid, penalty, pending_day_rate: pending, due: Math.max(0, earned + pending - paid - penalty) }
+      const row = balances.get(String(user.id)) ?? { balance: 0, earned_today: 0, paid_today: 0, penalty_today: 0 }
+      const pending = this.dayRateAtPayout(user, workDate, tenantId)
+      return { employee_id: user.id, employee_name: user.full_name, role: user.role,
+        earned: row.earned_today, paid: row.paid_today, penalty: row.penalty_today,
+        carried: row.balance - (row.earned_today - row.paid_today - row.penalty_today),
+        pending_day_rate: pending, due: Math.max(0, row.balance + pending) }
     })
+  }
+
+  /** Ставка, яку нарахує сама виплата: лише ролям без ознаки «працював сьогодні». */
+  private dayRateAtPayout(user: { id: string; role: string; base_rate: number; rate_period: string }, workDate: string, tenantId: string): number {
+    if (user.role === 'cashier' || user.role === 'manager' || user.rate_period !== 'day' || money(user.base_rate) <= 0) return 0
+    return hasDayRate(this.db, tenantId, user.id, workDate) ? 0 : money(user.base_rate)
   }
 
   tireServiceReport(workDate = currentDate(), tenantId = DEFAULT_TENANT_ID): any {
@@ -890,64 +913,9 @@ export class LocalStaffRepository {
     }
     throw new Error('Готівку шиномонтажу вже враховано в касі під час оформлення чека. Повторне внесення заборонено.')
   }
-  // Resolve on the authoritative SQLite without replaying a financial write.
-  // Missing receipts are fenced in the same transaction, including delayed LAN requests.
-  resolveOperation(kind: 'salary' | 'daily-salary', operationId: string, userId: string, tenantId = DEFAULT_TENANT_ID): { status: 'committed'; result: any } | { status: 'not_committed' } {
-    if (!['salary', 'daily-salary'].includes(kind) || typeof operationId !== 'string'
-      || !operationId.trim() || operationId.length > 200 || typeof userId !== 'string' || !userId.trim()
-      || typeof tenantId !== 'string' || !tenantId.trim()) throw new Error('Некоректна операція зарплати')
-    const record = (value: unknown): value is Record<string, any> => Boolean(value && typeof value === 'object' && !Array.isArray(value))
-    const damaged = (): never => { throw new Error('Пошкоджений запис результату операції зарплати. Попередню спробу збережено для перевірки.') }
-    return this.db.transaction(() => {
-      if (!this.db.prepare('SELECT id FROM staff_users WHERE id = ? AND tenant_id = ?').get(userId, tenantId)) {
-        throw new Error('Операція належить іншому працівнику або магазину')
-      }
-      const key = 'mutation:' + kind + ':' + tenantId + ':' + operationId
-      const row = this.db.prepare('SELECT value_json FROM app_meta WHERE key = ?').get(key) as { value_json: string } | undefined
-      if (row) {
-        let saved: unknown
-        try { saved = JSON.parse(row.value_json) } catch { damaged() }
-        if (!record(saved)) return damaged()
-        if (saved.cancelled === true) {
-          if (Object.keys(saved).sort().join(',') !== 'cancelled,cancelled_by'
-            || typeof saved.cancelled_by !== 'string' || !saved.cancelled_by.trim()) return damaged()
-          if (saved.cancelled_by !== userId) throw new Error('Операція належить іншому працівнику')
-          return { status: 'not_committed' as const }
-        }
-        if (Object.keys(saved).sort().join(',') !== 'fingerprint,result'
-          || typeof saved.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(saved.fingerprint)
-          || !record(saved.result)) return damaged()
-        const result = saved.result
-        const payment = kind === 'salary' ? result : result.payment
-        if (!record(payment) || typeof payment.id !== 'string' || !payment.id.trim()
-          || !Number.isSafeInteger(payment.amount) || payment.amount <= 0) return damaged()
-        // A soft-deleted committed payment remains committed history, never "not committed".
-        const document = this.db.prepare(`
-          SELECT id, employee_id, employee_name, amount, type, method, period, note,
-                 work_date, source, shift_id, cash_operation_id, created_at,
-                 commission_source_sale_id, commission_source_order_id, commission_source_return_id, created_by
-          FROM salary_payments WHERE id = ? AND tenant_id = ?
-        `).get(payment.id, tenantId) as Record<string, unknown> | undefined
-        if (!document || document.created_by !== userId) {
-          throw new Error('Операція належить іншому працівнику або її документ недоступний')
-        }
-        if (Object.entries(document).some(([field, value]) => payment[field] !== value)
-          || document.source !== (kind === 'salary' ? 'manual' : 'daily_payout')) return damaged()
-        if (kind === 'daily-salary' && (Object.keys(result).sort().join(',') !== 'amount,earned,payment,penalty,previously_paid'
-          || document.type !== 'advance' || result.amount !== payment.amount
-          || ![result.amount, result.earned, result.previously_paid, result.penalty].every(Number.isSafeInteger)
-          || result.previously_paid < 0 || result.penalty < 0
-          || result.amount !== result.earned - result.previously_paid - result.penalty)) return damaged()
-        return { status: 'committed' as const, result }
-      }
-      const value = JSON.stringify({ cancelled: true, cancelled_by: userId }), timestamp = nowIso()
-      const inserted = this.db.prepare('INSERT INTO app_meta(key, value_json, updated_at) VALUES (?, ?, ?)').run(key, value, timestamp)
-      const stored = this.db.prepare('SELECT value_json, updated_at FROM app_meta WHERE key = ?').get(key) as { value_json: string; updated_at: string } | undefined
-      if (inserted.changes !== 1 || stored?.value_json !== value || stored.updated_at !== timestamp) {
-        throw new Error('Не вдалося зберегти заборону повторної операції зарплати. Перевірку не завершено.')
-      }
-      return { status: 'not_committed' as const }
-    })
+  /** Чи записано спробу виплати (staff/salaryResolve.ts) — без повторного проведення. */
+  resolveOperation(kind: 'salary' | 'daily-salary', operationId: string, userId: string, tenantId = DEFAULT_TENANT_ID): ReturnType<typeof resolveSalaryOperation> {
+    return resolveSalaryOperation(this.db, kind, operationId, userId, tenantId)
   }
 
   createSalary(input: {
@@ -970,6 +938,12 @@ export class LocalStaffRepository {
     if (employee.role === 'owner') throw new Error('Власник не входить до зарплатної відомості працівників')
     const amount = money(input.amount)
     if (!Number.isSafeInteger(input.amount) || amount <= 0) throw new Error('Вкажіть коректну суму')
+    const workDate = input.work_date || currentDate()
+    // 26.12.2026: ставка, нарахована вручну поверх автоматичної, подвоювала денний заробіток.
+    if (input.type === 'salary' && employee.rate_period === 'day' && money(employee.base_rate) > 0
+      && (input.period || workDate.slice(0, 7)) === workDate.slice(0, 7) && hasDayRate(this.db, tenantId, employee.id, workDate)) {
+      throw new Error(`Ставку за ${dayText(workDate)} вже нараховано. Щоб додати ще, виберіть «Премія»`)
+    }
     const timestamp = nowIso()
     return this.db.transaction(() => this.insertSalary({
       tenantId,
@@ -979,7 +953,7 @@ export class LocalStaffRepository {
       type: input.type,
       method: input.method,
       period: input.period || currentPeriod(),
-      workDate: input.work_date || currentDate(),
+      workDate,
       source: 'manual',
       note: input.note ?? null,
       shiftId: input.shift_id ?? null,
@@ -998,15 +972,17 @@ export class LocalStaffRepository {
     shift_id?: string | null
     work_date: string
     user_id?: string | null
+    /** Сума, яку працівник бачив і підтвердив: змінилась — відмова замість іншої виплати. */
+    expected_amount?: number
   }): { payment: any; amount: number; earned: number; previously_paid: number; penalty: number } {
     if (input.operation_id) return idempotentMutation(this.db, 'daily-salary:' + (input.tenant_id ?? DEFAULT_TENANT_ID), input.operation_id, input,
       () => this.dailyPayout({ ...input, operation_id: undefined }))
     const tenantId = input.tenant_id ?? DEFAULT_TENANT_ID
     const employee = this.requireUser(input.employee_id, tenantId)
     if (employee.role === 'owner') throw new Error('Власник не входить до зарплатної відомості працівників')
-    if (employee.role === 'tire_worker') {
-      const tireRow = this.tireServiceReport(input.work_date, tenantId).data
-        .find((row: any) => row.employee_id === employee.id)
+    const tire = employee.role === 'tire_worker'
+    const tireRow = tire ? this.tireServiceReport(input.work_date, tenantId).data.find((row: any) => row.employee_id === employee.id) : null
+    if (tire) {
       if (!tireRow?.salary_ready) {
         if (money(tireRow?.cash_pending) > 0) throw new Error('Спочатку внесіть усю готівкову касу шиномонтажу за цей день')
         throw new Error(`Зарплата стане доступною ${tireRow?.salary_available_on ?? ''}`)
@@ -1014,13 +990,9 @@ export class LocalStaffRepository {
     }
     const timestamp = nowIso()
     return this.db.transaction(() => {
+      this.accrueOpenedShifts(tenantId)
       if (money(employee.base_rate) > 0 && employee.rate_period === 'day') {
-        const existing = this.db.prepare(`
-          SELECT id FROM salary_payments
-          WHERE tenant_id = ? AND employee_id = ? AND work_date = ?
-            AND source = 'daily_rate' AND deleted_at IS NULL LIMIT 1
-        `).get(tenantId, employee.id, input.work_date)
-        if (!existing) {
+        if (tire ? money(tireRow?.daily_rate_projected) > 0 && !hasDayRate(this.db, tenantId, employee.id, input.work_date) : this.dayRateAtPayout(employee, input.work_date, tenantId) > 0) {
           this.insertSalary({
             tenantId, employeeId: employee.id, employeeName: input.employee_name || employee.full_name,
             amount: money(employee.base_rate), type: 'salary', method: 'cash',
@@ -1030,34 +1002,41 @@ export class LocalStaffRepository {
         }
       }
       const totals = this.dailySummary(input.work_date, tenantId).find((item) => item.employee_id === employee.id)
-      const earned = money(totals?.earned)
       const paid = money(totals?.paid)
       const penalty = money(totals?.penalty)
-      const amount = earned - paid - penalty
-      if (amount <= 0) throw new Error('За сьогодні немає невиплаченого заробітку')
+      // Шиномонтажнику — за день робіт; решті — увесь невиданий заробіток (той самий розрахунок, що в payoutList).
+      const amount = tire ? money(totals?.earned) - paid - penalty
+        : salaryBalances(this.db, tenantId, salaryCountFrom(this.db, tenantId, currentDate()), input.work_date).get(String(employee.id))?.balance ?? 0
+      if (amount <= 0) throw new Error(tire ? 'За цей день немає невиплаченого заробітку' : 'Немає невиплаченого заробітку')
+      if (input.expected_amount !== undefined && input.expected_amount !== amount) {
+        throw new Error('Сума до видачі змінилася. Перевірте її у списку й натисніть ще раз')
+      }
+      const earned = amount + paid + penalty
       const payment = this.insertSalary({
         tenantId, employeeId: employee.id, employeeName: input.employee_name || employee.full_name,
         amount, type: 'advance', method: input.method,
         period: input.work_date.slice(0, 7), workDate: input.work_date, source: 'daily_payout',
-        note: `Виплата заробітку за ${input.work_date}`, shiftId: input.shift_id ?? null,
+        note: `Виплата заробітку за ${dayText(input.work_date)}`, shiftId: input.shift_id ?? null,
         userId: input.user_id ?? null, timestamp, fundSource: input.fund_source ?? 'cashbox',
       })
       return { payment, amount, earned, previously_paid: paid, penalty }
     })
   }
 
-  deleteSalary(id: string, tenantId = DEFAULT_TENANT_ID): { success: true } {
-    return this.db.transaction(() => this.deleteSalaryInTransaction(id, tenantId))
+  /** actor.owner — скасувати денну видачу може лише власник (рішення 26.12.2026), поки касову зміну не закрито. */
+  deleteSalary(id: string, tenantId = DEFAULT_TENANT_ID, actor: { user_id: string | null; owner: boolean } = { user_id: null, owner: false }): { success: true } {
+    return this.db.transaction(() => this.deleteSalaryInTransaction(id, tenantId, actor))
   }
 
-  private deleteSalaryInTransaction(id: string, tenantId: string): { success: true } {
+  private deleteSalaryInTransaction(id: string, tenantId: string, actor: { user_id: string | null; owner: boolean }): { success: true } {
     const row = this.db.prepare(`
       SELECT id,employee_id,employee_name,amount,type,method,period,work_date,source,note,shift_id,cash_operation_id,
              commission_source_sale_id,commission_source_order_id,commission_source_return_id,created_by,created_at FROM salary_payments
       WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL LIMIT 1
     `).get(id, tenantId) as Record<string, any> | undefined
     if (!row) throw new Error('Операцію не знайдено')
-    if (row.source !== 'manual') {
+    if (row.source === 'daily_payout') cancellableDailyPayout(actor.owner)
+    else if (row.source !== 'manual') {
       throw new Error('Автоматичне нарахування не можна видалити; виправте джерело операції')
     }
     if (row.cash_operation_id && !this.db.prepare(`
@@ -1069,6 +1048,8 @@ export class LocalStaffRepository {
       throw new Error('Виплату із закритої касової зміни не можна видалити. Історію та підсумок каси збережено.')
     }
     const timestamp = nowIso()
+    // Видача «коштами власника» — це два рухи: внесок власника й виплата. Скасовуються разом, інакше в касі лишився б зайвий внесок.
+    const contribution = ownerContributionOf(this.db, tenantId, row)
     this.db.transaction(() => {
       this.db.prepare(`
         UPDATE salary_payments SET deleted_at = ?, dirty_at = ?, updated_at = ? WHERE id = ?
@@ -1078,7 +1059,13 @@ export class LocalStaffRepository {
           UPDATE cash_operations SET deleted_at = ?, dirty_at = ?, updated_at = ? WHERE id = ?
         `).run(timestamp, timestamp, timestamp, row.cash_operation_id)
       }
-      this.addOutbox(tenantId, 'salary_payment', id, 'salary_payment.deleted', { id, deleted_payment: row }, timestamp)
+      if (contribution) {
+        this.db.prepare('UPDATE cash_operations SET deleted_at = ?, dirty_at = ?, updated_at = ? WHERE id = ?').run(timestamp, timestamp, timestamp, contribution)
+      }
+      this.db.prepare(`INSERT INTO audit_log(event_id,tenant_id,device_id,user_id,action,entity_type,entity_id,before_json,after_json,created_at)
+        VALUES(?,?,?,?,'salary.canceled','salary_payment',?,?,NULL,?)`).run(randomUUID(), tenantId, this.db.deviceId, actor.user_id, id,
+        JSON.stringify({ employee_name: row.employee_name, amount: row.amount, type: row.type, source: row.source, work_date: row.work_date, note: row.note }), timestamp)
+      this.addOutbox(tenantId, 'salary_payment', id, 'salary_payment.deleted', { id, deleted_payment: row, ...(contribution ? { deleted_contribution_id: contribution } : {}) }, timestamp)
     })
     return { success: true }
   }
@@ -1334,17 +1321,42 @@ export class LocalStaffRepository {
     `).get(userId, tenantId) as { id: string; full_name: string; role: string; base_rate: number; rate_period: string } | undefined
     if (!user || user.role !== 'manager' || user.rate_period !== 'day' || money(user.base_rate) <= 0) return false
     return this.db.transaction(() => {
-      const existing = this.db.prepare(`
-        SELECT id FROM salary_payments
-        WHERE tenant_id = ? AND employee_id = ? AND work_date = ? AND source = 'daily_rate' AND deleted_at IS NULL LIMIT 1
-      `).get(tenantId, user.id, workDate)
-      if (existing) return false
+      if (hasDayRate(this.db, tenantId, user.id, workDate)) return false
       this.insertSalary({
         tenantId, employeeId: user.id, employeeName: user.full_name, amount: money(user.base_rate), type: 'salary', method: 'cash',
         period: workDate.slice(0, 7), workDate, source: 'daily_rate', note: 'Денна ставка (день входу в програму)',
         shiftId: null, userId: user.id, timestamp: nowIso(),
       })
       return true
+    })
+  }
+
+  /** Перша дія після оновлення: запамʼятати день, з якого рахується «до видачі», і нарахувати вже відкриті сьогодні зміни. */
+  startSalaryCount(tenantId = DEFAULT_TENANT_ID): void {
+    this.accrueOpenedShifts(tenantId)
+  }
+
+  /**
+   * 26.12.2026, рішення власника: ставка касира — за день, коли він відкрив свою зміну, один раз. Раніше її записувала лише
+   * сама виплата, тож невиданий день зникав без сліду, а 800 грн показувались і тому, хто не працював.
+   */
+  accrueOpenedShifts(tenantId = DEFAULT_TENANT_ID): number {
+    return this.db.transaction(() => {
+      const from = salaryCountFrom(this.db, tenantId, currentDate())
+      let added = 0
+      // 35 днів вистачає: ставку нараховує кожне відкриття зміни, тут лише підстраховка.
+      const since = new Date(Math.max(Date.parse(from + 'T00:00:00Z') - 86_400_000, Date.now() - 35 * 86_400_000)).toISOString()
+      for (const shift of cashierShiftOpenings(this.db, tenantId, since)) {
+        const workDate = businessDate(shift.opened_at)
+        if (workDate < from || hasDayRate(this.db, tenantId, shift.employee_id, workDate)) continue
+        this.insertSalary({
+          tenantId, employeeId: shift.employee_id, employeeName: shift.full_name, amount: money(shift.base_rate), type: 'salary', method: 'cash',
+          period: workDate.slice(0, 7), workDate, source: 'daily_rate', note: 'Денна ставка (день відкриття зміни)',
+          shiftId: null, userId: shift.employee_id, timestamp: nowIso(),
+        })
+        added += 1
+      }
+      return added
     })
   }
 
@@ -1382,7 +1394,7 @@ export class LocalStaffRepository {
       }
       if (fundSource === 'owner_funds') {
         const ownerContributionId = randomUUID()
-        const contributionNote = `Внесення власних коштів власника для зарплати за ${input.workDate}: ${input.employeeName}`
+        const contributionNote = `Внесення власних коштів власника для зарплати за ${dayText(input.workDate)}: ${input.employeeName}`
         this.db.prepare(`
           INSERT INTO cash_operations (
             id, tenant_id, shift_id, user_id, type, source, amount, employee_id, work_date, notes,
@@ -1400,6 +1412,8 @@ export class LocalStaffRepository {
         }, input.timestamp)
       }
       cashOperationId = randomUUID()
+      // Імʼя — завжди: у «Касі та витратах» усі виплати дня були однаковими рядками.
+      const cashNote = `${input.note || 'Виплата зарплати'}: ${input.employeeName}`
       this.db.prepare(`
         INSERT INTO cash_operations (
           id, tenant_id, shift_id, user_id, type, source, amount, employee_id, work_date, notes,
@@ -1407,13 +1421,13 @@ export class LocalStaffRepository {
         ) VALUES (?, ?, ?, ?, 'salary_payout', ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         cashOperationId, input.tenantId, input.shiftId, input.userId, fundSource, input.amount,
-        input.employeeId, input.workDate, input.note || `Виплата зарплати: ${input.employeeName}`,
+        input.employeeId, input.workDate, cashNote,
         input.timestamp, input.timestamp, input.timestamp,
       )
       this.addOutbox(input.tenantId, 'cash_operation', cashOperationId, 'cash_operation.created', {
         id: cashOperationId, shift_id: input.shiftId, type: 'out', amount: input.amount,
         employee_id: input.employeeId, work_date: input.workDate, source: fundSource,
-        note: input.note, user_id: input.userId, created_at: input.timestamp,
+        note: cashNote, user_id: input.userId, created_at: input.timestamp,
       }, input.timestamp)
     }
     const id = input.id ?? randomUUID()

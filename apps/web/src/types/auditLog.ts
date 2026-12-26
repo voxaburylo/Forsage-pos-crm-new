@@ -47,6 +47,7 @@ export const ACTION_LABEL: Record<string, string> = {
   'customer.debt_paid':           'Погашення боргу',
   'customer.deposit_payout':      'Виплата з рахунку клієнта',
   'customer.deposit_changed':     'Зміна рахунку клієнта',
+  'salary.canceled':              'Скасовано операцію зарплати',
   'inventory.owner_confirmed_recount': 'Перерахунок підтверджено',
 }
 

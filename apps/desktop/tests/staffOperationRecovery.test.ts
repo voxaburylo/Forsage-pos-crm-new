@@ -45,10 +45,12 @@ describe('salary receipt resolution without replaying financial writes', () => {
     vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(beforeMidnight))
     root = mkdtempSync(path.join(tmpdir(), 'forsage-staff-recovery-')); connect()
     for (const [id, role, userTenant] of [[owner, 'owner', tenant], [otherOwner, 'owner', tenant],
-      [worker, 'cashier', tenant], ['foreign-owner', 'owner', 'foreign-tenant']]) {
+      // Комірник: ставку нараховує сама виплата (касиру — відкриття зміни, 26.12.2026).
+      [worker, 'storekeeper', tenant], ['foreign-owner', 'owner', 'foreign-tenant']]) {
       db.prepare(`INSERT INTO staff_users(id,tenant_id,full_name,role,is_active,base_rate,rate_period,created_at,updated_at)
         VALUES (?,?,?,?,1,12650,'day',?,?)`).run(id, userTenant, id, role, beforeMidnight, beforeMidnight)
     }
+    staff.startSalaryCount()
     shift = pos.openShift({ cashier_id: owner, opening_cash: 50000 })
   })
   afterEach(() => {

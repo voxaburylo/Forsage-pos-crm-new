@@ -10,6 +10,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { desktopBridge } from '@/lib/desktopBridge'
 import { businessDateKey } from '@/lib/businessDate'
 import { staffApi } from '@/features/staff/staffApi'
+import { UnpaidSalaryNote } from '@/features/staff/UnpaidSalaryNote'
 import type { TireServiceReportRow } from '@/features/staff/staffApi'
 
 interface Props {
@@ -359,6 +360,7 @@ export function ShiftCloseModal({
                 )}
               </div>
             )}
+            {isDesktop && <UnpaidSalaryNote />}
             {!isOwnerOrAdmin && cashBreakdown && (
               <div className="bg-[#2C2C2C] rounded-xl px-4 py-3 text-sm text-gray-300">
                 Очікується в касі: <span className="font-semibold text-white">{formatMoney(expectedCash)}</span>

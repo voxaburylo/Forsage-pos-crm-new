@@ -23,6 +23,15 @@
   .analytics-content table td[data-label]:not([data-label=""])::before { content: attr(data-label); display: block; margin-bottom: .125rem; font: 400 .75rem/1.4 system-ui, sans-serif; color: #6b7280; }
   .analytics-content table td:first-child { font-weight: 600; }
   .analytics-content table td :where(div, span) { min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+  /* Відомість зарплати на телефоні: працівник — коротка картка, а не стовпчик на пів екрана (26.12.2026, п. 28). */
+  .analytics-content .payroll-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .25rem .75rem; }
+  .analytics-content .payroll-table td[colspan] { grid-column: 1 / -1; }
+  .analytics-content .payroll-table .payroll-name { grid-column: 1 / 3; }
+  .analytics-content .payroll-table .payroll-action { grid-column: 3; grid-row: 1; text-align: right; }
+  .analytics-content .payroll-table .payroll-role { display: none; }
+  .analytics-content table.payroll-table td.payroll-name[data-label]:not([data-label=""])::before { display: none; }
+  .analytics-content .payroll-table .payroll-action button { white-space: nowrap; overflow-wrap: normal; }
+  .analytics-content .payroll-table .payroll-action svg { display: none; }
   .analytics-content .analytics-operation-history { max-height: none; overflow: visible; }
   .analytics-content .analytics-payment-row { align-items: flex-start; flex-direction: column; }
   .analytics-content .analytics-month-label { flex: 1; min-width: 0; }
