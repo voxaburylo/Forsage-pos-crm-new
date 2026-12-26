@@ -125,7 +125,8 @@ async function scenario(operation, phase) {
         if (operation === 'order_cancel') Object.assign(spec.settlement, { keep_as_credit: true })
       }
       if (operation === 'salary_payout') {
-        const workDate = '2026-09-26'
+        // Залишок рахується з дня оновлення: старий день уже не пропонується до видачі.
+        const workDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date())
         staff.createSalary({ employee_id: employee, amount: 2000, type: 'bonus', method: 'cash', work_date: workDate, user_id: cashier })
         Object.assign(spec.settlement, { operation_id: randomUUID(), employee_id: employee, work_date: workDate, method: 'cash', fund_source: 'owner_funds' })
       }

@@ -608,9 +608,10 @@ app.whenReady().then(() => {
   for (const kind of ['salary', 'daily-salary']) {
     runCase(`${kind}: lost committed reply resolves once; absent and corrupt attempts stay safe across native reopen`, f => {
       // General payroll fixture: the existing cashier is the authenticated owner,
-      // and the recipient has an ordinary daily rate (not tyre-service maturity).
+      // and the recipient has an ordinary daily rate accrued by the payout itself
+      // (not tyre-service maturity, not a cashier whose rate needs an opened shift).
       f.db.prepare("UPDATE staff_users SET role='owner' WHERE id=?").run(CASHIER)
-      f.db.prepare("UPDATE staff_users SET role='cashier',base_rate=12650 WHERE id=?").run(WORKER)
+      f.db.prepare("UPDATE staff_users SET role='storekeeper',base_rate=12650 WHERE id=?").run(WORKER)
       const beforeMidnight = '2026-09-30T20:59:59.000Z'
       const afterMidnight = '2026-09-30T21:00:00.000Z'
       const operationId = `synthetic-recovery-${kind}`
