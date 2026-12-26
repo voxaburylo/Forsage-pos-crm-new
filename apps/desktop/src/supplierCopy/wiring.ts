@@ -8,7 +8,8 @@ import { copyCheckedAt, copyReady, PriceCopyRunner, type CopyRequest } from './p
 import { SupplierAccessStore, type ProtectedStorage } from '../supplierDirect/accessStore'
 import { registerSupplierAccessChannels } from '../supplierDirect/channels'
 import { DirectSupplierSearch } from '../supplierDirect/liveSearch'
-import type { SupplierRetailSettings } from '../supplierDirect/retail'
+import { BARCODE_PRICE_LIVE_MS, barcodePrice } from '../supplierDirect/barcodePrice'
+import { supplierRetail, type SupplierRetailSettings } from '../supplierDirect/retail'
 import { verifyAccess } from '../supplierDirect/verify'
 
 /**
@@ -33,6 +34,8 @@ export interface SupplierOffersWiringDeps extends Pick<SupplierOffersRelayDeps, 
   card?: ConstructorParameters<typeof DirectCatalog>[0]['card']
   /** Сітка націнок і округлення з налаштувань каси — ціна продажу живих рядків постачальника. */
   retailSettings?: () => SupplierRetailSettings | null
+  /** Чи дозволив власник цьому працівникові «Бачить закупівельні ціни» (прихід за штрихкодом, 26.12.2026). */
+  canSeePurchase?: (staffId: string, role: string) => boolean
 }
 
 /** Запит завантаження → параметри адреси сервера. */
@@ -116,8 +119,10 @@ export function wireSupplierOffers(deps: SupplierOffersWiringDeps): { runner: Pr
   registerSupplierOffersRelay({ handle: deps.handle, session: deps.session, isMainTill: deps.isMainTill, link: deps.link,
     copy: () => deps.isMainTill() ? reader : null,
     preferLocal: () => catalog.enabled(),
-    localLookup: async (kind, q, role) => {
+    localLookup: async (kind, q, role, staffId) => {
       if (kind === 'by-barcode') return catalog.barcode(q)
+      if (kind === 'barcode-price') return barcodePrice(q, PURCHASE_ROLES.includes(role) || deps.canSeePurchase?.(staffId, role) === true, {
+        rows: code => catalog.barcodeRows(code), live: number => readLive(number, 'owner', BARCODE_PRICE_LIVE_MS), retail: supplierRetail(deps.retailSettings?.() ?? null) })
       await readLive(q, role, 3000)
       return catalog.crosses(q, role, (query, r) => (reader.search(query, r)?.offers ?? []) as CopyOffer[])
     },

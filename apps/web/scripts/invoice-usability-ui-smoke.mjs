@@ -188,6 +188,87 @@ scenario('receiving', async () => {
   await page.setViewportSize({ width: 1366, height: 900 })
 })
 
+// 26.12.2026 (власник: «скануємо, і в Autotechnics є штрих-код — назву і ціну підтягує»).
+scenario('barcode', async () => {
+  await reset()
+  await page.evaluate(() => sessionStorage.setItem('start-route', '/suppliers/invoices/new?fresh=barcode'))
+  await page.reload()
+  const search = page.locator('input[data-invoice-search]')
+  await search.waitFor()
+  await page.evaluate(() => {
+    const article = (number, brand, name) => ({ number, number_code: number.replace(/[^A-Z0-9]/g, ''), brand, name, supplier: 'Автотехнікс' })
+    const known = {
+      '4041248999844': { articles: [article('218.580', 'ELRING', 'Кільце гумове')], product_ids: [] },
+      '4059923115243': { articles: [article('802 462', 'SACHS', 'Опора амортизатора')], product_ids: ['card'] },
+      '0001107077': { articles: [article('A0001107077', 'ADE', 'Стартер'), article('R0001107077', 'ADE', 'Стартер')], product_ids: [] },
+      '5012759380048': { articles: [article('TA2092', 'DELPHI', 'Тяга рульова')], product_ids: [] },
+    }
+    fixture.cards = [{ id: 'card', name: 'Опора SACHS 802462', sku: '802462', barcode: '', unit: 'шт', retail_price: 90000, purchase_price: 80000, category_id: null, additional_barcodes: [] }]
+    fixture.apiGet = async path => {
+      const [, kind, code] = /supplier-offers\/([a-z-]+)\?q=(\d+)/.exec(path)
+      if (kind === 'by-barcode') { await new Promise(r => setTimeout(r, fixture.slow || 0)); return { data: known[code] ? { barcode: code, ...known[code] } : null } }
+      await new Promise(r => setTimeout(r, 150))
+      return { data: { barcode: code, offers: [code === '4041248999844' ? { purchase_price: 15920, retail_price: 22000 } : { retail_price: 5 }] } }
+    }
+  })
+  const scan = async code => { await search.focus(); await page.keyboard.type(code, { delay: 5 }); await page.keyboard.press('Enter') }
+  const rows = page.locator('tbody [data-invoice-row]')
+  const value = (row, selector) => rows.nth(row).locator(selector).first().inputValue()
+  const qty = () => rows.locator('input[data-invoice-quantity]').evaluateAll(inputs => inputs.map(input => input.value))
+  const count = number => page.waitForFunction(n => document.querySelectorAll('tbody [data-invoice-row]').length === n, number)
+  const warned = text => page.waitForFunction(t => fixture.warnings.some(message => message.includes(t)), text)
+  await scan('4041248999844')
+  await page.waitForFunction(() => document.querySelector('tbody input[data-invoice-price=purchase]')?.value === '159.20')
+  assert.equal(await value(0, '[placeholder="Назва товару"]'), 'Кільце гумове ELRING 218.580')
+  assert.equal(await value(0, '[placeholder="Артикул"]'), '218.580')
+  assert.equal(await value(0, 'input[data-invoice-price=retail]'), '220.00')
+  assert.equal(await search.inputValue(), '', 'The field is ready for the next scan')
+  assert.equal(await search.evaluate(input => input === document.activeElement), true, 'The cursor stays in the search')
+  // Друга така сама коробка — кількість, а не другий рядок.
+  await scan('4041248999844')
+  await page.waitForFunction(() => document.querySelector('tbody input[data-invoice-quantity]').value === '2')
+  assert.equal(await rows.count(), 1)
+  // Товар уже є в нас (з іншим штрихкодом) — береться наша картка, другої такої самої не буде.
+  await scan('4059923115243')
+  await count(2)
+  assert.equal(await value(1, '[placeholder="Назва товару"]'), 'Опора SACHS 802462')
+  assert.equal(await value(1, 'input[data-invoice-price=purchase]'), '800.00')
+  // Один код у двох товарів і невідомий код — рядка не додаємо, пояснюємо.
+  await scan('0001107077')
+  await warned('A0001107077, R0001107077')
+  await scan('9999999999994')
+  await warned('9999999999994» не знайдено')
+  assert.equal(await rows.count(), 2)
+  // Поки чекаємо відповідь, сканують далі: жоден скан не губиться, а однакові складаються.
+  await page.evaluate(() => { fixture.slow = 400 })
+  await scan('5012759380048')
+  await scan('4041248999844')
+  await scan('5012759380048')
+  await count(3)
+  assert.deepEqual(await qty(), ['3', '1', '2'])
+  // Закупку цьому працівникові не показують — рядок є, ціну вписують з накладної.
+  await warned('впишіть закупку')
+  assert.equal(await value(2, '[placeholder="Назва товару"]'), 'Тяга рульова DELPHI TA2092')
+  // Штрихкод у порожньому рядку заповнює його.
+  await search.fill('')
+  await page.evaluate(() => { fixture.slow = 0 })
+  await page.getByRole('button', { name: '+ Новий рядок', exact: true }).click()
+  await count(4)
+  const barcode = rows.nth(3).locator('input[aria-label="Штрихкод"]')
+  await barcode.focus(); await page.keyboard.type('4041248999844', { delay: 5 }); await page.keyboard.press('Enter')
+  await page.waitForFunction(() => { const row = document.querySelectorAll('tbody [data-invoice-row]')[3]
+    return row.querySelector('[placeholder="Назва товару"]').value === 'Кільце гумове ELRING 218.580' && row.querySelector('input[data-invoice-price=purchase]').value === '159.20' })
+  // Рядок, у якому вже є назва, штрихкод не перейменовує.
+  await page.getByRole('button', { name: '+ Новий рядок', exact: true }).click()
+  await count(5)
+  await rows.nth(4).locator('[placeholder="Назва товару"]').fill('Своя назва')
+  await rows.nth(4).locator('input[aria-label="Штрихкод"]').fill('5012759380048')
+  await page.waitForTimeout(700)
+  assert.equal(await value(4, '[placeholder="Назва товару"]'), 'Своя назва')
+  assert.equal(await value(4, '[placeholder="Артикул"]'), '')
+  if (process.env.FORSAGE_SHOT) await page.screenshot({ path: process.env.FORSAGE_SHOT })
+})
+
 scenario('retry', async () => {
   await reset()
   await paste('Назва\tАртикул\tКількість\tЦіна\nТовар повтору\tTRY\t2\t100')

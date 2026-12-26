@@ -5,7 +5,9 @@ import { InvoiceTableHead, InvoiceTableRow } from './InvoiceTableRow'
 import { InvoicePhoneRow } from './InvoicePhoneRow'
 import { InvoicePaymentCard } from './InvoicePaymentCard'
 import type { InvoiceRowApi } from './invoiceRowApi'
-import { appendInvoiceRows, draftFromSearch } from './invoiceRowsAppend'
+import { appendInvoiceRows, draftFromSearch, looksLikeBarcode } from './invoiceRowsAppend'
+import { findExistingProductForItem } from './invoiceProductLookup'
+import { useInvoiceBarcodeFill } from './useInvoiceBarcodeFill'
 import { rowAfterCardSaved } from './invoiceRowCardModel'
 import { useAiInvoiceMatching } from './useAiInvoiceMatching'
 import { bindInvoiceCandidate, invoiceMatchProblems, type InvoiceCandidate } from './aiInvoiceMatching'
@@ -14,7 +16,7 @@ import { invoicePaymentPlan, invalidInvoicePrice } from './invoiceMoney'
 import { ADVANCE_NOTE, advanceSplit, useSupplierAdvance } from './supplierAdvance'
 import { InvoiceSubmitBar } from './InvoiceSubmitBar'
 import type { InvoiceFundSource, InvoicePaymentMethod, LineItem, SupplyInvoiceDraftData, SupplyInvoiceLocalDraft } from './invoiceFormModel'
-import { orderedPartToInvoiceItem, InvoiceImportMatchError, supplyInvoiceDraftKey, cleanImportCell, clearSupplyInvoiceDraft, draftFromServerInvoice, duplicateProductMessage, findExactProductForQuery, hasSupplyInvoiceDraftContent, invoiceItemsToLineItems, isDuplicateProductError, kopecksForForm, loadSupplyInvoiceDraft, makeDraftItem, makeLineKey, newestSupplyInvoiceDraft, normalizeBarcodeValue, normalizeExactInvoiceProductName, normalizeInvoiceUnit, normalizeSkuValue, parseDecimalInput, parseMoneyToKopecks, persistSupplyInvoiceDraft, retailFromLocalGrid } from './invoiceFormModel'
+import { orderedPartToInvoiceItem, InvoiceImportMatchError, supplyInvoiceDraftKey, cleanImportCell, clearSupplyInvoiceDraft, draftFromServerInvoice, duplicateProductMessage, findExactProductForQuery, hasSupplyInvoiceDraftContent, invoiceItemsToLineItems, isDuplicateProductError, kopecksForForm, loadSupplyInvoiceDraft, makeDraftItem, makeLineKey, newestSupplyInvoiceDraft, normalizeBarcodeValue, normalizeInvoiceUnit, normalizeSkuValue, parseDecimalInput, parseMoneyToKopecks, persistSupplyInvoiceDraft, retailFromLocalGrid } from './invoiceFormModel'
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useViewNavigation } from '@/hooks/useViewNavigation'
@@ -39,7 +41,7 @@ import { toast } from '@/components/ui/Toast'
 import { visibleSku } from '@/features/products/visibleSku'
 import { shiftApi } from '@/features/pos/shiftApi'
 import { formatMoney } from '@/lib/utils'
-import { desktopBridge, desktopProductToProduct } from '@/lib/desktopBridge'
+import { desktopBridge } from '@/lib/desktopBridge'
 import { resolveCachedInvoiceProduct } from './invoiceProductCache'
 // 03.12.2026: привʼязка рядка до картки — окремим модулем (її бере й червона плашка рядка).
 import { bindProductToRow } from './invoiceRowBinding'
@@ -548,6 +550,8 @@ export default function InvoiceFormPage() {
       const exactResult = findExactProductForQuery(query, res.data)
       if (exactResult) { add(exactResult); return }
       setProductResults(res.data)
+      // 26.12.2026: заводський штрихкод, якого немає в наших картках, шукаємо в Автотехнікса; сканувати далі можна одразу.
+      if (looksLikeBarcode(query)) { focusProductSearch(); void barcodeFill.scan(query, () => currentText() === query); return }
       if (res.data.length) toast.warning('Виберіть потрібний товар зі списку. Новий товар додається через «+ Новий рядок».')
       else toast.warning(`«${query}» не знайдено. Новий товар — «+ Новий рядок»: набране перейде в рядок.`)
       focusProductSearch()
@@ -557,6 +561,8 @@ export default function InvoiceFormPage() {
       productSearchCommitRef.current = false
     }
   }
+  const barcodeFill = useInvoiceBarcodeFill({ itemsRef, setItems, addCard: product => addItem(product, 'none'),
+    done: () => { setProductSearch(''); setProductResults([]); focusProductSearch() }, choose: setProductResults })
   function focusProductSearch() {
     setImportTab('manual')
     window.setTimeout(() => {
@@ -686,6 +692,7 @@ export default function InvoiceFormPage() {
       // AI/supplier SKU must not compete with the barcode the user just scanned.
       const match = await findExistingProductForItem({ ...current, sku: '', product_name: '', barcode: code })
       if (!match) {
+        if (await barcodeFill.fillRow(rowKey, code)) return
         if (showMiss) toast.warning('Товар з таким штрихкодом не знайдено в базі')
         return
       }
@@ -736,14 +743,16 @@ export default function InvoiceFormPage() {
     }
   }
 
-  function addItem(product: Product, focusField: InvoiceRowField | 'search' = 'qty') {
+  function addItem(product: Product, focusField: InvoiceRowField | 'search' | 'none' = 'qty') {
     const existingIndex = itemsRef.current.findIndex((i) => i.product_id === product.id)
     if (existingIndex !== -1) {
       setItems((prev) => prev.map((it, idx) => idx === existingIndex ? { ...it, qty: it.qty + 1, total: Math.round((it.qty + 1) * it.purchase_price) } : it))
-      setProductSearch('')
-      setProductResults([])
-      if (focusField === 'search') focusProductSearch()
-      else focusRowField(existingIndex, 'qty')
+      if (focusField !== 'none') {
+        setProductSearch('')
+        setProductResults([])
+        if (focusField === 'search') focusProductSearch()
+        else focusRowField(existingIndex, 'qty')
+      }
       toast.success(`${product.name}: вже був у накладній — кількість збільшено на 1`)
       return
     }
@@ -764,10 +773,12 @@ export default function InvoiceFormPage() {
       barcode: product.barcode ?? '',
       unit: normalizeInvoiceUnit(product.unit),
     }])
-    if (focusField === 'search') focusProductSearch()
-    else focusRowField(nextIndex, focusField)
-    setProductSearch('')
-    setProductResults([])
+    if (focusField !== 'none') {
+      if (focusField === 'search') focusProductSearch()
+      else focusRowField(nextIndex, focusField)
+      setProductSearch('')
+      setProductResults([])
+    }
 
     // Підтягуємо порівняння цін постачальників (закупник бачить «у кого дешевше»)
     productApi.getSupplierPrices(product.id)
@@ -1197,69 +1208,6 @@ export default function InvoiceFormPage() {
     return { items: result, matched, problems }
   }
 
-  async function findExistingProductForItem(item: LineItem): Promise<Product | null> {
-    const skuTrim = (item.sku || '').trim()
-    const barcodeTrim = normalizeBarcodeValue(item.barcode)
-    const nameTrim = (item.product_name || '').trim()
-    const matches: Product[] = []
-
-    const pushMatch = (product: Product | null | undefined) => {
-      if (product && !matches.some((candidate) => candidate.id === product.id)) matches.push(product)
-    }
-
-    const resolveIdentifierMatch = (): Product | null => {
-      const unique = [...new Map(matches.map((product) => [product.id, product])).values()]
-      if (unique.length > 1) {
-        throw new Error(`У рядку «${item.product_name || skuTrim || barcodeTrim}» артикул і штрихкод належать різним товарам. Перевірте цей рядок.`)
-      }
-      return unique[0] ?? null
-    }
-
-    const localCatalog = desktopBridge()?.catalog
-    if (localCatalog) {
-      const [localByBarcode, localBySku] = await Promise.all([
-        barcodeTrim ? localCatalog.findByBarcode(barcodeTrim) : Promise.resolve(null),
-        skuTrim && localCatalog.findBySku ? localCatalog.findBySku(skuTrim) : Promise.resolve(null),
-      ])
-      if (localByBarcode) pushMatch(desktopProductToProduct(localByBarcode))
-      if (localBySku) pushMatch(desktopProductToProduct(localBySku))
-      const identifierMatch = resolveIdentifierMatch()
-      if (identifierMatch) return identifierMatch
-    } else {
-      const [skuResult, barcodeResult] = await Promise.all([
-        skuTrim ? productApi.search(skuTrim, 200) : Promise.resolve(null),
-        barcodeTrim ? productApi.search(barcodeTrim, 200) : Promise.resolve(null),
-      ])
-      const normalizedSku = normalizeSkuValue(skuTrim)
-      for (const product of skuResult?.data ?? []) {
-        if (normalizeSkuValue(product.sku || '') === normalizedSku) pushMatch(product)
-      }
-      for (const product of barcodeResult?.data ?? []) {
-        const primary = normalizeBarcodeValue(product.barcode)
-        const additional = Array.isArray(product.additional_barcodes)
-          ? product.additional_barcodes.map(normalizeBarcodeValue)
-          : []
-        if (primary === barcodeTrim || additional.includes(barcodeTrim)) pushMatch(product)
-      }
-      const identifierMatch = resolveIdentifierMatch()
-      if (identifierMatch) return identifierMatch
-    }
-
-    if (nameTrim.length >= 2) {
-      const existing = await productApi.search(nameTrim, 200)
-      const exactName = normalizeExactInvoiceProductName(nameTrim)
-      const exactMatches = existing.data.filter(
-        (product) => normalizeExactInvoiceProductName(product.name) === exactName,
-      )
-      const uniqueExactMatches = [...new Map(exactMatches.map((product) => [product.id, product])).values()]
-      if (uniqueExactMatches.length === 1) return uniqueExactMatches[0]
-      if (uniqueExactMatches.length > 1) {
-        throw new Error(`Повна назва «${nameTrim}» збігається з кількома товарами. Виберіть правильний товар вручну.`)
-      }
-    }
-
-    return null
-  }
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (invoiceSubmitRef.current || resolvingImportedProducts) return

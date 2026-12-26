@@ -210,9 +210,10 @@ export class DirectCatalog {
       Number(b.total_qty > 0) - Number(a.total_qty > 0)).slice(0, 30)
   }
 
-  barcode(value: string) {
+  /** Рядки прайсів із цим заводським штрихкодом (із закупкою — назовні її віддає лише barcodePrice за правом). */
+  barcodeRows(value: string) {
     const barcode = value.replace(/[\s-]/g, '')
-    if (!/^\d{8,14}$/.test(barcode)) return null
+    if (!/^\d{8,14}$/.test(barcode)) return []
     const rows = this.options.copy()?.barcodeMatches(barcode) ?? []
     for (const [key, feed] of this.stores) {
       const fresh = feed.store.barcodeMatches(barcode)
@@ -226,6 +227,12 @@ export class DirectCatalog {
       }
       rows.push(...fresh)
     }
+    return rows
+  }
+
+  barcode(value: string) {
+    const barcode = value.replace(/[\s-]/g, '')
+    const rows = this.barcodeRows(value)
     const articles = [...new Map(rows.map(({ supplier, number_code, number, brand, name }) =>
       [supplier + '|' + number_code + '|' + brand, { supplier, number_code, number, brand, name }])).values()]
     return rows.length ? { barcode, articles, product_ids: [...new Set(rows.map(r => r.product_id).filter(Boolean))] } : null

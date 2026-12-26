@@ -25,6 +25,12 @@ WITH target AS (
    c.shift_id cash_shift_id,c.amount cash_amount,
    a.new_value->>'bank_method' bank_method, COALESCE(a.new_value->'bank_remainder','0'::jsonb) bank_remainder,
    s.total sale_total,
+   CASE WHEN EXISTS(SELECT 1 FROM customer_orders o WHERE o.tenant_id=$1 AND o.sale_id=r.sale_id)
+     THEN EXISTS(SELECT 1 FROM customer_orders o JOIN order_payments p ON p.order_id=o.id AND p.tenant_id=$1
+         WHERE o.tenant_id=$1 AND o.sale_id=r.sale_id AND p.method='transfer' AND p.amount>0 AND to_jsonb(p)->>'deleted_at' IS NULL)
+       AND NOT EXISTS(SELECT 1 FROM customer_orders o JOIN order_payments p ON p.order_id=o.id AND p.tenant_id=$1
+         WHERE o.tenant_id=$1 AND o.sale_id=r.sale_id AND p.method='card' AND p.amount>0 AND to_jsonb(p)->>'deleted_at' IS NULL)
+     ELSE COALESCE(s.card_amount,0)=0 AND (COALESCE(s.transfer_amount,0)>0 OR s.payment_method='transfer') END paid_by_transfer,
    ARRAY(SELECT sh.id::text FROM shifts sh WHERE sh.tenant_id=$1
      AND to_jsonb(sh)->>'deleted_at' IS NULL AND sh.status IN ('open','closed')
      AND (sh.id::text=to_jsonb(r)->>'shift_id' OR sh.id=c.shift_id)) known_links,

@@ -63,6 +63,16 @@ supplierOffersRouter.get('/by-barcode', async (req, res, next) => {
     res.json({ data: await articlesByBarcode(req.user!.tenant_id, q) })
   } catch (err) { next(err) }
 })
+/** 26.12.2026: прихід за штрихкодом — товар Автотехнікса з ціною (закупку — тим самим ролям, що й у пошуку). */
+supplierOffersRouter.get('/barcode-price', async (req, res, next) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store')
+    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 40) : ''
+    const { barcodePrice } = await import('../services/supplierBarcode.js')
+    const withPurchase = ['owner', 'admin', 'manager'].includes(req.user!.role)
+    res.json({ data: await barcodePrice(req.user!.tenant_id, q, number => searchOffers(req.user!.tenant_id, number, withPurchase)) })
+  } catch (err) { next(err) }
+})
 supplierOffersRouter.get('/search', async (req, res, next) => {
   try {
     res.setHeader('Cache-Control', 'no-store')

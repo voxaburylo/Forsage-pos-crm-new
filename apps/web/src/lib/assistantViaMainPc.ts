@@ -21,14 +21,14 @@ type Answer = { status: number; content_type: string; text: string }
  * 30.11.2026: товари постачальників для бланка замовлення. На ПК менеджера ключа зв'язку немає (запит вище повертає
  * null) — тоді той самий запит-читання передає головний ПК окремою вузькою командою (supplierOffersRelay.ts у касі).
  */
-export function supplierOffersRequest(method: string, path: string): { kind: 'search' | 'crosses' | 'details' | 'by-barcode'; q: string } | null {
+export function supplierOffersRequest(method: string, path: string): { kind: 'search' | 'crosses' | 'details' | 'by-barcode' | 'barcode-price'; q: string } | null {
   if (method !== 'GET') return null
   // 04.12.2026: by-barcode — заводський штрихкод з коробки → артикул постачальника (збірка замовлень сканером).
-  const match = /^\/supplier-offers\/(search|crosses|details|by-barcode)\?q=([^&#]{1,400})$/.exec(path)
+  const match = /^\/supplier-offers\/(search|crosses|details|by-barcode|barcode-price)\?q=([^&#]{1,400})$/.exec(path)
   if (!match) return null
   try {
     const q = decodeURIComponent(match[2]).trim()
-    return q && q.length <= 80 ? { kind: match[1] as 'search' | 'crosses' | 'details' | 'by-barcode', q } : null
+    return q && q.length <= 80 ? { kind: match[1] as 'search' | 'crosses' | 'details' | 'by-barcode' | 'barcode-price', q } : null
   } catch { return null }
 }
 
@@ -48,7 +48,7 @@ async function call(input: { method: string; path: string; body?: string }): Pro
   const offers = supplierOffersRequest(input.method, input.path)
   const relay = bridge?.supplierOffers?.get
   // Пошук за номером — одразу вузькою командою головного ПК: лише вона вміє відповісти з копії прайсів.
-  const relayFirst = !!offers && ['search', 'crosses', 'by-barcode'].includes(offers.kind) && !!relay
+  const relayFirst = !!offers && ['search', 'crosses', 'by-barcode', 'barcode-price'].includes(offers.kind) && !!relay
   if (relayFirst) { try { const fromRelay = await relay(offers); if (fromRelay) return fromRelay } catch { /* нижче — ключем ПК */ } }
   const send = bridge?.link?.assistant
   let answer: Answer | null = null

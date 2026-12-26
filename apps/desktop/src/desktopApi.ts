@@ -16,7 +16,7 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
     },
     // 30.11.2026: товари постачальників для бланка замовлення — і з ПК менеджера (через головний ПК).
     supplierOffers: {
-      get: (input: { kind: 'search' | 'crosses' | 'details'; q: string }) => ipcRenderer.invoke('desktop:supplier-offers:get', input),
+      get: (input: { kind: 'search' | 'crosses' | 'details' | 'by-barcode' | 'barcode-price'; q: string }) => ipcRenderer.invoke('desktop:supplier-offers:get', input),
       // 04.12.2026: фото товару постачальника з диска головного ПК (працює без інтернету).
       photo: (input: { url: string }) => ipcRenderer.invoke('desktop:supplier-offers:photo', input),
     },

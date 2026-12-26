@@ -10,10 +10,10 @@ const {createServer,transformWithEsbuild}=await import(pathToFileURL(require.res
 const {default:tailwind}=await import(pathToFileURL(require.resolve('@tailwindcss/vite')).href)
 const mocks={
 '@/lib/desktopBridge':'export const desktopBridge=()=>fixture.bridge;export const isDesktopRuntime=()=>true;export const desktopProductToProduct=p=>p',
-'@/lib/api':'export const api={get:async()=>{throw Error("Unexpected server request")},post:async()=>({data:{vin:null}})}',
+'@/lib/api':'export const api={get:async path=>{if(fixture.apiGet)return fixture.apiGet(path);throw Error("Unexpected server request")},post:async()=>({data:{vin:null}})}',
 '@/stores/authStore':'const state={session:{user:{id:"test-user",app_metadata:{role:"cashier",tenant_id:"fixture"}}}};fixture.authState=state;export const useAuthStore=Object.assign(s=>s(state),{getState:()=>state})',
 '@/features/admin/adminApi':'export const adminApi={getSettings:async()=>({data:{quick_percents:[]}}),listCategories:async()=>({data:[]})}',
-'@/features/products/productApi':'export const requestDesktopSync=()=>{};export const productApi={search:async()=>({data:fixture.searchResults||[]}),getSupplierPrices:async()=>({data:[]})}',
+'@/features/products/productApi':'export const requestDesktopSync=()=>{};export const productApi={search:async()=>({data:fixture.searchResults||[]}),get:async id=>({data:(fixture.cards||[]).find(p=>p.id===id)||null}),getSupplierPrices:async()=>({data:[]})}',
 '@/features/admin/pricingApi':'export const pricingApi={autoRetail:async(purchase)=>({data:{retail_price:Math.round(purchase*1.3/100)*100}})}',
 '@/features/pos/shiftApi':'export const shiftApi={}',
 '@/features/suppliers/RowPhotoCell':'export const RowPhotoCell=()=>null',

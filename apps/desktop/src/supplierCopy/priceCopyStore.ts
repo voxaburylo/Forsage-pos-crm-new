@@ -212,9 +212,9 @@ export class PriceCopyStore {
   }
 
   barcodeMatches(barcode: string) {
-    return this.database.prepare(`SELECT o.connection_id,o.external_id,o.number,o.number_code,o.brand,o.name,o.product_id,c.name AS supplier
+    return this.database.prepare(`SELECT o.connection_id,o.external_id,o.number,o.number_code,o.brand,o.name,o.product_id,o.purchase_price,c.name AS supplier
       FROM offers o JOIN connections c ON c.id=o.connection_id WHERE o.barcode=? AND c.skipped=0 LIMIT 40`)
-      .all(barcode) as { connection_id: string; external_id: string; number: string; number_code: string; name: string; brand: string | null; supplier: string; product_id: string | null }[]
+      .all(barcode) as { connection_id: string; external_id: string; number: string; number_code: string; name: string; brand: string | null; supplier: string; product_id: string | null; purchase_price: number }[]
   }
 
   /** Коли востаннє закінчився повний прохід хоч одного постачальника; null — користуватись копією ще не можна. */

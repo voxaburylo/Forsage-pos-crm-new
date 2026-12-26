@@ -574,7 +574,7 @@ export interface ForsageDesktopBridge {
   }
   /** 30.11.2026: товари постачальників (лише читання) — і з ПК менеджера, через головний ПК. null — цим шляхом не можна. */
   supplierOffers?: {
-    get: (input: { kind: 'search' | 'crosses' | 'details' | 'by-barcode'; q: string }) => Promise<{ status: number; content_type: string; text: string } | null>
+    get: (input: { kind: 'search' | 'crosses' | 'details' | 'by-barcode' | 'barcode-price'; q: string }) => Promise<{ status: number; content_type: string; text: string } | null>
     /** 04.12.2026: фото товару постачальника з диска головного ПК (без інтернету). null — на диску його немає. Старі збірки цього не мають. */
     photo?: (input: { url: string }) => Promise<{ data_url: string } | null>
   }
