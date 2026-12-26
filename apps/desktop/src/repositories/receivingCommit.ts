@@ -261,7 +261,8 @@ export function commitReceiving(db: LocalDatabase, input: ReceivingCommitInput):
             barcode: nullable(line.barcode) || current.barcode, category_id: nullable(line.category_id),
             storage_bin: nullable(line.storage_bin), retail_price: retail,
             photo_url: nullable(line.photo_url) || current.photo_url,
-          } : { ...current, retail_price: retail }
+          // 26.12.2026: рядок ввели як новий, а картка вже є — фото рядка губилось. Ставимо його лише в картку без фото.
+          } : { ...current, retail_price: retail, photo_url: current.photo_url || nullable(line.photo_url) }
           const base = linked ? (line.product_base ?? current) : current
           if (linked && !line.product_base && fields.some(field => desired[field] !== current[field]))
             lineFailure(i, 'Стара чернетка не містить версії картки. Повторно виберіть товар, звірте ціну та внесіть правки.')
