@@ -70,3 +70,24 @@ export async function articlesByBarcode(tenantId: string, scanned: unknown, quer
   }
   return { barcode, articles, product_ids: [...productIds] }
 }
+
+/**
+ * 26.12.2026 (власник: «якщо… в Autotechnics є штрих-код, то назву і ціну підтягує з Autotechnics по API»): штрихкод →
+ * номер у базі → живий пошук за номером (він сам питає Автотехнікс). Те саме на касі — supplierDirect/barcodePrice.ts.
+ */
+const BARCODE_PRICE_SUPPLIER = 'Автотехнікс'
+interface PricedOffer { supplier: string; external_id: string; number: string; brand: string | null; name: string; retail_price: number; purchase_price?: number }
+
+export async function barcodePrice(tenantId: string, scanned: unknown, search: (number: string) => Promise<PricedOffer[]>, query?: Query) {
+  const answer = await articlesByBarcode(tenantId, scanned, query)
+  const articles = answer?.articles.filter(article => article.supplier === BARCODE_PRICE_SUPPLIER) ?? []
+  if (!answer || !articles.length) return null
+  // Кілька товарів з одним штрихкодом — без ціни: вибирає людина.
+  if (articles.length > 1) return { barcode: answer.barcode, offers: articles.map(({ supplier, number, brand, name }) => ({ supplier, number, brand, name, external_id: number, retail_price: 0, live: false })) }
+  const [article] = articles
+  const found = (await search(article.number)).filter(offer => offer.supplier === article.supplier && code(offer.number) === article.number_code
+    && code(offer.brand) === code(article.brand))
+  if (found.length !== 1) return { barcode: answer.barcode, offers: [] }
+  const { supplier, external_id, number, brand, name, retail_price, purchase_price } = found[0]
+  return { barcode: answer.barcode, offers: [{ supplier, external_id, number, brand, name, retail_price, ...(purchase_price === undefined ? {} : { purchase_price }), live: true }] }
+}

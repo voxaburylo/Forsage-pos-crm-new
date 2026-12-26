@@ -11,6 +11,8 @@ import { canUseIntegratedTerminal, runPaymentConfirmation } from './paymentContr
 import { posCustomerMoneyApi } from './posCustomerMoneyApi'
 import { parseMoneyInput, moneyFormatHint } from '@/lib/parseMoneyInput'
 import { toast } from '@/components/ui/Toast'
+import { PAY_LABEL, splitAmounts, type SplitAmounts, type SplitRest } from './paymentNames'
+import { PaymentMixedFields } from './PaymentMixedFields'
 
 /**
  * 25.11.2026 (власник: «покупка і борг однією оплатою»): касир ставить галочку «Також закрити борг» —
@@ -20,11 +22,6 @@ import { toast } from '@/components/ui/Toast'
  */
 export function debtPaymentMethod(method: string): 'cash' | 'card' | 'transfer' | null {
   return method === 'cash' || method === 'card' || method === 'transfer' ? method : null
-}
-
-interface SplitAmounts {
-  cash_amount: number
-  card_amount: number
 }
 
 interface Props {
@@ -49,10 +46,10 @@ function validBonusAmount(value: unknown): number {
 const FISCAL_KEY = 'forsage_pos_fiscal_enabled'
 
 const METHODS: { id: Method; label: string; icon: React.ReactNode; color: string; requireCustomer?: boolean }[] = [
-  { id: 'cash',     label: 'Готівка',         icon: <Banknote size={20} />,                 color: 'bg-green-500 hover:bg-green-400' },
-  { id: 'card',     label: 'Термінал',        icon: <CreditCard size={20} />,               color: 'bg-blue-500 hover:bg-blue-400' },
+  { id: 'cash',     label: PAY_LABEL.cash,     icon: <Banknote size={20} />,                 color: 'bg-green-500 hover:bg-green-400' },
+  { id: 'card',     label: PAY_LABEL.card,     icon: <CreditCard size={20} />,               color: 'bg-blue-500 hover:bg-blue-400' },
   { id: 'transfer', label: 'Переказ на карту', icon: <Smartphone size={20} />,              color: 'bg-cyan-500 hover:bg-cyan-400' },
-  { id: 'debt',     label: 'Борг',            icon: <BookOpen size={20} />,                 color: 'bg-red-500 hover:bg-red-400', requireCustomer: true },
+  { id: 'debt',     label: PAY_LABEL.debt,     icon: <BookOpen size={20} />,                 color: 'bg-red-500 hover:bg-red-400', requireCustomer: true },
   { id: 'mixed',    label: 'Змішана оплата',  icon: <SplitSquareHorizontal size={20} />,    color: 'bg-purple-500 hover:bg-purple-400' },
 ]
 
@@ -71,6 +68,8 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
   const [fiscal, setFiscal] = useState(() => localStorage.getItem(FISCAL_KEY) === 'true')
   const [cashalotEnabled, setCashalotEnabled] = useState<boolean | null>(null)
   const [splitCash, setSplitCash] = useState('')
+  const [splitRest, setSplitRest] = useState<SplitRest>('transfer')
+  const payButton = useRef<HTMLButtonElement>(null)
   const [printAfterPayment, setPrintAfterPayment] = useState(false)
   const [debtLimit, setDebtLimit] = useState<number | 'error' | null>(null)
   // Борг клієнта, прочитаний із бази каси при відкритті (у чеку він міг застаріти).
@@ -101,6 +100,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
     setCash('')
     setBonusInput('')
     setSplitCash('')
+    setSplitRest('transfer')
     setTerminalReview(null)
     setTerminalAuthCode('')
     setPrintAfterPayment(false)
@@ -251,7 +251,8 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
   const splitValue = splitCash.trim() ? parseMoneyInput(splitCash) : 0
   const invalidInput = bonusValue === null || (method === 'cash' && cashValue === null) || (method === 'mixed' && splitValue === null)
   const splitCashKopecks = splitValue ?? 0
-  const splitCardKopecks = Math.max(0, toPay - splitCashKopecks)
+  const split = splitAmounts(toPay, splitCashKopecks, splitRest)
+  const splitCardKopecks = split.card_amount
   const splitValid       = method !== 'mixed' || (splitCashKopecks > 0 && splitCashKopecks < toPay)
 
   // Термінальна частина є → фіскалізація примусова (100% ПРРО)
@@ -262,6 +263,12 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
   const fiscalAvailable = desktopBridge() ? cashalotEnabled === true : !offline
   const effectiveFiscal = fiscalAvailable && (fiscalForced || fiscal)
 
+  /** П. 11: для переказу й термінала вводити нічого — курсор одразу на «ОПЛАТИТИ», Enter завершує. */
+  function chooseMethod(next: Method) {
+    setMethod(next)
+    if (next === 'transfer' || next === 'card') window.requestAnimationFrame(() => payButton.current?.focus())
+  }
+
   function handleFiscalToggle() {
     const next = !fiscal
     setFiscal(next)
@@ -271,7 +278,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
   function reviewTerminalAmount() {
     const amount = method === 'mixed' ? splitCardKopecks : collect
     const key = JSON.stringify([store.activeTabId, store.customer?.id, store.customerOrderId, store.currentShift?.id,
-      store.items, method, amount, bonusRedeemed, debtExtra, splitCashKopecks, effectiveFiscal])
+      store.items, method, amount, bonusRedeemed, debtExtra, splitCashKopecks, effectiveFiscal, splitRest])
     return { amount, key }
   }
 
@@ -332,7 +339,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
       return await runPaymentConfirmation(
         async () => {
           const sold = method === 'mixed'
-            ? await onConfirm('mixed', undefined, bonusRedeemed || undefined, { cash_amount: splitCashKopecks, card_amount: splitCardKopecks }, effectiveFiscal, authCode, shouldPrint)
+            ? await onConfirm('mixed', undefined, bonusRedeemed || undefined, split, effectiveFiscal, authCode, shouldPrint)
             // Готівка понад борг — це гроші за покупку; у продаж іде лише її частина.
             : await onConfirm(method, method === 'cash' ? cashReceived - debtAmount : undefined, bonusRedeemed || undefined, undefined, effectiveFiscal, authCode, shouldPrint,
               method === 'debt' && debtVerified ? { customerId:debtCustomerId, balance:currentDebt, amount:toPay, limit:debtLimit, confirmed:debtOverLimit } : undefined)
@@ -344,6 +351,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
           setMethod('cash')
           setBonusInput('')
           setSplitCash('')
+          setSplitRest('transfer')
         },
       )
     } finally {
@@ -423,14 +431,9 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div
-        className="absolute inset-0 bg-black/70"
-        onPointerDown={(event) => {
-          // Закриваємо лише за реальним натисканням на фон. Звичайний click
-          // може «долетіти» сюди від кнопки, яка щойно відкрила модалку.
-          if (event.button === 0 && !loading) requestClose()
-        }}
-      />
+      {/* 26.12.2026 (огляд каси, п. 12): фон не закриває оплату — подвійний клік по «ОПЛАТИТИ» відкривав і тут же закривав
+          вікно, а промах повз нього стирав уведену готівку. Закривають «Скасувати» або Escape. */}
+      <div className="absolute inset-0 bg-black/70" data-payment-backdrop />
       <div role="dialog" aria-modal="true" aria-label="Оплата чека" className="relative mx-4 flex max-h-[calc(100dvh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-gray-700 bg-[#1A1A1A]">
 
         <div className="shrink-0 border-b border-gray-800 px-4 py-3 sm:px-6">
@@ -498,7 +501,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
               <button key={m.id}
                 type="button"
                 disabled={offline && !['cash', 'transfer'].includes(m.id)}
-                onClick={() => { if ((!offline || ['cash', 'transfer'].includes(m.id)) && (!m.requireCustomer || store.customer)) setMethod(m.id) }}
+                onClick={() => { if ((!offline || ['cash', 'transfer'].includes(m.id)) && (!m.requireCustomer || store.customer)) chooseMethod(m.id) }}
                 style={{ minHeight: 52 }}
                 className={'flex flex-col items-center justify-center gap-1 rounded-xl text-white text-sm font-semibold transition-all leading-tight ' +
                   (method === m.id ? m.color + ' ring-2 ring-white/30' : 'bg-[#2C2C2C] hover:bg-gray-700') +
@@ -512,12 +515,12 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
               <button key={m.id}
                 type="button"
                 disabled={offline}
-                onClick={() => { if (!offline && (!m.requireCustomer || store.customer)) setMethod(m.id) }}
+                onClick={() => { if (!offline && (!m.requireCustomer || store.customer)) chooseMethod(m.id) }}
                 style={{ minHeight: 44 }}
                 className={'flex items-center justify-center gap-1.5 rounded-xl text-white text-xs font-semibold transition-all ' +
                   (method === m.id ? m.color + ' ring-2 ring-white/30' : 'bg-[#2C2C2C] hover:bg-gray-700') +
                   ((m.requireCustomer && !store.customer) || offline ? ' opacity-40 cursor-not-allowed' : '')}>
-                {m.icon}{m.label}
+                {m.icon}{m.requireCustomer && !store.customer ? <span className="text-left leading-tight">{m.label}<span className="block text-[11px] font-normal">потрібен клієнт</span></span> : m.label}
               </button>
             ))}
           </div>
@@ -534,6 +537,8 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
             </label>
           )}
 
+          {/* Однакова висота для всіх способів: «ОПЛАТИТИ» не стрибає під мишею (п. 31). */}
+          <div className="min-h-[10.5rem] space-y-2.5">
           {/* Cash input */}
           {method === 'cash' && (
             <div>
@@ -567,30 +572,8 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
 
           {/* Змішана оплата */}
           {method === 'mixed' && (
-            <div>
-              <label className="text-gray-400 text-xs mb-1 block">Готівка (₴)</label>
-              <input inputMode="decimal" aria-label="Готівкова частина" autoFocus value={splitCash}
-                onChange={(e) => setSplitCash(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') handleConfirm(false) }}
-                placeholder="0.00"
-                className="w-full bg-[#2C2C2C] text-white text-2xl font-bold text-center rounded-xl px-4 py-3 border border-gray-700 focus:outline-none focus:border-purple-500" />
-              {splitCashKopecks > 0 && splitCashKopecks < toPay && (
-                <div className="mt-3 space-y-1">
-                  <div className="flex justify-between text-sm px-1">
-                    <span className="text-green-400">Готівка:</span>
-                    <span className="text-green-400 font-bold">{formatMoney(splitCashKopecks)}</span>
-                  </div>
-                  <div className="flex justify-between text-sm px-1">
-                    <span className="text-blue-400">Картка:</span>
-                    <span className="text-blue-400 font-bold">{formatMoney(splitCardKopecks)}</span>
-                  </div>
-                  <div className="border-t border-gray-700 pt-1 flex justify-between text-sm px-1">
-                    <span className="text-white">Разом:</span>
-                    <span className="text-white font-bold">{formatMoney(splitCashKopecks + splitCardKopecks)}</span>
-                  </div>
-                </div>
-              )}
-              {splitCashKopecks >= toPay && <p className="text-yellow-400 text-center text-sm mt-2">Сума готівки покриває весь чек. Використайте "Готівка".</p>}
-            </div>
+            <PaymentMixedFields value={splitCash} onChange={setSplitCash} cash={splitCashKopecks} total={toPay}
+              rest={splitRest} onRest={setSplitRest} onEnter={() => handleConfirm(false)} />
           )}
 
           {/* Debt */}
@@ -613,6 +596,8 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
               </p>
             </div>
           )}
+
+          </div>
 
           {/* Fiscal toggle (for cash/card/transfer/mixed) */}
           {method !== 'debt' && (!desktopBridge() || cashalotEnabled === true) && (
@@ -646,8 +631,8 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
         </div>
         <div className="shrink-0 space-y-2 border-t border-gray-800 px-4 py-2 sm:px-6">
           {invalidInput && <p role="alert" className="text-sm text-red-300">{moneyFormatHint}</p>}
-          {method !== 'debt' && desktopBridge() && cashalotEnabled === false && (
-            <p className="text-center text-xs text-gray-300">Без ПРРО · Кашалот вимкнено</p>
+          {desktopBridge() && cashalotEnabled === false && (
+            <p className={'text-center text-xs text-gray-300' + (method === 'debt' ? ' invisible' : '')}>Без ПРРО · Кашалот вимкнено</p>
           )}
           <button
             type="button"
@@ -661,7 +646,7 @@ export function PaymentModal({ open, offline = false, onClose, onConfirm }: Prop
           <div className="flex gap-3">
             <button type="button" onClick={requestClose} disabled={loading}
               className="flex-1 py-4 rounded-xl bg-[#2C2C2C] text-gray-300 font-semibold hover:bg-gray-700 transition-colors disabled:cursor-not-allowed disabled:opacity-40">Скасувати</button>
-            <button type="button" onClick={() => handleConfirm(false)}
+            <button type="button" ref={payButton} onClick={() => handleConfirm(false)}
               disabled={loading || invalidInput || !cashValid || !debtOk || !splitValid}
               style={{ minHeight: 56 }}
               className="flex-1 py-4 rounded-xl bg-yellow-400 text-black font-bold hover:bg-yellow-300 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">

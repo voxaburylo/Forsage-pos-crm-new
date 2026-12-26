@@ -58,7 +58,7 @@ export async function buildDailyControl(tenantId: string, date: string): Promise
   for (const s of sales) {
     if (s.is_debt) { debtSales += s.total ?? 0; continue }
     if (s.payment_method === 'card') card += s.card_amount || s.total || 0
-    else if (s.payment_method === 'mixed') { cash += s.cash_amount ?? 0; card += s.card_amount ?? 0 }
+    else if (s.payment_method === 'mixed') { cash += s.cash_amount ?? 0; card += s.card_amount ?? 0; transfer += s.transfer_amount ?? 0 }
     else if (s.payment_method === 'transfer') transfer += s.transfer_amount || s.total || 0
     else if (s.payment_method === 'cash') cash += s.cash_amount || s.total || 0
   }

@@ -21,7 +21,7 @@ it('uses readable black text and separate lines for receipt number and date', ()
   const html = renderToStaticMarkup(<ReceiptPrint sale={sale} shopName="ТЕСТ — НЕ ЧЕК" sellerName="Перевірка друку" />)
   expect(html).toContain('font-size: 15px')
   expect(html).toContain("font-family: Arial")
-  expect(html).toContain('<div>Чек: #TEST-260915-6583-0024</div><div>')
+  expect(html).toContain('Чек: #TEST-260915-6583-0024</div><div>')
   expect(html).toContain('К-ть / Сума')
   expect(html).not.toContain('Qty')
   if (process.env.FORSAGE_RECEIPT_FIXTURE_OUTPUT) {
@@ -46,4 +46,13 @@ it('prints original free-price line text when its product card is absent', () =>
   expect(html).toContain('РАЗОМ:')
   expect(html).toContain('Дякуємо за покупку!')
   expect(html).not.toContain('Назва недоступна')
+})
+it('prints the parts of a mixed payment and leaves an unknown seller out', () => {
+  vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'forsage_seller_name' ? 'Хтось інший' : null })
+  const mixed = { ...sale, payment_method: 'mixed', cash_amount: 20000, card_amount: 0, transfer_amount: 12500 } as Sale
+  const html = renderToStaticMarkup(<ReceiptPrint sale={mixed} sellerName="" />)
+  expect(html).toContain('<span>Готівка</span><span>200')
+  expect(html).toContain('<span>Переказ</span><span>125')
+  expect(html).not.toContain('Продавець')
+  expect(renderToStaticMarkup(<ReceiptPrint sale={sale} />)).toContain('Продавець: Хтось інший')
 })

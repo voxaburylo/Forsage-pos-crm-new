@@ -40,7 +40,7 @@ fixture.customers={list:async()=>({data:[]}),get:id=>fixture.mode==='full'?new P
 fixture.vehicles={list:id=>fixture.defer('garage',{id}),create:(id,body)=>fixture.defer('car-create',{id,...body}),update:(id,carId,body)=>fixture.defer('car-update',{id,carId,...body}),delete:(id,carId)=>fixture.defer('car-delete',{id,carId})};
 fixture.worker={id:'worker',full_name:'Test Worker',phone:'+380674444444',email:'',role:'cashier',is_active:true,base_rate:10000,rate_period:'day'};
 fixture.admin={listUsers:async()=>({data:[fixture.worker]}),createUser:body=>fixture.defer('staff-create',body),saveUserSettings:(id,body,rules)=>fixture.defer('staff-settings',{id,body,rules}),resetPassword:(id,password)=>fixture.defer('password',{id,password}),deleteUser:id=>fixture.defer('archive',{id}),restoreUser:id=>fixture.defer('restore',{id})};
-fixture.staff={summary:async period=>{fixture.salaryReads.push({kind:'summary',period});return {data:[]}},listSalary:async period=>{fixture.salaryReads.push({kind:'history',period});return {data:fixture.salaryPayments}},dailySummary:async date=>{fixture.salaryReads.push({kind:'daily',date});return {data:[{employee_id:'worker',earned:12600,paid:0,balance:12600}]}},setPin:(id,pin)=>fixture.defer('pin',{id,pin}),createSalary:body=>fixture.defer('salary',body),dailyPayout:body=>fixture.defer('payout',body),deleteSalary:id=>fixture.defer('salary-delete',{id})};
+fixture.staff={payoutList:async()=>[],summary:async period=>{fixture.salaryReads.push({kind:'summary',period});return {data:[]}},listSalary:async period=>{fixture.salaryReads.push({kind:'history',period});return {data:fixture.salaryPayments}},dailySummary:async date=>{fixture.salaryReads.push({kind:'daily',date});return {data:[{employee_id:'worker',earned:12600,paid:0,balance:12600}]}},setPin:(id,pin)=>fixture.defer('pin',{id,pin}),createSalary:body=>fixture.defer('salary',body),dailyPayout:body=>fixture.defer('payout',body),deleteSalary:id=>fixture.defer('salary-delete',{id})};
 `
 const server=await createServer({cacheDir:createSmokeCache(),configFile:false,root:path.join(root,'apps/web'),logLevel:'error',optimizeDeps:{entries:[],noDiscovery:true,include:['react','react/jsx-runtime','react/jsx-dev-runtime','react-dom','react-dom/client','react-router-dom','lucide-react','zustand']},esbuild:{jsx:'automatic'},resolve:{alias:{'@':path.join(root,'apps/web/src')}},server:{host:'127.0.0.1',port:0,hmr:false,watch:null},plugins:[tailwindcss(),{
   name:'customer-staff-actions',enforce:'pre',resolveId(id){if(id==='virtual:actions.tsx'||Object.hasOwn(mocks,id))return '\0'+id},
@@ -82,7 +82,7 @@ try{
     await day.evaluate(()=>fixture.pending.find(p=>p.kind==='salary').reject(Error('Boundary salary failure')))
     await day.waitForFunction(()=>fixture.errors.includes('Boundary salary failure'))
     await day.keyboard.press('Escape');await openPayroll(day)
-    await double(day.getByRole('button',{name:'Видати денний заробіток з каси',exact:true}));await wait(day,'shift')
+    await double(day.getByRole('button',{name:'Видати з каси',exact:true}));await wait(day,'shift')
     await day.evaluate(()=>fixture.pending.find(p=>p.kind==='shift').resolve({data:{id:'boundary-shift'}}));await wait(day,'payout')
     const payout=await day.evaluate(()=>fixture.pending.find(p=>p.kind==='payout').body)
     observedDays.push({timezoneId,now,reads,initialPeriod,salaryDate:salary.work_date,salaryPeriod:salary.period,payoutDate:payout.work_date})
@@ -106,7 +106,7 @@ try{
       await midnight.getByRole('dialog').locator('select').first().selectOption('advance')
       await midnight.getByPlaceholder('Сума, грн').fill('126,50')
     }
-    const action=midnight.getByRole('button',{name:kind==='salary'?'Зберегти операцію':'Видати денний заробіток з каси',exact:true})
+    const action=midnight.getByRole('button',{name:kind==='salary'?'Зберегти операцію':'Видати з каси',exact:true})
     await double(action);await wait(midnight,'shift')
     await midnight.clock.setFixedTime(new Date(after));await double(action)
     assert.equal(await count(midnight,'shift'),1,'Busy duplicate clicks do not start another preflight')
@@ -247,7 +247,7 @@ try{
   await staff.waitForTimeout(100);assert.equal(await count(staff,'salary'),1);await staff.close()
   for (const fund of ['cashbox','owner_funds']) {
     const payout=await setup('payroll','/analytics/payroll');await openPayroll(payout)
-    await double(payout.getByRole('button',{name:fund==='cashbox'?'Видати денний заробіток з каси':'Видати коштами власника',exact:true}));await wait(payout,'shift')
+    await double(payout.getByRole('button',{name:fund==='cashbox'?'Видати з каси':'Видати коштами власника',exact:true}));await wait(payout,'shift')
     await payout.keyboard.press('Escape');assert.equal(await payout.getByRole('dialog').count(),1)
     await payout.evaluate(()=>fixture.pending.find(p=>p.kind==='shift').resolve({data:{id:'test-shift'}}));await wait(payout,'payout')
     assert.equal(await payout.evaluate(()=>fixture.pending.find(p=>p.kind==='payout').body.fund_source),fund)

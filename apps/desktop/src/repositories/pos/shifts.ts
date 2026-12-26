@@ -16,6 +16,7 @@ import { idempotentMutation } from '../idempotentMutation'
 import { readShiftRefunds, type ShiftMoneyByMethod } from './shiftRefunds'
 import { shiftDepositTopups, shiftDepositPayouts } from './shiftDepositTopups'
 import { shiftOrderPrepayments } from './shiftOrderPrepayments'
+import { cashTotals, HANDOVER_NOTE, listClosedShifts, readCashJournal, shiftCashRows, type CashJournal, type ClosedShiftRow } from './cashJournal'
 
 function validateCashAmount(amount: number): void {
   if (!Number.isSafeInteger(amount) || amount < 0) throw new Error('Некоректна сума готівки')
@@ -157,7 +158,8 @@ export class LocalPosShifts extends LocalPosFiscalGuards {
     if (input.user_id && input.user_id !== shift.cashier_id) throw new Error('Касова зміна належить іншому касиру')
     const timestamp = nowIso()
     const dbType = input.type === 'in' ? 'cash_in' : 'cash_out'
-    this.assertCashOperationAllowed(tenantId, input.shift_id, dbType, amount)
+    // Тут іншого способу немає — лише менша сума або внесення (26.12.2026, п. 29).
+    this.assertCashOperationAllowed(tenantId, input.shift_id, dbType, amount, 'Вкажіть меншу суму або спочатку внесіть готівку.')
     this.db.prepare(`
       INSERT INTO cash_operations (
         id, tenant_id, shift_id, user_id, type, source, amount, notes,
@@ -179,22 +181,9 @@ export class LocalPosShifts extends LocalPosFiscalGuards {
     }
   }
 
+  /** Рух готівки зміни разом із зарплатою й оплатою постачальнику (26.12.2026) — cashJournal.ts. */
   listCashOperations(shiftId: string, tenantId = DEFAULT_TENANT_ID): any[] {
-    const rows = this.db.prepare(`
-      SELECT id, shift_id, user_id, type, amount, notes, created_at
-      FROM cash_operations
-      WHERE shift_id = ? AND tenant_id = ? AND deleted_at IS NULL AND type IN ('cash_in', 'cash_out')
-      ORDER BY created_at DESC
-    `).all(shiftId, tenantId) as any[]
-    return rows.map((row) => ({
-      id: row.id,
-      shift_id: row.shift_id,
-      type: row.type === 'cash_in' ? 'in' : 'out',
-      amount: Number(row.amount),
-      note: row.notes ?? null,
-      created_by: row.user_id ?? 'local',
-      created_at: row.created_at,
-    }))
+    return shiftCashRows(this.db, shiftId, tenantId)
   }
 
   getCashOperationSummary(shiftId: string, tenantId = DEFAULT_TENANT_ID): {
@@ -202,16 +191,16 @@ export class LocalPosShifts extends LocalPosFiscalGuards {
     total_out: number
     net: number
   } {
-    const row = this.db.prepare(`
-      SELECT
-        COALESCE(SUM(CASE WHEN type = 'cash_in' THEN amount ELSE 0 END), 0) AS total_in,
-        COALESCE(SUM(CASE WHEN type = 'cash_out' THEN amount ELSE 0 END), 0) AS total_out
-      FROM cash_operations
-      WHERE shift_id = ? AND tenant_id = ? AND deleted_at IS NULL
-    `).get(shiftId, tenantId) as { total_in: number; total_out: number }
-    const totalIn = Number(row?.total_in ?? 0)
-    const totalOut = Number(row?.total_out ?? 0)
-    return { total_in: totalIn, total_out: totalOut, net: totalIn - totalOut }
+    const totals = cashTotals(shiftCashRows(this.db, shiftId, tenantId))
+    return { ...totals, net: cashSum(totals.total_in, -totals.total_out) }
+  }
+
+  cashJournal(actor: { id: string; role: string; tenant_id: string }): CashJournal {
+    return readCashJournal(this.db, actor)
+  }
+
+  listClosedShifts(tenantId = DEFAULT_TENANT_ID, limit?: number): ClosedShiftRow[] {
+    return listClosedShifts(this.db, tenantId, limit)
   }
 
   getExpectedCash(cashierId: string, tenantId = DEFAULT_TENANT_ID): CashBreakdown | null {
@@ -400,7 +389,7 @@ export class LocalPosShifts extends LocalPosFiscalGuards {
         : shift.notes
 
       if (handover > 0) {
-        const handoverId = randomUUID(), handoverNote = 'Здано власнику при закритті зміни'
+        const handoverId = randomUUID(), handoverNote = HANDOVER_NOTE
         this.db.prepare(`
           INSERT INTO cash_operations (id, tenant_id, shift_id, user_id, type, source, amount, notes, dirty_at, created_at, updated_at)
           VALUES (?, ?, ?, ?, 'cash_out', 'cashbox', ?, ?, ?, ?, ?)
@@ -451,11 +440,12 @@ export class LocalPosShifts extends LocalPosFiscalGuards {
     })
   }
 
-  protected assertCashOperationAllowed(tenantId: string, shiftId: string | null, type: string, amount: number): void {
+  protected assertCashOperationAllowed(tenantId: string, shiftId: string | null, type: string, amount: number,
+    advice = 'Спочатку внесіть кошти або виберіть інший спосіб виплати.'): void {
     const available = readOpenCashBalance(this.db, tenantId, shiftId)
     if (!Number.isFinite(amount) || amount < 0) throw new Error('Некоректна сума касової операції')
     if (type !== 'cash_in' && amount > available) {
-      throw new Error(`У касі недостатньо готівки. Доступно ${(available / 100).toFixed(2)} грн. Спочатку внесіть кошти або виберіть інший спосіб виплати.`)
+      throw new Error(`У касі недостатньо готівки. Доступно ${(available / 100).toFixed(2)} грн. ${advice}`)
     }
   }
 

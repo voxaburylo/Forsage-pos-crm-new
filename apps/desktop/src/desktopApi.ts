@@ -16,7 +16,7 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
     },
     // 30.11.2026: товари постачальників для бланка замовлення — і з ПК менеджера (через головний ПК).
     supplierOffers: {
-      get: (input: { kind: 'search' | 'crosses' | 'details'; q: string }) => ipcRenderer.invoke('desktop:supplier-offers:get', input),
+      get: (input: { kind: 'search' | 'crosses' | 'details' | 'by-barcode' | 'barcode-price'; q: string }) => ipcRenderer.invoke('desktop:supplier-offers:get', input),
       // 04.12.2026: фото товару постачальника з диска головного ПК (працює без інтернету).
       photo: (input: { url: string }) => ipcRenderer.invoke('desktop:supplier-offers:photo', input),
     },
@@ -325,6 +325,8 @@ export function createDesktopApi(ipcRenderer: DesktopInvoker) {
       getOpenShift: (cashierId: string) =>
         ipcRenderer.invoke('desktop:pos:get-open-shift', cashierId),
       listOpenShifts: () => ipcRenderer.invoke('desktop:pos:list-open-shifts'),
+      listClosedShifts: (limit?: number) => ipcRenderer.invoke('desktop:pos:list-closed-shifts', limit),
+      cashJournal: () => ipcRenderer.invoke('desktop:pos:cash-journal'),
       remoteShifts: (requestedBy: string) => ipcRenderer.invoke('desktop:pos:remote-shifts', requestedBy),
       remoteCloseShift: (requestedBy: string, input: unknown) => ipcRenderer.invoke('desktop:pos:remote-close-shift', requestedBy, input),
       checkout: (input: unknown) => ipcRenderer.invoke('desktop:pos:checkout', input),

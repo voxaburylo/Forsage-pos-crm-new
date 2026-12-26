@@ -267,7 +267,7 @@ try{
  await received.fill('1000')
  assert.match(await page.locator('[data-order-change]').innerText(),/Решта\s*400,00/)
  await shot(page,'debt-cash-change')
- await btn(page,'Картка').click()
+ await btn(page,'Термінал').click()
  assert.equal(await received.count(),0)
  await checkPaymentColor(page.locator('[data-confirm-debt]'))
  await shot(page,'partial')

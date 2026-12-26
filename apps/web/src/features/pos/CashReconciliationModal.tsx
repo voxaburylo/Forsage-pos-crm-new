@@ -110,7 +110,7 @@ export function CashReconciliationModal({ open, onClose }: Props) {
                 <div className="flex justify-between text-green-400"><span>+ Продажі готівкою</span><span>+{formatMoney(breakdown.cash_sales ?? 0)}</span></div>
                 <div className="flex justify-between text-red-400"><span>− Повернення</span><span>-{formatMoney(breakdown.cash_returns ?? 0)}</span></div>
                 <div className="flex justify-between text-blue-400"><span>+ Внесення</span><span>+{formatMoney(breakdown.cash_in ?? 0)}</span></div>
-                <div className="flex justify-between text-orange-400"><span>− Вилучення</span><span>-{formatMoney(breakdown.cash_out ?? 0)}</span></div>
+                <div className="flex justify-between text-orange-400"><span>− Видачі</span><span>-{formatMoney(breakdown.cash_out ?? 0)}</span></div>
                 <div className="border-t border-gray-700 pt-1 flex justify-between text-white font-semibold">
                   <span>= Очікується</span><span>{formatMoney(expected)}</span>
                 </div>

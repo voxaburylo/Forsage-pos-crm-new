@@ -148,6 +148,8 @@ function SidebarLink({ item, badge, onClose }: { item: NavItem; badge?: number; 
       return location.pathname === '/products' || location.pathname.startsWith('/products/')
         || location.pathname === '/labels' || location.pathname === '/admin/catalog-cleanup'
     }
+    // 26.12.2026 (п. 30): вкладки цього пункту мають свої адреси — без цього меню нічого не виділяло.
+    if (item.to === '/sales') return ['/sales', '/returns', '/cashflow', '/shifts'].includes(location.pathname)
     if (item.to === '/settings') return location.pathname === '/settings' || location.pathname === '/system'
 
     if (item.to === '/suppliers') {

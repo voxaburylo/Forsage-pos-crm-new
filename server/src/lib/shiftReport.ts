@@ -19,7 +19,7 @@ const snapshotSchema = z.object({
  }).nullable() })),
  refunds: z.array(z.object({
    id, sale_id: id, refund_method: z.string(), amount, shift_id: id.nullable(), shift_link_recorded: z.boolean().default(false), cash_shift_id: id.nullable(),
-   bank_method: z.enum(['card','transfer']).nullish(), bank_remainder: amount.default(0),
+   bank_method: z.enum(['card','transfer']).nullish(), paid_by_transfer: z.boolean().nullish(), bank_remainder: amount.default(0),
    cash_amount: amount.nullable(), sale_total: amount.nullable(), known_links: z.array(id), intervals: z.array(id),
  })),
 })
@@ -107,7 +107,8 @@ export function aggregateShiftSnapshot(value: unknown, shiftId: string, tenantId
    const evidence = exact.size ? exact : new Set(refund.intervals)
    if (evidence.size === 1 && !evidence.has(shiftId)) continue
    if (evidence.size !== 1 || !evidence.has(shiftId)) { unassigned++; continue }
-   const method = refund.refund_method === 'terminal' && refund.bank_method === 'transfer' ? 'transfer' : methods.get(refund.refund_method)
+   // 26.12.2026: чек сплачено переказом без термінала — і повернення на картку це переказ (те саме в касі, shiftRefunds.ts).
+   const method = refund.refund_method === 'terminal' && (refund.bank_method ?? (refund.paid_by_transfer ? 'transfer' : 'card')) === 'transfer' ? 'transfer' : methods.get(refund.refund_method)
    if (!method) invalid()
    if (refund.sale_total === null || refund.amount > refund.sale_total) invalid()
    if (method === 'cash' && (refund.cash_shift_id !== shiftId || refund.cash_amount !== refund.amount)) invalid()

@@ -175,8 +175,34 @@ describe('shift report: original sales, shift returns and drawer money are separ
     const id = pos.checkout({ cashier_id: 'cashier', shift_id: shift,
       items: [{ product_id: product, qty: 1, unit_price: 1000 }], payments: [{ method: 'cash', amount: 700 }, { method: 'transfer', amount: 300 }] }).sale_id
     pos.createReturn(request(id, 1, 'terminal'))
-    expect(report()).toMatchObject({ by_method: { cash: 700, transfer: 300, card: 0 }, refunds_by_method: { cash: 0, card: 1000 }, payment_net_total: 0 })
+    expect(report()).toMatchObject({ by_method: { cash: 700, transfer: 300, card: 0 }, refunds_by_method: { cash: 0, card: 0, transfer: 1000 }, payment_net_total: 0 })
     expect(pos.getExpectedCash('cashier')?.expected_amount).toBe(10700)
+  })
+  // 26.12.2026 (власник: «А якщо перевод був на картку»): повернення переказу на картку віднімалось від «Термінала».
+  it('a card refund of a transfer receipt is a transfer refund, unless the terminal was used too', () => {
+    pos.createReturn(request(sale(1, 'transfer'), 1, 'terminal'))
+    expect(report().refunds_by_method).toMatchObject({ transfer: 1000, card: 0 })
+    pos.createReturn(request(sale(1, 'card'), 1, 'terminal'))
+    expect(report().refunds_by_method).toMatchObject({ transfer: 1000, card: 1000 })
+    const both = pos.checkout({ cashier_id: 'cashier', shift_id: shift, items: [{ product_id: product, qty: 1, unit_price: 1000 }],
+      payments: [{ method: 'card', amount: 400 }, { method: 'transfer', amount: 600 }] }).sale_id
+    pos.createReturn(request(both, 1, 'terminal'))
+    expect(report().refunds_by_method).toMatchObject({ transfer: 1000, card: 2000, cash: 0 })
+    expect(pos.getExpectedCash('cashier')?.expected_amount).toBe(10000)
+  })
+  it('a card refund of an order follows how the order was paid; account money is not a transfer', () => {
+    const orders = new LocalOrderRepository(db)
+    const issue = (method: string) => {
+      const order = orders.saveOrder({ manager_id: 'cashier', customer_id: customer,
+        items: [{ product_id: product, name: 'Контрольний товар', qty: 1, buy_price: 600, sell_price: 1000, item_status: 'arrived' }] })
+      orders.addPayment(order.id, { payment_id: randomUUID(), user_id: 'cashier', shift_id: shift, amount: 1000, method } as any)
+      return orders.completeOrder(order.id, { user_id: 'cashier', shift_id: shift }).data.sale_id
+    }
+    pos.createReturn(request(issue('transfer'), 1, 'terminal'))
+    expect(report().refunds_by_method).toMatchObject({ transfer: 1000, card: 0 })
+    pos.addCustomerDeposit({ customer_id: customer, amount: 1000, method: 'cash', shift_id: shift, user_id: 'cashier', operation_id: randomUUID() })
+    pos.createReturn(request(issue('account'), 1, 'terminal'))
+    expect(report().refunds_by_method).toMatchObject({ transfer: 1000, card: 1000 })
   })
   it('shows the exact refunded quantity and amount on the original order after a partial return', () => {
     const orders = new LocalOrderRepository(db)

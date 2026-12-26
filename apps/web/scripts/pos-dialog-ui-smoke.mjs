@@ -18,7 +18,7 @@ const mocks = {
   '@/hooks/useServerStatus': 'export const useServerStatus=()=>true',
   '@/hooks/useOfflineSync': 'export const useOfflineSync=()=>({pendingCount:0,syncing:false,incrementPending:()=>{},syncPendingSales:()=>{}})',
   '@/lib/desktopAccessState': 'export const isDesktopAccessLocked=()=>false',
-  '@/lib/audioService': 'export const initAudio=()=>{};export const playCashRegister=()=>{}',
+  '@/lib/audioService': 'export const initAudio=()=>{};export const playCashRegister=()=>{};export const playErrorTone=()=>{};export const playWarning=()=>{}',
   '@/lib/offlineDB': 'export const searchCustomersOffline=async()=>[];export const cacheCurrentShift=async()=>{};export const decrementCachedStock=async()=>{};export const enqueueSale=async()=>{throw Error("Unexpected offline sale")};export const getCachedStaff=async()=>[]',
   '@/lib/desktopBridge': 'export const desktopBridge=()=>({catalog:{listStaff:async()=>[]},orders:{count:async()=>0},fiscal:{getConfig:async()=>({enabled:false})}});export const isDesktopRuntime=()=>true',
   '@/features/admin/adminApi': 'export const adminApi={getSettings:async()=>({data:{bank_terminal_enabled:false}})}',

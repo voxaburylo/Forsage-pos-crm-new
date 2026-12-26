@@ -13,12 +13,15 @@ describe('search text inside a PostgREST or-filter', () => {
   it('treats % and _ typed by a person as plain characters, not wildcards', () => {
     expect(literalContainsFilter(['name'], '50%_s')).toBe('name.ilike."%50\\\\%\\\\_s%"')
   })
-  it('the vehicle search and the receipt search use it instead of pasting the text', () => {
+  it('the vehicle search uses it and the receipt search binds the text instead of pasting it', () => {
     const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8')
-    const vehicles = read('../routes/hybridSearch.ts'), sales = read('../services/saleService.ts')
+    const vehicles = read('../routes/hybridSearch.ts'), sales = read('../services/saleService.ts'), receipts = read('../services/saleHistorySearch.ts')
     expect(vehicles).toContain("literalContainsFilter(['vin', 'brand', 'model'], q)")
     expect(vehicles).not.toContain('ilike.%${q}%')
-    expect(sales).toContain("literalContainsFilter(['phone', 'full_name'], search)")
+    // Чеки шукає один SQL-запит (saleHistorySearch): текст людини — лише параметром.
+    expect(sales).toContain('saleHistoryQuery(')
     expect(sales).not.toContain('ilike.%${search}%')
+    expect(receipts).toContain('bind(word.text)')
+    expect(receipts).not.toMatch(/\$\{(input\.(product_)?search|word\.text)\}/)
   })
 })

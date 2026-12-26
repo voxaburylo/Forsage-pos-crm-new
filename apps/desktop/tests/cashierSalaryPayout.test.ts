@@ -20,7 +20,7 @@ describe('cashier pays the day salary at the till', () => {
     db = new LocalDatabase(root); pos = new LocalPosRepository(db); staff = new LocalStaffRepository(db)
     const user = (id: string, role: string, rate = 0, active = 1) => db.prepare('INSERT INTO staff_users(id,tenant_id,full_name,role,is_active,base_rate,rate_period,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
       .run(id, tenant, 'Name ' + id, role, active, rate, 'day', new Date().toISOString(), new Date().toISOString())
-    user('owner', 'owner'); user('cashier', 'cashier'); user('daily', 'manager', 50000); user('tire', 'tire_worker'); user('gone', 'cashier', 0, 0)
+    user('owner', 'owner'); user('cashier', 'cashier'); user('daily', 'storekeeper', 50000); user('tire', 'tire_worker'); user('gone', 'cashier', 0, 0)
     shift = pos.openShift({ cashier_id: 'cashier', opening_cash: 30000 })
   })
   afterEach(() => { db.close(); rmSync(root, { recursive: true, force: true }); vi.useRealTimers() })

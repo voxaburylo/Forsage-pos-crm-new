@@ -34,7 +34,7 @@ export const RETURN_REASON_LABELS: Record<ReturnReason, string> = {
 
 export const REFUND_METHOD_LABELS: Record<RefundMethod, string> = {
   cash: 'Повернення готівкою',
-  terminal: 'Повернення на термінал',
+  terminal: 'Повернення на картку',
   debt_reduction: 'Зменшення боргу',
   credit: 'Зарахувати на рахунок клієнта',
 }

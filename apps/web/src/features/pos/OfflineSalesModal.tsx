@@ -110,7 +110,7 @@ export function OfflineSalesModal({
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/75" onClick={onClose} />
-      <div className="relative flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-gray-700 bg-[#1A1A1A] text-white shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label="Офлайн-чеки" className="relative flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-gray-700 bg-[#1A1A1A] text-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-gray-800 px-5 py-4">
           <div>
             <h2 className="flex items-center gap-2 text-lg font-bold">

@@ -83,6 +83,7 @@ const EXACT_RULES = new Map<string, readonly DesktopRole[]>([
   ['desktop:orders:retry-offline', ['owner', 'admin', 'manager']],
   ['desktop:catalog:agent-scan', OWNER_ROLES],
   ['desktop:pos:list-open-shifts', ['owner', 'admin', 'manager']],
+  ['desktop:pos:list-closed-shifts', OWNER_ROLES],
   // Команда з вебу: хто б не сидів за касою, право дає власник/адмін, який її поставив (перевірка в main.ts).
   ['desktop:pos:remote-shifts', POS_ROLES],
   ['desktop:pos:remote-close-shift', POS_ROLES],
@@ -160,6 +161,8 @@ const EXACT_RULES = new Map<string, readonly DesktopRole[]>([
   ['desktop:maintenance:outbox-preview', OWNER_ROLES],
   ['desktop:maintenance:outbox-compact', OWNER_ROLES],
   ['desktop:staff:daily-payout', POS_ROLES],
+  // 26.12.2026: перевірка власної спроби виплати. Без неї одна відмова («бракує готівки») блокувала касиру всю видачу.
+  ['desktop:staff:resolve-operation', POS_ROLES],
   ['desktop:staff:tire-cash-handover', POS_ROLES],
   ['desktop:inventory:create-session', RECEIVING_ROLES],
   ['desktop:inventory:create-product', RECEIVING_ROLES],

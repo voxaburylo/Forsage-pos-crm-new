@@ -64,7 +64,7 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
   const [selected, setSelected] = useState<MoneyCustomer | null>(scope ? initialCustomer : null)
   const [amount, setAmount] = useState('')
   const [submitError, setSubmitError] = useState('')
-  const [method, setMethod] = useState<'cash' | 'card'>('cash')
+  const [method, setMethod] = useState<DebtMethod>('cash')
   const [debtMethod, setDebtMethod] = useState<DebtMethod>('cash')
   // Зняття з рахунку: видати клієнту або виправити помилкове поповнення (сторно).
   const [payoutReason, setPayoutReason] = useState<'payout' | 'reversal'>('payout')
@@ -213,7 +213,7 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
     // 16.11.2026: на рахунок клієнта помилково «внесли» 2760 грн, яких у касі не було. Велике поповнення —
     // лише після явного підтвердження, що гроші фактично отримано.
     if (mode === 'deposit' && kopecks >= LARGE_TOP_UP_KOPECKS
-      && !confirm(`Поповнити рахунок клієнта «${selected.full_name || selected.phone}» на ${formatMoney(kopecks)} (${method === 'cash' ? 'готівкою — гроші мають бути в касі' : 'карткою'})?\n\nЯкщо клієнт грошей не вносив — натисніть «Скасувати».`)) return
+      && !confirm(`Поповнити рахунок клієнта «${selected.full_name || selected.phone}» на ${formatMoney(kopecks)} (${method === 'cash' ? 'готівкою — гроші мають бути в касі' : method === 'card' ? 'терміналом' : 'переказом'})?\n\nЯкщо клієнт грошей не вносив — натисніть «Скасувати».`)) return
 
     busy.current = true
     setSubmitError('')
@@ -460,22 +460,7 @@ export function DebtPaymentModal({ open, onClose, onPaid, initialCustomer = null
               {isDebt ? <>
                 <DebtPaymentMethods dark method={debtMethod} onChange={setDebtMethod}/>
                 {change.field}
-              </> : <div className="grid grid-cols-2 gap-2">
-                <button onClick={() => setMethod('cash')}
-                  className={`py-3 rounded-xl font-semibold text-sm transition-colors ${
-                    method === 'cash'
-                      ? 'bg-green-500 text-white' : 'bg-[#2C2C2C] text-gray-300 hover:bg-gray-700'
-                  }`}>
-                  💵 Готівка
-                </button>
-                <button onClick={() => setMethod('card')}
-                  className={`py-3 rounded-xl font-semibold text-sm transition-colors ${
-                    method === 'card'
-                      ? 'bg-blue-500 text-white' : 'bg-[#2C2C2C] text-gray-300 hover:bg-gray-700'
-                  }`}>
-                  💳 Картка
-                </button>
-              </div>}
+              </> : <DebtPaymentMethods dark label="Спосіб" method={method} onChange={setMethod}/>}
 
               <DebtPayFooter active={isDebt} dark customer={selected.full_name || selected.phone || 'Без імені'}
                 remaining={!debtError && parsedDebt != null && parsedDebt > 0 ? selected.debt_balance - parsedDebt : undefined}>

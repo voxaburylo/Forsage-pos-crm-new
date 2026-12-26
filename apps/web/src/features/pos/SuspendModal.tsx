@@ -75,7 +75,7 @@ export function SuspendModal({ open, onClose, onSuspended }: Props) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <div className="absolute inset-0 bg-black/70" onClick={safeClose} />
-      <div className="relative bg-[#1A1A1A] rounded-2xl border border-gray-700 w-full max-w-sm mx-4 p-6 space-y-4">
+      <div role="dialog" aria-modal="true" aria-label="Відкласти чек" className="relative bg-[#1A1A1A] rounded-2xl border border-gray-700 w-full max-w-sm mx-4 p-6 space-y-4">
         <h2 className="text-white text-lg font-bold">Відкласти чек</h2>
 
         <p className="text-gray-400 text-sm">

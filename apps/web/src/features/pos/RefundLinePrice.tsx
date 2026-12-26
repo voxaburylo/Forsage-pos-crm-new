@@ -1,4 +1,5 @@
 import { formatMoney } from '@/lib/utils'
+import { visibleSku } from '@/features/products/visibleSku'
 import { parseReturnQuantity } from './returnQuantity'
 
 type Line = {unit_price:number;original_qty:number;qty:string|number;bonus_total?:number;
@@ -23,7 +24,7 @@ export function RefundLinePrice({item}:{item:Line & {unit:string;sku:string}}) {
   const exact=Number.isSafeInteger(each) && Math.round(each*item.available_qty)===item.available_refund
   const show=adjustment>0 && item.available_qty>0
   return <div data-refund-price className="space-y-1 text-sm text-slate-700 tabular-nums">
-    <div className="break-words">{item.sku} {show ? <s>{formatMoney(item.unit_price)} / {item.unit}</s> :
+    <div className="break-words">{visibleSku(item.sku) && visibleSku(item.sku) + ' · '}{show ? <s>{formatMoney(item.unit_price)} / {item.unit}</s> :
       <span>{formatMoney(item.unit_price)} / {item.unit}</span>}</div>
     {show && <div className="font-medium text-emerald-800">
       {item.bonus_total?'З урахуванням бонусів':'Зі знижкою'} {exact ? formatMoney(each)+' / '+item.unit :

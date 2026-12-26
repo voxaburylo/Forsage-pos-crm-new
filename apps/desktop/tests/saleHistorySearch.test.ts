@@ -37,6 +37,13 @@ it('searches current names, snapshot names/SKU and aliases even after archive; p
   }
   expect(pos.listSales({ product_search: "' OR 1=1 --" }).pagination.total).toBe(0)
 })
+it('finds a receipt by its number with the # or № shown on screen (26.12.2026)', () => {
+  sale('numbered')
+  const number = String((db.prepare("SELECT sale_number n FROM sales WHERE id='numbered'").get() as { n: string }).n)
+  for (const query of [number, '#' + number, '№ ' + number, ' #' + number + ' ']) {
+    expect(pos.listSales({ search: query }).data.map(row => row.id)).toEqual(['numbered'])
+  }
+})
 it('uses actual instants across legacy offset dates and excludes adjacent days', () => {
   sale('start', '2026-10-04T00:00:00+03:00'); sale('end', to); sale('before', '2026-10-03T20:59:59.999Z'); sale('after', '2026-10-04T21:00:00Z')
   expect(pos.listSales({ date_from: from, date_to: to }).data.map(row => row.id)).toEqual(['end', 'start'])
@@ -156,4 +163,52 @@ it('drilled receipt operations reconcile quantity and money with the sold-item r
   expect(report.qty_net).toBe(soldQuantity - refundRows[0].quantity)
   expect(report.net_revenue).toBe(revenue - refundRows[0].total_kopecks)
   expect(report.sellers[0]).toMatchObject({ id: 'cashier', qty_net: 1, net_revenue: 62500 })
+})
+// 26.12.2026, огляд «Чеків та касових операцій», пп. 5, 8, 11–14.
+function customer(id: string, name: string, phone: string) {
+  db.prepare('INSERT INTO customers(id,tenant_id,full_name,phone,created_at,updated_at) VALUES (?,?,?,?,?,?)').run(id, tenant, name, phone, at, at)
+}
+const found = (search: string) => pos.listSales({ search }).data.map(row => row.id).sort()
+it('finds the client by a phone in any form and by the name in any order', () => {
+  customer('c1', 'Іван Петренко', '0671234567'); customer('c2', 'Семен Сокіл', '+380501112233')
+  sale('s1'); sale('s2'); sale('s3')
+  db.prepare("UPDATE sales SET customer_id='c1' WHERE id='s1'").run(); db.prepare("UPDATE sales SET customer_id='c2' WHERE id='s2'").run()
+  for (const query of ['0671234567', '067 123 45 67', '+38 067 123-45-67', '380671234567', '067 123', '(067) 123-45-67']) expect(found(query), query).toEqual(['s1'])
+  for (const query of ['0501112233', '050 111 22 33', '+380 50 111 22 33']) expect(found(query), query).toEqual(['s2'])
+  for (const query of ['Іван Петренко', 'Петренко Іван', 'петренко  іван', 'Петренко 4567', 'петренко помпа', 'Hort Петренко']) expect(found(query), query).toEqual(['s1'])
+  for (const query of ['Семен Петренко', 'Петренко радіатор', '067 999 99 99']) expect(found(query), query).toEqual([])
+})
+it('finds goods in both languages and an article typed with spaces, all words within one line', () => {
+  for (const [id, name, sku] of [['f1', 'Фільтр масляний WIX', 'WL7129'], ['f2', 'Фильтр масляный MANN', 'W 75/3'], ['f3', 'Фільтр повітряний', 'GDB1330'], ['f4', 'Масляний насос', 'X-9']])
+    db.prepare('INSERT INTO products(id,tenant_id,name,sku,retail_price,created_at,updated_at) VALUES (?,?,?,?,1,?,?)').run(id, tenant, name, sku, at, at)
+  for (const id of ['f1', 'f2', 'f3']) sale(id, at, null, id)
+  db.prepare('INSERT INTO sale_items(id,tenant_id,sale_id,product_id,qty,unit_price,total,created_at,updated_at) VALUES (?,?,?,?,1,1,1,?,?)').run('extra', tenant, 'f3', 'f4', at, at)
+  // Чек f3 має «фільтр повітряний» і «масляний насос» — це не масляний фільтр.
+  for (const query of ['фільтр масляний', 'фильтр масляный', 'масляный фільтр']) {
+    expect(found(query), query).toEqual(['f1', 'f2'])
+    expect(pos.listSales({ product_search: query }).data.map(row => row.id).sort(), query).toEqual(['f1', 'f2'])
+  }
+  for (const query of ['GDB 1330', 'gdb1330', 'GDB-1330']) expect(found(query), query).toEqual(['f3'])
+  for (const query of ['W753', 'w 75/3', 'W75/3']) expect(found(query), query).toEqual(['f2'])
+})
+it('does not take a short number in a phrase for a receipt number and puts the number ending first', () => {
+  sale('a', '2026-10-04T12:00:00.000Z'); sale('b', '2026-10-03T12:00:00.000Z')
+  db.prepare("UPDATE sales SET sale_number='20261004-0050' WHERE id='a'").run(); db.prepare("UPDATE sales SET sale_number='20261003-0005' WHERE id='b'").run()
+  expect(pos.listSales({ search: 'помпа 50' }).pagination.total).toBe(0)
+  expect(pos.listSales({ search: '005' }).data.map(row => row.id)).toEqual(['b', 'a'])
+  expect(pos.listSales({ search: '#20261003-0005' }).data.map(row => row.id)).toEqual(['b'])
+})
+it('hides a suspended receipt that went back to the till, yet the suspended list still works', () => {
+  sale('real'); sale('resumed'); sale('waiting')
+  db.prepare("UPDATE sales SET status='cancelled' WHERE id='resumed'").run(); db.prepare("UPDATE sales SET status='suspended' WHERE id='waiting'").run()
+  expect(pos.listSales({})).toMatchObject({ data: [{ id: 'real' }], pagination: { total: 1 } })
+  expect(pos.listSales({ search: 'помпа' }).data.map(row => row.id)).toEqual(['real'])
+  expect(pos.listSuspendedSales().map(row => row.id)).toEqual(['waiting'])
+  expect(pos.listSales({ page: 5 }).pagination.total).toBe(1)
+})
+it('says what was returned and marks a partly returned receipt in the list', () => {
+  sale('part'); sale('whole'); refund('r1', 'part')
+  expect(pos.getSale('part').returns).toEqual([expect.objectContaining({ id: 'r1', refund_kopecks: 62500, items: [{ sale_item_id: 'part', quantity: 1, total_kopecks: 62500 }] })])
+  const rows = new Map(pos.listSales({}).data.map(row => [row.id, row.returned_total]))
+  expect(rows.get('part')).toBe(62500); expect(rows.get('whole')).toBe(0)
 })

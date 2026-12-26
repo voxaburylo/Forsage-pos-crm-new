@@ -1,0 +1,29 @@
+/*
+ * 26.12.2026 (огляд каси, п. 31): каса темна, а «Клієнт», «Знайти чек», «Каса», «Вільна картка» і підтвердження
+ * відкривались білими. Поля вводу лишаються світлими, як і в решті вікон каси. Самі вікна спільні з іншими розділами, тому темними вони стають лише над касою.
+ */
+body:has(.pos-app-shell) [data-modal-layer] > [role="dialog"] { background-color: #1a1a1a; border: 1px solid #374151; color: #e5e7eb; }
+body:has(.pos-app-shell) [data-modal-layer] :is(.text-gray-900, .text-gray-800, .text-slate-800) { color: #f9fafb; }
+body:has(.pos-app-shell) [data-modal-layer] :is(.text-gray-700, .text-slate-600, .text-gray-600) { color: #d1d5db; }
+body:has(.pos-app-shell) [data-modal-layer] :is(.text-gray-500, .text-slate-500, .text-gray-400) { color: #9ca3af; }
+body:has(.pos-app-shell) [data-modal-layer] :is(.text-red-900, .text-red-800, .text-red-700, .text-red-600) { color: #fca5a5; }
+body:has(.pos-app-shell) [data-modal-layer] :is(.text-amber-950, .text-amber-900, .text-amber-800, .text-yellow-900, .text-yellow-800, .text-yellow-700, .text-orange-700) { color: #fcd34d; }
+body:has(.pos-app-shell) [data-modal-layer] :is(.text-green-700, .text-emerald-700, .text-emerald-600) { color: #86efac; }
+body:has(.pos-app-shell) [data-modal-layer] :is(.text-blue-700, .text-blue-600) { color: #93c5fd; }
+body:has(.pos-app-shell) [data-modal-layer] :is(.bg-white, .cc-panel, .cc-footer) { background-color: #1f1f1f; }
+body:has(.pos-app-shell) [data-modal-layer] :is(.bg-gray-50, .bg-gray-100, .bg-slate-50) { background-color: #2c2c2c; }
+body:has(.pos-app-shell) [data-modal-layer] :is(.bg-amber-50, .bg-yellow-50, .bg-yellow-100, .bg-orange-100) { background-color: rgb(120 53 15 / 35%); }
+body:has(.pos-app-shell) [data-modal-layer] :is(.bg-red-50, .bg-red-100) { background-color: rgb(127 29 29 / 35%); }
+body:has(.pos-app-shell) [data-modal-layer] :is(.bg-green-50, .bg-green-100, .bg-emerald-50) { background-color: rgb(20 83 45 / 35%); }
+body:has(.pos-app-shell) [data-modal-layer] :is(.bg-blue-50, .bg-blue-100) { background-color: rgb(30 58 138 / 35%); }
+body:has(.pos-app-shell) [data-modal-layer] :is(.border-gray-50, .border-gray-100, .border-gray-200, .border-gray-300, .border-slate-200, .cc-panel, .cc-footer) { border-color: #374151; }
+body:has(.pos-app-shell) [data-modal-layer] :is(.divide-gray-50, .divide-gray-100) > * { border-color: #374151; }
+body:has(.pos-app-shell) [data-modal-layer] .customer-sheet { color: #e5e7eb; }
+@media (hover: hover) {
+  body:has(.pos-app-shell) [data-modal-layer] :is(button, a, label)[class*="hover:bg-"]:not(.bg-accent, [class*="bg-red-5"], [class*="bg-yellow-4"]):hover { background-color: #333; }
+}
+
+/* Повідомлення не закриває «Додати клієнта» й чек: на ПК — внизу ліворуч, над кнопками каси. */
+@media (min-width: 768px) {
+  body:has(.pos-app-shell) [data-toast-stack] { top: auto; right: auto; bottom: 6.5rem; left: 1rem; }
+}

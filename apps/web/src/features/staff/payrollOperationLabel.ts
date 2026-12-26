@@ -14,6 +14,7 @@ export function payrollOperationLabel(
   if (operation.source === 'commission_reversal') return 'Сторно нарахування за повернення'
   if (operation.source === 'commission') return 'Нарахування за чек'
   if (operation.source === 'daily_rate') return 'Ставка'
+  if (operation.source === 'daily_payout') return 'Видано зарплату'
   // Older history responses can omit source; keep their existing type-based labels.
   return fallbackLabel
 }

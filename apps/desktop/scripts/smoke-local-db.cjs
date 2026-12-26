@@ -792,7 +792,7 @@ async function main() {
   if (dailyPayout.amount !== expectedPayout) throw new Error('Local daily salary payout has incorrect amount');
   const expectedAfterSalary = pos.getExpectedCash('smoke-cashier');
   if (expectedAfterSalary?.expected_amount !== 10000 + saleAmount - expectedPayout) throw new Error('Salary payout did not reduce expected cash');
-  const ownerFundsWorkDate = '2099-01-01';
+  const ownerFundsWorkDate = '2099-01-01'; // у цей день касир зміни не відкривав — лише премія, без ставки
   staff.createSalary({
     employee_id: 'smoke-cashier',
     employee_name: 'Smoke Cashier',
@@ -812,7 +812,7 @@ async function main() {
     work_date: ownerFundsWorkDate,
     user_id: 'smoke-cashier',
   });
-  if (ownerFundsPayout.amount !== 6234) throw new Error('Owner-funded salary payout has incorrect amount');
+  if (ownerFundsPayout.amount !== 1234) throw new Error('Owner-funded salary payout has incorrect amount');
   const expectedAfterOwnerFunds = pos.getExpectedCash('smoke-cashier')?.expected_amount;
   if (expectedAfterOwnerFunds !== expectedBeforeOwnerFunds) throw new Error('Owner-funded salary payout changed cashbox balance');
   const ownerFundOperations = db.prepare(`
@@ -821,8 +821,8 @@ async function main() {
     ORDER BY created_at, id
   `).all(DEFAULT_TENANT_ID, 'smoke-cashier', ownerFundsWorkDate);
   if (ownerFundOperations.length !== 2
-    || !ownerFundOperations.some((operation) => operation.type === 'cash_in' && operation.source === 'owner_funds' && operation.amount === 6234)
-    || !ownerFundOperations.some((operation) => operation.type === 'salary_payout' && operation.source === 'owner_funds' && operation.amount === 6234)) {
+    || !ownerFundOperations.some((operation) => operation.type === 'cash_in' && operation.source === 'owner_funds' && operation.amount === 1234)
+    || !ownerFundOperations.some((operation) => operation.type === 'salary_payout' && operation.source === 'owner_funds' && operation.amount === 1234)) {
     throw new Error('Owner-funded salary payout did not create balanced cash operations');
   }
   const shiftReport = pos.getShiftReport('smoke-cashier');

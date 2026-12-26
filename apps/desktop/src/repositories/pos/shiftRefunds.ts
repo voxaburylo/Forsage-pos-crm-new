@@ -5,10 +5,29 @@ export type ShiftMoneyByMethod = { cash: number; card: number; transfer: number;
 
 type ReportShift = { id: string; cashier_id: string; opened_at: string; closed_at: string | null }
 type RefundRow = {
-  id: string; shift_id: string | null; cash_shift_id: string | null
+  id: string; sale_id: string; shift_id: string | null; cash_shift_id: string | null
   event_shift_ids: string; interval_shift_ids: string; known_link_shift_ids: string
   refund_method: string; refund_kopecks: number; split_cash: number
   bank_remainder: number; bank_method: 'card' | 'transfer' | null
+}
+
+/**
+ * 26.12.2026 (власник: «А якщо перевод був на картку»): клієнт переказав гроші на картку, їх повернули на картку, а звіт
+ * зміни віднімав повернення від «Термінала» — спосіб записувався лише для чеків із боргом. Тепер спосіб беремо з оплат
+ * самого чека (або замовлення): був переказ і не було термінала — це повернення переказу. Було і те, й те — як раніше,
+ * термінал: звідки саме повернули, каса не знає. Рахується під час читання, тож виправляє й уже записані повернення.
+ */
+function paidByTransferOnly(db: LocalDatabase, tenantId: string, saleId: string): boolean {
+  const methods = new Set((db.prepare(`
+    SELECT method FROM sale_payments WHERE tenant_id = ? AND sale_id = ? AND amount > 0 AND deleted_at IS NULL
+    UNION SELECT p.method FROM order_payments p JOIN customer_orders o ON o.id = p.order_id AND o.tenant_id = p.tenant_id
+      WHERE o.tenant_id = ? AND o.sale_id = ? AND p.amount > 0 AND p.deleted_at IS NULL
+  `).all(tenantId, saleId, tenantId, saleId) as Array<{ method: string }>).map(row => row.method))
+  if (methods.size) return methods.has('transfer') && !methods.has('card')
+  // Старі чеки без рядків оплати — за підсумковими стовпцями.
+  const sale = db.prepare('SELECT COALESCE(card_amount, 0) AS card, COALESCE(transfer_amount, 0) AS transfer FROM sales WHERE tenant_id = ? AND id = ?')
+    .get(tenantId, saleId) as { card: number; transfer: number } | undefined
+  return !!sale && Number(sale.transfer) > 0 && Number(sale.card) <= 0
 }
 
 /** Read-only compatibility for returns written before shift_id was persisted.
@@ -24,7 +43,7 @@ export function readShiftRefunds(db: LocalDatabase, tenantId: string, shift: Rep
       FROM sync_outbox
       WHERE tenant_id = ? AND aggregate_type = 'customer_return' AND operation_type = 'return.created'
     )
-    SELECT r.id, r.shift_id, r.refund_method, r.refund_kopecks, c.shift_id AS cash_shift_id,
+    SELECT r.id, r.sale_id, r.shift_id, r.refund_method, r.refund_kopecks, c.shift_id AS cash_shift_id,
            r.bank_remainder, r.bank_method,
            CASE WHEN c.type = 'cash_out' AND r.refund_method = 'debt_reduction' THEN c.amount ELSE 0 END AS split_cash,
            (SELECT json_group_array(e.shift_id) FROM event_links e
@@ -70,7 +89,7 @@ export function readShiftRefunds(db: LocalDatabase, tenantId: string, shift: Rep
       unassignedCount += 1
       continue
     }
-    const bucket = row.refund_method === 'terminal' && row.bank_method === 'transfer'
+    const bucket = row.refund_method === 'terminal' && (row.bank_method ?? (paidByTransferOnly(db, tenantId, row.sale_id) ? 'transfer' : 'card')) === 'transfer'
       ? 'transfer' : Object.hasOwn(methods, row.refund_method) ? methods[row.refund_method] : undefined
     const amount = Number(row.refund_kopecks)
     if (!bucket || !Number.isSafeInteger(amount) || amount < 0) {

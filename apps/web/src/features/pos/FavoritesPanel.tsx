@@ -5,10 +5,11 @@ import { productApi } from '@/features/products/productApi'
 import { adminApi } from '@/features/admin/adminApi'
 import type { Product } from '@/types/product'
 import { usePOSStore } from '@/stores/posStore'
-import { playSuccessBeep, initAudio } from '@/lib/audioService'
+import { playSuccessBeep, playWarning, initAudio } from '@/lib/audioService'
 import { toast } from '@/components/ui/Toast'
 import { formatMoney } from '@/lib/utils'
 import { posSaleBlockReason } from './posMoney'
+import { stockWarningText } from './stockWarning'
 import { DEFAULT_QUICK_ITEMS, filterQuickGallery, galleryCategoryIds, mergeQuickGallery, quickGallerySources } from './quickGalleryModel'
 
 export { DEFAULT_QUICK_ITEMS }
@@ -101,7 +102,12 @@ export function FavoritesPanel({ open, onClose }: { open?: boolean; onClose?: ()
       coreDepositAmount: product.core_deposit_amount,
       photoUrl: product.photo_url ?? null,
     })
-    playSuccessBeep()
+    // П. 1 огляду, доповнення: продаж у мінус попереджає й тут, як у пошуку та чеку.
+    const line = usePOSStore.getState().items.find((item) => item.productId === product.id)
+    if (!product.is_service && line && line.qtyOnHand < line.qty) {
+      toast.warning(stockWarningText(product.name, line.qtyOnHand, product.unit))
+      playWarning()
+    } else playSuccessBeep()
     setAdded(current => ({ ...current, [product.id]: (current[product.id] ?? 0) + 1 }))
   }
 
@@ -122,14 +128,14 @@ export function FavoritesPanel({ open, onClose }: { open?: boolean; onClose?: ()
         }}
         onClick={(e) => e.stopPropagation()}
         onTransitionEnd={() => { if (shown) searchRef.current?.focus({ preventScroll: true }) }}>
-        <div className="flex items-center gap-3 px-4 pt-3 pb-2 border-b border-gray-800">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3 pb-2 border-b border-gray-800 sm:flex-nowrap">
           <span className="text-white font-bold text-base shrink-0">⭐ Швидкий доступ</span>
           <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)}
             placeholder="Пошук у швидких товарах" aria-label="Пошук у швидких товарах"
-            className="min-w-0 flex-1 rounded-lg bg-gray-900 border border-gray-700 px-3 py-1.5 text-sm text-white placeholder-gray-500 focus:border-yellow-400 focus:outline-none" />
+            className="order-last w-full min-w-0 rounded-lg sm:order-none sm:w-auto sm:flex-1 bg-gray-900 border border-gray-700 px-3 py-1.5 text-sm text-white placeholder-gray-500 focus:border-yellow-400 focus:outline-none" />
           <button onClick={() => { onClose?.(); navigate('/products') }}
             title="Позначте товар «⭐ Швидкий товар» у картці товару"
-            className="rounded-lg bg-gray-800 px-3 py-1.5 text-xs font-semibold text-gray-300 hover:text-white shrink-0">
+            className="ml-auto rounded-lg bg-gray-800 px-3 py-1.5 text-xs font-semibold text-gray-300 hover:text-white shrink-0 sm:ml-0">
             Додати товари
           </button>
           <button onClick={onClose} aria-label="Закрити"

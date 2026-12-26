@@ -283,6 +283,25 @@ describe('atomic receiving on isolated SQLite', () => {
     const saved = commitReceiving(db, body([line({ product_name: 'Назва постачальника' })]))
     expect(saved.items[0].product_id).toBe(row.product_id); expect(catalog.findById(row.product_id!)?.name).toBe('Круг тестовий')
   })
+  it('a photo from a line typed as new goes to the recognised card only when the card has none (26.12.2026)', () => {
+    const photo = 'https://example.test/line.webp', own = 'https://example.test/own.webp'
+    const bySku = catalog.saveProduct({ id: randomUUID(), sku: 'K2-SKU', name: 'Олива за артикулом', qty_on_hand: 0 })
+    const byCode = catalog.saveProduct({ id: randomUUID(), sku: 'K2-CODE', barcode: '5906534000019', name: 'Олива за штрихкодом', qty_on_hand: 0 })
+    const byName = catalog.saveProduct({ id: randomUUID(), sku: 'K2-NAME', name: 'Олива за назвою', qty_on_hand: 0 })
+    const withPhoto = catalog.saveProduct({ id: randomUUID(), sku: 'K2-OWN', name: 'Олива з фото', photo_url: own, qty_on_hand: 0 })
+    const saved = commitReceiving(db, body([
+      line({ sku: 'K2-SKU', product_name: 'Інша назва в накладній', photo_url: photo }),
+      line({ sku: '', barcode: '5906534000019', product_name: 'Назва зі сканера', photo_url: photo }),
+      line({ sku: '', product_name: 'Олива за назвою', photo_url: photo }),
+      line({ sku: 'K2-OWN', product_name: 'Олива з фото', photo_url: photo }),
+    ]))
+    expect(saved.items.map((item: { product_id: string }) => item.product_id).sort()).toEqual([bySku.id, byCode.id, byName.id, withPhoto.id].sort())
+    const photoOf = (id: string) => (db.prepare('SELECT photo_url FROM products WHERE id=?').get(id) as { photo_url: string | null }).photo_url
+    expect([bySku, byCode, byName].map(card => photoOf(card.id))).toEqual([photo, photo, photo])
+    expect(photoOf(withPhoto.id)).toBe(own)
+    // Решта картки лишається своєю: назву рядка накладна в неї не переносить.
+    expect(catalog.findById(bySku.id)?.name).toBe('Олива за артикулом')
+  })
   it('does not merge similar names or use a deleted card as an implicit replacement', () => {
     const row = linked(); const saved = commitReceiving(db, body([line({ sku: 'CIRCLE2', product_name: 'Круг тестовий 2' })]))
     expect(saved.items[0].product_id).not.toBe(row.product_id)

@@ -13,7 +13,10 @@
  */
 export const SUPPLIER_OFFERS_CHANNEL = 'desktop:supplier-offers:get'
 // 04.12.2026: by-barcode — заводський штрихкод з коробки → артикул постачальника (збірка замовлень сканером).
-export const SUPPLIER_OFFERS_KINDS = ['search', 'crosses', 'details', 'by-barcode'] as const
+// 26.12.2026: barcode-price — той самий штрихкод у приході → товар Автотехнікса з ціною (supplierDirect/barcodePrice.ts).
+export const SUPPLIER_OFFERS_KINDS = ['search', 'crosses', 'details', 'by-barcode', 'barcode-price'] as const
+/** Види, на які головний ПК уміє відповісти сам, зі своїх прайсів. */
+const LOCAL_KINDS: readonly string[] = ['by-barcode', 'crosses', 'barcode-price']
 export type SupplierOffersKind = typeof SUPPLIER_OFFERS_KINDS[number]
 
 /** Адреса на сервері для запиту; null — запит некоректний (чужий вид, порожній чи задовгий текст). */
@@ -55,7 +58,7 @@ export interface SupplierOffersRelayDeps {
   copy?: () => SupplierPriceCopyReader | null
   direct?: () => SupplierDirectReader | null
   preferLocal?: () => boolean
-  localLookup?: (kind: string, query: string, role: string) => Promise<unknown>
+  localLookup?: (kind: string, query: string, role: string, staffId: string) => Promise<unknown>
   now?: () => number
   setTimer?: (run: () => void, ms: number) => unknown
   clearTimer?: (handle: unknown) => void
@@ -98,10 +101,10 @@ export function registerSupplierOffersRelay(deps: SupplierOffersRelayDeps): void
     let hasHits = false
     const lookup = async (): Promise<RelayAnswer | null> => {
       if (request.kind !== 'search') {
-        if (!deps.localLookup || !['by-barcode', 'crosses'].includes(request.kind)) return null
-        const data = await deps.localLookup(request.kind, request.q.trim(), session.role).catch(() => null)
-        const result = data as { crosses?: unknown[]; articles?: unknown[] } | null
-        hasHits = Boolean(request.kind === 'crosses' ? result?.crosses?.length : result?.articles?.length)
+        if (!deps.localLookup || !LOCAL_KINDS.includes(request.kind)) return null
+        const data = await deps.localLookup(request.kind, request.q.trim(), session.role, session.id).catch(() => null)
+        const result = data as { crosses?: unknown[]; articles?: unknown[]; offers?: unknown[] } | null
+        hasHits = Boolean((request.kind === 'crosses' ? result?.crosses : request.kind === 'barcode-price' ? result?.offers : result?.articles)?.length)
         return data ? { status: 200, content_type: 'application/json', text: JSON.stringify({ data }) } : null
       }
       const found = deps.copy?.()?.search(request.q.trim(), session.role) ?? null
@@ -130,7 +133,7 @@ export function registerSupplierOffersRelay(deps: SupplierOffersRelayDeps): void
     }
     if (!deps.link().available()) return fromCopy()
     if (request.kind === 'search' ? (!deps.copy?.() && !deps.direct?.()) :
-        (!deps.localLookup || !['by-barcode', 'crosses'].includes(request.kind))) return live()
+        (!deps.localLookup || !LOCAL_KINDS.includes(request.kind))) return live()
     if (now() < offlineUntil) { const copied = await fromCopy(); if (copied) return copied }
     let timer: unknown = null
     const budget = new Promise<typeof TIMED_OUT>(resolve => { timer = (deps.setTimer ?? ((run, ms) => setTimeout(run, ms)))(() => resolve(TIMED_OUT), Math.max(0, Math.min(LIVE_BUDGET_MS, ANSWER_BUDGET_MS - (now() - startedAt)))) })

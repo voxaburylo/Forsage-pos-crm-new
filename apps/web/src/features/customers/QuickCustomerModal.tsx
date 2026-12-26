@@ -3,6 +3,7 @@ import { customerApi } from './customerApi'
 import type { Customer } from '@/types/customer'
 import { Modal, Button, Input } from '@/components/ui'
 import { toast } from '@/components/ui/Toast'
+import { formatMoney } from '@/lib/utils'
 import { useQuickCustomerSearch } from './useQuickCustomerSearch'
 import { useAuthStore } from '@/stores/authStore'
 import { pricingApi } from '@/features/admin/pricingApi'
@@ -83,11 +84,11 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
   const previousScope = useRef(scopeKey)
 
   const draftKey = customerPhoneFromSearch(query) || query.trim()
-  const [draftOrigin, setDraftOrigin] = useState({ key: '', prefill: '' })
-  function resetDraft(key: string, prefill: string) {
-    setDraftOrigin({ key, prefill })
+  const [draftOrigin, setDraftOrigin] = useState({ key: '', prefill: '', name: '' })
+  function resetDraft(key: string, prefill: string, name = '') {
+    setDraftOrigin({ key, prefill, name })
     setPhone(prefill)
-    setName('')
+    setName(name)
     setEmail('')
     setNotes('')
     setCardBarcode('')
@@ -120,7 +121,7 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
     return () => { active = false }
   }, [open, offline, scopeKey])
 
-  const createDirty = Boolean(phone !== draftOrigin.prefill || name || email || notes || cardBarcode || tags.length || priceTierId || discountPct !== '0' || loyaltyMode !== 'discount' || clientStatus !== 'client' || carBrand || carModel || carYear || carVin || carNotes)
+  const createDirty = Boolean(phone !== draftOrigin.prefill || name !== draftOrigin.name || email || notes || cardBarcode || tags.length || priceTierId || discountPct !== '0' || loyaltyMode !== 'discount' || clientStatus !== 'client' || carBrand || carModel || carYear || carVin || carNotes)
   useUnsavedChanges(open && createDirty, open && saving)
   function requestClose() {
     if (action.isBusy()) return
@@ -138,6 +139,32 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
     onClose()
   }
 
+  // П. 14: Enter вибирає єдиного знайденого; натиснутий до кінця пошуку — щойно прийде відповідь на цей самий запит.
+  const enterFor = useRef('')
+  const pickOnly = useRef(() => {})
+  useEffect(() => { pickOnly.current = () => { if (results.length === 1) selectCustomer(results[0]) } })
+  useEffect(() => {
+    if (searching || !enterFor.current) return
+    const wanted = enterFor.current
+    enterFor.current = ''
+    if (wanted === query.trim()) pickOnly.current()
+  }, [searching, results, query])
+
+  // П. 15: скан картки клієнта при відкритому вікні вибирає його й закриває вікно.
+  const selectRef = useRef(selectCustomer)
+  useEffect(() => { selectRef.current = selectCustomer })
+  useEffect(() => {
+    if (!open) return
+    const handler = (event: Event) => {
+      const customer = (event as CustomEvent<Customer>).detail
+      if (!customer?.id) return
+      event.preventDefault()
+      selectRef.current(customer)
+    }
+    window.addEventListener('forsage:pos-customer-scanned', handler)
+    return () => window.removeEventListener('forsage:pos-customer-scanned', handler)
+  }, [open])
+
   function editCustomer(c: Customer) {
     onEdit?.(c)
   }
@@ -150,7 +177,8 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
         setQuery(draftOrigin.key)
         return
       }
-      resetDraft(draftKey, customerPhoneFromSearch(query))
+      // П. 14: набране ім'я переходить у нову картку, як і набраний телефон.
+      resetDraft(draftKey, customerPhoneFromSearch(query), /\p{L}/u.test(query) && !/\d/.test(query) ? query.trim() : '')
     }
     setMode('create')
   }
@@ -237,7 +265,13 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
           <Input
             label="Ім'я або телефон"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => { enterFor.current = ''; setQuery(e.target.value) }}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || query.trim().length < 2) return
+              e.preventDefault()
+              if (searching) enterFor.current = query.trim()
+              else pickOnly.current()
+            }}
             placeholder="Пошук клієнта..."
             autoFocus
           />
@@ -280,14 +314,14 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
                     onClick={() => selectCustomer(c)}
                     className="min-w-0 flex-1 px-4 py-3 text-left"
                   >
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-gray-900">
+                        <p className="text-sm font-medium text-gray-900 [overflow-wrap:anywhere]">
                           {c.full_name ?? '—'}
                         </p>
-                        <p className="break-all font-mono text-sm text-gray-700">{c.phone}</p>
+                        <p className="whitespace-nowrap font-mono text-sm text-gray-700">{c.phone}</p>
                       </div>
-                      <div className="max-w-[48%] shrink-0 break-words text-right">
+                      <div className="min-w-0 break-words">
                         {customerDiscountText(c) && (
                           <span className="text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded-full font-medium">
                             {customerDiscountText(c)}
@@ -295,12 +329,12 @@ export function QuickCustomerModal({ open, offline: networkOffline = false, onCl
                         )}
                         {c.debt_balance > 0 && (
                           <p className="text-xs text-red-500 mt-0.5">
-                            Борг: {(c.debt_balance / 100).toFixed(2)} грн
+                            Борг: {formatMoney(c.debt_balance)}
                           </p>
                         )}
                         {(c.deposit_balance ?? 0) > 0 && (
                           <p className="mt-0.5 text-xs text-emerald-600">
-                            Рахунок: {((c.deposit_balance ?? 0) / 100).toFixed(2)} грн
+                            Рахунок: {formatMoney(c.deposit_balance ?? 0)}
                           </p>
                         )}
                       </div>

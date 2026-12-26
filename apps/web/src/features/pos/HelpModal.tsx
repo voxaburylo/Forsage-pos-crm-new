@@ -25,7 +25,7 @@ export function HelpModal({ open, onClose }: Props) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <div className="absolute inset-0 bg-black/70" onClick={onClose} />
-      <div className="relative bg-[#1A1A1A] rounded-2xl border border-gray-700 w-full max-w-md mx-4 p-6">
+      <div role="dialog" aria-modal="true" aria-label="Гарячі клавіші" className="relative bg-[#1A1A1A] rounded-2xl border border-gray-700 w-full max-w-md mx-4 p-6">
         <div className="flex items-center justify-between mb-5">
           <div className="flex items-center gap-2">
             <Keyboard size={20} className="text-yellow-400" />
@@ -46,10 +46,6 @@ export function HelpModal({ open, onClose }: Props) {
             </div>
           ))}
         </div>
-
-        <p className="text-gray-600 text-xs text-center mt-5">
-          Функціональні F-клавіші вимкнені, щоб сканер не запускав касові дії.
-        </p>
       </div>
     </div>
   )

@@ -3,6 +3,8 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { MAKER_CODES as tillCodes } from '../src/supplierCopy/makerCodes'
 import { articleQuery as tillQuery, brandMatches as tillBrand } from '../src/supplierCopy/articleQuery'
 import { namedStock as tillStock } from '../src/supplierCopy/stockNames'
+import { CATALOG_LANGUAGE_GROUPS } from '../src/lib/catalogLanguageSearch'
+import { saleNumberEnding, saleSearchAlternatives, saleSearchText } from '../src/repositories/pos/saleSearchText'
 
 /**
  * 17.12.2026 (план власника, пункт 3 «одне правило — один файл», «Так роби»). Ці правила мусять працювати однаково
@@ -52,6 +54,17 @@ describe('rule copies stay identical on the till, web and server', () => {
       'OFF': { name: 'Закритий', city: null, days_to_ship: null, is_active: false } } as Record<string, any>)[code]
     for (const stock of [[{ w: 'K1', q: 3 }, { w: 'DNP2', q: 6 }], [{ w: 'КИЕВ1', q: 2 }, { w: 'K1', q: 1 }], [{ w: 'OFF', q: 4 }], []]) {
       expect(serverStock(stock, lookup), JSON.stringify(stock)).toEqual(tillStock(stock, lookup))
+    }
+  })
+
+  // 26.12.2026: пошук чека на касі й у вебі без каси має давати той самий список.
+  it('receipt search words and the two-language vocabulary', async () => {
+    const server = await load('../../../server/src/lib/saleSearchText.ts')
+    expect((await load('../../../server/src/lib/catalogLanguageSearch.ts')).CATALOG_LANGUAGE_GROUPS).toEqual(CATALOG_LANGUAGE_GROUPS)
+    for (const query of [...QUERIES, '067 123 45 67', '+38 (067) 123-45-67', '80671234567', '067 123', 'Петренко Іван', '#20261226-0005', '№ 0005', 'масло 5', 'фильтр масляный', 'W75/3', 'ґрати Ювілейні', 'VIN-LEGACY']) {
+      expect(server.saleSearchText(query), query).toBe(saleSearchText(query))
+      expect(server.saleSearchAlternatives(query), query).toEqual(saleSearchAlternatives(query))
+      expect(server.saleNumberEnding(query), query).toBe(saleNumberEnding(query))
     }
   })
 

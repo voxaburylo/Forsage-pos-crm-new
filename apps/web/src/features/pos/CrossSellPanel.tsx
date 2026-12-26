@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { Lightbulb } from 'lucide-react'
 import { request } from '@/lib/api'
 import type { Product } from '@/types/product'
-import { kopecksToHryvnia } from '@/types/product'
+import { formatMoney } from '@/lib/utils'
 import { usePOSStore } from '@/stores/posStore'
 import { playSuccessBeep, initAudio } from '@/lib/audioService'
 import { toast } from '@/components/ui/Toast'
@@ -82,7 +82,7 @@ export function CrossSellPanel() {
                 <p className="text-gray-500 text-[10px]">{p.qty_on_hand > 0 ? `● ${p.qty_on_hand} ${p.unit}` : '✗ Нема'}</p>
               </div>
               <div className="text-right shrink-0 ml-2">
-                <p className="text-yellow-400 text-xs font-bold">{kopecksToHryvnia(p.retail_price)} ₴</p>
+                <p className="text-yellow-400 text-xs font-bold">{formatMoney(p.retail_price)}</p>
               </div>
             </button>
           ))}

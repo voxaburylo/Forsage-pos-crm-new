@@ -35,7 +35,9 @@ export function CashierOrderList<T extends SearchOrder>({ orders, debtors, searc
     if (scroll.current) scroll.current.scrollTop = 0
   }, [search, scannedId])
   const total = found.length + balances.length
-  const exact = /^ORD-?\d+$/i.test(search.trim()) && found.length === 1
+  // П. 17: набрали саме номер («168», «#168», «№ 168», ORD-168) — це замовлення одразу розкрите.
+  const wanted = /^(?:ORD-?|[#№]\s*)?(\d+)$/i.exec(search.trim())?.[1]
+  const exactId = wanted ? found.find(row => String(row.order.order_number ?? '') === wanted)?.order.id : undefined
   return <section data-cashier-orders role={mobile ? undefined : 'dialog'} aria-modal={mobile ? undefined : true} aria-label="Замовлення / передоплата"
     className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-gray-700 bg-[#191a1d] text-white shadow-xl">
     <header className="shrink-0 border-b border-gray-700 p-3">
@@ -59,7 +61,7 @@ export function CashierOrderList<T extends SearchOrder>({ orders, debtors, searc
       onScroll={e => { const el = e.currentTarget; if (el.scrollHeight - el.scrollTop - el.clientHeight < 450 && limit < total) setLimit(n => n + 40) }}>
       {!loading && !error && total === 0 && <p className="p-6 text-center text-sm text-gray-400">{search ? 'Нічого не знайдено' : 'Немає відкритих замовлень або боргів'}</p>}
       {found.slice(0, limit).map(({order, items, total: amount, due, debt}) => {
-        const expanded = selected === order.id || (exact && !selected)
+        const expanded = selected === order.id || (exactId === order.id && !selected)
         const c = order.customer
         const ready = canIssueOrderFromPos(order)
         const missing = missingIssueProducts(order)

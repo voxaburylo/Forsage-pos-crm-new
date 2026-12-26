@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowDownCircle, ArrowUpCircle } from 'lucide-react'
 import { cashOperationApi } from './cashOperationApi'
 import type { CashOperationType } from '@/types/cashOperation'
@@ -11,13 +11,18 @@ interface Props {
   open:    boolean
   shiftId: string
   onClose: () => void
+  /** Що вибрано при відкритті: «Каса та витрати» відкриває вікно вже з потрібною дією. */
+  initialType?: CashOperationType
+  onSaved?: () => void
 }
 
-export function CashOperationModal({ open, shiftId, onClose }: Props) {
-  const [type, setType]       = useState<CashOperationType>('in')
+const defaultSource = (type: CashOperationType) => type === 'in' ? 'change_fund' : 'cashbox'
+
+export function CashOperationModal({ open, shiftId, onClose, initialType = 'in', onSaved }: Props) {
+  const [type, setType]       = useState<CashOperationType>(initialType)
   const [amount, setAmount]   = useState('')
   const [note, setNote]       = useState('')
-  const [source, setSource]   = useState('change_fund')
+  const [source, setSource]   = useState(defaultSource(initialType))
   const [saving, setSaving]   = useState(false)
   const savingRef = useRef(false)
   const safeClose = () => { if (!savingRef.current) { reset(); onClose() } }
@@ -25,9 +30,12 @@ export function CashOperationModal({ open, shiftId, onClose }: Props) {
   function reset() {
     setAmount('')
     setNote('')
-    setType('in')
-    setSource('change_fund')
+    setType(initialType)
+    setSource(defaultSource(initialType))
   }
+  useEffect(() => {
+    if (open) { setType(initialType); setSource(defaultSource(initialType)) }
+  }, [open, initialType])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -40,10 +48,11 @@ export function CashOperationModal({ open, shiftId, onClose }: Props) {
     setSaving(true)
     try {
       await cashOperationApi.create(shiftId, type, kopecks, note.trim() || undefined, source)
-      const label = type === 'in' ? 'Внесення' : 'Виймання'
+      const label = type === 'in' ? 'Внесення' : 'Видачу'
       toast.success(label + ' ' + formatMoney(kopecks) + ' записано')
       reset()
       onClose()
+      onSaved?.()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Помилка')
     } finally {
@@ -59,7 +68,7 @@ export function CashOperationModal({ open, shiftId, onClose }: Props) {
         <div className="grid grid-cols-2 gap-3">
           <button
             type="button"
-            disabled={saving} onClick={() => { if (type !== 'in') reset() }}
+            disabled={saving} onClick={() => { if (type !== 'in') { setType('in'); setSource('change_fund') } }}
             className={
               'flex flex-col items-center gap-2 py-4 rounded-xl border-2 transition-colors ' +
               (type === 'in'
@@ -74,7 +83,7 @@ export function CashOperationModal({ open, shiftId, onClose }: Props) {
 
           <button
             type="button"
-            disabled={saving} onClick={() => { if (type !== 'out') { reset(); setType('out'); setSource('cashbox') } }}
+            disabled={saving} onClick={() => { if (type !== 'out') { setType('out'); setSource('cashbox') } }}
             className={
               'flex flex-col items-center gap-2 py-4 rounded-xl border-2 transition-colors ' +
               (type === 'out'
@@ -83,8 +92,8 @@ export function CashOperationModal({ open, shiftId, onClose }: Props) {
             }
           >
             <ArrowUpCircle size={28} />
-            <span className="text-sm font-semibold">Виймання</span>
-            <span className="text-xs opacity-70">Вийняти готівку з каси</span>
+            <span className="text-sm font-semibold">Видача</span>
+            <span className="text-xs opacity-70">Забрати готівку з каси</span>
           </button>
         </div>
 
@@ -101,9 +110,9 @@ export function CashOperationModal({ open, shiftId, onClose }: Props) {
               </>
             ) : (
               <>
-                <option value="cashbox">Виймання виручки з каси</option>
+                <option value="cashbox">Виручка з каси</option>
                 <option value="owner_funds">Повернення власнику</option>
-                <option value="other">Інше виймання</option>
+                <option value="other">Інша видача</option>
               </>
             )}
           </select>
@@ -144,7 +153,7 @@ export function CashOperationModal({ open, shiftId, onClose }: Props) {
               (type === 'out' ? 'bg-red-500 hover:bg-red-400 text-white' : '')
             }
           >
-            {type === 'in' ? 'Внести' : 'Вийняти'}
+            {type === 'in' ? 'Внести' : 'Видати'}
           </Button>
         </div>
       </form>

@@ -92,7 +92,7 @@ try {
   await page.getByLabel('Ціна одиниці в чеку, ₴').fill('625'); await page.getByLabel('Продаж від', { exact: true }).fill('2026-10-04'); await page.getByLabel('Продаж до', { exact: true }).fill('2026-10-04')
   await page.waitForFunction(() => fixture.reads.some(row => row.unit_price === 62500 && row.date_to_exclusive === '2026-10-04T21:00:00.000Z' && !row.date_to))
   await productInput().fill('FAIL'); await page.getByRole('alert').filter({ hasText: 'Temporary read failure' }).waitFor()
-  assert.equal(await page.getByText('Продажів не знайдено', { exact: true }).count(), 0)
+  assert.equal(await page.getByText('Чеків не знайдено', { exact: true }).count(), 0)
   await page.evaluate(() => fixture.failed = false); await page.getByRole('button', { name: 'Повторити', exact: true }).click(); await waitSale(1)
   assert.equal(await productInput().inputValue(), 'FAIL')
   await productInput().fill('OLD'); await page.waitForFunction(() => fixture.pending.length === 1)

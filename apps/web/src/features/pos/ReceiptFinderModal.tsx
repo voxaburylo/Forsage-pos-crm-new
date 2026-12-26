@@ -1,3 +1,4 @@
+import { PAY_LABEL } from './paymentNames'
 import { useEffect, useRef, useState } from 'react'
 import { Search, Loader2, Printer } from 'lucide-react'
 import { Modal } from '@/components/ui'
@@ -11,10 +12,6 @@ interface Props {
   /** Викликається з id обраного чека — батьківський компонент завантажує його у слот друку й друкує */
   onSelect: (saleId: string) => void
   onHistory?: (query: string) => void
-}
-
-const PAY_LABEL: Record<string, string> = {
-  cash: 'Готівка', card: 'Картка', debt: 'Борг', mixed: 'Змішано', transfer: 'Переказ',
 }
 
 const RECEIPT_SEARCH_TIMEOUT_MS = 10_000

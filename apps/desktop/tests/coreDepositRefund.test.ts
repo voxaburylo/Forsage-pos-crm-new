@@ -45,6 +45,16 @@ describe('core deposit refund through the local till', () => {
   const refund = (lineId: string, refundId = randomUUID(), user = 'cashier') =>
     pos.refundCoreDeposit({ sale_item_id: lineId, refund_id: refundId, user_id: user })
 
+  it('a suspended receipt keeps the deposit: it comes back with the same total (26.12.2026)', () => {
+    const shift = pos.openShift({ cashier_id: 'cashier', opening_cash: 0 })
+    const product = new LocalCatalogRepository(db).upsertProduct({ id: randomUUID(), sku: randomUUID(), name: 'Стартер',
+      qty_on_hand: 10, retail_price: 10_000, requires_core_return: true, core_deposit_amount: 20_000 })
+    const { data } = pos.suspendSale({ cashier_id: 'cashier', shift_id: shift, items: [{ product_id: product.id, qty: 2, unit_price: 10_000 }] })
+    expect(data.total).toBe(60_000)
+    expect(pos.resumeSale(data.id).data.sale_items[0]).toMatchObject({ qty: 2, unit_price: 10_000, core_deposit_amount: 20_000 })
+    expect(cash()).toBe(0)
+  })
+
   it('shows the open deposit on the receipt and pays it out of the drawer once', () => {
     const { saleId, line } = sell()
     expect(line).toMatchObject({ core_return_status: 'pending', core_deposit_total: 20_000 })

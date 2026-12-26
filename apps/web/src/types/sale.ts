@@ -6,6 +6,7 @@ export interface SaleItem {
   sku?: string | null
   qty: number
   unit_price: number   // копійки
+  purchase_price?: number // копійки; каса віддає для відкладеного чека
   discount: number     // копійки
   total: number        // копійки
   product?: {
@@ -68,7 +69,11 @@ export interface Sale {
     refund_method: string
     fiscal_number: string | null
     created_at: string
+    /** Що саме повернули: позиція чека, кількість, сума. */
+    items?: Array<{ sale_item_id: string | null; quantity: number; total_kopecks: number }>
   }>
+  /** Скільки вже повернуто за чеком — у списку чеків. */
+  returned_total?: number
 }
 
 export interface PriceCalculation {

@@ -139,3 +139,47 @@ it.each([{ unit_price: -1 }, { unit_price: 1.1 }, { date_from: 'invalid' }, { da
 ])('rejects invalid filters %j', input => {
   expect(saleListSchema.safeParse(input).success).toBe(false)
 })
+// 26.12.2026: ті самі правила, що й на касі (apps/desktop/tests/saleHistorySearch.test.ts).
+const ids = async (search: string) => (await run({ search })).data.map(row => row.id).sort()
+it('finds the client by a phone in any form and by the name in any order', async () => {
+  await sale(10); await sale(11); await sale(12)
+  await db.query("INSERT INTO customers VALUES ($1,$2,'0671234567','Іван Петренко',NULL),($3,$2,'+380501112233','Семен Сокіл',NULL)", [id(7), tenant, id(8)])
+  await db.query('UPDATE sales SET customer_id=$1 WHERE id=$2', [id(7), id(10)]); await db.query('UPDATE sales SET customer_id=$1 WHERE id=$2', [id(8), id(11)])
+  for (const query of ['0671234567', '067 123 45 67', '+38 067 123-45-67', '380671234567', '067 123']) expect(await ids(query), query).toEqual([id(10)])
+  for (const query of ['050 111 22 33', '0501112233']) expect(await ids(query), query).toEqual([id(11)])
+  for (const query of ['Петренко Іван', 'Петренко 4567', 'петренко помпа', 'Hort Петренко']) expect(await ids(query), query).toEqual([id(10)])
+  for (const query of ['Семен Петренко', 'Петренко радіатор', '067 999 99 99']) expect(await ids(query), query).toEqual([])
+})
+it('finds goods in both languages and an article typed with spaces, all words within one line', async () => {
+  const goods: Array<[number, string, string]> = [[20, 'Фільтр масляний WIX', 'WL7129'], [21, 'Фильтр масляный MANN', 'W 75/3'], [22, 'Фільтр повітряний', 'GDB1330'], [23, 'Масляний насос', 'X-9']]
+  for (const [n, name, sku] of goods) {
+    await db.query('INSERT INTO products(id,tenant_id,name,sku) VALUES ($1,$2,$3,$4)', [id(n), tenant, name, sku])
+    if (n < 23) { await sale(n); await db.query('UPDATE sale_items SET product_id=$1 WHERE id=$1', [id(n)]) }
+  }
+  await db.query('INSERT INTO sale_items(id,tenant_id,sale_id,product_id,unit_price,qty,total) VALUES ($1,$2,$3,$4,1,1,1)', [id(30), tenant, id(22), id(23)])
+  for (const query of ['фільтр масляний', 'фильтр масляный', 'масляный фільтр']) {
+    expect(await ids(query), query).toEqual([id(20), id(21)])
+    expect((await run({ product_search: query })).total, query).toBe(2)
+  }
+  for (const query of ['GDB 1330', 'gdb1330', 'GDB-1330']) expect(await ids(query), query).toEqual([id(22)])
+  for (const query of ['W753', 'w 75/3']) expect(await ids(query), query).toEqual([id(21)])
+})
+it('hides suspended receipts taken back, shows the goods and the returned sum, number ending first', async () => {
+  await sale(10); await sale(11, '2026-10-05T10:00:00Z'); await sale(12); await sale(13)
+  await db.query("UPDATE sales SET status='cancelled' WHERE id=$1", [id(12)]); await db.query("UPDATE sales SET status='suspended' WHERE id=$1", [id(13)])
+  await db.query("UPDATE sales SET sale_number='20261004-0005' WHERE id=$1", [id(10)]); await db.query("UPDATE sales SET sale_number='20261005-0050' WHERE id=$1", [id(11)])
+  await db.query('ALTER TABLE returns ADD COLUMN IF NOT EXISTS refund_kopecks integer')
+  await db.query("INSERT INTO returns(id,tenant_id,sale_id,status,created_at,refund_kopecks) VALUES ($1,$2,$3,'completed',$4,1500)", [id(40), tenant, id(10), at])
+  const all = await run({}) as any
+  expect(all.total).toBe(2)
+  expect(all.data[1]).toMatchObject({ id: id(10), returned_total: 1500, sale_items: [{ description: 'Історична назва', qty: 1, product: { name: 'Помпа Hort', sku: 'HB-625' } }] })
+  expect(all.data[0].returned_total).toBe(0)
+  expect((await run({ status: 'suspended' })).total).toBe(1)
+  expect((await run({ search: '005' })).data.map(row => row.id)).toEqual([id(10), id(11)])
+})
+it('computes the line text once per line, not once per word form', () => {
+  // 26.12.2026: без OFFSET 0 «масло» на хмарній базі тривало 4,7 с замість 0,9 с.
+  const { text } = saleHistoryQuery({ search: 'масло фільтр', product_search: 'масло', page: 1, per_page: 20 } as any, tenant)
+  expect(text.match(/line_text OFFSET 0\) x/g)).toHaveLength(2)
+  expect(text.match(/string_agg\(pb\.barcode/g)).toHaveLength(2)
+})

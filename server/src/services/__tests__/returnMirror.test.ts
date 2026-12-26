@@ -382,6 +382,15 @@ describe('exact return shift copy identity', () => {
       refunds_by_method:{card:2250},unassigned_refunds_count:0})
     expect(await readShiftReport(oldShift,tenant)).toMatchObject({gross_revenue:4500,refund_total:0,total_revenue:4500})
   })
+  // 26.12.2026 (власник: «А якщо перевод був на картку»): те саме правило, що в касі (shiftRefunds.ts).
+  it('a terminal refund of a receipt paid by transfer is a transfer refund, unless the terminal was used too',async()=>{
+    await query("UPDATE sales SET payment_method='transfer',cash_amount=0,card_amount=0,transfer_amount=4500")
+    await applyReturnCreated(tenant,user,operation())
+    const {readShiftReport}=await import('../shiftReport.js')
+    expect(await readShiftReport(returnShift,tenant)).toMatchObject({refunds_by_method:{transfer:2250,card:0,cash:0},payment_refunded_total:2250})
+    await query("UPDATE sales SET payment_method='mixed',card_amount=1500,transfer_amount=3000")
+    expect(await readShiftReport(returnShift,tenant)).toMatchObject({refunds_by_method:{transfer:0,card:2250}})
+  })
   it('does not warn or subtract a confirmed outside-shift copy in an overlapping shift report',async()=>{
     const op=operation();op.payload.shift_id=null;op.payload.shift_link_recorded=true
     await applyReturnCreated(tenant,user,op)

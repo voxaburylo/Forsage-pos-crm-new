@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { initialSettlementMode } from './DebtPaymentModal'
 
-const posSource = readFileSync(new URL('./POSPage.tsx', import.meta.url), 'utf8')
+const posSource = readFileSync(new URL('./POSPage.tsx', import.meta.url), 'utf8').split('\r\n').join('\n')
 const customerSource = readFileSync(new URL('../customers/QuickCustomerModal.tsx', import.meta.url), 'utf8')
 const debtSource = readFileSync(new URL('./DebtPaymentModal.tsx', import.meta.url), 'utf8')
 const chipSource = readFileSync(new URL('./CustomerOrdersChip.tsx', import.meta.url), 'utf8')
@@ -12,7 +12,9 @@ describe('unified POS customer flow', () => {
   it('keeps one customer-settlements window; the toolbar opens it on the debtors list (owner 25.11.2026)', () => {
     expect(posSource).not.toContain('> Оплата боргу')
     expect(posSource).toContain('onPayDebt={(c) =>')
-    expect(posSource).toContain("setDebtCustomer(null); setDebtMode('debt'); setDebtPayOpen(true)")
+    // 26.12.2026 (п. 16): клієнт чека з боргом — одразу він, інакше загальний список боржників.
+    expect(posSource).toContain('if (Number(data.debt_balance) > 0) customer = data')
+    expect(posSource).toContain("setDebtCustomer(customer)\n    setDebtMode('debt')\n    setDebtPayOpen(true)")
     expect(posSource).toContain('{desktopRuntime && (')
   })
 

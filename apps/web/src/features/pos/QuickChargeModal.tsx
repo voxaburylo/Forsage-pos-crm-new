@@ -146,7 +146,7 @@ export function QuickChargeModal({
   return (
     <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/70" onClick={safeClose} />
-      <div className="relative w-full max-w-md rounded-2xl border border-gray-700 bg-[#1A1A1A] p-5 text-white shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label={isTire ? 'Шиномонтаж' : 'Вільна сума'} className="relative w-full max-w-md rounded-2xl border border-gray-700 bg-[#1A1A1A] p-5 text-white shadow-2xl">
         <div className="mb-5 flex items-center justify-between">
           <div>
             <h2 className="text-lg font-bold">{isTire ? 'Шиномонтаж' : 'Продаж за вільною ціною'}</h2>

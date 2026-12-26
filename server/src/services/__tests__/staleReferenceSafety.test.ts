@@ -7,7 +7,7 @@ function read(relativePath: string): string {
 
 const customerOrders = read('../../routes/customerOrders.ts')
 const chats = read('../../routes/chats.ts')
-const saleService = read('../saleService.ts')
+const saleHistorySearch = read('../saleHistorySearch.ts')
 const aiService = read('../aiService.ts')
 const telegramBot = read('../telegramBot.ts')
 const importService = read('../importService.ts')
@@ -39,11 +39,17 @@ function assertReferenceReadsAreActive(source: string, table: 'customer_cars' | 
 
 describe('stale reference safety', () => {
   it('never reads soft-deleted customer vehicles in order, chat, sale, AI, or Telegram flows', () => {
-    for (const source of [customerOrders, chats, saleService, aiService, telegramBot]) {
+    for (const source of [customerOrders, chats, aiService, telegramBot]) {
       assertReferenceReadsAreActive(source, 'customer_cars')
     }
-    for (const source of [saleService, searchService, hybridSearch]) {
+    for (const source of [searchService, hybridSearch]) {
       assertReferenceReadsAreActive(source, 'customer_vehicles')
+    }
+    // Пошук чеків читає обидва гаражі одним SQL-запитом (26.12.2026).
+    for (const table of ['customer_cars', 'customer_vehicles']) {
+      const reads = saleHistorySearch.split(`FROM ${table} v WHERE`).slice(1)
+      expect(reads.length, table).toBeGreaterThan(0)
+      for (const read of reads) expect(read.slice(0, 160), table).toContain("to_jsonb(v)->>'deleted_at' IS NULL")
     }
   })
 

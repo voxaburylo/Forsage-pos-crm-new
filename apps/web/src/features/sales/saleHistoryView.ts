@@ -38,7 +38,8 @@ export function saleHistoryRequest(view: SaleHistoryView): { params: Record<stri
   const params: Record<string, string | number | undefined> = { page: view.page, per_page: 20, search: view.search.trim() || undefined }
   if ((view.dateFrom && !validDate(view.dateFrom)) || (view.dateTo && !validDate(view.dateTo))) return { params, error: 'Вкажіть коректні дати.' }
   if (view.dateFrom && view.dateTo && view.dateFrom > view.dateTo) return { params, error: 'Початок періоду не може бути пізніше кінця.' }
-  const rawPrice = view.unitPrice.trim().replace(',', '.')
+  // «1 170», «1 170,50 ₴» — так ціна й показана на екрані (п. 18).
+  const rawPrice = view.unitPrice.replace(/[\s\u00a0\u202f]|₴|грн\.?/g, '').replace(',', '.')
   if (rawPrice && (!/^\d+(?:\.\d{1,2})?$/.test(rawPrice) || !Number.isSafeInteger(Math.round(Number(rawPrice) * 100)))) return { params, error: 'Ціна має бути невід’ємною сумою з точністю до копійок.' }
   if (view.productId) params.product_id = view.productId
   else if (view.productSearch.trim()) params.product_search = view.productSearch.trim()

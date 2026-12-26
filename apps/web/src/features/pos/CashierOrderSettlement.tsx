@@ -78,9 +78,11 @@ export function CashierOrderSettlement(p: Props) {
   const entry = useRef<'initial' | 'edited' | 'sent'>('initial')
   const initial = unpriced ? '' : String(due / 100).replace('.', ',')
   const [raw, setRaw] = useState(initial)
-  const [method, setMethod] = useState<Method>('cash')
+  const [method, setMethod] = useState<Method>('transfer')
   const [issue, setIssue] = useState(ready)
   const [payOnly, setPayOnly] = useState(false)
+  // Касир сам зняв «Видати товар» або дані замовлення змінились — галочку вдруге не ставимо.
+  const issueDeclined = useRef(false)
   function reconcile() {
     const samePayer = customerId === reviewed.customerId && shiftId === reviewed.shiftId
     // A missing reply does not mean the previous payment failed.
@@ -88,10 +90,11 @@ export function CashierOrderSettlement(p: Props) {
     else if (!samePayer || entry.current === 'sent') setRaw('')
     else if (entry.current === 'initial') setRaw(initial)
     if (!samePayer || entry.current === 'sent' || !canCharge) {
-      setMethod('cash')
+      setMethod('transfer')
       entry.current = 'edited'
     }
     setIssue(ready && !canCharge)
+    issueDeclined.current = true
     setPayOnly(false)
     review({ key, customerId, shiftId, order })
   }
@@ -151,7 +154,9 @@ export function CashierOrderSettlement(p: Props) {
           <input type="text" aria-label="Сума зараз" data-scanner-ignore="true" inputMode="decimal" autoComplete="off" disabled={locked}
             className="min-w-0 flex-1 !bg-transparent text-right text-base font-semibold !text-white focus:!outline-none" value={raw}
             onFocus={e => e.currentTarget.select()}
-            onChange={e => { entry.current = 'edited'; setRaw(e.target.value); setIssue(false); setPayOnly(false) }}/>
+            onChange={e => { entry.current = 'edited'; setRaw(e.target.value); setPayOnly(false)
+              // П. 5: ту саму повну суму, набрану руками, лишаємо з видачею; інша сума — без видачі, як і було.
+              setIssue(ready && !unpriced && !issueDeclined.current && parseMoneyInput(e.target.value) === due) }}/>
           ₴
         </label>
       </div>}
@@ -159,7 +164,7 @@ export function CashierOrderSettlement(p: Props) {
       {(canCharge || ready) && <div className="flex flex-wrap items-center justify-between gap-2">
         {ready && due > 0 && (!remainder || allowDebt) && <label className={'flex min-h-9 items-center gap-2 font-medium ' + (remainder ? 'text-amber-200' : '')}>
           <input className="h-5 w-5 shrink-0 accent-yellow-400" type="checkbox" disabled={locked || parsed == null || amount > due}
-            checked={issue} onChange={e => setIssue(e.target.checked)}/>
+            checked={issue} onChange={e => { issueDeclined.current = !e.target.checked; setIssue(e.target.checked) }}/>
           {remainder ? (issue ? 'Видати товар · у борг ' + money(remainder) : 'Видати товар у борг') : 'Видати товар'}
         </label>}
         {confirmOnly && <label className="flex min-h-10 items-center gap-2 font-medium text-amber-200">

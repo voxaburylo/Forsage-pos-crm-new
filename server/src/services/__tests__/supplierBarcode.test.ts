@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 vi.mock('../../db/pg.js', () => ({ pool: { query: vi.fn() } }))
-import { articlesByBarcode, factoryBarcode } from '../supplierBarcode.js'
+import { articlesByBarcode, barcodePrice, factoryBarcode } from '../supplierBarcode.js'
 
 // 04.12.2026: «Підвʼяжи штрихкоди до товарів… збирати замовлення за штрихкодами».
 describe('factory barcode → supplier article', () => {
@@ -50,5 +50,27 @@ describe('factory barcode → supplier article', () => {
     const answer = await articlesByBarcode('t', '5906534021649', async () => { calls++; return { rows: [] } })
     expect(answer).toEqual({ barcode: '5906534021649', articles: [], product_ids: [] })
     expect(calls).toBe(1)
+  })
+})
+
+// 26.12.2026: прихід за штрихкодом — назва й ціна Автотехнікса.
+describe('factory barcode → Autotechnics price', () => {
+  const offer = (extra: object = {}) => ({ supplier: 'Автотехнікс', external_id: 'EL 218.580', number: '218.580', brand: 'ELRING', name: 'Кільце', retail_price: 22000, purchase_price: 15920, ...extra })
+  const base = (rows: object[]) => { let first = true; return async () => { const answer = first ? rows : []; first = false; return { rows: answer } } }
+  const found = { number: '218.580', number_code: '218580', brand: 'ELRING', name: 'Кільце', product_id: null, supplier: 'Автотехнікс' }
+  it('asks the live search by number and keeps only the same maker of the same supplier', async () => {
+    const asked: string[] = []
+    const answer = await barcodePrice('t', '4041248999844', async number => { asked.push(number); return [offer({ brand: 'CORTECO', external_id: 'x' }), offer({ supplier: 'Омега' }), offer()] }, base([found]))
+    expect(asked).toEqual(['218.580'])
+    expect(answer?.offers).toEqual([{ ...offer(), live: true }])
+  })
+  it('does not add a purchase price the search has hidden', async () => {
+    const { purchase_price: _hidden, ...visible } = offer()
+    expect((await barcodePrice('t', '4041248999844', async () => [visible], base([found])))?.offers[0]).not.toHaveProperty('purchase_price')
+  })
+  it('several items or another supplier: nothing is guessed and nobody is asked', async () => {
+    const never = async () => { throw new Error('must not ask') }
+    expect(await barcodePrice('t', '4041248999844', never, base([{ ...found, supplier: 'Омега' }]))).toBeNull()
+    expect((await barcodePrice('t', '4041248999844', never, base([found, { ...found, number: 'R1', number_code: 'R1' }])))?.offers).toHaveLength(2)
   })
 })

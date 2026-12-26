@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { PoolClient } from 'pg'
 import { runTransaction } from '../../db/pg.js'
 import { AppError } from '../../middleware/errorHandler.js'
 import { isUuid, type SyncOutboxOperation } from './syncCore.js'
@@ -74,7 +75,7 @@ export async function applySalaryPaymentCreated(tenantId: string, _userId: strin
     await runTransaction(async client => {
       await lockFinancialCopy(client, 'salary_payment', copy.id)
       if (await financialCopyDeleted(client, tenantId, 'salary_payment', copy.id)) {
-        if (copy.source !== 'manual') immutable()
+        if (!CANCELLABLE.includes(copy.source)) immutable()
         if (copy.cash_operation_id) {
           await lockFinancialCopy(client, 'cash_operation', copy.cash_operation_id)
           if (!await financialCopyDeleted(client, tenantId, 'cash_operation', copy.cash_operation_id)) conflict()
@@ -154,8 +155,22 @@ export async function applySalaryPaymentCreated(tenantId: string, _userId: strin
   }
 }
 
+/** 26.12.2026: крім ручних записів, власник скасовує на касі й помилкову денну видачу (доки зміну не закрито). */
+const CANCELLABLE = ['manual', 'daily_payout']
+
 function immutable(): never {
   throw new AppError('SYNC_AUTOMATIC_SALARY_IMMUTABLE', 'Автоматичне нарахування зарплати не можна видалити', 409)
+}
+
+async function deleteOwnerContribution(client: PoolClient, tenantId: string, contributionId: string, copy: Copy): Promise<void> {
+  if (!copy.cash_operation_id || contributionId === copy.cash_operation_id) invalid('Внесок власника не відповідає виплаті')
+  await lockFinancialCopy(client, 'cash_operation', contributionId)
+  const row = (await client.query('SELECT * FROM cash_operations WHERE id=$1 FOR UPDATE', [contributionId])).rows[0]
+  if (row && (row.tenant_id !== tenantId || row.type !== 'in' || row.source !== 'owner_funds' || Number(row.amount) !== copy.amount
+    || (copy.shift_id && row.shift_id !== copy.shift_id) || row.employee_id !== copy.employee_id
+    || new Date(row.created_at).toISOString() !== copy.created_at)) conflict()
+  await client.query('DELETE FROM cash_operations WHERE id=$1 AND tenant_id=$2', [contributionId, tenantId])
+  await markFinancialCopyDeleted(client, tenantId, 'cash_operation', contributionId)
 }
 
 /** Copy a committed local deletion, even if its create message has not arrived.
@@ -167,18 +182,21 @@ export async function applySalaryPaymentDeleted(tenantId: string, operation: Syn
     || (payload.id !== undefined && (typeof payload.id !== 'string' || payload.id.toLowerCase() !== paymentId))) {
     invalid('Неузгоджений ідентифікатор видаленої виплати')
   }
+  // Внесок власника, записаний разом із виплатою «коштами власника», скасовується тим самим повідомленням.
+  const contributionId = payload.deleted_contribution_id === undefined ? null : String(payload.deleted_contribution_id).toLowerCase()
+  if (contributionId !== null && !isUuid(contributionId)) invalid('Некоректний ідентифікатор внеску власника')
   let requested: Copy | null = null
   if (payload.deleted_payment !== undefined) {
     if (!payload.deleted_payment || typeof payload.deleted_payment.created_at !== 'string') invalid('Немає первісних реквізитів видаленої виплати')
     requested = parseSalaryCopy(tenantId, { ...operation, payload: payload.deleted_payment })
-    if (requested.source !== 'manual') immutable()
+    if (!CANCELLABLE.includes(requested.source)) immutable()
   }
   await runTransaction(async client => {
     await lockFinancialCopy(client, 'salary_payment', paymentId)
     const stored = await client.query('SELECT * FROM salary_payments WHERE id=$1 FOR UPDATE', [paymentId])
     const row = stored.rows[0]
     if (row && row.tenant_id !== tenantId) conflict()
-    if (row && row.source !== 'manual') immutable()
+    if (row && !CANCELLABLE.includes(row.source)) immutable()
     if (await financialCopyDeleted(client, tenantId, 'salary_payment', paymentId)) {
       if (row) conflict()
       return
@@ -208,6 +226,7 @@ export async function applySalaryPaymentDeleted(tenantId: string, operation: Syn
       await client.query('DELETE FROM cash_operations WHERE id=$1 AND tenant_id=$2', [copy.cash_operation_id, tenantId])
       await markFinancialCopyDeleted(client, tenantId, 'cash_operation', copy.cash_operation_id)
     }
+    if (contributionId) await deleteOwnerContribution(client, tenantId, contributionId, copy)
     await markFinancialCopyDeleted(client, tenantId, 'salary_payment', paymentId)
   })
 }

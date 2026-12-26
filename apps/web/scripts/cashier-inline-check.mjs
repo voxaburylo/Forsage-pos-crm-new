@@ -26,6 +26,12 @@ export async function checkInlineCashier({ open, readyOrder, fx, shots }) {
     const submit = row.locator('[data-cashier-submit]')
     const method = row.getByLabel('Спосіб оплати')
     const issue = row.getByRole('checkbox', { name: /Видати товар/ })
+    // 26.12.2026: типово переказ — ним платять найчастіше; далі сценарії рахують готівку.
+    await method.or(row.getByText('Сплачено повністю')).first().waitFor()
+    if (await method.count()) {
+      assert.equal(await method.inputValue(), 'transfer')
+      await method.selectOption('cash')
+    }
     async function shot(name) {
       await page.evaluate(() => document.fonts.ready)
       assert.ok(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1), name + ' overflow')
@@ -86,6 +92,14 @@ export async function checkInlineCashier({ open, readyOrder, fx, shots }) {
     assert.ok(await submit.isDisabled())
     await amount.fill('50,55')
     assert.equal(await issue.isChecked(), false)
+    // Та сама повна сума, набрана руками, лишається з видачею; знята касиром галочка — ні.
+    await amount.fill('200')
+    assert.equal(await issue.isChecked(), true)
+    await issue.uncheck()
+    await amount.fill('20')
+    await amount.fill('200')
+    assert.equal(await issue.isChecked(), false)
+    await amount.fill('50,55')
     const given = page.getByLabel('Отримано готівкою')
     await given.fill('100')
     assert.match(await page.locator('[data-order-change]').innerText(), /Решта\s*49,45/)
@@ -211,7 +225,7 @@ export async function checkInlineCashier({ open, readyOrder, fx, shots }) {
     }, change)
     await row.getByText('Продовжити розрахунок').click()
     assert.equal(await amount.inputValue(), '')
-    assert.equal(await method.inputValue(), 'cash')
+    assert.equal(await method.inputValue(), 'transfer')
     assert.equal(await issue.isChecked(), false)
     assert.ok(await submit.isDisabled())
     await page.close()

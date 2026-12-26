@@ -11,6 +11,19 @@ export interface Shift {
   notes: string | null
 }
 
+/** Минула зміна у списку «Зміни». */
+export interface ClosedShift {
+  id: string
+  cashier_id: string
+  cashier_name: string | null
+  opened_at: string
+  closed_at: string | null
+  handed_over: number
+  left_in_drawer: number | null
+  variance: number | null
+  notes: string | null
+}
+
 export interface ShiftReportByUser {
   user_id: string
   cash_in: number
